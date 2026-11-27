@@ -31,6 +31,7 @@ import ProjectVariableSets from "pages/project-detail/ProjectVariableSets";
 import ProjectAllVariables from "pages/project-detail/ProjectAllVariables";
 import ProjectVariablePreview from "pages/project-detail/ProjectVariablePreview";
 import ProjectTasks from "pages/project-detail/ProjectTasks";
+import ProjectTriggers from "pages/project-detail/ProjectTriggers";
 import Channels from "pages/project-detail/Channels";
 import ChannelDetail from "pages/project-detail/ChannelDetail";
 import Releases from "pages/project-detail/Releases";
@@ -324,6 +325,11 @@ const routes = [
                 path: "tasks",
                 component: ProjectTasks,
                 name: "ProjectTasks",
+              },
+              {
+                path: "triggers/*",
+                component: ProjectTriggers,
+                name: "ProjectTriggers",
               },
             ],
           },
