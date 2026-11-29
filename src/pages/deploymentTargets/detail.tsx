@@ -20,6 +20,7 @@ import {
   UpgradeInfoResponseData,
   upgradeMachine,
   updateMachine,
+  testMachineConnection,
 } from 'pages/apis/machine'
 import { getEnvironments, EnvironmentDto } from 'pages/apis/environment'
 import { DeploymentAccountType, getDeploymentAccounts, DeploymentAccountDto } from 'pages/apis/deploymentAccount'
@@ -27,6 +28,13 @@ import { getTargetTags } from 'pages/apis/targetTag'
 import { useSpace } from 'contexts/SpaceContext'
 import MachineConnectionLogPanel from 'pages/deploymentTargets/MachineConnectionLogPanel'
 import MachineUpgradeLogPanel from 'pages/deploymentTargets/MachineUpgradeLogPanel'
+import { getEvents } from 'pages/apis/events'
+import { splitCauseAndOutput, type ConnectionTestResult } from 'pages/apis/connectionTest'
+import { ConnectionFailure, ConnectionTestResultView } from 'components/connectionTest/ConnectionTestResultView'
+import DocumentChangeHistory from 'components/changeHistory/DocumentChangeHistory'
+import { isDocumentEvent } from 'components/changeHistory/documentChanges'
+import { apiErrorMessage } from 'utils/apiErrors'
+import KubernetesApiConnectionPanel from './KubernetesApiConnectionPanel'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -616,6 +624,10 @@ const DeploymentTargetDetailPage: React.FC = () => {
   const [manualHealthCheckData, setManualHealthCheckData] = useState<MachineHealthCheckData | null>(null)
   const [healthCheckError, setHealthCheckError] = useState<string | null>(null)
   const [healthCheckLoading, setHealthCheckLoading] = useState(false)
+  const [connectionTestLoading, setConnectionTestLoading] = useState(false)
+  const [connectionTestResult, setConnectionTestResult] = useState<ConnectionTestResult | null>(null)
+  const [connectionTestError, setConnectionTestError] = useState<string | null>(null)
+  const [historyVersion, setHistoryVersion] = useState(0)
   const [tentacleUpgradeInfo, setTentacleUpgradeInfo] = useState<UpgradeInfoResponseData | null>(null)
   const [tentacleUpgradeInfoLoading, setTentacleUpgradeInfoLoading] = useState(false)
   const [tentacleUpgradeLoading, setTentacleUpgradeLoading] = useState(false)
@@ -987,6 +999,24 @@ const DeploymentTargetDetailPage: React.FC = () => {
     }
   }, [machine])
 
+  // Like a manual health check, the test records the target's health; it also says why a connection fails.
+  const runConnectionTest = useCallback(async () => {
+    if (!machine) return
+
+    setConnectionTestLoading(true)
+    setConnectionTestResult(null)
+    setConnectionTestError(null)
+    try {
+      setConnectionTestResult(await testMachineConnection(machine.id))
+    } catch (error) {
+      setConnectionTestError(apiErrorMessage(error, 'The connection test could not be run'))
+    } finally {
+      setConnectionTestLoading(false)
+    }
+  }, [machine])
+
+  const loadMachineHistoryPage = useCallback((beforeId?: number) => getEvents({ machineId: machine?.id, beforeId, take: 50 }), [machine?.id])
+
   const handleUpgradeToLatest = useCallback(async () => {
     if (!machine) return
 
@@ -1178,6 +1208,7 @@ const DeploymentTargetDetailPage: React.FC = () => {
       setOpenClawInlineGatewayToken('')
       setOpenClawInlineHooksToken('')
       setDirty(false)
+      setHistoryVersion((version) => version + 1)
       message.success('Saved')
     } catch {
       message.error('Failed to save')
@@ -1354,6 +1385,11 @@ const DeploymentTargetDetailPage: React.FC = () => {
                 saving={saving}
                 onSave={handleSave}
                 spaceSlug={space.slug}
+                spaceId={space.id}
+                onMachineSaved={(updated) => {
+                  setMachine(updated)
+                  setHistoryVersion((version) => version + 1)
+                }}
                 navigate={navigate}
               />
             )}
@@ -1368,6 +1404,10 @@ const DeploymentTargetDetailPage: React.FC = () => {
                 tentacleUpgradeLoading={tentacleUpgradeLoading}
                 onCheckHealth={runMachineHealthCheck}
                 onUpgradeToLatest={handleUpgradeToLatest}
+                connectionTestLoading={connectionTestLoading}
+                connectionTestResult={connectionTestResult}
+                connectionTestError={connectionTestError}
+                onTestConnection={runConnectionTest}
               />
             )}
             {activeTab === 'deployments' && (
@@ -1375,6 +1415,15 @@ const DeploymentTargetDetailPage: React.FC = () => {
             )}
             {activeTab === 'events' && (
               <>
+                <div className="mb-6">
+                  <h2 className="text-lg font-semibold text-gray-900 mb-3">Change history</h2>
+                  <DocumentChangeHistory
+                    key={historyVersion}
+                    loadPage={loadMachineHistoryPage}
+                    select={(events) => events.filter(isDocumentEvent)}
+                    emptyText="No changes to this target have been recorded yet."
+                  />
+                </div>
                 <UpgradeEventsTab
                   machineName={machine.name}
                   events={upgradeEvents}
@@ -1436,6 +1485,8 @@ function SettingsTab({
   saving,
   onSave,
   spaceSlug,
+  spaceId,
+  onMachineSaved,
   navigate,
 }: {
   machine: MachineDto
@@ -1474,6 +1525,8 @@ function SettingsTab({
   saving: boolean
   onSave: () => void
   spaceSlug: string
+  spaceId: number
+  onMachineSaved: (machine: MachineDto) => void
   navigate: (path: string) => void
 }) {
   const slug = slugify(name)
@@ -1806,12 +1859,12 @@ function SettingsTab({
         </ExpandableCard>
       )}
 
-      {/* Kubernetes Details (only for Kubernetes endpoints) */}
+      {/* Kubernetes API connection: every setting, editable, with a connection test */}
       {ep?.CommunicationStyle === 'KubernetesApi' && (() => {
         const apiEp = ep as KubernetesApiEndpoint
         return (
           <ExpandableCard
-            title="Kubernetes Details"
+            title="Kubernetes Connection"
             summary={
               apiEp.ClusterUrl ? (
                 <span>
@@ -1819,30 +1872,13 @@ function SettingsTab({
                   {apiEp.ClusterCertificatePath ? <span> with a custom certificate</span> : null}
                 </span>
               ) : (
-                <span className="text-gray-400 italic">Not configured</span>
+                <span>Cluster address supplied by the cloud provider, or not configured</span>
               )
             }
             expanded={expandedCards.has('kubernetesDetails')}
             onToggle={() => toggleCard('kubernetesDetails')}
           >
-            <div className="pt-3 space-y-3">
-              {apiEp.ClusterUrl && (
-                <div>
-                  <span className="text-sm font-medium text-gray-700">Cluster URL:</span>
-                  <div className="text-sm text-gray-600 mt-0.5 break-all">{apiEp.ClusterUrl}</div>
-                </div>
-              )}
-              {apiEp.Namespace && (
-                <div>
-                  <span className="text-sm font-medium text-gray-700">Default Namespace:</span>
-                  <div className="text-sm text-gray-600 mt-0.5">{apiEp.Namespace}</div>
-                </div>
-              )}
-              <div>
-                <span className="text-sm font-medium text-gray-700">Skip TLS Verification:</span>
-                <span className="text-sm text-gray-600 ml-2">{apiEp.SkipTlsVerification === 'True' ? 'Yes' : 'No'}</span>
-              </div>
-            </div>
+            <KubernetesApiConnectionPanel machine={machine} accounts={accounts} spaceId={spaceId} spaceSlug={spaceSlug} onSaved={onMachineSaved} />
           </ExpandableCard>
         )
       })()}
@@ -1901,6 +1937,26 @@ function SettingsTab({
 
 // ── Connectivity Tab ──────────────────────────────────────────────────────────
 
+// The cause comes first in plain language; the raw output the server recorded under it is folded away.
+function HealthFailureDetail({ detail }: { detail: string }) {
+  const [showOutput, setShowOutput] = useState(false)
+  const { cause, output } = splitCauseAndOutput(detail)
+
+  return (
+    <>
+      <div className="text-sm text-rose-700 mt-1 whitespace-pre-wrap break-words" data-testid="health-failure-cause">{cause}</div>
+      {output && (
+        <div className="mt-2">
+          <button type="button" className="text-sm text-rose-800 underline bg-transparent border-0 p-0 cursor-pointer" onClick={() => setShowOutput((prev) => !prev)}>
+            {showOutput ? 'Hide raw output' : 'Show raw output'}
+          </button>
+          {showOutput && <pre className="mt-1 max-h-72 overflow-auto rounded bg-gray-900 text-gray-100 text-xs p-3 whitespace-pre-wrap break-words">{output}</pre>}
+        </div>
+      )}
+    </>
+  )
+}
+
 function ConnectivityTab({
   machine,
   healthCheckData,
@@ -1911,6 +1967,10 @@ function ConnectivityTab({
   tentacleUpgradeLoading,
   onCheckHealth,
   onUpgradeToLatest,
+  connectionTestLoading,
+  connectionTestResult,
+  connectionTestError,
+  onTestConnection,
 }: {
   machine: MachineDto
   healthCheckData: MachineHealthCheckData | null
@@ -1921,6 +1981,10 @@ function ConnectivityTab({
   tentacleUpgradeLoading: boolean
   onCheckHealth: () => void
   onUpgradeToLatest: () => void
+  connectionTestLoading: boolean
+  connectionTestResult: ConnectionTestResult | null
+  connectionTestError: string | null
+  onTestConnection: () => void
 }) {
   const mappedHealthStatus = getHealthStatusValue(healthCheckData) ?? healthState
   const mappedHealthDetail = getHealthDetailValue(healthCheckData)
@@ -1951,15 +2015,27 @@ function ConnectivityTab({
     <div>
       <div className="flex items-center justify-between gap-3 mb-6">
         <h1 className="text-2xl font-semibold text-gray-900 m-0">Connectivity</h1>
-        <Button
-          type="primary"
-          loading={healthCheckLoading}
-          onClick={onCheckHealth}
-          className="!bg-green-700 hover:!bg-green-800 !border-green-700"
-        >
-          Check health
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button loading={connectionTestLoading} onClick={onTestConnection}>
+            Test connection
+          </Button>
+          <Button
+            type="primary"
+            loading={healthCheckLoading}
+            onClick={onCheckHealth}
+            className="!bg-green-700 hover:!bg-green-800 !border-green-700"
+          >
+            Check health
+          </Button>
+        </div>
       </div>
+
+      {(connectionTestResult || connectionTestError) && (
+        <div className="mb-4" data-testid="target-test-result">
+          {connectionTestError && <ConnectionFailure title="Test could not run" cause={connectionTestError} />}
+          {connectionTestResult && <ConnectionTestResultView result={connectionTestResult} />}
+        </div>
+      )}
 
       <div className="border border-gray-200 rounded-md bg-white p-6">
         {isFailureState ? (
@@ -1968,9 +2044,9 @@ function ConnectivityTab({
               <div className="pt-0.5">
                 {healthState === 'Unhealthy' ? <UnhealthyIcon size={24} /> : <UnavailableIcon size={24} />}
               </div>
-              <div>
+              <div className="min-w-0 flex-1">
                 <div className="text-base font-semibold text-rose-800">{mappedHealthStatus}</div>
-                <div className="text-sm text-rose-700 mt-1 whitespace-pre-wrap break-words">{healthDetailText}</div>
+                <HealthFailureDetail detail={healthDetailText} />
                 <div className="text-sm text-rose-700 mt-2">{healthLastCheckedText}</div>
               </div>
             </div>
