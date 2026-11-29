@@ -96,6 +96,11 @@ export function describePushFailure(error: unknown): UploadFailure {
   }
 }
 
+/** True when the server has no such endpoint (an older backend): the card that needs it is hidden rather than broken. */
+export function isNotFound(error: unknown) {
+  return failureStatus(error) === 404
+}
+
 export function apiErrorMessage(error: unknown, fallback: string) {
   const failure = error as { response?: { data?: { msg?: string | null } }; message?: string } | null
 

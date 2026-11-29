@@ -15,6 +15,18 @@ export interface BuiltInPackageDto {
   packageId: string
   versionCount: number
   lastPublishedDate: string
+  /** Absent from an older server. */
+  highestVersion?: string | null
+  /** Absent from an older server. */
+  totalSizeBytes?: number | null
+}
+
+/** A release that uses a package version. */
+export interface PackageVersionUsage {
+  projectId: number
+  projectName: string
+  releaseId: number
+  releaseVersion: string
 }
 
 export interface BuiltInPackageVersionDto {
@@ -29,11 +41,41 @@ export interface BuiltInPackageVersionDto {
   publishedBy: number
   source: string
   facts?: PackageFacts | null
+  /** How many releases use this version. Absent from an older server. */
+  usedByReleaseCount?: number | null
+  /** At most five of those releases. Absent from an older server. */
+  usedBy?: PackageVersionUsage[] | null
 }
 
 export interface ListBuiltInPackagesData {
   feedId: number
+  /** The number of packages matching the filter, not only this page. Absent from an older server. */
+  totalCount?: number | null
   packages: BuiltInPackageDto[]
+}
+
+export interface PackageRetention {
+  keepForever: boolean
+  days: number
+  lastRunDate?: string | null
+  lastRunDeletedCount?: number | null
+}
+
+export interface RetentionPreview {
+  versionCount: number
+  sizeBytes: number
+  packageCount: number
+}
+
+export interface BuiltInFeedSummary {
+  feedId: number
+  packageCount: number
+  versionCount: number
+  totalSizeBytes: number
+  storeId?: number | null
+  storeName?: string | null
+  storeLocation?: string | null
+  storeWarnings?: string[] | null
 }
 
 export interface RecipeCandidate {
@@ -79,11 +121,42 @@ export interface PushBuiltInPackageOptions {
 
 const BASE = '/builtin-feed'
 
-/** How many packages one list call asks for. The response carries no total, so a full page means there may be more. */
-export const PACKAGE_PAGE_SIZE = 200
+/** How many packages one list call asks for by default. */
+export const PACKAGE_PAGE_SIZE = 30
 
-export function listBuiltInPackages(filter?: string) {
-  return get<ListBuiltInPackagesData>(`${BASE}/packages`, { params: { take: PACKAGE_PAGE_SIZE, ...(filter ? { filter } : {}) } })
+export const MIN_RETENTION_DAYS = 1
+export const MAX_RETENTION_DAYS = 3650
+
+export interface ListBuiltInPackagesOptions {
+  skip?: number
+  take?: number
+}
+
+export function listBuiltInPackages(filter?: string, options: ListBuiltInPackagesOptions = {}) {
+  const { skip = 0, take = PACKAGE_PAGE_SIZE } = options
+
+  return get<ListBuiltInPackagesData>(`${BASE}/packages`, { params: { take, ...(skip > 0 ? { skip } : {}), ...(filter ? { filter } : {}) } })
+}
+
+/** The server answers 409 when a release uses the version and 404 when it is already gone. */
+export function deleteBuiltInPackageVersion(spaceId: number, packageId: string, version: string) {
+  return post<{ deleted: boolean }>(`${BASE}/packages/version/delete`, { spaceId, packageId, version })
+}
+
+export function getPackageRetention() {
+  return get<PackageRetention>(`${BASE}/retention`)
+}
+
+export function setPackageRetention(spaceId: number, keepForever: boolean, days: number) {
+  return post<PackageRetention>(`${BASE}/retention`, { spaceId, keepForever, days })
+}
+
+export function previewPackageRetention(days: number) {
+  return get<RetentionPreview>(`${BASE}/retention/preview`, { params: { days } })
+}
+
+export function getBuiltInFeedSummary() {
+  return get<BuiltInFeedSummary>(`${BASE}/summary`)
 }
 
 export function listBuiltInPackageVersions(packageId: string) {
