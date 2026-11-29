@@ -31,6 +31,7 @@ import {
 } from './sections/execution-controls-section'
 import { StepFormBody } from '../shared/StepFormBody'
 import { StepIcon } from '../shared/StepIcon'
+import { Val } from '../shared/Summary'
 
 
 export const DeployPackageEditor = forwardRef<StepEditorHandle, StepEditorProps>(function DeployPackageEditor(
@@ -265,7 +266,7 @@ export const DeployPackageEditor = forwardRef<StepEditorHandle, StepEditorProps>
       </div>
 
       <StepFormBody>
-        <CollapsibleSection title='Step Name' subtitle='A short, memorable, unique name for this step.' defaultOpen>
+        <CollapsibleSection title='Step Name' subtitle='A short, memorable, unique name for this step.' summary={<Val>{stepName.trim() || DEFAULT_STEP_NAME}</Val>} defaultOpen>
           <Input value={stepName} onChange={(e) => setStepName(e.target.value)} placeholder={DEFAULT_STEP_NAME} />
         </CollapsibleSection>
 

@@ -3,6 +3,7 @@ import { Checkbox, Input, Radio } from 'antd'
 import { CollapsibleSection } from '../../shared/CollapsibleSection'
 import { TargetTagSelect } from '../../shared/TargetTagSelect'
 import type { StartTriggerMode } from '../deploy-package-model'
+import { Val, Default, Empty } from '../../shared/Summary'
 
 interface ExecutionControlsSectionProps {
   targetRoles: string[]
@@ -21,9 +22,34 @@ interface ExecutionControlsSectionProps {
   startTriggerSlot: React.ReactNode
 }
 
+function summarizeTargetTags(tags: string[]): React.ReactNode {
+  if (tags.length === 0) return <Empty>No target tags</Empty>
+  return <Val>{tags.join(', ')}</Val>
+}
+
+function summarizeRollingDeployment(maxParallelism: number): React.ReactNode {
+  if (maxParallelism <= 0) return <>This step doesn&apos;t use a rolling deployment<Default /></>
+  return <>Deploy to at most <Val>{maxParallelism}</Val> targets at once</>
+}
+
+function summarizeStartTrigger(trigger: StartTriggerMode): React.ReactNode {
+  if (trigger === 'StartWithPrevious') return <>Run <Val>in parallel</Val> with the previous step</>
+  return <><Val>Wait</Val> for all previous steps to complete, then start<Default /></>
+}
+
+function summarizeRetries(enabled: boolean, count: number): React.ReactNode {
+  if (!enabled) return <>No<Default /></>
+  return <>Retry up to <Val>{count}</Val> {count === 1 ? 'time' : 'times'}</>
+}
+
+function summarizeTimeout(minutes: number): React.ReactNode {
+  if (minutes <= 0) return <>Never time out<Default /></>
+  return <>Fail if still running after <Val>{minutes}</Val> {minutes === 1 ? 'minute' : 'minutes'}</>
+}
+
 export function ExecutionLocationSection() {
   return (
-    <CollapsibleSection title='Execution Location' subtitle='Where will Squid run this step?' defaultOpen fullWidth>
+    <CollapsibleSection title='Execution Location' subtitle='Where will Squid run this step?' summary={<>This step will run <Val>on each deployment target</Val></>} defaultOpen fullWidth>
       <div className='ml-[216px] space-y-2'>
         <p className='m-0 text-sm text-slate-700'>This step will run on each deployment target</p>
         <p className='m-0 text-xs text-slate-500'>Execute on each deployment target with the selected target tags.</p>
@@ -43,6 +69,7 @@ export function TargetTagsSection({
     <CollapsibleSection
       title='Target Tags'
       subtitle='This step will deploy to deployment targets with any of these matching tags.'
+      summary={summarizeTargetTags(targetRoles)}
       defaultOpen
     >
       <TargetTagSelect
@@ -68,6 +95,7 @@ export function RollingDeploymentControl({
     <CollapsibleSection
       title='Rolling Deployment'
       subtitle='Configure a rolling deployment to control the number of deployment targets this step can deploy to at once.'
+      summary={summarizeRollingDeployment(maxParallelism)}
       defaultOpen
     >
       <Checkbox
@@ -110,6 +138,7 @@ export function StartTriggerControl({
     <CollapsibleSection
       title='Start Trigger'
       subtitle='Control whether this step waits for the previous step to complete, or runs in parallel with it.'
+      summary={summarizeStartTrigger(startTrigger)}
       defaultOpen
     >
       <Radio.Group
@@ -146,7 +175,7 @@ export function RetriesAndTimeoutSection({
 >) {
   return (
     <>
-      <CollapsibleSection title='Retries' subtitle='Upon failure, this step will automatically retry' defaultOpen>
+      <CollapsibleSection title='Retries' subtitle='Upon failure, this step will automatically retry' summary={summarizeRetries(retriesEnabled, retryCount)} defaultOpen>
         <Checkbox checked={retriesEnabled} onChange={(event) => onRetriesEnabledChange(event.target.checked)}>
           <span className='text-sm'>Allow retries (max. 3)</span>
         </Checkbox>
@@ -175,6 +204,7 @@ export function RetriesAndTimeoutSection({
       <CollapsibleSection
         title='Time out'
         subtitle='If this step is still running after the set time has lapsed, we will assume the task is stuck and force failure. We recommend using this option in conjunction with retries where appropriate.'
+        summary={summarizeTimeout(timeoutMinutes)}
         defaultOpen
       >
         <label className='mb-1 block text-xs font-medium text-slate-600'>

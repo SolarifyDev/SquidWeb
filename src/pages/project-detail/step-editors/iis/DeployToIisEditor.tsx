@@ -12,6 +12,7 @@ import {
 } from 'pages/apis/deploymentProcess'
 import { getExternalFeeds, searchExternalFeedPackages, type ExternalFeedDto } from 'pages/apis/externalFeed'
 import { CollapsibleSection } from '../shared/CollapsibleSection'
+import { Val, Default, Empty } from '../shared/Summary'
 import { StepConditionsSection, type StepConditionsValue, type StepEnvironmentMode } from '../shared/StepConditionsSection'
 import { TargetTagSelect } from '../shared/TargetTagSelect'
 import type { StepEditorHandle, StepEditorProps } from '../shared/StepEditorTypes'
@@ -674,6 +675,135 @@ function buildStepProperties(
   return next
 }
 
+const DEPLOYMENT_TYPE_LABELS: Record<IisDeploymentType, string> = { webSite: 'IIS Web Site', virtualDirectory: 'IIS Virtual Directory', webApplication: 'IIS Web Application' }
+const APP_POOL_IDENTITY_LABELS: Record<AppPoolIdentity, string> = { ApplicationPoolIdentity: 'ApplicationPoolIdentity', NetworkService: 'NetworkService', LocalService: 'LocalService', LocalSystem: 'LocalSystem', SpecificUser: 'a specific user' }
+const RUN_CONDITION_PHRASES: Record<string, string> = { Success: 'when previous steps succeed', Failure: 'only when a previous step fails', Always: 'always', Variable: 'when a variable expression is true' }
+
+function splitEntries(text: string): string[] {
+  return text.split(/[\n,]/).map((entry) => entry.trim()).filter(Boolean)
+}
+
+function summarizeList(items: string[]): React.ReactNode {
+  const shown = items.slice(0, 2).join(', ')
+  const remaining = items.length - 2
+  return <><Val>{shown}</Val>{remaining > 0 ? <> and <Val>{remaining}</Val> more</> : null}</>
+}
+
+function summarizeToggle(enabled: boolean, enabledByDefault: boolean): React.ReactNode {
+  if (!enabled) return <Empty>Not enabled</Empty>
+  return <><Val>Enabled</Val>{enabledByDefault ? <Default /> : null}</>
+}
+
+function summarizeTargetTags(tags: string[]): React.ReactNode {
+  if (tags.length === 0) return <Empty>No target tags</Empty>
+  return summarizeList(tags)
+}
+
+function summarizePackage(feedName: string, packageId: string, version: string): React.ReactNode {
+  if (!packageId.trim()) return <Empty>No package has been selected</Empty>
+  return <>Deploy package <Val>{packageId.trim()}</Val>{feedName ? <> from feed <Val>{feedName}</Val></> : null}{version.trim() ? <> at version <Val>{version.trim()}</Val></> : null}</>
+}
+
+function summarizeDeploymentType(type: IisDeploymentType): React.ReactNode {
+  return <>Create or update <Val>{DEPLOYMENT_TYPE_LABELS[type]}</Val>{type === 'webSite' ? <Default /> : null}</>
+}
+
+function summarizeIisTarget(type: IisDeploymentType, siteName: string, childPath: string): React.ReactNode {
+  if (!siteName.trim()) return <Empty>No web site name has been entered</Empty>
+  if (type === 'webSite') return <>Create or update IIS Web Site <Val>{siteName.trim()}</Val></>
+  return <>Create or update {DEPLOYMENT_TYPE_LABELS[type]} <Val>{childPath.trim() || '(no virtual path)'}</Val> under <Val>{siteName.trim()}</Val></>
+}
+
+function summarizePhysicalPath(mode: PhysicalPathMode, relativePath: string): React.ReactNode {
+  if (mode === 'packageRoot') return <>Serve from the package installation directory<Default /></>
+  return <>Serve from <Val>{relativePath.trim() || '(no relative path)'}</Val> under the package installation directory</>
+}
+
+function summarizeAppPool(name: string, clrVersion: AppPoolClrVersion, identity: AppPoolIdentity, username: string): React.ReactNode {
+  if (!name.trim()) return <Empty>No application pool name has been entered</Empty>
+  const runtime = clrVersion === 'No Managed Code' ? 'No Managed Code' : `.NET CLR ${clrVersion}`
+  const account = identity === 'SpecificUser' && username.trim() ? username.trim() : APP_POOL_IDENTITY_LABELS[identity]
+  return <>Application pool <Val>{name.trim()}</Val> running <Val>{runtime}</Val> as <Val>{account}</Val></>
+}
+
+function summarizeBindings(bindings: IisBinding[]): React.ReactNode {
+  if (bindings.length === 0) return <Empty>No bindings configured</Empty>
+  const [first] = bindings
+  const remaining = bindings.length - 1
+  return <>Bind <Val>{first.protocol}</Val> on port <Val>{first.port || '(not set)'}</Val>{remaining > 0 ? <> and <Val>{remaining}</Val> more</> : null}</>
+}
+
+function summarizeAuthentication(anonymous: boolean, basic: boolean, windows: boolean): React.ReactNode {
+  const modes = [anonymous && 'Anonymous', basic && 'Basic', windows && 'Windows'].filter(Boolean).join(', ')
+  if (!modes) return <Empty>No authentication enabled</Empty>
+  return <>Use <Val>{modes}</Val> authentication{!anonymous && !basic && windows ? <Default /> : null}</>
+}
+
+function summarizeConfigTransforms(runDefault: boolean, environmentName: string, additionalTransforms: string): React.ReactNode {
+  const additionalCount = splitEntries(additionalTransforms).length
+  if (!runDefault && additionalCount === 0) return <Empty>No transforms will run</Empty>
+  const additional = additionalCount > 0 ? <><Val>{additionalCount}</Val> additional {additionalCount === 1 ? 'transform' : 'transforms'}</> : null
+  if (!runDefault) return <>Run {additional}</>
+  return <>Run default XML transforms{environmentName.trim() ? <> for <Val>{environmentName.trim()}</Val></> : null}{additional ? <> and {additional}</> : null}</>
+}
+
+function summarizeTargetFiles(enabled: boolean, targetFiles: string): React.ReactNode {
+  if (!enabled) return <Empty>Not enabled</Empty>
+  const files = splitEntries(targetFiles)
+  if (files.length === 0) return <><Val>Enabled</Val>, <Empty>no target files</Empty></>
+  return <>Replace in {summarizeList(files)}</>
+}
+
+function summarizeAdditionalPaths(paths: string): React.ReactNode {
+  const entries = splitEntries(paths)
+  if (entries.length === 0) return <Empty>No additional paths</Empty>
+  return <>Also scan {summarizeList(entries)}</>
+}
+
+function summarizeCustomScripts(preDeploy: string, postDeploy: string): React.ReactNode {
+  const scripts = [preDeploy.trim() && 'pre-deploy', postDeploy.trim() && 'post-deploy'].filter(Boolean).join(' and ')
+  if (!scripts) return <Empty>No custom scripts</Empty>
+  return <>Run <Val>{scripts}</Val> {scripts.includes(' and ') ? 'scripts' : 'script'}</>
+}
+
+function summarizeCertificate(pfx: string, password: string, thumbprintVariable: string): React.ReactNode {
+  if (!pfx.trim()) return <Empty>No certificate will be imported</Empty>
+  return <>Import a PFX certificate{thumbprintVariable.trim() ? <> as <Val>{thumbprintVariable.trim()}</Val></> : null}, password {password ? <Val>set</Val> : <Empty>not set</Empty>}</>
+}
+
+function summarizePackageExtraction(sourcePath: string, extractTo: string): React.ReactNode {
+  if (!sourcePath.trim()) return <Empty>No package extraction</Empty>
+  return <>Extract <Val>{sourcePath.trim()}</Val> to {extractTo.trim() ? <Val>{extractTo.trim()}</Val> : <>the web root<Default /></>}</>
+}
+
+function summarizeErrorTolerance(ignoreParseErrors: boolean, failOnUnresolvedTokens: boolean, transformLogging: boolean): React.ReactNode {
+  const options = [ignoreParseErrors && 'Ignore XML parse errors', failOnUnresolvedTokens && 'Fail on unresolved tokens', transformLogging && 'XDT diagnostics logging'].filter(Boolean) as string[]
+  if (options.length === 0) return <>Standard error handling<Default /></>
+  return summarizeList(options)
+}
+
+function summarizeRetryTuning(maxRetries: string, sleepSeconds: string): React.ReactNode {
+  const retries = maxRetries ? <Val>{maxRetries}</Val> : <><Val>5</Val><Default /></>
+  const sleep = sleepSeconds ? <><Val>{sleepSeconds}</Val> seconds</> : <><Val>1–3</Val> seconds<Default /></>
+  return <>Retry up to {retries} times, sleeping {sleep}</>
+}
+
+function summarizeFeatures(enabledFeatures: ReadonlySet<IisFeatureId>): React.ReactNode {
+  const names = IIS_FEATURES.filter((feature) => enabledFeatures.has(feature.id)).map((feature) => feature.name)
+  if (names.length === 0) return <Empty>No features enabled</Empty>
+  return summarizeList(names)
+}
+
+function summarizeConditions(conditions: StepConditionsValue): React.ReactNode {
+  const environments = conditions.environmentMode === 'all' || conditions.environmentIds.length === 0 ? 'all environments' : `${conditions.environmentIds.length} ${conditions.environmentMode === 'exclude' ? 'excluded' : 'selected'} environment(s)`
+  return <>Run for <Val>{environments}</Val> <Val>{RUN_CONDITION_PHRASES[conditions.runCondition] ?? conditions.runCondition}</Val>{conditions.disabled ? <> (<Val>disabled</Val>)</> : null}</>
+}
+
+function summarizeStartTrigger(trigger: StartTriggerMode): React.ReactNode {
+  if (trigger === 'StartWithPrevious') return <>Run <Val>in parallel</Val> with the previous step</>
+  return <><Val>Wait</Val> for all previous steps to complete, then start<Default /></>
+}
+
 export const DeployToIisEditor = forwardRef<StepEditorHandle, StepEditorProps>(
   function DeployToIisEditor({ step, processId, projectId, spaceId, stepIndex, onSave, onStepNameChange }, ref) {
     const action = step?.actions[0]
@@ -1310,7 +1440,7 @@ export const DeployToIisEditor = forwardRef<StepEditorHandle, StepEditorProps>(
         </div>
 
         <StepFormBody>
-          <CollapsibleSection title="Step Name" subtitle="A short, memorable, unique name for this step." defaultOpen>
+          <CollapsibleSection title="Step Name" subtitle="A short, memorable, unique name for this step." summary={<Val>{displayName}</Val>} defaultOpen>
             <label className="mb-1 block text-xs font-medium text-slate-600">Step name</label>
             <Input
               size="small"
@@ -1321,7 +1451,7 @@ export const DeployToIisEditor = forwardRef<StepEditorHandle, StepEditorProps>(
             <Button type="link" className="!h-auto !px-0 !text-xs">Add notes</Button>
           </CollapsibleSection>
 
-          <CollapsibleSection title="Target Tags" subtitle="This step will deploy to deployment targets with any of these matching tags." defaultOpen>
+          <CollapsibleSection title="Target Tags" subtitle="This step will deploy to deployment targets with any of these matching tags." summary={summarizeTargetTags(targetTags)} defaultOpen>
             <TargetTagSelect
               value={targetTags}
               onChange={setTargetTags}
@@ -1330,8 +1460,8 @@ export const DeployToIisEditor = forwardRef<StepEditorHandle, StepEditorProps>(
             <div className="text-xs text-slate-500">You need at least one tag to select matching targets.</div>
           </CollapsibleSection>
 
-          <CollapsibleSection title="Package Details" subtitle="Configure package source and version for IIS deployment." defaultOpen fullWidth>
-            <CollapsibleSection title="Package" subtitle="Select the package containing your application." defaultOpen fullWidth>
+          <CollapsibleSection title="Package Details" subtitle="Configure package source and version for IIS deployment." summary={summarizePackage(selectedFeedName, packageId, packageVersion)} defaultOpen fullWidth>
+            <CollapsibleSection title="Package" subtitle="Select the package containing your application." summary={summarizePackage(selectedFeedName, packageId, packageVersion)} defaultOpen fullWidth>
               <div className="ml-[216px] space-y-4">
                 <div className="flex items-end gap-2">
                   <div className="flex-1">
@@ -1419,8 +1549,8 @@ export const DeployToIisEditor = forwardRef<StepEditorHandle, StepEditorProps>(
             </CollapsibleSection>
           </CollapsibleSection>
 
-          <CollapsibleSection title="IIS Web Site and Application Pool" subtitle="Configure IIS deployment mode, website, app pool, bindings, and auth." defaultOpen fullWidth>
-            <CollapsibleSection title="IIS Deployment Type" subtitle="Configure the type of deployment." defaultOpen>
+          <CollapsibleSection title="IIS Web Site and Application Pool" subtitle="Configure IIS deployment mode, website, app pool, bindings, and auth." summary={summarizeIisTarget(deploymentType, webSiteName, childPathValue)} defaultOpen fullWidth>
+            <CollapsibleSection title="IIS Deployment Type" subtitle="Configure the type of deployment." summary={summarizeDeploymentType(deploymentType)} defaultOpen>
               <p className="m-0 text-xs text-slate-500">
                 Learn more about deploying{' '}
                 <a
@@ -1458,7 +1588,7 @@ export const DeployToIisEditor = forwardRef<StepEditorHandle, StepEditorProps>(
               </Radio.Group>
             </CollapsibleSection>
 
-            <CollapsibleSection title={iisTargetSectionTitle} subtitle={iisTargetSectionSubtitle} defaultOpen fullWidth>
+            <CollapsibleSection title={iisTargetSectionTitle} subtitle={iisTargetSectionSubtitle} summary={<>{summarizeIisTarget(deploymentType, webSiteName, childPathValue)}. {summarizePhysicalPath(physicalPathMode, relativePath)}</>} defaultOpen fullWidth>
               <div className="ml-[216px] space-y-4">
                 <div>
                   <label className="mb-1 block text-xs font-medium text-slate-600">{webSiteNameLabel}</label>
@@ -1531,7 +1661,7 @@ export const DeployToIisEditor = forwardRef<StepEditorHandle, StepEditorProps>(
             </CollapsibleSection>
 
             {deploymentType !== 'virtualDirectory' ? (
-              <CollapsibleSection title="Application Pool" subtitle="Configure the details of the IIS Application Pool that will be created and used." defaultOpen fullWidth>
+              <CollapsibleSection title="Application Pool" subtitle="Configure the details of the IIS Application Pool that will be created and used." summary={summarizeAppPool(appPoolName, appPoolClrVersion, appPoolIdentity, appPoolUsername)} defaultOpen fullWidth>
                 <div className="ml-[216px] space-y-4">
                   <div>
                     <label className="mb-1 block text-xs font-medium text-slate-600">Application Pool name</label>
@@ -1625,7 +1755,7 @@ export const DeployToIisEditor = forwardRef<StepEditorHandle, StepEditorProps>(
 
             {deploymentType === 'webSite' ? (
               <>
-                <CollapsibleSection title="Bindings" subtitle="Bindings define what protocols, ports and host names this site will listen on." defaultOpen fullWidth>
+                <CollapsibleSection title="Bindings" subtitle="Bindings define what protocols, ports and host names this site will listen on." summary={summarizeBindings(bindings)} defaultOpen fullWidth>
                   <div className="ml-[216px] space-y-4">
                     <div className="w-full max-w-[520px] space-y-2">
                       <div className="flex justify-end">
@@ -1831,7 +1961,7 @@ export const DeployToIisEditor = forwardRef<StepEditorHandle, StepEditorProps>(
                   </div>
                 </CollapsibleSection>
 
-                <CollapsibleSection title="IIS Authentication" subtitle="Set which authentication modes will be enabled in IIS." defaultOpen fullWidth>
+                <CollapsibleSection title="IIS Authentication" subtitle="Set which authentication modes will be enabled in IIS." summary={summarizeAuthentication(authAnonymous, authBasic, authWindows)} defaultOpen fullWidth>
                   <div className="ml-[216px] space-y-3">
                     <div>
                       <Checkbox checked={authAnonymous} onChange={(event) => setAuthAnonymous(event.target.checked)}>
@@ -1863,6 +1993,7 @@ export const DeployToIisEditor = forwardRef<StepEditorHandle, StepEditorProps>(
             <CollapsibleSection
               title=".NET Configuration Variables"
               subtitle="If set, replace appSettings and connectionString entries in any .config files."
+              summary={summarizeToggle(replaceConfigVariables, true)}
               defaultOpen
             >
               <Checkbox checked={replaceConfigVariables} onChange={(event) => setReplaceConfigVariables(event.target.checked)}>
@@ -1878,6 +2009,7 @@ export const DeployToIisEditor = forwardRef<StepEditorHandle, StepEditorProps>(
           <CollapsibleSection
             title=".NET Configuration Transforms"
             subtitle="Configure .NET XML configuration transforms."
+            summary={summarizeConfigTransforms(runConfigTransforms, configTransformsEnvironmentName, additionalTransforms)}
             defaultOpen
             fullWidth
           >
@@ -1938,6 +2070,7 @@ export const DeployToIisEditor = forwardRef<StepEditorHandle, StepEditorProps>(
           <CollapsibleSection
             title="Substitute Variables in Files"
             subtitle="Replace #{Variable} tokens inside any text file (JSON / YAML / properties / .config / .txt)."
+            summary={summarizeTargetFiles(substituteInFilesEnabled, substituteInFilesTargetFiles)}
             fullWidth
           >
             <div className="ml-[216px] w-2/3 max-w-[760px] space-y-4">
@@ -1967,6 +2100,7 @@ export const DeployToIisEditor = forwardRef<StepEditorHandle, StepEditorProps>(
           <CollapsibleSection
             title="Structured Configuration Variables"
             subtitle="Replace JSON leaves where the path matches a Squid variable (e.g. Logging:LogLevel:Default)."
+            summary={summarizeTargetFiles(structuredConfigEnabled, structuredConfigTargets)}
             fullWidth
           >
             <div className="ml-[216px] w-2/3 max-w-[760px] space-y-4">
@@ -1995,6 +2129,7 @@ export const DeployToIisEditor = forwardRef<StepEditorHandle, StepEditorProps>(
           <CollapsibleSection
             title="Additional Configuration Paths"
             subtitle="Extra directories scanned by every config rewriter (in addition to the web root)."
+            summary={summarizeAdditionalPaths(additionalPaths)}
             fullWidth
           >
             <div className="ml-[216px] w-2/3 max-w-[760px] space-y-2">
@@ -2015,6 +2150,7 @@ export const DeployToIisEditor = forwardRef<StepEditorHandle, StepEditorProps>(
           <CollapsibleSection
             title="Custom Scripts"
             subtitle="Run PowerShell before / after the IIS configuration step (e.g. Stop-WebAppPool, health check)."
+            summary={summarizeCustomScripts(customScriptsPreDeploy, customScriptsPostDeploy)}
             fullWidth
           >
             <div className="ml-[216px] w-2/3 max-w-[760px] space-y-4">
@@ -2050,6 +2186,7 @@ export const DeployToIisEditor = forwardRef<StepEditorHandle, StepEditorProps>(
           <CollapsibleSection
             title="HTTPS Certificate"
             subtitle="Auto-import a PFX into Cert:\LocalMachine\My on the agent so HTTPS bindings can reference it."
+            summary={summarizeCertificate(certificatePfxBase64, certificatePfxPassword, certificateThumbprintVariableName)}
             fullWidth
           >
             <div className="ml-[216px] w-2/3 max-w-[760px] space-y-4">
@@ -2099,6 +2236,7 @@ export const DeployToIisEditor = forwardRef<StepEditorHandle, StepEditorProps>(
           <CollapsibleSection
             title="Package Extraction"
             subtitle="Extract a pre-staged .zip / .nupkg into the web root before configuring IIS."
+            summary={summarizePackageExtraction(packageSourcePath, packageExtractTo)}
             fullWidth
           >
             <div className="ml-[216px] w-2/3 max-w-[760px] space-y-4">
@@ -2147,6 +2285,7 @@ export const DeployToIisEditor = forwardRef<StepEditorHandle, StepEditorProps>(
           <CollapsibleSection
             title="Error Tolerance & Diagnostics"
             subtitle="Tune how the script reacts to missing variables, malformed configs, and transform failures."
+            summary={summarizeErrorTolerance(ignoreVariableReplacementErrors, shouldFailDeploymentOnSubstitutionFails, enableDiagnosticsConfigTransformationLogging)}
             fullWidth
           >
             <div className="ml-[216px] w-2/3 max-w-[760px] space-y-3">
@@ -2182,6 +2321,7 @@ export const DeployToIisEditor = forwardRef<StepEditorHandle, StepEditorProps>(
           <CollapsibleSection
             title="Application Pool Retry Tuning"
             subtitle="Tune IIS metabase mutex retry behavior for performance-tuned hosts."
+            summary={summarizeRetryTuning(maxRetryFailures, sleepBetweenRetryFailuresInSeconds)}
             fullWidth
           >
             <div className="ml-[216px] w-2/3 max-w-[760px] space-y-4">
@@ -2213,7 +2353,7 @@ export const DeployToIisEditor = forwardRef<StepEditorHandle, StepEditorProps>(
             </div>
           </CollapsibleSection>
 
-          <CollapsibleSection title="Features" subtitle="Toggle Octopus-style feature surfaces on/off for this step." defaultOpen fullWidth>
+          <CollapsibleSection title="Features" subtitle="Toggle Octopus-style feature surfaces on/off for this step." summary={summarizeFeatures(enabledFeatures)} defaultOpen fullWidth>
             <div className="flex w-full flex-col items-center gap-2 py-2">
               <Button type="primary" onClick={openFeaturesModal}>
                 Configure features
@@ -2269,14 +2409,14 @@ export const DeployToIisEditor = forwardRef<StepEditorHandle, StepEditorProps>(
             </table>
           </Modal>
 
-          <CollapsibleSection title="Conditions" subtitle="Configure when and where this step should run." defaultOpen fullWidth>
+          <CollapsibleSection title="Conditions" subtitle="Configure when and where this step should run." summary={summarizeConditions(conditions)} defaultOpen fullWidth>
             <StepConditionsSection
               value={conditions}
               onChange={setConditions}
               projectId={projectId}
               hideRootSection
               afterRunCondition={(
-                <CollapsibleSection title="Start Trigger" subtitle="Control whether this step waits for the previous step to complete, or runs in parallel with it." defaultOpen>
+                <CollapsibleSection title="Start Trigger" subtitle="Control whether this step waits for the previous step to complete, or runs in parallel with it." summary={summarizeStartTrigger(startTrigger)} defaultOpen>
                   <Radio.Group
                     value={startTrigger}
                     onChange={(event) => setStartTrigger(event.target.value as StartTriggerMode)}

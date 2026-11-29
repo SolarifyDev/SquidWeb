@@ -18,6 +18,7 @@ import { TargetTagSelect } from '../shared/TargetTagSelect'
 import type { StepEditorHandle, StepEditorProps } from '../shared/StepEditorTypes'
 import { StepFormBody } from '../shared/StepFormBody'
 import { StepIcon } from '../shared/StepIcon'
+import { Val, Default, Empty } from '../shared/Summary'
 
 
 const STEP_CONDITION_EXPRESSION_PROPERTY = 'Squid.Step.ConditionExpression'
@@ -338,6 +339,77 @@ function buildActionProperties(
   pushActionProperty(next, actionId, OpenClawProperties.sourceVariable, values.sourceVariable)
   pushActionProperty(next, actionId, OpenClawProperties.fieldMappings, values.fieldMappings)
   return next
+}
+
+type OpenClawSummaryValues = Pick<Parameters<typeof buildActionProperties>[2], 'tool' | 'prompt' | 'messagesJson' | 'model' | 'sessionKey' | 'timeoutSeconds' | 'messageBody' | 'agentId' | 'wakeMode' | 'wakeText' | 'maxWaitSeconds' | 'pollSeconds' | 'jsonPath' | 'assertOperator' | 'expected' | 'sourceVariable' | 'fieldMappings'>
+
+function summarizeTargetTags(tags: string[]): React.ReactNode {
+  if (tags.length === 0) return <Empty>No target tags</Empty>
+  return <Val>{tags.join(', ')}</Val>
+}
+
+function summarizeTimeoutSuffix(timeoutSeconds: string): React.ReactNode {
+  return timeoutSeconds.trim() ? <>, timeout <Val>{timeoutSeconds.trim()}s</Val></> : null
+}
+
+function countJsonArrayItems(json: string): number {
+  try {
+    const parsed = JSON.parse(json) as unknown
+    return Array.isArray(parsed) ? parsed.length : 0
+  } catch {
+    return 0
+  }
+}
+
+function summarizeInvokeTool(v: OpenClawSummaryValues): React.ReactNode {
+  if (!v.tool.trim()) return <Empty>No tool selected</Empty>
+  return <>Invoke tool <Val>{v.tool.trim()}</Val>{v.sessionKey.trim() ? <> in session <Val>{v.sessionKey.trim()}</Val></> : null}{summarizeTimeoutSuffix(v.timeoutSeconds)}</>
+}
+
+function summarizeChatCompletion(v: OpenClawSummaryValues): React.ReactNode {
+  const messages = countJsonArrayItems(v.messagesJson)
+  const input = v.messagesJson.trim() ? <><Val>{messages}</Val> messages</> : v.prompt.trim() ? <><Val>{v.prompt.trim().length}</Val>-character prompt</> : null
+  if (!input) return <Empty>No prompt entered</Empty>
+  return <>{input}{v.model.trim() ? <> to model <Val>{v.model.trim()}</Val></> : null}{summarizeTimeoutSuffix(v.timeoutSeconds)}</>
+}
+
+function summarizeRunAgent(v: OpenClawSummaryValues): React.ReactNode {
+  if (!v.messageBody.trim()) return <Empty>No message entered</Empty>
+  return <>Send <Val>{v.messageBody.trim().length}</Val>-character message{v.agentId.trim() ? <> to agent <Val>{v.agentId.trim()}</Val></> : null}{summarizeTimeoutSuffix(v.timeoutSeconds)}</>
+}
+
+function summarizeWake(v: OpenClawSummaryValues): React.ReactNode {
+  return <>Wake <Val>{v.wakeMode.trim() || 'now'}</Val>{v.wakeText.trim() ? <> with <Val>{v.wakeText.trim().length}</Val>-character text</> : null}{summarizeTimeoutSuffix(v.timeoutSeconds)}</>
+}
+
+function summarizeWaitSession(v: OpenClawSummaryValues): React.ReactNode {
+  return <>Wait for {v.sessionKey.trim() ? <>session <Val>{v.sessionKey.trim()}</Val></> : 'the session'} up to <Val>{v.maxWaitSeconds.trim() || '120'}s</Val>, polling every <Val>{v.pollSeconds.trim() || '5'}s</Val></>
+}
+
+function summarizeAssert(v: OpenClawSummaryValues): React.ReactNode {
+  if (!v.jsonPath.trim()) return <Empty>No JSON path entered</Empty>
+  return <>Assert <Val>{v.jsonPath.trim()}</Val> <Val>{v.assertOperator}</Val> <Val>{v.expected.trim() || '(empty)'}</Val></>
+}
+
+function summarizeFetchResult(v: OpenClawSummaryValues): React.ReactNode {
+  const count = countJsonArrayItems(v.fieldMappings)
+  if (count === 0) return <Empty>No field mappings</Empty>
+  return <>Extract <Val>{count}</Val> {count === 1 ? 'field' : 'fields'} from <Val>{v.sourceVariable.trim() || 'OpenClaw.ResultJson'}</Val></>
+}
+
+const OpenClawActionSummaries: Record<OpenClawActionType, (v: OpenClawSummaryValues) => React.ReactNode> = {
+  'Squid.OpenClaw.InvokeTool': summarizeInvokeTool,
+  'Squid.OpenClaw.ChatCompletion': summarizeChatCompletion,
+  'Squid.OpenClaw.RunAgent': summarizeRunAgent,
+  'Squid.OpenClaw.Wake': summarizeWake,
+  'Squid.OpenClaw.WaitSession': summarizeWaitSession,
+  'Squid.OpenClaw.Assert': summarizeAssert,
+  'Squid.OpenClaw.FetchResult': summarizeFetchResult,
+}
+
+function summarizeStartTrigger(trigger: StartTriggerMode): React.ReactNode {
+  if (trigger === 'StartWithPrevious') return <>Run <Val>in parallel</Val> with the previous step</>
+  return <><Val>Wait</Val> for all previous steps to complete, then start<Default /></>
 }
 
 const OpenClawActionEditorInternal = forwardRef<StepEditorHandle, OpenClawActionEditorProps>(
@@ -1206,7 +1278,7 @@ const OpenClawActionEditorInternal = forwardRef<StepEditorHandle, OpenClawAction
         </div>
 
         <StepFormBody>
-          <CollapsibleSection title="Step Name" subtitle="A short, memorable, unique name for this step." defaultOpen>
+          <CollapsibleSection title="Step Name" subtitle="A short, memorable, unique name for this step." summary={<Val>{displayName}</Val>} defaultOpen>
             <label className="mb-1 block text-xs font-medium text-slate-600">Step name</label>
             <Input
               size="small"
@@ -1216,12 +1288,12 @@ const OpenClawActionEditorInternal = forwardRef<StepEditorHandle, OpenClawAction
             />
           </CollapsibleSection>
 
-          <CollapsibleSection title="Target Tags" subtitle="This step will run on OpenClaw deployment targets with matching tags." defaultOpen>
+          <CollapsibleSection title="Target Tags" subtitle="This step will run on OpenClaw deployment targets with matching tags." summary={summarizeTargetTags(targetTags)} defaultOpen>
             <TargetTagSelect value={targetTags} onChange={setTargetTags} placeholder="Runs on targets with tags (type to add new)" />
             <div className="text-xs text-slate-500">You need at least one tag to select matching OpenClaw targets.</div>
           </CollapsibleSection>
 
-          <CollapsibleSection title="OpenClaw Action" subtitle={actionDefinition.description} defaultOpen>
+          <CollapsibleSection title="OpenClaw Action" subtitle={actionDefinition.description} summary={OpenClawActionSummaries[actionType]({ tool, prompt, messagesJson, model, sessionKey, timeoutSeconds, messageBody, agentId, wakeMode, wakeText, maxWaitSeconds, pollSeconds, jsonPath, assertOperator, expected, sourceVariable, fieldMappings })} defaultOpen>
             {renderActionSection()}
           </CollapsibleSection>
 
@@ -1229,7 +1301,7 @@ const OpenClawActionEditorInternal = forwardRef<StepEditorHandle, OpenClawAction
             projectId={projectId}
             hidePackageRequirement
             afterRunCondition={(
-              <CollapsibleSection title="Start Trigger" subtitle="Control whether this step waits for previous steps to complete." defaultOpen>
+              <CollapsibleSection title="Start Trigger" subtitle="Control whether this step waits for previous steps to complete." summary={summarizeStartTrigger(startTrigger)} defaultOpen>
                 <Radio.Group
                   value={startTrigger}
                   onChange={(event) => setStartTrigger(event.target.value as StartTriggerMode)}

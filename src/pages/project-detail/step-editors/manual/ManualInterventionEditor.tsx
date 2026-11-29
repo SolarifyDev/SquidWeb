@@ -14,6 +14,7 @@ import type { StepEditorHandle, StepEditorProps } from '../shared/StepEditorType
 import { getTeams, type TeamDto } from 'pages/apis/team'
 import { StepFormBody } from '../shared/StepFormBody'
 import { StepIcon } from '../shared/StepIcon'
+import { Val, Default, Empty } from '../shared/Summary'
 
 const ACTION_TYPE = 'Squid.Manual'
 const EVERYONE_VALUE = '__EVERYONE__'
@@ -138,6 +139,24 @@ function buildStepProperties(
   }
 
   return preserved
+}
+
+function summarizeInstructions(instructions: string): React.ReactNode {
+  if (!instructions.trim()) return <Empty>No instructions</Empty>
+  const lines = instructions.trim().split('\n').length
+  return <><Val>{lines}</Val> {lines === 1 ? 'line' : 'lines'} of instructions</>
+}
+
+function summarizeResponsibleTeams(teamIds: string[], teams: TeamDto[]): React.ReactNode {
+  if (teamIds.length === 0) return <Empty>Any team can respond</Empty>
+  const names = teamIds.map((id) => teams.find((team) => String(team.id) === id)?.name ?? `Team #${id}`)
+  const shown = names.slice(0, 3).join(', ')
+  return <><Val>{shown}</Val>{names.length > 3 ? ` and ${names.length - 3} more` : null}</>
+}
+
+function summarizeBlockDeployments(blockDeployments: 'True' | 'False'): React.ReactNode {
+  if (blockDeployments === 'True') return <><Val>Block</Val> other deployments while waiting</>
+  return <>Allow other deployments<Default /></>
 }
 
 export const ManualInterventionEditor = forwardRef<StepEditorHandle, StepEditorProps>(
@@ -328,7 +347,7 @@ export const ManualInterventionEditor = forwardRef<StepEditorHandle, StepEditorP
         </div>
 
         <StepFormBody>
-          <CollapsibleSection title="Name" subtitle="Enter a short name for this manual step." defaultOpen>
+          <CollapsibleSection title="Name" subtitle="Enter a short name for this manual step." summary={<Val>{displayName}</Val>} defaultOpen>
             <div>
               <label className="block text-xs font-medium text-slate-600 mb-1">Step name</label>
               <Input
@@ -343,6 +362,7 @@ export const ManualInterventionEditor = forwardRef<StepEditorHandle, StepEditorP
           <CollapsibleSection
             title="Instructions"
             subtitle="These instructions will be presented to the user to follow."
+            summary={summarizeInstructions(instructions)}
             defaultOpen
           >
             <div>
@@ -376,6 +396,7 @@ export const ManualInterventionEditor = forwardRef<StepEditorHandle, StepEditorP
           <CollapsibleSection
             title="Responsible Teams"
             subtitle="Select the teams responsible for this manual step."
+            summary={summarizeResponsibleTeams(responsibleTeams, teamOptions)}
             defaultOpen
           >
             <div>
@@ -410,6 +431,7 @@ export const ManualInterventionEditor = forwardRef<StepEditorHandle, StepEditorP
           <CollapsibleSection
             title="Block Deployments"
             subtitle="Should other deployments be blocked while this manual intervention is awaiting action."
+            summary={summarizeBlockDeployments(blockDeployments)}
             defaultOpen
           >
             <p className="text-xs text-slate-500 m-0">
