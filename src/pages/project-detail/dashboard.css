@@ -1,0 +1,62 @@
+/* Project deployments dashboard (release × environment grid). */
+
+.sq-dash-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 10px 0;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+  background: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #64748b;
+}
+
+.sq-dash-row {
+  border-bottom: 1px solid rgba(15, 23, 42, 0.05);
+  transition: background-color 120ms ease;
+}
+
+.sq-dash-row:hover {
+  background: #fbfaf8;
+}
+
+.sq-dash-cell {
+  transition: background-color 120ms ease, opacity 150ms ease;
+}
+
+a:hover > .sq-dash-cell,
+a:focus-visible > .sq-dash-cell {
+  background: rgba(13, 128, 216, 0.06);
+  opacity: 1 !important;
+}
+
+/* "Deploy…" stays quiet until its row is hovered, so the grid reads as status first. */
+.sq-dash-deploy {
+  opacity: 0.55;
+  transition: opacity 150ms ease, background-color 150ms ease, border-color 150ms ease;
+}
+
+.sq-dash-row:hover .sq-dash-deploy,
+.sq-dash-deploy:focus-visible {
+  opacity: 1;
+}
+
+.sq-dash-skeleton {
+  height: 12px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, #f1f5f9 0%, #e2e8f0 50%, #f1f5f9 100%);
+  background-size: 200% 100%;
+  animation: sq-dash-shimmer 1.2s ease-in-out infinite;
+}
+
+@keyframes sq-dash-shimmer {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sq-dash-skeleton { animation: none; }
+}

@@ -81,3 +81,30 @@ describe('Deployments dashboard release window', () => {
     expect(screen.queryByText(/View all releases/)).not.toBeInTheDocument()
   })
 })
+
+describe('Deployments dashboard deployment emphasis', () => {
+  function deployed(id: number, version: string, state: 'Success' | 'Failed', day: number, isCurrent: boolean) {
+    return { deploymentId: id, state, releaseVersion: version, createdDate: `2026-11-${String(day).padStart(2, '0')}T09:00:00Z`, completedTime: null, hasWarningsOrErrors: false, isCurrent }
+  }
+
+  it('keeps the last successful deployment bright when the latest one to that environment failed', async () => {
+    mockGetProjectProgression.mockResolvedValue({
+      environments: [{ id: 10, name: 'Production' }],
+      channelEnvironments: { 1: [10] },
+      releases: [
+        { ...release(103, '1.0.3', DEFAULT_CHANNEL), deployments: { 10: [deployed(3, '1.0.3', 'Failed', 5, true)] } },
+        { ...release(102, '1.0.2', DEFAULT_CHANNEL), deployments: { 10: [deployed(2, '1.0.2', 'Success', 3, false)] } },
+        { ...release(101, '1.0.1', DEFAULT_CHANNEL), deployments: { 10: [deployed(1, '1.0.1', 'Success', 1, false)] } },
+      ],
+    })
+
+    renderPage()
+
+    const cell = async (version: string) => (await screen.findByRole('link', { name: `View deployment for ${version} in Production` })).querySelector('[data-role]')
+
+    expect((await cell('1.0.3'))?.getAttribute('data-role')).toBe('current')
+    expect((await cell('1.0.2'))?.getAttribute('data-role')).toBe('previous')
+    expect((await cell('1.0.2'))?.getAttribute('style')).toContain('opacity: 1')
+    expect((await cell('1.0.1'))?.getAttribute('data-role')).toBe('history')
+  })
+})
