@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom'
 import { getCertificates, type CertificateDto } from 'pages/apis/certificate'
 import type { ConnectionTestResult } from 'pages/apis/connectionTest'
 import type { DeploymentAccountDto } from 'pages/apis/deploymentAccount'
-import { KubernetesApiProviderType, testKubernetesApiConnection, testMachineConnection, updateMachine, type MachineDto } from 'pages/apis/machine'
+import { KubernetesApiProviderType, testEditedMachineConnection, testMachineConnection, updateMachine, type MachineDto } from 'pages/apis/machine'
 import { ConnectionFailure, ConnectionTestResultView } from 'components/connectionTest/ConnectionTestResultView'
 import { apiErrorMessage, readFieldErrors, unmatchedFieldErrors, type ApiFieldError } from 'utils/apiErrors'
 import KubernetesApiConnectionForm, { type KubernetesApiConnectionSection } from './KubernetesApiConnectionForm'
@@ -179,7 +179,8 @@ export default function KubernetesApiConnectionPanel({ machine, accounts, spaceI
     }
   }
 
-  // Before saving: the unsaved settings go through the draft endpoint, which saves nothing.
+  // Before saving: the unsaved settings are tested against this target, which saves nothing; whatever is left out (a
+  // proxy password left blank) comes from the stored target.
   const handleTestDraft = async () => {
     const payload = buildDraft()
     if (!payload) return
@@ -187,7 +188,7 @@ export default function KubernetesApiConnectionPanel({ machine, accounts, spaceI
     setTesting(true)
     resetTest()
     try {
-      setTestResult(await testKubernetesApiConnection({ machineName: machine.name, spaceId, roles: machine.roles ?? [], environmentIds: machine.environmentIds ?? [], ...payload }))
+      setTestResult(await testEditedMachineConnection(machine.id, { ...payload, environmentIds: machine.environmentIds ?? [] }))
     } catch (error) {
       setFieldErrors(readFieldErrors(error))
       setTestError(apiErrorMessage(error, 'The connection test could not be run'))
@@ -231,9 +232,6 @@ export default function KubernetesApiConnectionPanel({ machine, accounts, spaceI
           onToggle={(section) => setExpanded((prev) => ({ ...prev, [section]: !prev[section] }))}
           spaceSlug={spaceSlug}
         />
-        {draft.useProxy && draft.proxyPasswordStored && !draft.proxyPassword && (
-          <div className="text-xs text-gray-500">A test before saving cannot use the stored proxy password; save first, or type the password to test with it.</div>
-        )}
         {unmatched.length > 0 && (
           <Alert type="error" showIcon message="The connection was not accepted" description={<ul className="m-0 pl-4">{unmatched.map((error) => <li key={error.field}>{error.field}: {error.message}</li>)}</ul>} />
         )}

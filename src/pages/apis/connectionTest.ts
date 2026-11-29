@@ -19,7 +19,16 @@ export const CONNECTION_TEST_TIMEOUT_MS = 2 * 60 * 1000
  * Splits a recorded health detail into its plain-language cause and the raw output under it. The server writes a failed
  * Kubernetes health check as "{cause}\n\n{raw output}"; a detail without a blank line is all cause.
  */
-export function splitCauseAndOutput(detail: string | null | undefined): { cause: string; output: string } {
+export function splitCauseAndOutput(detail: string | null | undefined, cause?: string | null): { cause: string; output: string } {
+  const statedCause = (cause ?? '').trim()
+
+  // The server now states the cause next to the detail, which still begins with it.
+  if (statedCause) {
+    const rest = (detail ?? '').trim()
+
+    return { cause: statedCause, output: (rest.startsWith(statedCause) ? rest.slice(statedCause.length) : rest).trim() }
+  }
+
   const text = (detail ?? '').trim()
   const gap = text.indexOf('\n\n')
 

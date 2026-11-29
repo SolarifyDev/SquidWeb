@@ -39,10 +39,11 @@ const awsAccount: DeploymentAccountDto = {
 
 const result = (patch: Record<string, unknown>) => ({ successful: true, cause: null, output: null, identity: null, verifiable: true, checkedAt: '2026-11-29T10:00:00Z', ...patch })
 
-function renderPage(account: DeploymentAccountDto, tab = '') {
+// The header buttons render (disabled) before the account loads, so wait for it before clicking them.
+async function renderPage(account: DeploymentAccountDto, tab = '') {
   getAccounts.mockResolvedValue({ count: 1, deploymentAccounts: [account] })
 
-  return render(
+  render(
     <MemoryRouter initialEntries={[`/Spaces-1/infrastructure/accounts/${account.slug}${tab}`]}>
       <Routes>
         <Route path="/Spaces-1/infrastructure/accounts/:accountSlug/:tab?" element={<AccountsDetailPage />} />
@@ -50,6 +51,9 @@ function renderPage(account: DeploymentAccountDto, tab = '') {
       </Routes>
     </MemoryRouter>,
   )
+
+  await screen.findByRole('heading', { name: account.name })
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Test connection' })).toBeEnabled())
 }
 
 async function startEditing() {
@@ -64,7 +68,7 @@ describe('account detail — edit', () => {
   })
 
   it('save_KeepsBlankSecrets_SendsTypedOnes_AndClearsTheChosenOne', async () => {
-    renderPage(sshAccount)
+    await renderPage(sshAccount)
     await startEditing()
 
     expect(screen.getByLabelText('Private Key File')).toHaveAttribute('placeholder', 'Unchanged — leave blank to keep')
@@ -78,7 +82,7 @@ describe('account detail — edit', () => {
   })
 
   it('save_SendsANewSecretWhenTyped', async () => {
-    renderPage(sshAccount)
+    await renderPage(sshAccount)
     await startEditing()
 
     fireEvent.change(screen.getByLabelText('Private Key File'), { target: { value: '-----BEGIN KEY-----' } })
@@ -92,7 +96,7 @@ describe('account detail — edit', () => {
     updateAccount.mockRejectedValue(new ApiError('Validation failed', 400, 200, {
       code: 400, msg: 'Validation failed', fieldErrors: [{ field: 'Credentials.username', message: 'Username is not allowed' }, { field: 'ClearCredentialFields', message: "'x' is not a credential field" }],
     }))
-    renderPage(sshAccount)
+    await renderPage(sshAccount)
     const form = await startEditing()
 
     fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'root' } })
@@ -111,7 +115,7 @@ describe('account detail — test connection', () => {
 
   it('success_ShowsWhoItAuthenticatedAs', async () => {
     testAccount.mockResolvedValue(result({ identity: 'arn:aws:iam::123:user/deployer' }))
-    renderPage(awsAccount)
+    await renderPage(awsAccount)
 
     fireEvent.click(await screen.findByRole('button', { name: 'Test connection' }))
 
@@ -121,7 +125,7 @@ describe('account detail — test connection', () => {
 
   it('failure_ShowsTheCauseFirst_AndTheRawOutputOnRequest', async () => {
     testAccount.mockResolvedValue(result({ successful: false, cause: 'AWS rejected the access key: it does not exist.', output: 'InvalidClientTokenId: The security token included in the request is invalid.' }))
-    renderPage(awsAccount)
+    await renderPage(awsAccount)
 
     fireEvent.click(await screen.findByRole('button', { name: 'Test connection' }))
 
@@ -134,7 +138,7 @@ describe('account detail — test connection', () => {
 
   it('whileEditing_TestsTheUnsavedChanges', async () => {
     testAccount.mockResolvedValue(result({}))
-    renderPage(awsAccount)
+    await renderPage(awsAccount)
     await startEditing()
 
     fireEvent.change(screen.getByLabelText('Secret Key'), { target: { value: 'new-secret' } })
@@ -149,7 +153,7 @@ describe('account detail — test connection', () => {
       { machineId: 12, machineName: 'k8s-prod', result: result({ identity: 'system:serviceaccount:squid' }) },
       { machineId: 13, machineName: 'k8s-dev', result: result({ successful: false, cause: 'The cluster rejected the token (401 Unauthorized).' }) },
     ])
-    renderPage({ ...awsAccount, accountType: DeploymentAccountType.Token, credentials: { tokenHasValue: true } })
+    await renderPage({ ...awsAccount, accountType: DeploymentAccountType.Token, credentials: { tokenHasValue: true } })
 
     fireEvent.click(await screen.findByRole('button', { name: 'Test connection' }))
 
@@ -170,7 +174,7 @@ describe('account detail — summaries, history and delete', () => {
   })
 
   it('awsRoleAccount_ShowsItsRole_NotNoAccessKey', async () => {
-    renderPage({ ...awsAccount, accountType: DeploymentAccountType.AmazonWebServicesRoleAccount, credentials: { accessKey: 'AKIA9', secretKeyHasValue: true, roleArn: 'arn:aws:iam::9:role/deploy', sessionDuration: '900', externalIdHasValue: false } as never })
+    await renderPage({ ...awsAccount, accountType: DeploymentAccountType.AmazonWebServicesRoleAccount, credentials: { accessKey: 'AKIA9', secretKeyHasValue: true, roleArn: 'arn:aws:iam::9:role/deploy', sessionDuration: '900', externalIdHasValue: false } as never })
 
     expect(await screen.findByText('arn:aws:iam::9:role/deploy')).toBeInTheDocument()
     expect(screen.getByText('AKIA9')).toBeInTheDocument()
@@ -187,8 +191,8 @@ describe('account detail — summaries, history and delete', () => {
       spaceId: 1, projectId: null, releaseId: null, deploymentId: null, environmentId: null, machineId: null, serverTaskId: null,
       userId: 2, username: 'bob', establishedWith: 1, establishedWithName: 'Session', userAgent: null, occurred: '2026-11-29T10:00:00Z',
     }
-    getEvents.mockResolvedValue({ events: [modified, { ...modified, id: 29, referencesJson: JSON.stringify({ DocumentType: 'DeploymentAccount', Name: 'someone-else' }) }], nextCursor: null, hasMore: false })
-    renderPage(awsAccount, '/history')
+    getEvents.mockResolvedValue({ events: [{ ...modified, documentId: 6 }], nextCursor: null, hasMore: false })
+    await renderPage(awsAccount, '/history')
 
     const history = await screen.findByTestId('change-history')
     await within(history).findByText('bob')
@@ -196,12 +200,19 @@ describe('account detail — summaries, history and delete', () => {
     expect(within(history).getByText('AKIA0')).toBeInTheDocument()
     expect(within(history).getByText('AKIA1')).toBeInTheDocument()
     expect(within(history).getByText('changed (secret, value not shown)')).toBeInTheDocument()
-    expect(within(history).queryByText(/someone-else/)).toBeNull()
+    expect(getEvents).toHaveBeenCalledWith(expect.objectContaining({ documentType: 'DeploymentAccount', documentId: 6 }))
+  })
+
+  it('history_WithoutPermission_SaysSoInsteadOfFailing', async () => {
+    getEvents.mockRejectedValue(new ApiError('Permission denied', 403, 200, { code: 403, msg: 'Permission denied', missingPermission: 'ProjectView' }))
+    await renderPage(awsAccount, '/history')
+
+    expect(await screen.findByText(/do not have permission to see the change history/)).toBeInTheDocument()
   })
 
   it('delete_InUse_ShowsTheServersMessageInADialog', async () => {
     deleteAccount.mockRejectedValue(new ApiError("Cannot delete: Account 6 is used by deployment target 'k8s-prod' (ID 12). Remove or change those references first.", 409, 200))
-    renderPage(awsAccount)
+    await renderPage(awsAccount)
 
     fireEvent.click(await screen.findByRole('button', { name: 'Overflow Menu Button' }))
     fireEvent.click(await screen.findByText('Delete'))

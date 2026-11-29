@@ -102,7 +102,7 @@ export default function KubernetesApiConnectionForm({ value, onChange, accounts,
           value={authType}
           onChange={(next) => onChange(changeAuthType(value, next as KubernetesApiAuthType))}
           options={KUBERNETES_API_AUTH_OPTIONS}
-          error={errorFor('AuthenticationType')}
+          error={errorFor('AuthenticationType', 'ProviderType')}
         />
 
         {authType === 'awsaccount' && (

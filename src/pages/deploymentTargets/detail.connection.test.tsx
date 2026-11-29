@@ -1,10 +1,11 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { EventCategory, type EventDto } from 'pages/apis/events'
 import DeploymentTargetDetailPage from './detail'
 
 const testSaved = vi.fn()
+const checkHealth = vi.fn()
 const getEvents = vi.fn()
 
 const endpoint = JSON.stringify({ CommunicationStyle: 'KubernetesApi', ClusterUrl: 'https://k', Namespace: 'apps', SkipTlsVerification: 'True', ResourceReferences: [] , UsePodServiceAccount: true })
@@ -19,6 +20,7 @@ vi.mock('pages/apis/machine', async (importActual) => ({
   ...(await importActual<typeof import('pages/apis/machine')>()),
   getMachines: () => Promise.resolve({ count: 1, machines: [machine] }),
   testMachineConnection: (...args: unknown[]) => testSaved(...args),
+  checkMachineHealth: (...args: unknown[]) => checkHealth(...args),
   getMachineUpgradeEvents: () => Promise.resolve({ machineId: 12, events: [] }),
   getMachineUpgradeLog: () => Promise.resolve({ machineId: 12, log: '' }),
   getMachineConnectionLog: () => Promise.resolve({ machineId: 12, endpoint: '', entries: [] }),
@@ -50,6 +52,18 @@ describe('target detail — connection', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Show raw output' }))
     expect(screen.getByText('error: You must be logged in to the server (Unauthorized)')).toBeInTheDocument()
+  })
+
+  it('checkHealth_ShowsTheStatedCauseFirst_AndTheDetailAsRawOutput', async () => {
+    checkHealth.mockResolvedValue({ HealthStatus: 'Unhealthy', HealthDetail: 'Squid could not sign in to AWS: the access key was deleted.\n\nAn error occurred (InvalidClientTokenId)', cause: 'Squid could not sign in to AWS: the access key was deleted.', HealthLastChecked: '2026-11-29T12:00:00Z' })
+    renderTab('connectivity')
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Check health' }))
+
+    await waitFor(() => expect(screen.getByTestId('health-failure-cause')).toHaveTextContent('Squid could not sign in to AWS: the access key was deleted.'))
+    expect(screen.getByTestId('health-failure-cause')).not.toHaveTextContent('InvalidClientTokenId')
+    fireEvent.click(screen.getByRole('button', { name: 'Show raw output' }))
+    expect(screen.getByText('An error occurred (InvalidClientTokenId)')).toBeInTheDocument()
   })
 
   it('testConnection_TestsTheSavedTarget', async () => {
@@ -90,6 +104,6 @@ describe('target detail — connection', () => {
     expect(within(history).getByText('apps')).toBeInTheDocument()
     expect(within(history).getByText('changed (secret, value not shown)')).toBeInTheDocument()
     expect(within(history).queryByText(/hunter/)).toBeNull()
-    expect(getEvents).toHaveBeenCalledWith(expect.objectContaining({ machineId: 12 }))
+    expect(getEvents).toHaveBeenCalledWith(expect.objectContaining({ machineId: 12, documentType: 'Machine' }))
   })
 })

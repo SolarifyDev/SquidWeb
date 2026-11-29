@@ -19,7 +19,6 @@ import {
 } from 'pages/apis/deploymentAccount'
 import { ConnectionFailure, ConnectionTestResultView, TargetTestResultList } from 'components/connectionTest/ConnectionTestResultView'
 import DocumentChangeHistory from 'components/changeHistory/DocumentChangeHistory'
-import { documentEventsByName } from 'components/changeHistory/documentChanges'
 import { showDeleteFailure } from 'components/deleteFailure'
 import { apiErrorMessage, fieldErrorFor, readFieldErrors, unmatchedFieldErrors, type ApiFieldError } from 'utils/apiErrors'
 import AccountCredentialsEditor from './AccountCredentialsEditor'
@@ -198,11 +197,7 @@ function matchAccount(account: DeploymentAccountLike, accountSlug: string): bool
   return false
 }
 
-const ACCOUNT_DOCUMENT_TYPE = 'DeploymentAccount'
-
-// Account events carry no account id, so the space-wide feed is read a few pages at a time and filtered by name.
-const HISTORY_PAGE_SIZE = 100
-const HISTORY_PAGES_PER_LOAD = 5
+const HISTORY_PAGE_SIZE = 50
 
 const TAB_LABELS: Record<ActiveTab, string> = { details: 'Details', usage: 'Usage', history: 'History' }
 
@@ -272,7 +267,8 @@ const AccountsDetailPage: React.FC = () => {
   const description = account ? extractDescription(account as DeploymentAccountLike) : undefined
   const slug = account ? account.slug || `Accounts-${account.id}` : ''
 
-  const loadHistoryPage = useCallback((beforeId?: number) => getEvents({ beforeId, take: HISTORY_PAGE_SIZE }), [])
+  const accountId = account?.id
+  const loadHistoryPage = useCallback((beforeId?: number) => getEvents({ documentType: 'DeploymentAccount', documentId: accountId, beforeId, take: HISTORY_PAGE_SIZE }), [accountId])
 
   const overflowMenuItems: MenuProps['items'] = useMemo(
     () => [
@@ -515,8 +511,6 @@ const AccountsDetailPage: React.FC = () => {
               <DocumentChangeHistory
                 key={historyVersion}
                 loadPage={loadHistoryPage}
-                select={(events) => documentEventsByName(events, ACCOUNT_DOCUMENT_TYPE, account.name)}
-                initialPages={HISTORY_PAGES_PER_LOAD}
                 emptyText="No changes to this account have been recorded yet."
               />
             </div>

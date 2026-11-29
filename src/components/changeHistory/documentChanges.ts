@@ -65,32 +65,6 @@ export function isDocumentEvent(event: EventDto) {
   return DOCUMENT_CATEGORIES.has(event.category)
 }
 
-/**
- * The create / edit / delete events of one document that events can only name (for example an account, whose events carry
- * no id). Events arrive newest first; when an edit renamed the document, the older events carry the old name, so the name
- * being followed switches to the old one from that event on.
- */
-export function documentEventsByName(events: EventDto[], documentType: string, currentName: string): EventDto[] {
-  const names = new Set([currentName])
-  const matched: EventDto[] = []
-
-  for (const event of events) {
-    if (!isDocumentEvent(event)) continue
-
-    const references = readDocumentReferences(event.referencesJson)
-
-    if (references.documentType !== documentType || !names.has(references.name)) continue
-
-    matched.push(event)
-
-    const rename = references.changes.find((change) => change.field === 'Name')
-
-    if (rename?.oldValue) names.add(rename.oldValue)
-  }
-
-  return matched
-}
-
 /** "Credentials.secretKey" → "Credentials › secret key". */
 export function fieldLabel(field: string): string {
   return field

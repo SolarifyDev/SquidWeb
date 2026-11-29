@@ -8,12 +8,14 @@ import KubernetesApiConnectionPanel from './KubernetesApiConnectionPanel'
 
 const updateMachine = vi.fn()
 const testDraft = vi.fn()
+const testEdited = vi.fn()
 const testSaved = vi.fn()
 
 vi.mock('pages/apis/machine', async (importActual) => ({
   ...(await importActual<typeof import('pages/apis/machine')>()),
   updateMachine: (...args: unknown[]) => updateMachine(...args),
   testKubernetesApiConnection: (...args: unknown[]) => testDraft(...args),
+  testEditedMachineConnection: (...args: unknown[]) => testEdited(...args),
   testMachineConnection: (...args: unknown[]) => testSaved(...args),
 }))
 vi.mock('pages/apis/certificate', () => ({ getCertificates: () => Promise.resolve({ count: 1, certificates: [{ id: 2, name: 'cluster-ca' }] }) }))
@@ -90,8 +92,8 @@ describe('Kubernetes API connection on the target page', () => {
     expect(await within(field).findByText('No EKS cluster named eks-prod in us-west-2')).toBeInTheDocument()
   })
 
-  it('testBeforeSaving_UsesTheDraftEndpointWithTheUnsavedSettings', async () => {
-    testDraft.mockResolvedValue({ successful: true, cause: null, output: null, identity: 'arn:aws:sts::1:assumed-role/deploy', verifiable: true, checkedAt: null })
+  it('testBeforeSaving_TestsTheUnsavedSettingsAgainstThisTarget_KeepingTheStoredProxyPassword', async () => {
+    testEdited.mockResolvedValue({ successful: true, cause: null, output: null, identity: 'arn:aws:sts::1:assumed-role/deploy', verifiable: true, checkedAt: null })
     renderPanel()
 
     fireEvent.click(await screen.findByRole('button', { name: 'Edit connection' }))
@@ -100,7 +102,10 @@ describe('Kubernetes API connection on the target page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Test connection' }))
 
     expect(await screen.findByText('arn:aws:sts::1:assumed-role/deploy')).toBeInTheDocument()
-    expect(testDraft.mock.calls[0][0]).toMatchObject({ machineName: 'k8s-prod', spaceId: 1, roles: ['web'], environmentIds: [1], clusterUrl: 'https://new.eks.example' })
+    expect(testEdited).toHaveBeenCalledTimes(1)
+    expect(testEdited.mock.calls[0][0]).toBe(12)
+    expect(testEdited.mock.calls[0][1]).toMatchObject({ environmentIds: [1], clusterUrl: 'https://new.eks.example', proxy: { host: 'proxy.corp', port: '3128', username: 'svc', password: '' } })
+    expect(testDraft).not.toHaveBeenCalled()
     expect(updateMachine).not.toHaveBeenCalled()
     expect(testSaved).not.toHaveBeenCalled()
   })

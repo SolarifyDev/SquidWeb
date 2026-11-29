@@ -4,7 +4,7 @@ import type { ApiFieldError } from 'utils/apiErrors'
 
 // Field paths the Kubernetes API form shows under an input; any other server field error is listed above the buttons.
 export const KUBERNETES_API_FORM_FIELDS = [
-  'AuthenticationType', 'ResourceReferences', 'ClusterUrl', 'Namespace',
+  'AuthenticationType', 'ProviderType', 'ResourceReferences', 'ClusterUrl', 'Namespace',
   'ProviderConfig.ClusterName', 'ProviderConfig.Region', 'ProviderConfig.ResourceGroup', 'ProviderConfig.Project', 'ProviderConfig.Zone',
   'ProviderConfig.AssumeRoleArn', 'ProviderConfig.AssumeRoleSessionDuration', 'ProviderConfig.AssumeRoleExternalId',
   'Proxy', 'Proxy.Host', 'Proxy.Port', 'Proxy.Username', 'Proxy.Password',
@@ -128,9 +128,13 @@ export function needsClusterUrl(authType: KubernetesApiAuthType | undefined): bo
   return provider !== KubernetesApiProviderType.AzureAks && provider !== KubernetesApiProviderType.GcpGke
 }
 
-/** The AWS region in an EKS API server address (https://ABC.gr7.us-west-2.eks.amazonaws.com → us-west-2), which the server infers. */
+/**
+ * The AWS region in an EKS API server address (https://ABC.gr7.us-west-2.eks.amazonaws.com → us-west-2). The same pattern
+ * as the server's (KubernetesApiAuthentication.AwsRegionFromClusterUrl), so the form never promises a region the server
+ * will not read: https only, and nothing after the host.
+ */
 export function inferEksRegion(clusterUrl: string): string | null {
-  const match = clusterUrl.trim().toLowerCase().match(/\.([a-z]{2}(?:-[a-z]+)+-\d+)\.eks\.amazonaws\.com(?:[:/]|$)/)
+  const match = clusterUrl.trim().match(/^https:\/\/[^.]+(?:\.[^.]+)?\.([a-z0-9-]+)\.eks\.amazonaws\.com$/)
 
   return match ? match[1] : null
 }

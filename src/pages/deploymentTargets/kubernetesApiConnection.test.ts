@@ -59,7 +59,9 @@ describe('building the Kubernetes API connection', () => {
 
   it('inferEksRegion_ReadsTheRegionFromTheHost', () => {
     expect(inferEksRegion('https://ABCD.gr7.us-west-2.eks.amazonaws.com')).toBe('us-west-2')
-    expect(inferEksRegion('https://x.yl4.us-gov-west-1.eks.amazonaws.com:443/')).toBe('us-gov-west-1')
+    expect(inferEksRegion('https://x.us-gov-west-1.eks.amazonaws.com')).toBe('us-gov-west-1')
+    expect(inferEksRegion('https://x.yl4.us-gov-west-1.eks.amazonaws.com:443/')).toBeNull()
+    expect(inferEksRegion('http://x.yl4.us-west-2.eks.amazonaws.com')).toBeNull()
     expect(inferEksRegion('https://example.com')).toBeNull()
   })
 

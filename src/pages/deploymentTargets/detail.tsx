@@ -32,7 +32,6 @@ import { getEvents } from 'pages/apis/events'
 import { splitCauseAndOutput, type ConnectionTestResult } from 'pages/apis/connectionTest'
 import { ConnectionFailure, ConnectionTestResultView } from 'components/connectionTest/ConnectionTestResultView'
 import DocumentChangeHistory from 'components/changeHistory/DocumentChangeHistory'
-import { isDocumentEvent } from 'components/changeHistory/documentChanges'
 import { apiErrorMessage } from 'utils/apiErrors'
 import KubernetesApiConnectionPanel from './KubernetesApiConnectionPanel'
 
@@ -1015,7 +1014,8 @@ const DeploymentTargetDetailPage: React.FC = () => {
     }
   }, [machine])
 
-  const loadMachineHistoryPage = useCallback((beforeId?: number) => getEvents({ machineId: machine?.id, beforeId, take: 50 }), [machine?.id])
+  // Machine events have always carried the machine id, so filtering on it (rather than the newer document id) keeps the edits recorded before document ids existed.
+  const loadMachineHistoryPage = useCallback((beforeId?: number) => getEvents({ machineId: machine?.id, documentType: 'Machine', beforeId, take: 50 }), [machine?.id])
 
   const handleUpgradeToLatest = useCallback(async () => {
     if (!machine) return
@@ -1420,7 +1420,6 @@ const DeploymentTargetDetailPage: React.FC = () => {
                   <DocumentChangeHistory
                     key={historyVersion}
                     loadPage={loadMachineHistoryPage}
-                    select={(events) => events.filter(isDocumentEvent)}
                     emptyText="No changes to this target have been recorded yet."
                   />
                 </div>
@@ -1938,9 +1937,9 @@ function SettingsTab({
 // ── Connectivity Tab ──────────────────────────────────────────────────────────
 
 // The cause comes first in plain language; the raw output the server recorded under it is folded away.
-function HealthFailureDetail({ detail }: { detail: string }) {
+function HealthFailureDetail({ detail, statedCause }: { detail: string; statedCause?: string | null }) {
   const [showOutput, setShowOutput] = useState(false)
-  const { cause, output } = splitCauseAndOutput(detail)
+  const { cause, output } = splitCauseAndOutput(detail, statedCause)
 
   return (
     <>
@@ -2046,7 +2045,7 @@ function ConnectivityTab({
               </div>
               <div className="min-w-0 flex-1">
                 <div className="text-base font-semibold text-rose-800">{mappedHealthStatus}</div>
-                <HealthFailureDetail detail={healthDetailText} />
+                <HealthFailureDetail detail={healthDetailText} statedCause={healthCheckData?.cause ?? healthCheckData?.Cause} />
                 <div className="text-sm text-rose-700 mt-2">{healthLastCheckedText}</div>
               </div>
             </div>

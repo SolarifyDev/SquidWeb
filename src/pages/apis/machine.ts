@@ -209,9 +209,20 @@ export function registerKubernetesApi(command: RegisterKubernetesApiCommand) {
   return post<RegisterMachineResponseData>('/machines/register/kubernetes-api', command)
 }
 
-/** Validates the unsaved target like a register would, then runs the real health check without saving anything. */
+/** For a brand-new target only: validates it like a register would, then runs the real health check without saving anything. */
 export function testKubernetesApiConnection(command: RegisterKubernetesApiCommand) {
   return post<ConnectionTestResult>('/machines/test-connection/kubernetes-api', command, { timeout: CONNECTION_TEST_TIMEOUT_MS })
+}
+
+/** The connection fields of an edit to test before saving; whatever is left out comes from the stored target. */
+export type KubernetesApiDraftTestCommand = Pick<RegisterKubernetesApiCommand, 'clusterUrl' | 'namespace' | 'skipTlsVerification' | 'providerType' | 'providerConfig' | 'resourceReferences' | 'proxy' | 'usePodServiceAccount' | 'environmentIds'>
+
+/**
+ * Runs the real health check against an existing target with unsaved edits applied, without saving them. Fields left out,
+ * such as a proxy password left blank, come from the stored target.
+ */
+export function testEditedMachineConnection(machineId: number, command: Partial<KubernetesApiDraftTestCommand>) {
+  return post<ConnectionTestResult>(`/machines/${machineId}/test-connection/draft`, command, { timeout: CONNECTION_TEST_TIMEOUT_MS })
 }
 
 /** Runs the real health check against a saved target and records its health, like a manual health check. */
@@ -510,6 +521,9 @@ export function getConnectionStatus(subscriptionId: string, config?: RequestConf
 // --- Machine Health Check ---
 
 export interface MachineHealthCheckData {
+  /** One plain sentence saying why the check failed, next to the full detail. */
+  cause?: string | null
+  Cause?: string | null
   HealthStatus?: string | null
   HealthDetail?: string | null
   HealthLastChecked?: string | null

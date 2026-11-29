@@ -1,17 +1,21 @@
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { Button, Spin } from 'antd'
 import type { EventDto, EventsPageDto } from 'pages/apis/events'
 import { formatEventMessage } from 'utils/eventMessage'
-import { describeValue, fieldLabel, readDocumentReferences } from './documentChanges'
+import { apiErrorCode, apiErrorMessage } from 'utils/apiErrors'
+import { describeValue, fieldLabel, isDocumentEvent, readDocumentReferences } from './documentChanges'
 
 interface DocumentChangeHistoryProps {
-  /** Loads one page of events, newest first; `beforeId` is the cursor of the next (older) page. */
+  /** Loads one page of this document's events, newest first; `beforeId` is the cursor of the next (older) page. */
   loadPage: (beforeId?: number) => Promise<EventsPageDto>
-  /** Picks this document's events out of everything loaded so far (called with all of it, newest first). */
-  select: (events: EventDto[]) => EventDto[]
-  /** Pages to read up front, for feeds where most events belong to other documents. */
-  initialPages?: number
   emptyText?: string
+}
+
+// Reading history needs ProjectView; without it the server answers 403 and the page says so instead of failing.
+function describeLoadFailure(error: unknown) {
+  if (apiErrorCode(error) === 403) return 'You do not have permission to see the change history (it needs the ProjectView permission).'
+
+  return apiErrorMessage(error, 'Failed to load the change history')
 }
 
 function formatWhen(iso: string) {
@@ -46,28 +50,18 @@ function ChangeList({ event }: { event: EventDto }) {
 }
 
 /** Who changed a document, when, and which fields — secrets only as "changed", never with a value. */
-export default function DocumentChangeHistory({ loadPage, select, initialPages = 1, emptyText = 'No changes have been recorded yet.' }: DocumentChangeHistoryProps) {
+export default function DocumentChangeHistory({ loadPage, emptyText = 'No changes have been recorded yet.' }: DocumentChangeHistoryProps) {
   const [events, setEvents] = useState<EventDto[]>([])
   const [cursor, setCursor] = useState<number | null>(null)
   const [hasMore, setHasMore] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const readPages = useCallback(async (count: number, from: number | undefined) => {
-    const loaded: EventDto[] = []
-    let next: number | null = from ?? null
-    let more = true
-
-    for (let page = 0; page < count && more; page++) {
-      const result = await loadPage(next ?? undefined)
-
-      loaded.push(...(result.events ?? []))
-      next = result.nextCursor ?? null
-      more = Boolean(result.hasMore) && next != null
-    }
-
-    return { loaded, next, more }
-  }, [loadPage])
+  const applyPage = (page: EventsPageDto, append: boolean) => {
+    setEvents((previous) => (append ? [...previous, ...(page.events ?? [])] : page.events ?? []))
+    setCursor(page.nextCursor ?? null)
+    setHasMore(Boolean(page.hasMore) && page.nextCursor != null)
+  }
 
   useEffect(() => {
     let cancelled = false
@@ -76,15 +70,12 @@ export default function DocumentChangeHistory({ loadPage, select, initialPages =
     setError(null)
     setEvents([])
 
-    readPages(initialPages, undefined)
-      .then(({ loaded, next, more }) => {
-        if (cancelled) return
-        setEvents(loaded)
-        setCursor(next)
-        setHasMore(more)
+    loadPage()
+      .then((page) => {
+        if (!cancelled) applyPage(page, false)
       })
       .catch((err) => {
-        if (!cancelled) setError(err?.message || 'Failed to load the change history')
+        if (!cancelled) setError(describeLoadFailure(err))
       })
       .finally(() => {
         if (!cancelled) setLoading(false)
@@ -93,23 +84,20 @@ export default function DocumentChangeHistory({ loadPage, select, initialPages =
     return () => {
       cancelled = true
     }
-  }, [readPages, initialPages])
+  }, [loadPage])
 
   const loadOlder = () => {
     if (cursor == null) return
 
     setLoading(true)
-    readPages(initialPages, cursor)
-      .then(({ loaded, next, more }) => {
-        setEvents((previous) => [...previous, ...loaded])
-        setCursor(next)
-        setHasMore(more)
-      })
-      .catch((err) => setError(err?.message || 'Failed to load the change history'))
+    loadPage(cursor)
+      .then((page) => applyPage(page, true))
+      .catch((err) => setError(describeLoadFailure(err)))
       .finally(() => setLoading(false))
   }
 
-  const shown = select(events)
+  // The server filters to this document; only its create / edit / delete events are history.
+  const shown = events.filter(isDocumentEvent)
 
   return (
     <div data-testid="change-history">
