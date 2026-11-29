@@ -1,0 +1,309 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { beforeEach, expect, it, vi } from 'vitest'
+import { getEnvironments, type EnvironmentDto } from 'pages/apis/environment'
+import { getMachines } from 'pages/apis/machine'
+import { getServerTaskDetails, type ServerTaskDetailsDto } from 'pages/apis/serverTask'
+import {
+  changeProjectTrigger,
+  createProjectTrigger,
+  getProjectTrigger,
+  getProjectTriggerHistory,
+  getProjectTriggers,
+  getProjectTriggerTypes,
+  updateProjectTrigger,
+  type ProjectTriggerDetail,
+} from 'pages/apis/projectTrigger'
+import { ApiError } from 'utils/request'
+import ProjectTriggers from './ProjectTriggers'
+import ProjectTaskDetail from './ProjectTaskDetail'
+
+vi.mock('contexts/PermissionContext', () => ({
+  usePermissions: () => ({ hasPermission: (permission: string) => permission === 'ProjectEdit', loading: false }),
+}))
+vi.mock('pages/apis/project', () => ({
+  getProjects: vi.fn().mockResolvedValue({ projects: [{ id: 17, spaceId: 1, slug: 'web' }] }),
+}))
+vi.mock('pages/apis/environment', () => ({
+  getEnvironments: vi.fn().mockResolvedValue({ count: 0, environments: [] }),
+}))
+vi.mock('pages/apis/machine', () => ({ getMachines: vi.fn() }))
+vi.mock('pages/apis/serverTask', () => ({ getServerTaskDetails: vi.fn() }))
+vi.mock('pages/apis/projectTrigger', () => ({
+  changeProjectTrigger: vi.fn(),
+  getProjectTriggers: vi.fn().mockResolvedValue({ count: 0, items: [] }),
+  getProjectTriggerTypes: vi.fn(),
+  getProjectTriggerHistory: vi.fn(),
+  getProjectTrigger: vi.fn(),
+  createProjectTrigger: vi.fn(),
+  updateProjectTrigger: vi.fn(),
+}))
+
+const type = { triggerType: 'DeploymentTarget', actionType: 'AutoDeploy' }
+const trigger = {
+  ...type,
+  id: 31,
+  projectId: 17,
+  spaceId: 1,
+  name: 'Original',
+  description: null,
+  revision: 2,
+  isAvailable: true,
+  isDisabled: false,
+  executionUserId: 8,
+  configuration: { schemaVersion: 1, tags: [' Web ', 'web'] },
+} as ProjectTriggerDetail
+const change = { id: 31, revision: 3, isDisabled: false, isDeleted: false, executionUserId: 8 }
+
+function renderPage(path: string) {
+  return render(
+    <MemoryRouter initialEntries={[`/Spaces-1/projects/web/triggers/${path}`]}>
+      <Routes>
+        <Route path="/:spaceId/projects/:projectName/triggers/*" element={<ProjectTriggers />} />
+        <Route path="/:spaceId/projects/:projectName/tasks/:taskId" element={<ProjectTaskDetail />} />
+      </Routes>
+    </MemoryRouter>,
+  )
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  vi.mocked(getProjectTriggerTypes).mockResolvedValue([type])
+  vi.mocked(getProjectTrigger).mockResolvedValue(trigger)
+  vi.mocked(getProjectTriggerHistory).mockResolvedValue({ count: 0, items: [] })
+  vi.mocked(createProjectTrigger).mockResolvedValue(change)
+  vi.mocked(updateProjectTrigger).mockResolvedValue(change)
+})
+
+it('summarizes the events, environments, and target tags in the trigger list', async () => {
+  const configured = {
+    ...trigger,
+    configuration: {
+      schemaVersion: 1,
+      eventCategories: ['MachineCreated', 'MachineFoundHealthy'],
+      environmentIds: [9, 12],
+      tags: ['web'],
+    },
+  }
+  const allEnvironments = { ...trigger, id: 32, name: 'Default events' }
+  const unavailable = { ...trigger, id: 33, name: 'Unregistered trigger', isAvailable: false }
+  vi.mocked(getProjectTriggers).mockResolvedValueOnce({ count: 3, items: [configured, allEnvironments, unavailable] })
+  vi.mocked(getProjectTrigger).mockImplementation(async ({ triggerId }) => triggerId === 31 ? configured : allEnvironments)
+  vi.mocked(getEnvironments).mockResolvedValueOnce({
+    count: 1, environments: [{ id: 9, name: 'Production' } as EnvironmentDto],
+  })
+  renderPage('')
+
+  const configuredRow = within(await screen.findByRole('row', { name: /Original/ }))
+  expect(await configuredRow.findByText('Automatically deploy when')).toBeInTheDocument()
+  expect(configuredRow.queryByText('Auto-deploy', { exact: true })).not.toBeInTheDocument()
+  expect(configuredRow.getByText('Machine created')).toBeInTheDocument()
+  expect(configuredRow.getByText('Machine became healthy')).toBeInTheDocument()
+  expect(await configuredRow.findByText('Production')).toBeInTheDocument()
+  expect(configuredRow.getByText('Environment #12')).toBeInTheDocument()
+  expect(configuredRow.getByText('for targets tagged')).toBeInTheDocument()
+  expect(configuredRow.getByText('web')).toBeInTheDocument()
+
+  const defaultRow = within(screen.getByRole('row', { name: /Default events/ }))
+  expect(defaultRow.getByText('Machine enabled')).toBeInTheDocument()
+  expect(defaultRow.getByText('Machine became healthy')).toBeInTheDocument()
+  expect(defaultRow.getByText('Machine found with warnings')).toBeInTheDocument()
+  expect(defaultRow.getByText('in any environment')).toBeInTheDocument()
+  const unavailableRow = within(screen.getByRole('row', { name: /Unregistered trigger/ }))
+  expect(unavailableRow.getByRole('cell', { name: 'Auto-deploy' })).toBeInTheDocument()
+  expect(getProjectTrigger).toHaveBeenCalledWith(
+    { triggerId: 31, projectId: 17, spaceId: 1 }, expect.objectContaining({ silentLoading: true }),
+  )
+  expect(getEnvironments).toHaveBeenCalledTimes(1)
+})
+
+it('registers the Auto-deploy choice and submits the configuration for the current project', async () => {
+  renderPage('new')
+  fireEvent.click(await screen.findByRole('link', { name: /Deployment target Auto-deploy/ }))
+  const name = await screen.findByLabelText('Name')
+  fireEvent.change(name, { target: { value: '  Web targets  ' } })
+  name.closest('details')?.removeAttribute('open')
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Events' }))
+  for (const label of ['Machine created', 'Machine deployment-related properties modified', 'Machine disabled', 'Machine became unavailable']) {
+    fireEvent.click(await screen.findByText(label))
+  }
+  const tags = screen.getByRole('combobox', { name: 'Target tags' })
+  fireEvent.mouseDown(tags)
+  fireEvent.change(tags, { target: { value: 'web' } })
+  fireEvent.keyDown(tags, { key: 'Enter', code: 'Enter', keyCode: 13 })
+  fireEvent.click(screen.getByRole('switch', { name: 'Create as disabled' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Create Trigger' }))
+
+  await waitFor(() => expect(createProjectTrigger).toHaveBeenCalledWith({
+    projectId: 17,
+    spaceId: 1,
+    ...type,
+    name: 'Web targets',
+    description: null,
+    isDisabled: true,
+    configuration: {
+      schemaVersion: 1,
+      eventType: 'MachineBecameAvailable',
+      eventCategories: ['MachineCreated', 'MachineDeploymentRelatedPropertyModified', 'MachineDisabled', 'MachineFoundUnavailable'],
+      environmentIds: [],
+      tags: ['web'],
+      shouldRedeploy: false,
+    },
+  }))
+  expect(getMachines).not.toHaveBeenCalled()
+  expect(await screen.findByRole('heading', { name: 'Original' })).toBeInTheDocument()
+})
+
+it('opens the collapsed section containing an invalid name before submitting', async () => {
+  renderPage('new/deployment-target-auto-deploy')
+  const name = await screen.findByLabelText('Name')
+  const section = name.closest('details')
+  section?.removeAttribute('open')
+
+  fireEvent.click(screen.getByRole('button', { name: 'Create Trigger' }))
+
+  await waitFor(() => expect(screen.getByText('Enter a name.')).toBeVisible())
+  expect(section).toHaveAttribute('open')
+  expect(createProjectTrigger).not.toHaveBeenCalled()
+})
+
+it('requires an event when creating a trigger and opens the collapsed event filters', async () => {
+  renderPage('new/deployment-target-auto-deploy')
+  fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Web targets' } })
+  const section = screen.getByRole('combobox', { name: 'Events' }).closest('details')
+  section?.removeAttribute('open')
+
+  fireEvent.click(screen.getByRole('button', { name: 'Create Trigger' }))
+
+  await waitFor(() => expect(screen.getByText('The trigger must have an event that it applies to.')).toBeVisible())
+  expect(section).toHaveAttribute('open')
+  expect(createProjectTrigger).not.toHaveBeenCalled()
+})
+
+it('submits the stored configuration unchanged when only the name is edited', async () => {
+  renderPage('31/edit')
+  fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Renamed' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+
+  await waitFor(() => expect(updateProjectTrigger).toHaveBeenCalledWith({
+    projectId: 17,
+    spaceId: 1,
+    triggerId: 31,
+    expectedRevision: 2,
+    ...type,
+    name: 'Renamed',
+    description: null,
+    configuration: trigger.configuration,
+  }))
+
+  expect(await screen.findByText('Machine enabled, Machine became healthy, Machine found with warnings')).toBeInTheDocument()
+})
+
+it('saves edited target tags under tags', async () => {
+  renderPage('31/edit')
+  const tags = await screen.findByRole('combobox', { name: 'Target tags' })
+  fireEvent.mouseDown(tags)
+  fireEvent.change(tags, { target: { value: 'worker' } })
+  fireEvent.keyDown(tags, { key: 'Enter', code: 'Enter', keyCode: 13 })
+  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+
+  await waitFor(() => expect(updateProjectTrigger).toHaveBeenCalledWith(expect.objectContaining({
+    configuration: { schemaVersion: 1, tags: ['Web', 'worker'] },
+  })))
+})
+
+it('omits the obsolete roles field when adding a custom tag to an older trigger', async () => {
+  vi.mocked(getProjectTrigger).mockResolvedValueOnce({
+    ...trigger,
+    configuration: { schemaVersion: 1, eventCategories: ['MachineEnabled'], roles: [] },
+  })
+  renderPage('31/edit')
+  const tags = await screen.findByRole('combobox', { name: 'Target tags' })
+  fireEvent.mouseDown(tags)
+  fireEvent.change(tags, { target: { value: 'custom-tag' } })
+  fireEvent.keyDown(tags, { key: 'Enter', code: 'Enter', keyCode: 13 })
+  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+
+  await waitFor(() => expect(updateProjectTrigger).toHaveBeenCalledWith(expect.objectContaining({
+    configuration: { schemaVersion: 1, eventCategories: ['MachineEnabled'], tags: ['custom-tag'] },
+  })))
+})
+
+it('keeps the draft after a revision conflict and uses the latest untouched configuration on retry', async () => {
+  const latest = { ...trigger, revision: 5, description: 'Changed on server', configuration: { schemaVersion: 1, tags: ['new-tag'] } }
+  vi.mocked(getProjectTrigger).mockResolvedValueOnce(trigger).mockResolvedValue(latest)
+  vi.mocked(updateProjectTrigger).mockRejectedValueOnce(new ApiError('Revision conflict', 409))
+  renderPage('31/edit')
+
+  fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'My draft' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+  expect(await screen.findByText(/Latest revision is 5/)).toBeInTheDocument()
+  expect(screen.getByLabelText('Name')).toHaveValue('My draft')
+  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+
+  await waitFor(() => expect(updateProjectTrigger).toHaveBeenLastCalledWith(expect.objectContaining({
+    expectedRevision: 5,
+    name: 'My draft',
+    description: latest.description,
+    configuration: latest.configuration,
+  })))
+})
+
+it('returns to the trigger list after deleting from the details page', async () => {
+  vi.mocked(changeProjectTrigger).mockResolvedValueOnce({ ...change, isDeleted: true })
+  renderPage('31')
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+  const confirmation = await screen.findByRole('dialog', { name: 'Delete trigger' })
+  fireEvent.click(within(confirmation).getByRole('button', { name: 'Delete' }))
+
+  expect(await screen.findByRole('heading', { name: 'Triggers' })).toBeInTheDocument()
+  expect(await screen.findByText('No triggers configured.')).toBeInTheDocument()
+  expect(changeProjectTrigger).toHaveBeenCalledWith('delete', { projectId: 17, spaceId: 1, triggerId: 31, expectedRevision: 2 })
+  expect(getProjectTriggers).toHaveBeenCalledWith(
+    { projectId: 17, spaceId: 1, pageIndex: 1, pageSize: 20 }, expect.anything(),
+  )
+})
+
+it('shows history for a deleted trigger and only links records with IDs', async () => {
+  vi.mocked(getProjectTrigger).mockRejectedValue(new ApiError('Trigger not found', 404))
+  vi.mocked(getProjectTriggerHistory).mockResolvedValue({
+    count: 1,
+    items: [{
+      ...type,
+      id: 10,
+      triggerId: 31,
+      revision: 4,
+      executionUserId: 8,
+      observedAt: '2026-11-27T08:15:00Z',
+      completedAt: null,
+      status: 'Failed',
+      reason: 'Dispatch failed',
+      attempts: 2,
+      environmentId: 9,
+      machineId: 52,
+      baselineDeploymentId: 138,
+      releaseId: null,
+      deploymentId: null,
+      taskId: 183,
+    }],
+  })
+  vi.mocked(getServerTaskDetails).mockResolvedValue({
+    task: { id: 183, name: 'Deploy to target', state: 'Success' },
+    activityLogs: [],
+  } as ServerTaskDetailsDto)
+  renderPage('31')
+
+  expect(await screen.findByText('Dispatch failed')).toBeInTheDocument()
+  expect(screen.getByText('Environment #9')).toBeInTheDocument()
+  expect(screen.getByText('Target #52')).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Baseline deployment #138' })).toHaveAttribute('href', '/Spaces-1/projects/web/deployments/138')
+  expect(screen.getByRole('link', { name: 'Task #183' })).toHaveAttribute('href', '/Spaces-1/projects/web/tasks/183')
+  expect(screen.queryByRole('link', { name: /^Release #/ })).toBeNull()
+  expect(screen.queryByRole('link', { name: /^Deployment #/ })).toBeNull()
+
+  fireEvent.click(screen.getByRole('link', { name: 'Task #183' }))
+  expect(await screen.findByRole('heading', { name: 'Deploy to target' })).toBeInTheDocument()
+  expect(screen.getByText('Success')).toBeInTheDocument()
+  expect(getServerTaskDetails).toHaveBeenCalledWith(183, expect.anything(), expect.anything())
+})

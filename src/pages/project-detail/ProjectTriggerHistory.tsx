@@ -1,5 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { Link, useParams } from 'react-router-dom'
 import { Alert, Button, Table, Tag, type TableColumnsType } from 'antd'
+import { usePermissions } from 'contexts/PermissionContext'
+import { useSpace } from 'contexts/SpaceContext'
 import {
   getProjectTriggerHistory,
   type ProjectTriggerKey,
@@ -7,6 +10,7 @@ import {
   type ProjectTriggerRun,
 } from 'pages/apis/projectTrigger'
 import { formatTriggerDate, triggerErrorMessage, TRIGGER_PAGE_SIZE } from './projectTriggerUi'
+import { useTriggerTargets } from './useTriggerTargets'
 
 const runStates: Record<string, { label: string; color?: string }> = {
   Pending: { label: 'Pending' },
@@ -17,7 +21,7 @@ const runStates: Record<string, { label: string; color?: string }> = {
   ReleaseCreated: { label: 'Release created', color: 'green' },
 }
 
-const columns: TableColumnsType<ProjectTriggerRun> = [
+const runColumns: TableColumnsType<ProjectTriggerRun> = [
   { title: 'Observed', dataIndex: 'observedAt', render: formatTriggerDate },
   { title: 'Processing completed', dataIndex: 'completedAt', render: formatTriggerDate },
   {
@@ -34,11 +38,54 @@ const columns: TableColumnsType<ProjectTriggerRun> = [
 ]
 
 export default function ProjectTriggerHistory({ projectId, spaceId, triggerId }: ProjectTriggerKey) {
+  const { projectName = '' } = useParams()
+  const { space } = useSpace()
+  const { hasPermission } = usePermissions()
+  const { environments, machines } = useTriggerTargets(spaceId, hasPermission('MachineView'))
   const [pageIndex, setPageIndex] = useState(1)
   const [result, setResult] = useState<ProjectTriggerPage<ProjectTriggerRun>>({ count: 0, items: [] })
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [reload, setReload] = useState(0)
+  const projectPath = `/${space.slug}/projects/${encodeURIComponent(projectName)}`
+  const environmentNames = useMemo(() => new Map(environments.map(({ id, name }) => [id, name])), [environments])
+  const machineNames = useMemo(() => new Map(machines.map(({ id, name }) => [id, name])), [machines])
+  const columns: TableColumnsType<ProjectTriggerRun> = [
+    ...runColumns,
+    {
+      title: 'Target',
+      render: (_, run) => run.environmentId == null && run.machineId == null ? '—' : (
+        <>
+          {run.environmentId != null && <div>{environmentNames.get(run.environmentId) ?? `Environment #${run.environmentId}`}</div>}
+          {run.machineId != null && <div>{machineNames.get(run.machineId) ?? `Target #${run.machineId}`}</div>}
+        </>
+      ),
+    },
+    {
+      title: 'Related records',
+      render: (_, run) => (
+        <div className="flex flex-col gap-1 text-squid-blue">
+          {run.releaseId != null && (
+            <Link to={`${projectPath}/releases/by-id/${run.releaseId}`} className="hover:underline">Release #{run.releaseId}</Link>
+          )}
+          {run.baselineDeploymentId != null && (
+            <Link to={`${projectPath}/deployments/${run.baselineDeploymentId}`} className="hover:underline">Baseline deployment #{run.baselineDeploymentId}</Link>
+          )}
+          {run.deploymentId != null && (
+            <Link to={`${projectPath}/deployments/${run.deploymentId}`} className="hover:underline">Deployment #{run.deploymentId}</Link>
+          )}
+          {run.taskId != null && (
+            <Link
+              to={`${projectPath}/tasks/${run.taskId}${run.deploymentId == null ? '' : `?deploymentId=${run.deploymentId}`}`}
+              className="hover:underline"
+            >
+              Task #{run.taskId}
+            </Link>
+          )}
+        </div>
+      ),
+    },
+  ]
 
   useEffect(() => {
     const controller = new AbortController()

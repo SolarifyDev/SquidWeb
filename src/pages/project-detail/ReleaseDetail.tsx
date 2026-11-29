@@ -10,9 +10,9 @@ import { ChannelChip, DeployMenu, PackageList, ProgressionTable, ReleaseDetailSk
 
 const CARD = 'mx-auto w-full max-w-7xl rounded-xl border border-slate-200/70 bg-white shadow-card'
 
-function useReleaseIdFromQuery(): number | null {
+function useRequestedReleaseId(releaseId: string | undefined): number | null {
   const [searchParams] = useSearchParams()
-  const parsed = Number((searchParams.get('releaseId') ?? '').trim())
+  const parsed = Number((releaseId ?? searchParams.get('releaseId') ?? '').trim())
 
   return Number.isFinite(parsed) && parsed > 0 ? parsed : null
 }
@@ -141,12 +141,12 @@ function ReleaseNotFound({ version, releasesPath }: { version: string | undefine
 
 const ReleaseDetail: React.FC = () => {
   const navigate = useNavigate()
-  const { spaceId, projectName, version } = useParams<{ spaceId: string; projectName: string; version: string }>()
-  const releaseIdFromQuery = useReleaseIdFromQuery()
+  const { spaceId, projectName, version, releaseId } = useParams<{ spaceId: string; projectName: string; version: string; releaseId: string }>()
+  const requestedReleaseId = useRequestedReleaseId(releaseId)
   const basePath = `/${spaceId}/projects/${encodeURIComponent(projectName ?? '')}`
   const releasesPath = `${basePath}/releases`
 
-  const { loading, data } = useReleasePage(projectName, version, releaseIdFromQuery)
+  const { loading, data } = useReleasePage(projectName, version, requestedReleaseId)
   const { project, release, progression, channel, lifecycle } = data
   const { packages, noteRequests } = useReleasePackages(release, data.packageReferences)
   const notes = usePackageNotes(noteRequests, project?.spaceId ?? release?.spaceId)
@@ -158,7 +158,7 @@ const ReleaseDetail: React.FC = () => {
 
   if (loading) return <ReleaseDetailSkeleton />
 
-  if (!release) return <ReleaseNotFound version={version} releasesPath={releasesPath} />
+  if (!release) return <ReleaseNotFound version={version ?? (releaseId && `#${releaseId}`)} releasesPath={releasesPath} />
 
   const releasePath = `${releasesPath}/${encodeURIComponent(release.version)}`
   const blockedReason = deployBlockedReason(release.selectedPackages)

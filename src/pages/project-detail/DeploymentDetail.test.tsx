@@ -50,10 +50,11 @@ const details = (state: string, isImported: boolean, hasPendingInterruptions = f
   physicalLogSize: 0,
 } as unknown as ServerTaskDetailsDto);
 
-const renderPage = () => render(
-  <MemoryRouter initialEntries={['/Spaces-1/projects/app/releases/1.0.0/deployments/7']}>
+const renderPage = (path = '/Spaces-1/projects/app/releases/1.0.0/deployments/7') => render(
+  <MemoryRouter initialEntries={[path]}>
     <Routes>
       <Route path="/:spaceId/projects/:projectName/releases/:version/deployments/:deploymentId" element={<DeploymentDetail />} />
+      <Route path="/:spaceId/projects/:projectName/deployments/:deploymentId" element={<DeploymentDetail />} />
     </Routes>
   </MemoryRouter>,
 );
@@ -109,5 +110,18 @@ describe('DeploymentDetail', () => {
 
     await waitFor(() => expect(getServerTaskInterruptions).toHaveBeenCalled());
     expect(pollIntervals(setIntervalSpy).length > 0).toBe(true);
+  });
+
+  it('opens a deployment and its task from an ID-only history link', async () => {
+    const task = details('Success', false);
+    vi.mocked(getDeployment).mockResolvedValue({
+      deployment: { id: 7, taskId: 42, projectId: 1, releaseId: 21, environmentId: 1 } as unknown as DeploymentDto,
+      taskDetails: task,
+    });
+    vi.mocked(getServerTaskDetails).mockResolvedValue(task);
+    renderPage('/Spaces-1/projects/app/deployments/7');
+
+    expect(await screen.findByRole('link', { name: '#21' })).toHaveAttribute('href', '/Spaces-1/projects/app/releases/by-id/21');
+    expect(getServerTaskDetails).toHaveBeenCalledWith(42, expect.anything());
   });
 });

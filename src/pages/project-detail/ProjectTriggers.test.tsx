@@ -86,7 +86,7 @@ it('does not offer a type if the server reports a different action', async () =>
   expect(screen.queryByRole('link', { name: /Example trigger/ })).toBeNull()
 })
 
-it('shows each trigger action and renders the summary supplied by its registered type', async () => {
+it('uses the registered summary as the action and falls back to the action name', async () => {
   vi.mocked(getProjectTriggers).mockResolvedValueOnce({
     count: 2,
     items: [trigger, { ...trigger, id: 32, name: 'Deployment targets', triggerType: 'DeploymentTarget', actionType: 'AutoDeploy' }],
@@ -96,7 +96,7 @@ it('shows each trigger action and renders the summary supplied by its registered
   expect(await screen.findByRole('columnheader', { name: 'Trigger action' })).toBeInTheDocument()
   const configured = await screen.findByRole('row', { name: /Web targets/ })
   expect(within(configured).getByRole('cell', { name: 'Example' })).toBeInTheDocument()
-  expect(within(configured).getByRole('cell', { name: 'Example action Configured for Web targets' })).toBeInTheDocument()
+  expect(within(configured).getByRole('cell', { name: 'Configured for Web targets' })).toBeInTheDocument()
 
   const deploymentTargets = screen.getByRole('row', { name: /Deployment targets/ })
   expect(within(deploymentTargets).getByRole('cell', { name: 'Deployment target' })).toBeInTheDocument()
