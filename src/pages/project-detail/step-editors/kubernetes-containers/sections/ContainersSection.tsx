@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { Input, Select, Radio, Modal, Tooltip, AutoComplete, message } from 'antd'
 import { PlusOutlined, CloseOutlined, ReloadOutlined } from '@ant-design/icons'
 import { CollapsibleSection } from '../../shared/CollapsibleSection'
+import { Val, Empty } from '../../shared/Summary'
 import { type ContainerSpec, type ProbeConfig, defaultContainer } from '../types'
 import { getExternalFeeds, searchExternalFeedPackages, type ExternalFeedDto } from 'pages/apis/externalFeed'
 import { getRegistryHost } from '../generateYaml'
@@ -676,7 +677,7 @@ function ContainerModalForm({ container, onChange, feeds, feedsLoading, onRefres
             </div>
             <button
               type="button"
-              className="inline-flex items-center justify-center w-7 h-7 rounded border border-slate-200 text-slate-500 hover:bg-slate-50 transition-colors"
+              className="sq-btn sq-btn-square"
               aria-label="Insert Variable"
               onClick={() => message.info('Insert Variable is not available yet')}
             >
@@ -1877,6 +1878,21 @@ function ContainerSummary({ container, feedName }: { container: ContainerSpec; f
   )
 }
 
+function summarizeContainerPorts(container: ContainerSpec): string {
+  return (container.Ports ?? []).filter((port) => (port.value ?? '').trim()).map((port) => `${port.value.trim()}:${port.option || 'TCP'}`).join(', ')
+}
+
+function summarizeContainers(containers: ContainerSpec[]): React.ReactNode {
+  if (containers.length === 0) return <Empty>No containers have been included</Empty>
+
+  const first = containers[0]
+  const image = (first.Image || first.PackageId || first.Name || '').trim()
+  const ports = summarizeContainerPorts(first)
+  const more = containers.length - 1
+
+  return <>Deploy image <Val>{image || 'unnamed container'}</Val>{ports && <> exposing port: <Val>{ports}</Val></>}{more > 0 && <> and <Val>{more}</Val> more</>}</>
+}
+
 // ── Main export ───────────────────────────────────────────────────────────────
 
 export function ContainersSection({ containers, onChange, feedId, packageId, onFeedChange }: ContainersSectionProps) {
@@ -1928,12 +1944,12 @@ export function ContainersSection({ containers, onChange, feedId, packageId, onF
   }
 
   return (
-    <CollapsibleSection title="Containers" subtitle="Add containers that make up the pod managed by this deployment." defaultOpen>
+    <CollapsibleSection title="Containers" subtitle="Add containers that make up the pod managed by this deployment." summary={summarizeContainers(containers)} defaultOpen>
       <div className="flex justify-end">
         <button
           type="button"
           onClick={openAdd}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 shadow-sm transition-colors"
+          className="sq-btn sq-btn-secondary sq-btn-sm"
         >
           <PlusOutlined style={{ fontSize: 11 }} />
           Add Container
@@ -1988,7 +2004,7 @@ export function ContainersSection({ containers, onChange, feedId, packageId, onF
             <button
               type="button"
               onClick={handleOk}
-              className="inline-flex items-center px-4 py-[6px] text-sm font-medium rounded bg-blue-600 text-white hover:bg-blue-700 transition-colors"
+              className="sq-btn sq-btn-loud"
             >
               Ok
             </button>

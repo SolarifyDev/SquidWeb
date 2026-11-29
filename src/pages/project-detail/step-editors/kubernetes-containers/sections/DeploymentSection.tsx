@@ -2,7 +2,8 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react'
 import { Input, Radio, Button, Modal, Select, message } from 'antd'
 import { CopyOutlined, PlusOutlined, CloseOutlined } from '@ant-design/icons'
 import { CollapsibleSection } from '../../shared/CollapsibleSection'
-import { KeyValueListEditor } from '../../shared/KeyValueListEditor'
+import { KeyValueListEditor, type KeyValueItem } from '../../shared/KeyValueListEditor'
+import { Val, Default, Empty } from '../../shared/Summary'
 import { VolumesSection } from './VolumesSection'
 import { ContainersSection } from './ContainersSection'
 import { generateDeploymentYaml, getRegistryHost } from '../generateYaml'
@@ -428,6 +429,96 @@ function buildTolerationSummary(toleration: Toleration): React.ReactNode {
   )
 }
 
+const deploymentStrategyLabels: Record<string, string> = { Recreate: 'recreate', RollingUpdate: 'rolling deployment', BlueGreen: 'blue/green' }
+
+const objectStatusCheckLabels: Record<string, string> = { enabled: 'Check that Kubernetes objects are running successfully', legacyWait: 'Check that the rollout was successful', disabled: "Don't do any verification checks" }
+
+function plural(count: number, noun: string): React.ReactNode {
+  return <><Val>{count}</Val> {count === 1 ? noun : `${noun}${noun.endsWith('s') ? 'es' : 's'}`}</>
+}
+
+function countLines(text: string): number {
+  return text.split('\n').filter((line) => line.trim()).length
+}
+
+function summarizeDeploymentResource(state: ContainersEditorState): React.ReactNode {
+  return <>Step configures a <Val>{state.resourceType || 'Deployment'}</Val>{state.deploymentName.trim() && <> called <Val>{state.deploymentName.trim()}</Val></>}</>
+}
+
+function summarizeDeploymentDetails(state: ContainersEditorState): React.ReactNode {
+  const replicas = state.replicas.trim() || '1'
+
+  return <>Create a {state.resourceType || 'Deployment'}{state.deploymentName.trim() && <> called <Val>{state.deploymentName.trim()}</Val></>} with <Val>{replicas}</Val> replicas{replicas === '1' && <Default />}</>
+}
+
+function summarizeNamespace(namespace: string): React.ReactNode {
+  if (!namespace.trim()) return <Empty>No namespace specified</Empty>
+
+  return <>The Kubernetes context will be set with the namespace <Val>{namespace.trim()}</Val>{namespace.trim() === 'default' && <Default />}</>
+}
+
+function summarizeDeploymentStrategy(state: ContainersEditorState): React.ReactNode {
+  return <>Update the {state.resourceType || 'Deployment'} with the <Val>{deploymentStrategyLabels[state.deploymentStyle] ?? state.deploymentStyle}</Val> strategy{state.deploymentStyle === 'RollingUpdate' && <Default />}</>
+}
+
+function summarizeObjectStatusCheck(value: string): React.ReactNode {
+  return <>{objectStatusCheckLabels[value] ?? value}{value === 'disabled' && <Default />}</>
+}
+
+function summarizeOptionalValue(value: string, emptyText: string, label: string, defaultValue?: string): React.ReactNode {
+  if (!value.trim()) return <Empty>{emptyText}</Empty>
+
+  return <>{label} <Val>{value.trim()}</Val>{value.trim() === defaultValue && <Default />}</>
+}
+
+function summarizeCount(count: number, emptyText: string, noun: string): React.ReactNode {
+  if (count === 0) return <Empty>{emptyText}</Empty>
+
+  return <>Include {plural(count, noun)}</>
+}
+
+function summarizeAnnotations(items: KeyValueItem[]): React.ReactNode {
+  return summarizeCount(items.filter((item) => item.key.trim()).length, 'No annotations have been included', 'annotation')
+}
+
+function summarizeDnsConfig(state: ContainersEditorState): React.ReactNode {
+  const parts = [[countLines(state.podDnsNameservers), 'nameserver'], [countLines(state.podDnsSearches), 'search domain'], [state.dnsConfigOptions.filter((o) => o.name.trim()).length, 'option']] as const
+  const configured = parts.filter(([count]) => count > 0)
+
+  if (configured.length === 0) return <Empty>No DNS configuration options specified.</Empty>
+
+  return <>Configure {configured.map(([count, noun], i) => <React.Fragment key={noun}>{i > 0 && ', '}{plural(count, noun)}</React.Fragment>)}</>
+}
+
+function summarizeHostNetworking(value: string): React.ReactNode {
+  if (!value) return <Empty>No host network access specified</Empty>
+
+  return <>Host networking <Val>{value === 'True' ? 'enabled' : 'disabled'}</Val>{value === 'False' && <Default />}</>
+}
+
+function summarizePodSecurityContext(state: ContainersEditorState): React.ReactNode {
+  const fields = [state.podSecurityFsGroup, state.podSecurityRunAsGroup, state.podSecurityRunAsUser, state.podSecuritySupplementalGroups, state.podSecurityRunAsNonRoot, state.podSecuritySeLinuxLevel, state.podSecuritySeLinuxRole, state.podSecuritySeLinuxType, state.podSecuritySeLinuxUser]
+  const count = fields.filter((field) => field?.trim()).length + state.sysctls.filter((s) => s.name.trim()).length
+
+  if (count === 0) return <Empty>No pod security settings configured.</Empty>
+
+  return <>Configure {plural(count, 'pod security setting')}</>
+}
+
+function summarizePodAffinity(state: ContainersEditorState): React.ReactNode {
+  const kinds = [state.podAffinity.trim() && 'pod affinity', state.podAntiAffinity.trim() && 'pod anti-affinity'].filter(Boolean)
+
+  if (kinds.length === 0) return <Empty>No affinity rules defined</Empty>
+
+  return <>Define {kinds.map((kind, i) => <React.Fragment key={kind as string}>{i > 0 && ' and '}<Val>{kind}</Val></React.Fragment>)} rules</>
+}
+
+function summarizeNodeAffinity(raw: string): React.ReactNode {
+  if (!raw.trim()) return <Empty>No affinity rules defined</Empty>
+
+  return <>Define a <Val>{parseNodeAffinityFormState(raw).ruleType.toLowerCase()}</Val> node affinity rule</>
+}
+
 function EditYamlSubSection({ state, onApply }: { state: ContainersEditorState; onApply: (partial: Partial<ContainersEditorState>) => void }) {
   const [modalOpen, setModalOpen] = useState(false)
   const [yamlText, setYamlText] = useState('')
@@ -769,10 +860,10 @@ export function DeploymentSection({ state, updateField }: DeploymentSectionProps
   }
 
   return (
-    <CollapsibleSection title="Deployment" subtitle="Configure the Kubernetes Deployment resource." defaultOpen fullWidth>
+    <CollapsibleSection title="Deployment" subtitle="Configure the Kubernetes Deployment resource." summary={summarizeDeploymentResource(state)} defaultOpen fullWidth>
       <EditYamlSubSection state={state} onApply={handleYamlApply} />
 
-      <CollapsibleSection title="Resource Type" subtitle="Select whether to deploy a Deployment, StatefulSet, DaemonSet or Job." defaultOpen>
+      <CollapsibleSection title="Resource Type" subtitle="Select whether to deploy a Deployment, StatefulSet, DaemonSet or Job." summary={<>Step configures a <Val>{state.resourceType}</Val>{state.resourceType === 'Deployment' && <Default />}</>} defaultOpen>
         <Radio.Group value={state.resourceType} onChange={(e) => updateField('resourceType', e.target.value)} className="flex flex-col gap-0">
           <Radio value="Deployment"><span className="text-sm">Deployment</span></Radio>
           <p className="text-xs text-slate-400 leading-relaxed ml-6 mt-0 mb-2">
@@ -797,7 +888,7 @@ export function DeploymentSection({ state, updateField }: DeploymentSectionProps
         </Radio.Group>
       </CollapsibleSection>
 
-      <CollapsibleSection title="Deployment" subtitle="Enter the details for the deployment." defaultOpen>
+      <CollapsibleSection title="Deployment" subtitle="Enter the details for the deployment." summary={summarizeDeploymentDetails(state)} defaultOpen>
         <div>
           <label className="block text-xs font-medium text-slate-600 mb-1">Deployment name</label>
           <Input value={state.deploymentName} onChange={(e) => updateField('deploymentName', e.target.value)} placeholder="my-deployment" />
@@ -832,6 +923,7 @@ export function DeploymentSection({ state, updateField }: DeploymentSectionProps
       <CollapsibleSection
         title="Namespace"
         subtitle={<span>The Kubernetes context with be set with the namespace <strong>{state.namespace || '#{K8SNameSpace}'}</strong></span>}
+        summary={summarizeNamespace(state.namespace)}
         defaultOpen={false}
       >
         <div>
@@ -840,7 +932,7 @@ export function DeploymentSection({ state, updateField }: DeploymentSectionProps
         </div>
       </CollapsibleSection>
 
-      <CollapsibleSection title="Deployment Strategy" subtitle="Choose how the deployment will be updated." defaultOpen>
+      <CollapsibleSection title="Deployment Strategy" subtitle="Choose how the deployment will be updated." summary={summarizeDeploymentStrategy(state)} defaultOpen>
         <Radio.Group value={state.deploymentStyle} onChange={(e) => updateField('deploymentStyle', e.target.value)} className="flex flex-col gap-0">
           <Radio value="Recreate">
             <span className="text-sm"><strong>Recreate deployments</strong> delete existing pods before creating new pods</span>
@@ -885,7 +977,7 @@ export function DeploymentSection({ state, updateField }: DeploymentSectionProps
         )}
       </CollapsibleSection>
 
-      <CollapsibleSection title="Kubernetes Object Status Check" subtitle="Configure how to validate the status of your Kubernetes objects" defaultOpen>
+      <CollapsibleSection title="Kubernetes Object Status Check" subtitle="Configure how to validate the status of your Kubernetes objects" summary={summarizeObjectStatusCheck(state.objectStatusCheck)} defaultOpen>
         <Radio.Group value={state.objectStatusCheck} onChange={(e) => updateField('objectStatusCheck', e.target.value)} className="flex flex-col gap-0">
           <Radio value="enabled">
             <span className="text-sm">
@@ -918,12 +1010,12 @@ export function DeploymentSection({ state, updateField }: DeploymentSectionProps
 
       <VolumesSection volumes={state.volumes} onChange={(v) => updateField('volumes', v)} configMapName={state.configMapName} />
 
-      <CollapsibleSection title="Host Aliases" subtitle="Add Host Aliases." defaultOpen>
+      <CollapsibleSection title="Host Aliases" subtitle="Add Host Aliases." summary={summarizeCount(state.hostAliases.length, 'No host aliases have been included', 'host alias')} defaultOpen>
         <div className="flex justify-end">
           <button
             type="button"
             onClick={addHostAlias}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 shadow-sm transition-colors"
+            className="sq-btn sq-btn-secondary sq-btn-sm"
           >
             <PlusOutlined style={{ fontSize: 11 }} />
             Add Host Alias
@@ -946,7 +1038,7 @@ export function DeploymentSection({ state, updateField }: DeploymentSectionProps
                         />
                         <button
                           type="button"
-                          className="inline-flex items-center justify-center w-7 h-7 rounded border border-slate-200 text-slate-500 hover:bg-slate-50 transition-colors"
+                          className="sq-btn sq-btn-square"
                           aria-label="Insert Variable"
                           onClick={insertVariable}
                         >
@@ -966,7 +1058,7 @@ export function DeploymentSection({ state, updateField }: DeploymentSectionProps
                         />
                         <button
                           type="button"
-                          className="inline-flex items-center justify-center w-7 h-7 rounded border border-slate-200 text-slate-500 hover:bg-slate-50 transition-colors"
+                          className="sq-btn sq-btn-square"
                           aria-label="Insert Variable"
                           onClick={insertVariable}
                         >
@@ -1002,7 +1094,7 @@ export function DeploymentSection({ state, updateField }: DeploymentSectionProps
         }}
       />
 
-      <CollapsibleSection title="Pod Priority Class Name" subtitle="Set the Priority Class Name for your pod" defaultOpen>
+      <CollapsibleSection title="Pod Priority Class Name" subtitle="Set the Priority Class Name for your pod" summary={summarizeOptionalValue(state.podPriorityClassName, 'No priority class name specified', 'Priority class name')} defaultOpen>
         <div>
           <label className="block text-xs font-medium text-slate-600 mb-1">Pod priority class name</label>
           <Input
@@ -1025,7 +1117,7 @@ export function DeploymentSection({ state, updateField }: DeploymentSectionProps
         </p>
       </CollapsibleSection>
 
-      <CollapsibleSection title="Pod Restart Policy" subtitle="Define the restart policy for the pods in this deployment." defaultOpen>
+      <CollapsibleSection title="Pod Restart Policy" subtitle="Define the restart policy for the pods in this deployment." summary={summarizeOptionalValue(state.podRestartPolicy, 'No pod restart policy specified', 'Restart policy', 'Always')} defaultOpen>
         <div>
           <label className="block text-xs font-medium text-slate-600 mb-2">The restart policy</label>
           <Radio.Group
@@ -1052,7 +1144,7 @@ export function DeploymentSection({ state, updateField }: DeploymentSectionProps
         </p>
       </CollapsibleSection>
 
-      <CollapsibleSection title="DNS Policy" subtitle="Define the DNS policy for the pods in this deployment." defaultOpen>
+      <CollapsibleSection title="DNS Policy" subtitle="Define the DNS policy for the pods in this deployment." summary={summarizeOptionalValue(state.podDnsPolicy, 'No DNS policy specified', 'DNS policy', 'ClusterFirst')} defaultOpen>
         <div>
           <label className="block text-xs font-medium text-slate-600 mb-2">The DNS policy</label>
           <Radio.Group
@@ -1080,7 +1172,7 @@ export function DeploymentSection({ state, updateField }: DeploymentSectionProps
         </p>
       </CollapsibleSection>
 
-      <CollapsibleSection title="DNS Config" subtitle="Define the DNS configuration for the pods in this deployment." defaultOpen>
+      <CollapsibleSection title="DNS Config" subtitle="Define the DNS configuration for the pods in this deployment." summary={summarizeDnsConfig(state)} defaultOpen>
         <div>
           <label className="block text-xs font-medium text-slate-600 mb-1">Nameservers</label>
           <Input.TextArea
@@ -1174,7 +1266,7 @@ export function DeploymentSection({ state, updateField }: DeploymentSectionProps
         </p>
       </CollapsibleSection>
 
-      <CollapsibleSection title="Host Networking" subtitle="Define if the policy allows the use of HostNetwork in the pod spec." defaultOpen>
+      <CollapsibleSection title="Host Networking" subtitle="Define if the policy allows the use of HostNetwork in the pod spec." summary={summarizeHostNetworking(state.podHostNetworking)} defaultOpen>
         <div>
           <label className="block text-xs font-medium text-slate-600 mb-2">Host networking</label>
           <Radio.Group
@@ -1192,7 +1284,7 @@ export function DeploymentSection({ state, updateField }: DeploymentSectionProps
         </p>
       </CollapsibleSection>
 
-      <CollapsibleSection title="Pod Security Context" subtitle="The security context to be applied to the pods." defaultOpen>
+      <CollapsibleSection title="Pod Security Context" subtitle="The security context to be applied to the pods." summary={summarizePodSecurityContext(state)} defaultOpen>
         <div>
           <label className="block text-xs font-medium text-slate-600 mb-1">FSGroup</label>
           <Input
@@ -1373,6 +1465,7 @@ export function DeploymentSection({ state, updateField }: DeploymentSectionProps
       <CollapsibleSection
         title="Pod Affinity / Anti-Affinity"
         subtitle="Define the pod affinity or anti-affinity that determines where the pod resources created by this deployment resource will be placed."
+        summary={summarizePodAffinity(state)}
         defaultOpen
       >
         <div className="space-y-3">
@@ -1507,7 +1600,7 @@ export function DeploymentSection({ state, updateField }: DeploymentSectionProps
                 />
                 <button
                   type="button"
-                  className="inline-flex items-center justify-center w-7 h-7 rounded border border-slate-200 text-slate-500 hover:bg-slate-50 transition-colors"
+                  className="sq-btn sq-btn-square"
                   aria-label="Insert Variable"
                   onClick={insertVariable}
                 >
@@ -1530,7 +1623,7 @@ export function DeploymentSection({ state, updateField }: DeploymentSectionProps
                 />
                 <button
                   type="button"
-                  className="inline-flex items-center justify-center w-7 h-7 rounded border border-slate-200 text-slate-500 hover:bg-slate-50 transition-colors"
+                  className="sq-btn sq-btn-square"
                   aria-label="Insert Variable"
                   onClick={insertVariable}
                 >
@@ -1571,7 +1664,7 @@ export function DeploymentSection({ state, updateField }: DeploymentSectionProps
                               />
                               <button
                                 type="button"
-                                className="inline-flex items-center justify-center w-7 h-7 rounded border border-slate-200 text-slate-500 hover:bg-slate-50 transition-colors"
+                                className="sq-btn sq-btn-square"
                                 aria-label="Insert Variable"
                                 onClick={insertVariable}
                               >
@@ -1592,7 +1685,7 @@ export function DeploymentSection({ state, updateField }: DeploymentSectionProps
                               />
                               <button
                                 type="button"
-                                className="inline-flex items-center justify-center w-7 h-7 rounded border border-slate-200 text-slate-500 hover:bg-slate-50 transition-colors"
+                                className="sq-btn sq-btn-square"
                                 aria-label="Bind"
                               >
                                 <span className="text-[10px] font-semibold">{'<' + '>'}</span>
@@ -1611,7 +1704,7 @@ export function DeploymentSection({ state, updateField }: DeploymentSectionProps
                               />
                               <button
                                 type="button"
-                                className="inline-flex items-center justify-center w-7 h-7 rounded border border-slate-200 text-slate-500 hover:bg-slate-50 transition-colors"
+                                className="sq-btn sq-btn-square"
                                 aria-label="Insert Variable"
                                 onClick={insertVariable}
                               >
@@ -1665,7 +1758,7 @@ export function DeploymentSection({ state, updateField }: DeploymentSectionProps
                               />
                               <button
                                 type="button"
-                                className="inline-flex items-center justify-center w-7 h-7 rounded border border-slate-200 text-slate-500 hover:bg-slate-50 transition-colors"
+                                className="sq-btn sq-btn-square"
                                 aria-label="Insert Variable"
                                 onClick={insertVariable}
                               >
@@ -1707,6 +1800,7 @@ export function DeploymentSection({ state, updateField }: DeploymentSectionProps
       <CollapsibleSection
         title="Node Affinity"
         subtitle="Define the node affinity that determines where the pod resources created by this deployment resource will be placed."
+        summary={summarizeNodeAffinity(state.nodeAffinity)}
         defaultOpen
       >
         <div className="space-y-3">
@@ -1714,7 +1808,7 @@ export function DeploymentSection({ state, updateField }: DeploymentSectionProps
             <button
               type="button"
               onClick={openNodeAffinityModal}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 shadow-sm transition-colors"
+              className="sq-btn sq-btn-secondary sq-btn-sm"
             >
               <PlusOutlined style={{ fontSize: 11 }} />
               Add Node Affinity
@@ -1809,7 +1903,7 @@ export function DeploymentSection({ state, updateField }: DeploymentSectionProps
                               />
                               <button
                                 type="button"
-                                className="inline-flex items-center justify-center w-7 h-7 rounded border border-slate-200 text-slate-500 hover:bg-slate-50 transition-colors"
+                                className="sq-btn sq-btn-square"
                                 aria-label="Insert Variable"
                                 onClick={insertVariable}
                               >
@@ -1830,7 +1924,7 @@ export function DeploymentSection({ state, updateField }: DeploymentSectionProps
                               />
                               <button
                                 type="button"
-                                className="inline-flex items-center justify-center w-7 h-7 rounded border border-slate-200 text-slate-500 hover:bg-slate-50 transition-colors"
+                                className="sq-btn sq-btn-square"
                                 aria-label="Bind"
                               >
                                 <span className="text-[10px] font-semibold">{'<' + '>'}</span>
@@ -1849,7 +1943,7 @@ export function DeploymentSection({ state, updateField }: DeploymentSectionProps
                               />
                               <button
                                 type="button"
-                                className="inline-flex items-center justify-center w-7 h-7 rounded border border-slate-200 text-slate-500 hover:bg-slate-50 transition-colors"
+                                className="sq-btn sq-btn-square"
                                 aria-label="Insert Variable"
                                 onClick={insertVariable}
                               >
@@ -1903,7 +1997,7 @@ export function DeploymentSection({ state, updateField }: DeploymentSectionProps
                               />
                               <button
                                 type="button"
-                                className="inline-flex items-center justify-center w-7 h-7 rounded border border-slate-200 text-slate-500 hover:bg-slate-50 transition-colors"
+                                className="sq-btn sq-btn-square"
                                 aria-label="Insert Variable"
                                 onClick={insertVariable}
                               >
@@ -1924,7 +2018,7 @@ export function DeploymentSection({ state, updateField }: DeploymentSectionProps
                               />
                               <button
                                 type="button"
-                                className="inline-flex items-center justify-center w-7 h-7 rounded border border-slate-200 text-slate-500 hover:bg-slate-50 transition-colors"
+                                className="sq-btn sq-btn-square"
                                 aria-label="Bind"
                               >
                                 <span className="text-[10px] font-semibold">{'<' + '>'}</span>
@@ -1954,6 +2048,7 @@ export function DeploymentSection({ state, updateField }: DeploymentSectionProps
       <CollapsibleSection
         title="Tolerations"
         subtitle="Add tolerations to allow pod resources to be scheduled on tainted nodes"
+        summary={summarizeCount(state.tolerations.length, 'No tolerations defined', 'toleration')}
         defaultOpen
       >
         <div className="space-y-3">
@@ -1961,7 +2056,7 @@ export function DeploymentSection({ state, updateField }: DeploymentSectionProps
             <button
               type="button"
               onClick={openAddTolerationModal}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 shadow-sm transition-colors"
+              className="sq-btn sq-btn-secondary sq-btn-sm"
             >
               <PlusOutlined style={{ fontSize: 11 }} />
               Add Toleration
@@ -2036,7 +2131,7 @@ export function DeploymentSection({ state, updateField }: DeploymentSectionProps
                 />
                 <button
                   type="button"
-                  className="inline-flex items-center justify-center w-7 h-7 rounded border border-slate-200 text-slate-500 hover:bg-slate-50 transition-colors"
+                  className="sq-btn sq-btn-square"
                   aria-label="Insert Variable"
                   onClick={insertVariable}
                 >
@@ -2057,7 +2152,7 @@ export function DeploymentSection({ state, updateField }: DeploymentSectionProps
                 />
                 <button
                   type="button"
-                  className="inline-flex items-center justify-center w-7 h-7 rounded border border-slate-200 text-slate-500 hover:bg-slate-50 transition-colors"
+                  className="sq-btn sq-btn-square"
                   aria-label="Insert Variable"
                   onClick={insertVariable}
                 >
@@ -2081,7 +2176,7 @@ export function DeploymentSection({ state, updateField }: DeploymentSectionProps
                 />
                 <button
                   type="button"
-                  className="inline-flex items-center justify-center w-7 h-7 rounded border border-slate-200 text-slate-500 hover:bg-slate-50 transition-colors"
+                  className="sq-btn sq-btn-square"
                   aria-label="Insert Variable"
                   onClick={insertVariable}
                 >
@@ -2106,7 +2201,7 @@ export function DeploymentSection({ state, updateField }: DeploymentSectionProps
                 />
                 <button
                   type="button"
-                  className="inline-flex items-center justify-center w-7 h-7 rounded border border-slate-200 text-slate-500 hover:bg-slate-50 transition-colors"
+                  className="sq-btn sq-btn-square"
                   aria-label="Insert Variable"
                   onClick={insertVariable}
                 >
@@ -2129,6 +2224,7 @@ export function DeploymentSection({ state, updateField }: DeploymentSectionProps
       <CollapsibleSection
         title="Pod Annotations"
         subtitle="Add annotations to configure the pods resources created by the deployment resource."
+        summary={summarizeAnnotations(state.podAnnotations)}
         defaultOpen
       >
         <KeyValueListEditor
@@ -2142,6 +2238,7 @@ export function DeploymentSection({ state, updateField }: DeploymentSectionProps
       <CollapsibleSection
         title="Deployment Annotations"
         subtitle="Add annotations to configure the Deployment resource."
+        summary={summarizeAnnotations(state.deploymentAnnotations)}
         defaultOpen
       >
         <KeyValueListEditor
@@ -2155,6 +2252,7 @@ export function DeploymentSection({ state, updateField }: DeploymentSectionProps
       <CollapsibleSection
         title="Service Account Name"
         subtitle="Configure the service account for the pod"
+        summary={summarizeOptionalValue(state.serviceAccountName, 'No pod service account specified', 'Use service account')}
         defaultOpen
       >
         <div>
@@ -2187,6 +2285,7 @@ export function DeploymentSection({ state, updateField }: DeploymentSectionProps
       <CollapsibleSection
         title="Readiness Gates"
         subtitle="Define the readiness gates to assign to the container."
+        summary={summarizeCount(countLines(state.podReadinessGates), 'No readiness gates defined', 'readiness gate')}
         defaultOpen
       >
         <div>

@@ -2,10 +2,40 @@ import React, { useMemo, useState } from 'react'
 import { Button, Input, Modal, Radio, Select, message } from 'antd'
 import { CloseOutlined, CopyOutlined, PlusOutlined } from '@ant-design/icons'
 import { CollapsibleSection } from '../../shared/CollapsibleSection'
-import { KeyValueListEditor } from '../../shared/KeyValueListEditor'
+import { KeyValueListEditor, type KeyValueItem } from '../../shared/KeyValueListEditor'
+import { Default, Empty, Val } from '../../shared/Summary'
 import { generateIngressYaml } from '../generateYaml'
 import { parseYamlToState } from '../parseYamlToState'
-import type { ContainersEditorState, IngressPath } from '../types'
+import type { ContainersEditorState, IngressPath, IngressRule, IngressTls } from '../types'
+
+function summarizeNamespace(namespace: string): React.ReactNode {
+  return <>The Kubernetes context will be set with the namespace <Val>{namespace || '#{K8SNameSpace}'}</Val>{!namespace && <Default />}</>
+}
+
+function summarizeIngressName(name: string): React.ReactNode {
+  return name ? <>Create an ingress called <Val>{name}</Val></> : <Empty>No name has been provided</Empty>
+}
+
+function summarizeIngressClassName(className: string): React.ReactNode {
+  return className ? <>Use ingress class <Val>{className}</Val></> : <Empty>No class name has been provided</Empty>
+}
+
+function summarizeIngressAnnotations(items: KeyValueItem[]): React.ReactNode {
+  const filled = items.filter((item) => item.key.trim())
+  if (filled.length === 0) return <Empty>No annotations have been included</Empty>
+  return <>Include annotations <Val>{filled.slice(0, 2).map((item) => item.key).join(', ')}</Val>{filled.length > 2 && ` and ${filled.length - 2} more`}</>
+}
+
+function summarizeIngressRules(rules: IngressRule[]): React.ReactNode {
+  if (rules.length === 0) return <Empty>No host rules have been included</Empty>
+  return <>Route <Val>{rules[0].host.trim() || '(all hosts)'}</Val>{rules.length > 1 && ` and ${rules.length - 1} more`}</>
+}
+
+function summarizeIngressTls(tls: IngressTls[]): React.ReactNode {
+  const hostCount = tls.reduce((count, entry) => count + entry.hosts.length, 0)
+  if (tls.length === 0) return <Empty>TLS has not been configured</Empty>
+  return <>TLS configured for <Val>{hostCount}</Val> {hostCount === 1 ? 'host' : 'hosts'}</>
+}
 
 interface IngressSectionProps {
   state: ContainersEditorState
@@ -77,7 +107,7 @@ function EditIngressYamlSubSection({
   const lineCount = yamlText.split('\n').length
 
   return (
-    <CollapsibleSection title="Edit YAML" subtitle="Edit the resource YAML." defaultOpen>
+    <CollapsibleSection title="Edit YAML" subtitle="Edit the resource YAML." summary="Edit the resource YAML" defaultOpen>
       <p className="text-xs text-slate-500 leading-relaxed mb-0">
         Directly edit the raw Kubernetes resource in YAML. This is intended to populated the step from existing YAML, or for the resource created by this step to be exported.
       </p>
@@ -343,10 +373,10 @@ export function IngressSection({ state, updateField, showNamespaceSection = fals
   }
 
   return (
-    <CollapsibleSection title="Ingress" subtitle="Configure the Kubernetes Ingress resource." fullWidth>
+    <CollapsibleSection title="Ingress" subtitle="Configure the Kubernetes Ingress resource." summary={summarizeIngressName(state.ingressName)} fullWidth>
       <EditIngressYamlSubSection state={state} onApply={handleYamlApply} />
 
-      <CollapsibleSection title="Ingress Name" subtitle="Enter the ingress name exposing the deployment." defaultOpen>
+      <CollapsibleSection title="Ingress Name" subtitle="Enter the ingress name exposing the deployment." summary={summarizeIngressName(state.ingressName)} defaultOpen>
         <p className="text-xs text-slate-500 leading-relaxed mb-0">
           The name of the ingress resource.
         </p>
@@ -375,6 +405,7 @@ export function IngressSection({ state, updateField, showNamespaceSection = fals
       <CollapsibleSection
         title="Ingress Class Name"
         subtitle="Enter the ingress class name for the controller that will implement this resource."
+        summary={summarizeIngressClassName(state.ingressClassName)}
         defaultOpen
       >
         <p className="text-xs text-slate-500 leading-relaxed mb-0">
@@ -405,6 +436,7 @@ export function IngressSection({ state, updateField, showNamespaceSection = fals
       <CollapsibleSection
         title="Ingress Annotations"
         subtitle="Add annotations to configure the ingress controller."
+        summary={summarizeIngressAnnotations(state.ingressAnnotations)}
         defaultOpen
       >
         <p className="text-xs text-slate-500 leading-relaxed mb-0">
@@ -431,7 +463,7 @@ export function IngressSection({ state, updateField, showNamespaceSection = fals
         />
       </CollapsibleSection>
 
-      <CollapsibleSection title="Ingress Host Rules" subtitle="Add rules to be applied to hosts." defaultOpen>
+      <CollapsibleSection title="Ingress Host Rules" subtitle="Add rules to be applied to hosts." summary={summarizeIngressRules(state.ingressRules)} defaultOpen>
         <p className="text-xs text-slate-500 leading-relaxed mb-0">
           Host rules map incoming requests by their host name and path to ports exposed by the service resource.
         </p>
@@ -452,14 +484,14 @@ export function IngressSection({ state, updateField, showNamespaceSection = fals
           <button
             type="button"
             onClick={handleSortRules}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 shadow-sm transition-colors"
+            className="sq-btn sq-btn-secondary sq-btn-sm"
           >
             Sort Rules
           </button>
           <button
             type="button"
             onClick={handleAddHostRule}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 shadow-sm transition-colors"
+            className="sq-btn sq-btn-secondary sq-btn-sm"
           >
             Add Host Rule
           </button>
@@ -526,7 +558,7 @@ export function IngressSection({ state, updateField, showNamespaceSection = fals
               </div>
               <button
                 type="button"
-                className="inline-flex items-center justify-center w-7 h-7 rounded border border-slate-200 text-slate-500 hover:bg-slate-50 transition-colors"
+                className="sq-btn sq-btn-square"
                 aria-label="Insert Variable"
                 onClick={insertVariable}
               >
@@ -547,7 +579,7 @@ export function IngressSection({ state, updateField, showNamespaceSection = fals
                 <button
                   type="button"
                   onClick={addHostRulePath}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 shadow-sm transition-colors"
+                  className="sq-btn sq-btn-secondary sq-btn-sm"
                 >
                   <PlusOutlined style={{ fontSize: 11 }} />
                   Add Path
@@ -576,7 +608,7 @@ export function IngressSection({ state, updateField, showNamespaceSection = fals
                           <Input value={path.path} onChange={(e) => updateHostRulePath(index, 'path', e.target.value)} placeholder="/" />
                           <button
                             type="button"
-                            className="inline-flex items-center justify-center w-7 h-7 rounded border border-slate-200 text-slate-500 hover:bg-slate-50 transition-colors"
+                            className="sq-btn sq-btn-square"
                             aria-label="Insert Variable"
                             onClick={insertVariable}
                           >
@@ -595,7 +627,7 @@ export function IngressSection({ state, updateField, showNamespaceSection = fals
                           />
                           <button
                             type="button"
-                            className="inline-flex items-center justify-center w-7 h-7 rounded border border-slate-200 text-slate-500 hover:bg-slate-50 transition-colors"
+                            className="sq-btn sq-btn-square"
                             aria-label="Insert Variable"
                             onClick={insertVariable}
                           >
@@ -614,7 +646,7 @@ export function IngressSection({ state, updateField, showNamespaceSection = fals
                           />
                           <button
                             type="button"
-                            className="inline-flex items-center justify-center w-7 h-7 rounded border border-slate-200 text-slate-500 hover:bg-slate-50 transition-colors"
+                            className="sq-btn sq-btn-square"
                             aria-label="Insert Variable"
                             onClick={insertVariable}
                           >
@@ -641,7 +673,7 @@ export function IngressSection({ state, updateField, showNamespaceSection = fals
         </Modal>
       </CollapsibleSection>
 
-      <CollapsibleSection title="Ingress TLS" subtitle="Configure TLS certificates" defaultOpen>
+      <CollapsibleSection title="Ingress TLS" subtitle="Configure TLS certificates" summary={summarizeIngressTls(state.ingressTls)} defaultOpen>
         <p className="text-xs text-slate-500 leading-relaxed mb-0">
           The ingress can be configured to use TLS for specified hosts.
         </p>
@@ -662,7 +694,7 @@ export function IngressSection({ state, updateField, showNamespaceSection = fals
           <button
             type="button"
             onClick={openTlsModal}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 shadow-sm transition-colors"
+            className="sq-btn sq-btn-secondary sq-btn-sm"
           >
             Add TLS certificate
           </button>
@@ -748,7 +780,7 @@ export function IngressSection({ state, updateField, showNamespaceSection = fals
                 <button
                   type="button"
                   onClick={addTlsDraftHost}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 shadow-sm transition-colors"
+                  className="sq-btn sq-btn-secondary sq-btn-sm"
                 >
                   Add Host
                 </button>
@@ -788,6 +820,7 @@ export function IngressSection({ state, updateField, showNamespaceSection = fals
         <CollapsibleSection
           title="Namespace"
           subtitle={<span>The Kubernetes context with be set with the namespace <strong>{state.namespace || '#{K8SNameSpace}'}</strong></span>}
+          summary={summarizeNamespace(state.namespace)}
           defaultOpen
         >
           <div>

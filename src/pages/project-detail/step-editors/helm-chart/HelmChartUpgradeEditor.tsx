@@ -1,4 +1,3 @@
-import { resolveApiBaseUrl } from 'utils/apiBase'
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import { AutoComplete, Button, Checkbox, Drawer, Input, Radio, Select, message } from 'antd'
 import { MoreOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons'
@@ -12,12 +11,15 @@ import {
 } from 'pages/apis/deploymentProcess'
 import { getExternalFeeds, searchExternalFeedPackages, type ExternalFeedDto } from 'pages/apis/externalFeed'
 import { CollapsibleSection } from '../shared/CollapsibleSection'
+import { Default, Empty, Val } from '../shared/Summary'
 import { KeyValueListEditor, type KeyValueItem } from '../shared/KeyValueListEditor'
 import { StepConditionsSection, type StepConditionsValue, type StepEnvironmentMode } from '../shared/StepConditionsSection'
 import { TargetTagSelect } from '../shared/TargetTagSelect'
 import type { StepEditorHandle, StepEditorProps } from '../shared/StepEditorTypes'
+import { StepFormBody } from '../shared/StepFormBody'
+import { SectionGroup } from '../shared/SectionGroup'
+import { StepIcon } from '../shared/StepIcon'
 
-const API_BASE = resolveApiBaseUrl()
 const ACTION_TYPE = 'Squid.HelmChartUpgrade'
 const DEFAULT_STEP_NAME = 'Deploy a Helm Chart'
 const STEP_CONDITION_EXPRESSION_PROPERTY = 'Squid.Step.ConditionExpression'
@@ -467,6 +469,108 @@ function buildStepProperties(
   return next
 }
 
+function pluralize(count: number, noun: string): string {
+  return count === 1 ? noun : `${noun}s`
+}
+
+function truncateText(text: string, max = 60): string {
+  const compact = text.replace(/\s+/g, ' ').trim()
+  return compact.length > max ? `${compact.slice(0, max - 3)}...` : compact
+}
+
+function joinTruncated(items: string[], max = 3): string {
+  return items.length > max ? `${items.slice(0, max).join(', ')} +${items.length - max} more` : items.join(', ')
+}
+
+function countNonEmptyLines(text: string): number {
+  return text.split(/\r?\n/).filter((line) => line.trim()).length
+}
+
+function summarizeTargetTags(tags: string[]): React.ReactNode {
+  return tags.length > 0 ? <Val>{joinTruncated(tags)}</Val> : <Empty>No target tags</Empty>
+}
+
+function summarizeChartSource(source: ChartSource): React.ReactNode {
+  return source === 'Package' ? <>Chart is contained in a <Val>package</Val><Default /></> : <>Chart is contained in a <Val>Git repository</Val></>
+}
+
+function summarizeChartPackage(packageId: string, feedName: string): React.ReactNode {
+  if (!packageId.trim()) return <Empty>No chart has been selected</Empty>
+  return <>Deploy chart <Val>{packageId}</Val>{feedName ? <> from feed <Val>{feedName}</Val></> : null}</>
+}
+
+function summarizeGitChart(repositoryUrl: string, reference: string, chartPath: string): React.ReactNode {
+  if (!repositoryUrl.trim()) return <Empty>No Git repository has been specified</Empty>
+  return <>Deploy chart{chartPath.trim() ? <> <Val>{chartPath}</Val></> : null} from <Val>{repositoryUrl}</Val> at <Val>{reference.trim() || 'main'}</Val></>
+}
+
+function summarizeChartPath(chartPath: string, ignored: boolean): React.ReactNode {
+  if (ignored) return <Empty>Ignored while a feed package is selected</Empty>
+  return chartPath.trim() ? <>Chart path <Val>{chartPath}</Val></> : <Empty>No chart path has been provided</Empty>
+}
+
+function summarizeReleaseName(releaseName: string): React.ReactNode {
+  return releaseName.trim() ? <>Release <Val>{releaseName}</Val></> : <Empty>Release name will be generated</Empty>
+}
+
+function summarizeNamespace(namespace: string): React.ReactNode {
+  return namespace.trim() ? <>The chart will be installed into the namespace <Val>{namespace}</Val></> : <Empty>Use the deployment target namespace</Empty>
+}
+
+function summarizeResetValues(resetValues: boolean): React.ReactNode {
+  return resetValues ? <Val>Reset values</Val> : <>Don&apos;t reset values<Default /></>
+}
+
+function summarizeHelmTimeout(timeout: string): React.ReactNode {
+  return timeout.trim() ? <>Wait up to <Val>{timeout}</Val></> : <Empty>Use the Helm default timeout</Empty>
+}
+
+function summarizeInlineYaml(yaml: string): React.ReactNode {
+  const lines = countNonEmptyLines(yaml)
+  return lines > 0 ? <>Inline YAML, <Val>{lines}</Val> {pluralize(lines, 'line')}</> : <Empty>No YAML has been provided</Empty>
+}
+
+function summarizeKeyValueCount(count: number): React.ReactNode {
+  return count > 0 ? <><Val>{count}</Val> {pluralize(count, 'key value')}</> : <Empty>No key values have been provided</Empty>
+}
+
+function templateValueSourceLabel(type: TemplateValueSourceType): string {
+  return TemplateValueSourceOptions.find((option) => option.type === type)?.label ?? type
+}
+
+function summarizeTemplateValueSource(source: TemplateValueSource): React.ReactNode {
+  if (source.type === 'InlineYaml') return summarizeInlineYaml(source.value)
+  if (source.type === 'KeyValues') return summarizeKeyValueCount(parseTemplateValues(source.value).filter((item) => item.key.trim()).length)
+  return <Val>{templateValueSourceLabel(source.type)}</Val>
+}
+
+function summarizeTemplateValueSources(sources: TemplateValueSource[]): React.ReactNode {
+  if (sources.length === 0) return <Empty>No values have been provided</Empty>
+  return sources.length === 1 ? summarizeTemplateValueSource(sources[0]) : <><Val>{sources.length}</Val> values sources</>
+}
+
+function summarizeAdditionalArguments(args: string): React.ReactNode {
+  return args.trim() ? <Val>{truncateText(args)}</Val> : <Empty>No additional arguments</Empty>
+}
+
+function summarizeHelmClientTool(tool: HelmClientTool, clientPath: string): React.ReactNode {
+  if (tool === 'local') return clientPath.trim() ? <>Use the Helm client at <Val>{clientPath}</Val></> : <Empty>No Helm client path has been provided</Empty>
+  if (tool === 'package') return <>Use a <Val>custom packaged</Val> Helm client</>
+  return <>Use <Val>helm</Val> from the worker<Default /></>
+}
+
+function summarizeStartTrigger(mode: StartTriggerMode): React.ReactNode {
+  return mode === 'StartWithPrevious' ? <><Val>Run in parallel</Val> with the previous step</> : <>Wait for all previous steps to complete<Default /></>
+}
+
+function summarizeRetries(enabled: boolean, count: number): React.ReactNode {
+  return enabled ? <>Retry up to <Val>{count}</Val> {pluralize(count, 'time')}</> : <>No<Default /></>
+}
+
+function summarizeStepTimeout(minutes: number): React.ReactNode {
+  return minutes > 0 ? <>Time out after <Val>{minutes}</Val> {pluralize(minutes, 'minute')}</> : <>Never time out<Default /></>
+}
+
 export const HelmChartUpgradeEditor = forwardRef<StepEditorHandle, StepEditorProps>(
   function HelmChartUpgradeEditor({ step, processId, projectId, spaceId, stepIndex, onSave, onStepNameChange }, ref) {
     const action = step?.actions[0]
@@ -764,7 +868,6 @@ export const HelmChartUpgradeEditor = forwardRef<StepEditorHandle, StepEditorPro
       processId,
     ])
 
-    const logoUrl = `${API_BASE}/${spaceId}/actiontemplates/${ACTION_TYPE}/logo`
     const displayName = stepName.trim() || DEFAULT_STEP_NAME
     const selectedFeedName = useMemo(
       () => feeds.find((feed) => String(feed.id) === packageFeed)?.name ?? '',
@@ -860,37 +963,28 @@ export const HelmChartUpgradeEditor = forwardRef<StepEditorHandle, StepEditorPro
       <div className="flex h-full flex-col">
         <div className="flex shrink-0 items-center justify-between border-b border-slate-200 px-6 py-4">
           <div className="flex min-w-0 items-center gap-3">
-            <div className="h-10 w-10 shrink-0 overflow-hidden rounded bg-slate-100">
-              <img
-                src={logoUrl}
-                alt="Logo"
-                className="h-full w-full object-contain"
-                onError={(event) => {
-                  ;(event.currentTarget as HTMLImageElement).style.display = 'none'
-                }}
-              />
-            </div>
+            <StepIcon actionType={ACTION_TYPE} size={44} shape="circle" />
             <div className="min-w-0">
-              <div className="text-xs leading-tight text-slate-400">Deploy a Helm chart to Kubernetes</div>
+              <div className="text-[11px] font-semibold uppercase leading-tight tracking-[0.06em] text-slate-500">Deploy a Helm chart to Kubernetes</div>
               <div className="flex items-center gap-1.5">
-                {stepIndex != null ? <span className="text-sm font-medium text-slate-400">{stepIndex + 1}.</span> : null}
-                <span className="truncate text-sm font-semibold text-slate-800">{displayName}</span>
+                {stepIndex != null ? <span className="text-lg font-semibold text-slate-400 tabular-nums">{stepIndex + 1}.</span> : null}
+                <span className="truncate text-lg font-semibold text-slate-900">{displayName}</span>
               </div>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
-            <button className="inline-flex items-center rounded border border-slate-300 px-3 py-[5px] text-[13px] font-medium text-slate-700 transition-colors hover:bg-slate-50">
+            <button className="sq-btn sq-btn-secondary">
               Configure features
             </button>
-            <button className="rounded p-1.5 text-slate-500 transition-colors hover:bg-slate-100" aria-label="More Step Actions">
+            <button className="sq-btn sq-btn-icon" aria-label="More Step Actions">
               <MoreOutlined style={{ fontSize: 18 }} />
             </button>
           </div>
         </div>
 
-        <div className="flex-1 space-y-4 overflow-y-auto px-6 py-5">
-          <CollapsibleSection title="Step Name" subtitle="A short, memorable, unique name for this step." defaultOpen>
+        <StepFormBody>
+          <CollapsibleSection title="Step Name" subtitle="A short, memorable, unique name for this step." summary={<Val>{displayName}</Val>} defaultOpen>
             <label className="mb-1 block text-xs font-medium text-slate-600">Step name</label>
             <Input
               size="small"
@@ -901,7 +995,7 @@ export const HelmChartUpgradeEditor = forwardRef<StepEditorHandle, StepEditorPro
             <Button type="link" className="!h-auto !px-0 !text-xs">Add notes</Button>
           </CollapsibleSection>
 
-          <CollapsibleSection title="Target Tags" subtitle="This step will deploy to Kubernetes clusters with any of these matching tags." defaultOpen>
+          <CollapsibleSection title="Target Tags" subtitle="This step will deploy to Kubernetes clusters with any of these matching tags." summary={summarizeTargetTags(targetTags)} defaultOpen>
             <TargetTagSelect
               value={targetTags}
               onChange={setTargetTags}
@@ -910,7 +1004,7 @@ export const HelmChartUpgradeEditor = forwardRef<StepEditorHandle, StepEditorPro
             <div className="text-xs text-slate-500">You need at least one tag to select matching targets.</div>
           </CollapsibleSection>
 
-          <CollapsibleSection title="Chart Source" subtitle="Select the source of the chart." defaultOpen>
+          <CollapsibleSection title="Chart Source" subtitle="Select the source of the chart." summary={summarizeChartSource(chartSource)} defaultOpen>
             <p className="m-0 text-xs text-slate-500">Charts can be contained in a package or a Git repository.</p>
             <Radio.Group value={chartSource} onChange={(event) => setChartSource(event.target.value as ChartSource)} className="flex flex-col gap-2">
               <Radio value="Package">
@@ -928,7 +1022,7 @@ export const HelmChartUpgradeEditor = forwardRef<StepEditorHandle, StepEditorPro
           </CollapsibleSection>
 
           {chartSource === 'Package' ? (
-            <CollapsibleSection title="Chart Package" subtitle="Choose the package containing the chart you want to deploy." defaultOpen fullWidth>
+            <CollapsibleSection title="Chart Package" subtitle="Choose the package containing the chart you want to deploy." summary={summarizeChartPackage(packageId, selectedFeedName)} defaultOpen fullWidth>
               <div className="ml-[216px] space-y-4">
                 <p className="m-0 text-xs text-slate-500">
                   Select an available package feed and then choose a package ID from that feed.
@@ -961,7 +1055,7 @@ export const HelmChartUpgradeEditor = forwardRef<StepEditorHandle, StepEditorPro
                   </div>
                   <button
                     type="button"
-                    className="inline-flex h-7 w-7 items-center justify-center rounded border border-slate-200 text-slate-500 transition-colors hover:bg-slate-50"
+                    className="sq-btn sq-btn-square"
                     aria-label="Refresh feeds"
                     onClick={() => void loadFeeds()}
                   >
@@ -999,7 +1093,7 @@ export const HelmChartUpgradeEditor = forwardRef<StepEditorHandle, StepEditorPro
                     />
                     <button
                       type="button"
-                      className="inline-flex h-7 w-7 items-center justify-center rounded border border-slate-200 text-slate-500 transition-colors hover:bg-slate-50"
+                      className="sq-btn sq-btn-square"
                       aria-label="Insert Variable"
                       onClick={() => message.info('Insert Variable is not available yet')}
                     >
@@ -1014,7 +1108,7 @@ export const HelmChartUpgradeEditor = forwardRef<StepEditorHandle, StepEditorPro
               </div>
             </CollapsibleSection>
           ) : (
-            <CollapsibleSection title="Git Repository" subtitle="Configure the Git source containing your chart." defaultOpen fullWidth>
+            <CollapsibleSection title="Git Repository" subtitle="Configure the Git source containing your chart." summary={summarizeGitChart(gitRepositoryUrl, gitReference, gitChartPath)} defaultOpen fullWidth>
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-600">Repository URL</label>
                 <Input
@@ -1047,7 +1141,7 @@ export const HelmChartUpgradeEditor = forwardRef<StepEditorHandle, StepEditorPro
             </CollapsibleSection>
           )}
 
-          <CollapsibleSection title="Chart Path" subtitle="Path to local/URL chart when not using FeedId + PackageId." defaultOpen>
+          <CollapsibleSection title="Chart Path" subtitle="Path to local/URL chart when not using FeedId + PackageId." summary={summarizeChartPath(chartPath, chartSource === 'Package' && !!packageFeed.trim() && !!packageId.trim())} defaultOpen>
             <div className="flex items-center gap-2">
               <Input
                 size="small"
@@ -1058,7 +1152,7 @@ export const HelmChartUpgradeEditor = forwardRef<StepEditorHandle, StepEditorPro
               />
               <button
                 type="button"
-                className="inline-flex h-7 w-7 items-center justify-center rounded border border-slate-200 text-slate-500 transition-colors hover:bg-slate-50"
+                className="sq-btn sq-btn-square"
                 aria-label="Insert Variable"
                 onClick={() => message.info('Insert Variable is not available yet')}
               >
@@ -1072,10 +1166,8 @@ export const HelmChartUpgradeEditor = forwardRef<StepEditorHandle, StepEditorPro
             ) : null}
           </CollapsibleSection>
 
-          <div className="rounded-lg border border-slate-200 p-3 space-y-4">
-            <div className="px-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Upgrade Options</div>
-
-            <CollapsibleSection title="Kubernetes Release" subtitle="If a release by this name does not already exist, run an install." defaultOpen>
+          <SectionGroup title="Upgrade Options">
+            <CollapsibleSection title="Kubernetes Release" subtitle="If a release by this name does not already exist, run an install." summary={summarizeReleaseName(releaseName)} defaultOpen>
               <div className="flex items-center gap-2">
                 <Input
                   size="small"
@@ -1085,7 +1177,7 @@ export const HelmChartUpgradeEditor = forwardRef<StepEditorHandle, StepEditorPro
                 />
                 <button
                   type="button"
-                  className="inline-flex h-7 w-7 items-center justify-center rounded border border-slate-200 text-slate-500 transition-colors hover:bg-slate-50"
+                  className="sq-btn sq-btn-square"
                   aria-label="Insert Variable"
                   onClick={() => message.info('Insert Variable is not available yet')}
                 >
@@ -1097,7 +1189,7 @@ export const HelmChartUpgradeEditor = forwardRef<StepEditorHandle, StepEditorPro
               </p>
             </CollapsibleSection>
 
-            <CollapsibleSection title="Namespace" subtitle="Specify the namespace the chart will be installed into." defaultOpen>
+            <CollapsibleSection title="Namespace" subtitle="Specify the namespace the chart will be installed into." summary={summarizeNamespace(namespace)} defaultOpen>
               <div className="flex items-center gap-2">
                 <Input
                   size="small"
@@ -1107,7 +1199,7 @@ export const HelmChartUpgradeEditor = forwardRef<StepEditorHandle, StepEditorPro
                 />
                 <button
                   type="button"
-                  className="inline-flex h-7 w-7 items-center justify-center rounded border border-slate-200 text-slate-500 transition-colors hover:bg-slate-50"
+                  className="sq-btn sq-btn-square"
                   aria-label="Insert Variable"
                   onClick={() => message.info('Insert Variable is not available yet')}
                 >
@@ -1122,6 +1214,7 @@ export const HelmChartUpgradeEditor = forwardRef<StepEditorHandle, StepEditorPro
             <CollapsibleSection
               title="Reset Values"
               subtitle="When upgrading, reset the values to the ones built into the chart with those provided in the current deployment."
+              summary={summarizeResetValues(resetValues)}
               defaultOpen
             >
               <Checkbox checked={resetValues} onChange={(event) => setResetValues(event.target.checked)}>
@@ -1130,7 +1223,7 @@ export const HelmChartUpgradeEditor = forwardRef<StepEditorHandle, StepEditorPro
               <p className="mb-0 mt-1 text-xs text-slate-500">Corresponds to <code>--reset-values</code> Helm argument.</p>
             </CollapsibleSection>
 
-            <CollapsibleSection title="Timeout" subtitle="Duration to wait for any individual Kubernetes operation (for example jobs for hooks)." defaultOpen>
+            <CollapsibleSection title="Timeout" subtitle="Duration to wait for any individual Kubernetes operation (for example jobs for hooks)." summary={summarizeHelmTimeout(timeout)} defaultOpen>
               <div className="flex items-center gap-2">
                 <Input
                   size="small"
@@ -1140,7 +1233,7 @@ export const HelmChartUpgradeEditor = forwardRef<StepEditorHandle, StepEditorPro
                 />
                 <button
                   type="button"
-                  className="inline-flex h-7 w-7 items-center justify-center rounded border border-slate-200 text-slate-500 transition-colors hover:bg-slate-50"
+                  className="sq-btn sq-btn-square"
                   aria-label="Insert Variable"
                   onClick={() => message.info('Insert Variable is not available yet')}
                 >
@@ -1152,12 +1245,12 @@ export const HelmChartUpgradeEditor = forwardRef<StepEditorHandle, StepEditorPro
               </p>
             </CollapsibleSection>
 
-            <CollapsibleSection title="Template Values" subtitle="Provide one or multiple values sources to be passed into the chart." defaultOpen fullWidth>
+            <CollapsibleSection title="Template Values" subtitle="Provide one or multiple values sources to be passed into the chart." summary={summarizeTemplateValueSources(templateValueSources)} defaultOpen fullWidth>
               <div className="flex justify-end pr-9">
                 <button
                   type="button"
                   onClick={openTemplateValueDrawer}
-                  className="inline-flex items-center justify-center gap-1.5 rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 shadow-sm transition-colors hover:bg-slate-50"
+                  className="sq-btn sq-btn-secondary sq-btn-sm"
                 >
                   <PlusOutlined style={{ fontSize: 11 }} />
                   Add
@@ -1185,7 +1278,7 @@ export const HelmChartUpgradeEditor = forwardRef<StepEditorHandle, StepEditorPro
                           </div>
                           <button
                             type="button"
-                            className="inline-flex h-7 w-7 items-center justify-center rounded border border-slate-200 text-slate-500 transition-colors hover:bg-slate-50"
+                            className="sq-btn sq-btn-square"
                             aria-label="Remove template value source"
                             onClick={(event) => {
                               event.stopPropagation()
@@ -1202,7 +1295,7 @@ export const HelmChartUpgradeEditor = forwardRef<StepEditorHandle, StepEditorPro
               )}
             </CollapsibleSection>
 
-            <CollapsibleSection title="Additional Arguments" subtitle={<span>Provide additional arguments passed to the <code>helm upgrade</code> command.</span>} defaultOpen>
+            <CollapsibleSection title="Additional Arguments" subtitle={<span>Provide additional arguments passed to the <code>helm upgrade</code> command.</span>} summary={summarizeAdditionalArguments(additionalArguments)} defaultOpen>
               <div className="flex items-start gap-2">
                 <Input.TextArea
                   value={additionalArguments}
@@ -1212,7 +1305,7 @@ export const HelmChartUpgradeEditor = forwardRef<StepEditorHandle, StepEditorPro
                 />
                 <button
                   type="button"
-                  className="mt-0.5 inline-flex h-7 w-7 items-center justify-center rounded border border-slate-200 text-slate-500 transition-colors hover:bg-slate-50"
+                  className="mt-0.5 sq-btn sq-btn-square"
                   aria-label="Insert Variable"
                   onClick={() => message.info('Insert Variable is not available yet')}
                 >
@@ -1220,12 +1313,10 @@ export const HelmChartUpgradeEditor = forwardRef<StepEditorHandle, StepEditorPro
                 </button>
               </div>
             </CollapsibleSection>
-          </div>
+          </SectionGroup>
 
-          <div className="rounded-lg border border-slate-200 p-3 space-y-4">
-            <div className="px-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Connection</div>
-
-            <CollapsibleSection title="Helm Client Tool" subtitle="Select the Helm client tool to invoke." defaultOpen fullWidth>
+          <SectionGroup title="Connection">
+            <CollapsibleSection title="Helm Client Tool" subtitle="Select the Helm client tool to invoke." summary={summarizeHelmClientTool(helmClientTool, helmClientPath)} defaultOpen fullWidth>
               <Radio.Group value={helmClientTool} onChange={(event) => setHelmClientTool(event.target.value as HelmClientTool)} className="flex flex-col gap-2">
                 <Radio value="default">
                   <span className="text-sm">Invoke <code>helm</code> command</span>
@@ -1253,7 +1344,7 @@ export const HelmChartUpgradeEditor = forwardRef<StepEditorHandle, StepEditorPro
                 </div>
               ) : null}
             </CollapsibleSection>
-          </div>
+          </SectionGroup>
 
           <CollapsibleSection title="Conditions" subtitle="Configure when and where this step should run." defaultOpen fullWidth>
             <StepConditionsSection
@@ -1262,7 +1353,7 @@ export const HelmChartUpgradeEditor = forwardRef<StepEditorHandle, StepEditorPro
               projectId={projectId}
               hideRootSection
               afterRunCondition={(
-                <CollapsibleSection title="Start Trigger" subtitle="Control whether this step waits for the previous step to complete, or runs in parallel with it." defaultOpen>
+                <CollapsibleSection title="Start Trigger" subtitle="Control whether this step waits for the previous step to complete, or runs in parallel with it." summary={summarizeStartTrigger(startTrigger)} defaultOpen>
                   <Radio.Group
                     value={startTrigger}
                     onChange={(event) => setStartTrigger(event.target.value as StartTriggerMode)}
@@ -1279,7 +1370,7 @@ export const HelmChartUpgradeEditor = forwardRef<StepEditorHandle, StepEditorPro
               )}
             />
 
-            <CollapsibleSection title="Retries" subtitle="Upon failure, this step will automatically retry." defaultOpen>
+            <CollapsibleSection title="Retries" subtitle="Upon failure, this step will automatically retry." summary={summarizeRetries(retriesEnabled, retryCount)} defaultOpen>
               <Checkbox checked={retriesEnabled} onChange={(event) => setRetriesEnabled(event.target.checked)}>
                 <span className="text-sm">Allow retries (max. 3)</span>
               </Checkbox>
@@ -1305,7 +1396,7 @@ export const HelmChartUpgradeEditor = forwardRef<StepEditorHandle, StepEditorPro
               ) : null}
             </CollapsibleSection>
 
-            <CollapsibleSection title="Time out" subtitle="If this step is still running after the set time has lapsed, the task will fail." defaultOpen>
+            <CollapsibleSection title="Time out" subtitle="If this step is still running after the set time has lapsed, the task will fail." summary={summarizeStepTimeout(stepTimeoutMinutes)} defaultOpen>
               <label className="mb-1 block text-xs font-medium text-slate-600">Time out after minutes (0 means never time out)</label>
               <Input
                 size="small"
@@ -1323,7 +1414,7 @@ export const HelmChartUpgradeEditor = forwardRef<StepEditorHandle, StepEditorPro
               />
             </CollapsibleSection>
           </CollapsibleSection>
-        </div>
+        </StepFormBody>
 
         <Drawer
           open={templateValueDrawerOpen}
@@ -1339,7 +1430,7 @@ export const HelmChartUpgradeEditor = forwardRef<StepEditorHandle, StepEditorPro
           )}
         >
           <div className="space-y-4">
-            <CollapsibleSection title="Source" subtitle="Choose your template values source." defaultOpen fullWidth>
+            <CollapsibleSection title="Source" subtitle="Choose your template values source." summary={<Val>{templateValueSourceLabel(templateValueSourceType)}</Val>} defaultOpen fullWidth>
               <Radio.Group
                 value={templateValueSourceType}
                 onChange={(event) => {
@@ -1367,6 +1458,7 @@ export const HelmChartUpgradeEditor = forwardRef<StepEditorHandle, StepEditorPro
               <CollapsibleSection
                 title="Inline YAML"
                 subtitle="Provide inline YAML content as values."
+                summary={summarizeInlineYaml(templateValueInlineYaml)}
                 defaultOpen
                 fullWidth
               >
@@ -1383,6 +1475,7 @@ export const HelmChartUpgradeEditor = forwardRef<StepEditorHandle, StepEditorPro
               <CollapsibleSection
                 title="Key values"
                 subtitle="Pass key values to Helm via --set."
+                summary={summarizeKeyValueCount(templateValueKeyValues.filter((item) => item.key.trim()).length)}
                 defaultOpen
                 fullWidth
               >

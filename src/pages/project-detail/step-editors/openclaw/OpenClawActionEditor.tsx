@@ -1,4 +1,3 @@
-import { resolveApiBaseUrl } from 'utils/apiBase'
 import React, { forwardRef, useEffect, useImperativeHandle, useState } from 'react'
 import CodeMirror from '@uiw/react-codemirror'
 import { json } from '@codemirror/lang-json'
@@ -17,8 +16,9 @@ import { CollapsibleSection } from '../shared/CollapsibleSection'
 import { StepConditionsSection, type StepConditionsValue, type StepEnvironmentMode } from '../shared/StepConditionsSection'
 import { TargetTagSelect } from '../shared/TargetTagSelect'
 import type { StepEditorHandle, StepEditorProps } from '../shared/StepEditorTypes'
+import { StepFormBody } from '../shared/StepFormBody'
+import { StepIcon } from '../shared/StepIcon'
 
-const API_BASE = resolveApiBaseUrl()
 
 const STEP_CONDITION_EXPRESSION_PROPERTY = 'Squid.Step.ConditionExpression'
 const TARGET_ROLE_PROPERTY_NAMES = ['Squid.Action.TargetRoles', 'TargetRoles'] as const
@@ -675,7 +675,6 @@ const OpenClawActionEditorInternal = forwardRef<StepEditorHandle, OpenClawAction
       actionType,
     ])
 
-    const logoUrl = `${API_BASE}/${spaceId}/actiontemplates/${actionType}/logo`
     const displayName = stepName.trim() || actionDefinition.defaultStepName
     const normalizedInvokeTool = normalizeInvokeTool(tool)
     const selectedInvokePreset = normalizedInvokeTool ? InvokeToolPresetMap.get(normalizedInvokeTool) : undefined
@@ -1189,31 +1188,24 @@ const OpenClawActionEditorInternal = forwardRef<StepEditorHandle, OpenClawAction
       <div className="flex flex-col h-full">
         <div className="flex shrink-0 items-center justify-between border-b border-slate-200 px-6 py-4">
           <div className="flex min-w-0 items-center gap-3">
-            <div className="h-10 w-10 shrink-0 overflow-hidden rounded bg-slate-100">
-              <img
-                src={logoUrl}
-                alt="Logo"
-                className="h-full w-full object-contain"
-                onError={(event) => { (event.currentTarget as HTMLImageElement).style.display = 'none' }}
-              />
-            </div>
+            <StepIcon actionType={actionType} size={44} shape="circle" />
             <div className="min-w-0">
-              <div className="text-xs leading-tight text-slate-400">{actionDefinition.stepTypeLabel}</div>
+              <div className="text-[11px] font-semibold uppercase leading-tight tracking-[0.06em] text-slate-500">{actionDefinition.stepTypeLabel}</div>
               <div className="flex items-center gap-1.5">
-                {stepIndex != null ? <span className="text-sm font-medium text-slate-400">{stepIndex + 1}.</span> : null}
-                <span className="truncate text-sm font-semibold text-slate-800">{displayName}</span>
+                {stepIndex != null ? <span className="text-lg font-semibold text-slate-400 tabular-nums">{stepIndex + 1}.</span> : null}
+                <span className="truncate text-lg font-semibold text-slate-900">{displayName}</span>
               </div>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
-            <button className="rounded p-1.5 text-slate-500 transition-colors hover:bg-slate-100" aria-label="More Step Actions">
+            <button className="sq-btn sq-btn-icon" aria-label="More Step Actions">
               <MoreOutlined style={{ fontSize: 18 }} />
             </button>
           </div>
         </div>
 
-        <div className="flex-1 space-y-4 overflow-y-auto px-6 py-5">
+        <StepFormBody>
           <CollapsibleSection title="Step Name" subtitle="A short, memorable, unique name for this step." defaultOpen>
             <label className="mb-1 block text-xs font-medium text-slate-600">Step name</label>
             <Input
@@ -1255,7 +1247,7 @@ const OpenClawActionEditorInternal = forwardRef<StepEditorHandle, OpenClawAction
             value={conditions}
             onChange={setConditions}
           />
-        </div>
+        </StepFormBody>
         <style>{`
           .openclaw-json-codemirror .cm-editor {
             border: 0 !important;

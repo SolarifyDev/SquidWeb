@@ -1,4 +1,3 @@
-import { resolveApiBaseUrl } from 'utils/apiBase'
 import React, { forwardRef, useEffect, useImperativeHandle, useState } from 'react'
 import { Button, Input, Radio, message } from 'antd'
 import { MoreOutlined } from '@ant-design/icons'
@@ -15,8 +14,9 @@ import { CollapsibleSection } from '../shared/CollapsibleSection'
 import { StepConditionsSection, type StepConditionsValue, type StepEnvironmentMode } from '../shared/StepConditionsSection'
 import { TargetTagSelect } from '../shared/TargetTagSelect'
 import type { StepEditorHandle, StepEditorProps } from '../shared/StepEditorTypes'
+import { StepFormBody } from '../shared/StepFormBody'
+import { StepIcon } from '../shared/StepIcon'
 
-const API_BASE = resolveApiBaseUrl()
 const ACTION_TYPE = 'Squid.HealthCheck'
 const DEFAULT_STEP_NAME = 'Health Check'
 const STEP_CONDITION_EXPRESSION_PROPERTY = 'Squid.Step.ConditionExpression'
@@ -256,28 +256,18 @@ export const HealthCheckEditor = forwardRef<StepEditorHandle, StepEditorProps>(
       processId,
     ])
 
-    const logoUrl = `${API_BASE}/${spaceId}/actiontemplates/${ACTION_TYPE}/logo`
     const displayName = stepName.trim() || DEFAULT_STEP_NAME
 
     return (
       <div className="flex h-full flex-col">
         <div className="flex shrink-0 items-center justify-between border-b border-slate-200 px-6 py-4">
           <div className="flex min-w-0 items-center gap-3">
-            <div className="h-10 w-10 shrink-0 overflow-hidden rounded bg-slate-100">
-              <img
-                src={logoUrl}
-                alt="Logo"
-                className="h-full w-full object-contain"
-                onError={(event) => {
-                  ;(event.currentTarget as HTMLImageElement).style.display = 'none'
-                }}
-              />
-            </div>
+            <StepIcon actionType={ACTION_TYPE} size={44} shape="circle" />
             <div className="min-w-0">
-              <div className="text-xs leading-tight text-slate-400">Health Check</div>
+              <div className="text-[11px] font-semibold uppercase leading-tight tracking-[0.06em] text-slate-500">Health Check</div>
               <div className="flex items-center gap-1.5">
-                {stepIndex != null ? <span className="text-sm font-medium text-slate-400">{stepIndex + 1}.</span> : null}
-                <span className="truncate text-sm font-semibold text-slate-800">{displayName}</span>
+                {stepIndex != null ? <span className="text-lg font-semibold text-slate-400 tabular-nums">{stepIndex + 1}.</span> : null}
+                <span className="truncate text-lg font-semibold text-slate-900">{displayName}</span>
               </div>
               <a href="https://oc.to/runHealthCheck" target="_blank" rel="noopener noreferrer" className="text-xs text-squid-blue hover:underline">
                 Docs
@@ -285,12 +275,12 @@ export const HealthCheckEditor = forwardRef<StepEditorHandle, StepEditorProps>(
             </div>
           </div>
 
-          <button className="rounded p-1.5 text-slate-500 transition-colors hover:bg-slate-100" aria-label="More Step Actions">
+          <button className="sq-btn sq-btn-icon" aria-label="More Step Actions">
             <MoreOutlined style={{ fontSize: 18 }} />
           </button>
         </div>
 
-        <div className="flex-1 space-y-4 overflow-y-auto px-6 py-5">
+        <StepFormBody>
           <CollapsibleSection title="Step Name" subtitle="A short, memorable, unique name for this step." defaultOpen>
             <label className="mb-1 block text-xs font-medium text-slate-600">Step name</label>
             <Input
@@ -384,7 +374,7 @@ export const HealthCheckEditor = forwardRef<StepEditorHandle, StepEditorProps>(
               )}
             />
           </CollapsibleSection>
-        </div>
+        </StepFormBody>
       </div>
     )
   },

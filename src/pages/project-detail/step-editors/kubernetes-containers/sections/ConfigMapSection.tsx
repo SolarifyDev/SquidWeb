@@ -2,10 +2,25 @@ import React, { useMemo, useState } from 'react'
 import { Button, Input, Modal, message } from 'antd'
 import { CopyOutlined } from '@ant-design/icons'
 import { CollapsibleSection } from '../../shared/CollapsibleSection'
-import { KeyValueListEditor } from '../../shared/KeyValueListEditor'
+import { KeyValueListEditor, type KeyValueItem } from '../../shared/KeyValueListEditor'
+import { Default, Empty, Val } from '../../shared/Summary'
 import { generateConfigMapYaml } from '../generateYaml'
 import { parseYamlToState } from '../parseYamlToState'
 import type { ContainersEditorState } from '../types'
+
+function summarizeNamespace(namespace: string): React.ReactNode {
+  return <>The Kubernetes context will be set with the namespace <Val>{namespace || '#{K8SNameSpace}'}</Val>{!namespace && <Default />}</>
+}
+
+function summarizeConfigMapName(name: string): React.ReactNode {
+  return name ? <>Create a config map called <Val>{name}</Val></> : <Empty>No config map name has been provided</Empty>
+}
+
+function summarizeConfigMapItems(items: KeyValueItem[]): React.ReactNode {
+  const filled = items.filter((item) => item.key.trim())
+  if (filled.length === 0) return <Empty>No config map values have been defined</Empty>
+  return <>Create a config map with the values <Val>{filled.slice(0, 3).map((item) => `${item.key}: ${item.value}`).join(', ')}</Val>{filled.length > 3 && ` and ${filled.length - 3} more`}</>
+}
 
 interface ConfigMapSectionProps {
   state: ContainersEditorState
@@ -59,7 +74,7 @@ function EditConfigMapYamlSubSection({
   const lineCount = yamlText.split('\n').length
 
   return (
-    <CollapsibleSection title="Edit YAML" subtitle="Edit the resource YAML." defaultOpen>
+    <CollapsibleSection title="Edit YAML" subtitle="Edit the resource YAML." summary="Edit the resource YAML" defaultOpen>
       <p className="text-xs text-slate-500 leading-relaxed mb-0">
         Directly edit the raw Kubernetes resource in YAML. This is intended to populated the step from existing YAML, or for the resource created by this step to be exported.
       </p>
@@ -144,10 +159,10 @@ export function ConfigMapSection({ state, updateField, showNamespaceSection = fa
   }
 
   return (
-    <CollapsibleSection title="Config Map" subtitle="Configure a Kubernetes ConfigMap resource." fullWidth>
+    <CollapsibleSection title="Config Map" subtitle="Configure a Kubernetes ConfigMap resource." summary={summarizeConfigMapName(state.configMapName)} fullWidth>
       <EditConfigMapYamlSubSection state={state} onApply={handleYamlApply} />
 
-      <CollapsibleSection title="Config Map Name" subtitle="The name of the config map resource" defaultOpen>
+      <CollapsibleSection title="Config Map Name" subtitle="The name of the config map resource" summary={summarizeConfigMapName(state.configMapName)} defaultOpen>
         <div>
           <label className="block text-xs font-medium text-slate-600 mb-1">Config Map name</label>
           <Input
@@ -158,7 +173,7 @@ export function ConfigMapSection({ state, updateField, showNamespaceSection = fa
         </div>
       </CollapsibleSection>
 
-      <CollapsibleSection title="Config Map Items" subtitle="The config map resource values" defaultOpen>
+      <CollapsibleSection title="Config Map Items" subtitle="The config map resource values" summary={summarizeConfigMapItems(state.configMapValues)} defaultOpen>
         <KeyValueListEditor
           items={state.configMapValues}
           onChange={(v) => updateField('configMapValues', v)}
@@ -173,6 +188,7 @@ export function ConfigMapSection({ state, updateField, showNamespaceSection = fa
         <CollapsibleSection
           title="Namespace"
           subtitle={<span>The Kubernetes context with be set with the namespace <strong>{state.namespace || '#{K8SNameSpace}'}</strong></span>}
+          summary={summarizeNamespace(state.namespace)}
           defaultOpen={false}
         >
           <div>
