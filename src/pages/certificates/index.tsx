@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Button, Dropdown, Input, Radio, Select, Spin, Tag, message } from 'antd';
+import { Button, Dropdown, Input, Modal, Radio, Select, Spin, Tag, message } from 'antd';
 import { SearchOutlined, PlusOutlined, DownOutlined, UploadOutlined, MoreOutlined } from '@ant-design/icons';
 import { getEnvironments } from 'pages/apis/environment';
-import { createCertificate, getCertificates, CertificateDto } from 'pages/apis/certificate';
+import { createCertificate, deleteCertificates, getCertificates, CertificateDto } from 'pages/apis/certificate';
+import { showDeleteFailure } from 'components/deleteFailure';
 import { useSpace } from 'contexts/SpaceContext';
 import PageContainer from 'components/PageContainer';
 
@@ -176,6 +177,7 @@ function CertificateForm({
   saveDisabled = false,
   mode = 'create',
   certificateDetails,
+  onDelete,
 }: {
   onBack: () => void;
   onSave: (draft: CertificateDraft) => Promise<void>;
@@ -184,6 +186,7 @@ function CertificateForm({
   saveDisabled?: boolean;
   mode?: 'create' | 'edit';
   certificateDetails?: CertificateItem;
+  onDelete?: () => void;
 }) {
   const { space } = useSpace();
   const [draft, setDraft] = useState<CertificateDraft>(initialValue ?? createEmptyDraft());
@@ -281,6 +284,7 @@ function CertificateForm({
         { key: 'download', label: 'Download' },
         { key: 'replace', label: 'Replace' },
         { key: 'archive', label: 'Archive' },
+        { key: 'delete', label: 'Delete', danger: true },
         { type: 'divider' as const },
         {
           key: 'audit',
@@ -325,6 +329,7 @@ function CertificateForm({
                         if (key === 'download') message.info('Download is not wired to the API yet.');
                         if (key === 'replace') message.info('Replace is not wired to the API yet.');
                         if (key === 'archive') message.info('Archive is not wired to the API yet.');
+                        if (key === 'delete') onDelete?.();
                       },
                     }}
                   >
@@ -665,6 +670,31 @@ const CertificatesPage: React.FC = () => {
     loadCertificates();
   };
 
+  const confirmDelete = (cert: CertificateItem) => {
+    Modal.confirm({
+      title: 'Delete Certificate',
+      content: `Are you sure you want to delete "${cert.name}"? This action cannot be undone.`,
+      okText: 'Delete',
+      okButtonProps: { danger: true },
+      cancelText: 'Cancel',
+      centered: true,
+      onOk: async () => {
+        try {
+          const result = await deleteCertificates({ ids: [cert.id] });
+          if (result?.failIds?.includes(cert.id)) {
+            message.error('The certificate could not be deleted');
+            return;
+          }
+          message.success('Certificate deleted');
+          setEditingCertificate(null);
+          loadCertificates();
+        } catch (error) {
+          showDeleteFailure(error, 'Failed to delete certificate');
+        }
+      },
+    });
+  };
+
   if (showCreate) {
     return (
       <CertificateForm
@@ -686,6 +716,7 @@ const CertificatesPage: React.FC = () => {
         onSave={async () => {
           message.info('Certificate update is not wired to the API yet.');
         }}
+        onDelete={() => confirmDelete(editingCertificate)}
       />
     );
   }

@@ -1,4 +1,5 @@
 import { get, post } from 'utils/request'
+import { CONNECTION_TEST_TIMEOUT_MS, type ConnectionTestResult } from 'pages/apis/connectionTest'
 
 export enum DeploymentAccountType {
   UsernamePassword = 1,
@@ -28,6 +29,8 @@ export interface DeploymentAccountDto {
     | UsernamePasswordCredentialsSummary
     | ClientCertificateCredentialsSummary
     | AwsCredentialsSummary
+    | AwsRoleCredentialsSummary
+    | AwsOidcCredentialsSummary
     | SshKeyPairCredentialsSummary
     | AzureServicePrincipalCredentialsSummary
     | AzureOidcCredentialsSummary
@@ -53,6 +56,17 @@ export interface ClientCertificateCredentialsSummary {
 export interface AwsCredentialsSummary {
   accessKey: string
   secretKeyHasValue: boolean
+}
+
+export interface AwsRoleCredentialsSummary extends AwsCredentialsSummary {
+  roleArn: string
+  sessionDuration: string
+  externalIdHasValue: boolean
+}
+
+export interface AwsOidcCredentialsSummary {
+  roleArn: string
+  webIdentityTokenHasValue: boolean
 }
 
 export interface SshKeyPairCredentialsSummary {
@@ -167,8 +181,39 @@ export interface CreateDeploymentAccountCommand {
   environmentIds?: number[]
 }
 
-export interface UpdateDeploymentAccountCommand extends CreateDeploymentAccountCommand {
+/**
+ * An account edit changes only what it sends: a missing name, accountType 0 / omitted or a missing environment list keeps
+ * the stored value. A secret credential left out, null or "" also keeps its stored value; emptying one needs its field name
+ * in clearCredentialFields.
+ */
+export interface UpdateDeploymentAccountCommand {
   id: number
+  spaceId: number
+  name?: string
+  accountType?: number
+  credentials?: Record<string, string>
+  environmentIds?: number[]
+  clearCredentialFields?: string[]
+}
+
+/** A draft test sends the whole account as it would be created. */
+export interface TestDraftDeploymentAccountCommand {
+  spaceId: number
+  accountType: number
+  credentials: DeploymentAccountCredentials | Record<string, string>
+}
+
+/** Unsaved edits to test against a saved account, applied as a save would apply them (omitted secrets come from the stored account). */
+export interface TestSavedDeploymentAccountCommand {
+  accountType?: number
+  credentials?: Record<string, string>
+  clearCredentialFields?: string[]
+}
+
+export interface AccountTargetTestResult {
+  machineId: number
+  machineName: string
+  result: ConnectionTestResult
 }
 
 export interface DeleteDeploymentAccountCommand {
@@ -219,4 +264,16 @@ export function getDeploymentAccounts(params?: GetDeploymentAccountsRequest) {
   }
 
   return get<GetDeploymentAccountsResponseData>('/deployment-accounts/list', { params: query })
+}
+
+export function testDraftDeploymentAccount(command: TestDraftDeploymentAccountCommand) {
+  return post<ConnectionTestResult>('/deployment-accounts/test', command, { timeout: CONNECTION_TEST_TIMEOUT_MS })
+}
+
+export function testDeploymentAccount(accountId: number, command: TestSavedDeploymentAccountCommand = {}) {
+  return post<ConnectionTestResult>(`/deployment-accounts/${accountId}/test`, command, { timeout: CONNECTION_TEST_TIMEOUT_MS })
+}
+
+export function testDeploymentAccountTargets(accountId: number) {
+  return post<AccountTargetTestResult[]>(`/deployment-accounts/${accountId}/test-targets`, {}, { timeout: CONNECTION_TEST_TIMEOUT_MS })
 }

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Button, Checkbox, Input, Modal, Radio, Select, message } from 'antd'
-import { CheckCircleFilled, CopyOutlined, DoubleLeftOutlined, DoubleRightOutlined, DownOutlined, ExclamationCircleOutlined, LoadingOutlined, PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons'
+import { Alert, Button, Input, Modal, Radio, Select, message } from 'antd'
+import { CheckCircleFilled, CopyOutlined, DoubleLeftOutlined, DoubleRightOutlined, ExclamationCircleOutlined, LoadingOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons'
 import { useNavigate } from 'react-router-dom'
 import PageContainer from 'components/PageContainer'
 import { useSpace } from 'contexts/SpaceContext'
@@ -16,6 +16,7 @@ import {
   getMachines,
   getConnectionStatus,
   registerKubernetesApi,
+  testKubernetesApiConnection,
   registerTentacleListening,
   registerOpenClaw,
   registerSshConnection,
@@ -28,8 +29,15 @@ import {
   type TentacleCommunicationMode,
   type TentacleOperatingSystem,
   type EndpointResourceReference,
+  type RegisterKubernetesApiCommand,
 } from 'pages/apis/machine'
 import { DeploymentAccountType, getDeploymentAccounts } from 'pages/apis/deploymentAccount'
+import type { ConnectionTestResult } from 'pages/apis/connectionTest'
+import { ConnectionFailure, ConnectionTestResultView } from 'components/connectionTest/ConnectionTestResultView'
+import { apiErrorMessage, readFieldErrors, unmatchedFieldErrors, type ApiFieldError } from 'utils/apiErrors'
+import { ExpandableFormCard, FormField, InfoHint, MultiSelectField, NoteBlock, SectionHeading, SelectField } from './targetFormFields'
+import KubernetesApiConnectionForm, { type KubernetesApiConnectionSection } from './KubernetesApiConnectionForm'
+import { KUBERNETES_API_FORM_FIELDS, buildKubernetesApiConnection, emptyKubernetesApiConnection } from './kubernetesApiConnection'
 
 const deploymentTypes = [
   { key: 'Kubernetes', label: 'Kubernetes' },
@@ -90,17 +98,6 @@ const windowsOptions = [
     recommended: false,
   },
 ]
-
-type KubernetesApiAuthType =
-  | 'usernamepassword'
-  | 'token'
-  | 'azureserviceprincipal'
-  | 'azureoidc'
-  | 'awsaccount'
-  | 'awsoidc'
-  | 'googlecloud'
-  | 'certificate'
-  | 'podserviceaccount'
 
 type OpenClawAuthMode = 'account' | 'inline'
 type ListeningRegistrationMode = 'script' | 'manual'
@@ -170,191 +167,6 @@ const kubernetesAgentStorageTypeOptions: Array<{ value: KubernetesAgentStorageTy
   { value: 'custom', label: 'Custom PVC' },
 ]
 
-function InfoHint() {
-  return (
-    <span
-      className="inline-flex items-center justify-center w-4 h-4 rounded-full border border-gray-300 text-[10px] font-semibold text-gray-500 align-middle"
-      title="More information"
-      aria-label="More information"
-    >
-      i
-    </span>
-  )
-}
-
-function FormField({
-  label,
-  helper,
-  placeholder,
-  value,
-  onChange,
-}: {
-  label: string
-  helper?: React.ReactNode
-  placeholder?: string
-  value: string
-  onChange: (v: string) => void
-}) {
-  return (
-    <div className="mb-5">
-      <label className="block text-sm font-medium text-gray-700 mb-1.5">{label}</label>
-      <Input
-        variant="borderless"
-        placeholder={placeholder}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="px-0 rounded-none text-base"
-        style={{ borderBottom: '1px solid #9e9e9e', borderRadius: 0, fontSize: 16 }}
-      />
-      {helper && <p className="text-sm leading-5 text-gray-500 mt-1.5">{helper}</p>}
-    </div>
-  )
-}
-
-function MultiSelectField<T extends string | number = string>({
-  label,
-  helper,
-  options,
-  loading,
-  value,
-  onChange,
-  searchValue,
-  onSearch,
-  onCreateFromSearch,
-  createHintLabel = 'Press Enter to create',
-}: {
-  label: string
-  helper?: React.ReactNode
-  options: { value: T; label: string }[]
-  loading?: boolean
-  value: T[]
-  onChange: (v: T[]) => void
-  searchValue?: string
-  onSearch?: (v: string) => void
-  onCreateFromSearch?: (v: string) => void
-  createHintLabel?: string
-}) {
-  const trimmedSearch = (searchValue ?? '').trim()
-  const hasMatchingOption = trimmedSearch.length === 0
-    ? true
-    : options.some((option) => option.label.toLowerCase().includes(trimmedSearch.toLowerCase()))
-  const canCreateFromSearch = !!onCreateFromSearch && trimmedSearch.length > 0 && !hasMatchingOption
-
-  return (
-    <div className="mb-5">
-      <label className="block text-sm font-medium text-gray-700 mb-1.5">{label}</label>
-      <Select
-        mode="multiple"
-        className="w-full"
-        variant="borderless"
-        size="large"
-        value={value}
-        onChange={onChange}
-        options={options}
-        loading={loading}
-        searchValue={searchValue}
-        onSearch={onSearch}
-        optionFilterProp="label"
-        filterOption={(input, option) =>
-          String(option?.label ?? '').toLowerCase().includes(input.toLowerCase())
-        }
-        notFoundContent={
-          canCreateFromSearch ? (
-            <div className="px-2 py-2 text-sm text-gray-600">
-              {createHintLabel} <code>"{trimmedSearch}"</code>
-            </div>
-          ) : undefined
-        }
-        onInputKeyDown={(e) => {
-          if (!canCreateFromSearch || e.key !== 'Enter') return
-          e.preventDefault()
-          onCreateFromSearch?.(trimmedSearch)
-        }}
-        style={{ borderBottom: '1px solid #9e9e9e', fontSize: 16 }}
-      />
-      {helper && <p className="text-sm leading-5 text-gray-500 mt-1.5">{helper}</p>}
-    </div>
-  )
-}
-
-function SelectField({
-  label,
-  helper,
-  options,
-  value,
-  onChange,
-  placeholder,
-  loading,
-}: {
-  label: string
-  helper?: React.ReactNode
-  options: { value: string; label: string }[]
-  value?: string
-  onChange: (v: string) => void
-  placeholder?: string
-  loading?: boolean
-}) {
-  return (
-    <div className="mb-5">
-      <label className="block text-sm font-medium text-gray-700 mb-1.5">{label}</label>
-      <Select
-        className="w-full"
-        variant="borderless"
-        size="large"
-        value={value}
-        onChange={onChange}
-        options={options}
-        placeholder={placeholder}
-        loading={loading}
-        style={{ borderBottom: '1px solid #9e9e9e', fontSize: 16 }}
-      />
-      {helper && <p className="text-sm leading-5 text-gray-500 mt-1.5">{helper}</p>}
-    </div>
-  )
-}
-
-function SectionHeading({ children }: { children: React.ReactNode }) {
-  return <div className="text-sm font-semibold uppercase tracking-wide text-gray-500 mt-2 mb-3">{children}</div>
-}
-
-function NoteBlock({ children }: { children: React.ReactNode }) {
-  return <div className="text-sm leading-5 text-gray-500 mt-1.5">{children}</div>
-}
-
-function ExpandableFormCard({
-  title,
-  subtitle,
-  expanded,
-  onToggle,
-  children,
-}: {
-  title: React.ReactNode
-  subtitle?: React.ReactNode
-  expanded: boolean
-  onToggle: () => void
-  children: React.ReactNode
-}) {
-  return (
-    <div className="border border-gray-200 rounded-md bg-white overflow-hidden shadow-sm">
-      <div className="flex items-start justify-between gap-4 px-5 py-4">
-        <div className="min-w-0">
-          <div className="text-base font-semibold text-gray-900">{title}</div>
-          {subtitle && <div className="text-sm text-gray-500 mt-1">{subtitle}</div>}
-        </div>
-        <Button
-          type="text"
-          size="small"
-          icon={<DownOutlined className={expanded ? '' : '-rotate-90'} />}
-          onClick={onToggle}
-          aria-label={expanded ? 'Collapse section' : 'Expand section'}
-          className="text-gray-500"
-        />
-      </div>
-      {expanded && <div className="px-5 pb-5 border-t border-gray-100 pt-4">{children}</div>}
-    </div>
-  )
-}
-
 const AddDeploymentTargetPage: React.FC = () => {
   const navigate = useNavigate()
   const { space } = useSpace()
@@ -388,31 +200,16 @@ const AddDeploymentTargetPage: React.FC = () => {
   const [apiDisplayName, setApiDisplayName] = useState('')
   const [apiEnvironments, setApiEnvironments] = useState<number[]>([])
   const [apiTargetTags, setApiTargetTags] = useState<string[]>([])
-  const [apiAuthType, setApiAuthType] = useState<KubernetesApiAuthType | undefined>(undefined)
-  const [apiSelectedAccountId, setApiSelectedAccountId] = useState<string | undefined>(undefined)
-  const [apiSelectedClientCertificateId, setApiSelectedClientCertificateId] = useState<string | undefined>(undefined)
-  const [apiToken, setApiToken] = useState('')
-  const [apiUsername, setApiUsername] = useState('')
-  const [apiPassword, setApiPassword] = useState('')
-  const [apiAwsUseInstanceServiceRole, setApiAwsUseInstanceServiceRole] = useState(false)
-  const [apiAwsAssumeDifferentServiceRole, setApiAwsAssumeDifferentServiceRole] = useState(false)
-  const [apiAwsServiceRoleArn, setApiAwsServiceRoleArn] = useState('')
-  const [apiAwsEksClusterName, setApiAwsEksClusterName] = useState('')
-  const [apiAwsRegion, setApiAwsRegion] = useState('')
-  const [apiAzureAksClusterName, setApiAzureAksClusterName] = useState('')
-  const [apiAzureAksResourceGroupName, setApiAzureAksResourceGroupName] = useState('')
-  const [apiAzureUseAdminCredentials, setApiAzureUseAdminCredentials] = useState(false)
-  const [apiAwsAssumeRoleSessionDuration, setApiAwsAssumeRoleSessionDuration] = useState('')
-  const [apiAwsAssumeRoleExternalId, setApiAwsAssumeRoleExternalId] = useState('')
+  const [apiConnection, setApiConnection] = useState(emptyKubernetesApiConnection)
+  const [apiFieldErrors, setApiFieldErrors] = useState<ApiFieldError[]>([])
+  const [apiTesting, setApiTesting] = useState(false)
+  const [apiTestResult, setApiTestResult] = useState<ConnectionTestResult | null>(null)
+  const [apiTestError, setApiTestError] = useState<string | null>(null)
   const [apiSaving, setApiSaving] = useState(false)
-  const [apiClusterUrl, setApiClusterUrl] = useState('')
-  const [apiClusterCertificate, setApiClusterCertificate] = useState<string | undefined>(undefined)
   const [deploymentAccountOptions, setDeploymentAccountOptions] = useState<{ value: string; label: string; accountType: number }[]>([])
   const [loadingDeploymentAccounts, setLoadingDeploymentAccounts] = useState(false)
   const [certificateOptions, setCertificateOptions] = useState<{ value: string; label: string; hasPrivateKey: boolean }[]>([])
   const [loadingCertificateOptions, setLoadingCertificateOptions] = useState(false)
-  const [apiSkipTlsVerification, setApiSkipTlsVerification] = useState(false)
-  const [apiDefaultNamespace, setApiDefaultNamespace] = useState('')
   const [apiContainerOptions, setApiContainerOptions] = useState('')
 
   const [openClawDisplayName, setOpenClawDisplayName] = useState('')
@@ -479,6 +276,7 @@ const AddDeploymentTargetPage: React.FC = () => {
     targetTags: true,
     authentication: true,
     kubernetesDetails: true,
+    proxy: false,
     containerOptions: true,
   })
 
@@ -514,19 +312,10 @@ const AddDeploymentTargetPage: React.FC = () => {
     setupMethod: true,
   })
 
-  const tokenAccountOptions = deploymentAccountOptions.filter((a) => a.accountType === DeploymentAccountType.Token).map(({ value, label }) => ({ value, label }))
-  const usernamePasswordAccountOptions = deploymentAccountOptions.filter((a) => a.accountType === DeploymentAccountType.UsernamePassword).map(({ value, label }) => ({ value, label }))
-  const azureServicePrincipalAccountOptions = deploymentAccountOptions.filter((a) => a.accountType === DeploymentAccountType.AzureServicePrincipal).map(({ value, label }) => ({ value, label }))
-  const azureOidcAccountOptions = deploymentAccountOptions.filter((a) => a.accountType === DeploymentAccountType.AzureOidc).map(({ value, label }) => ({ value, label }))
-  const awsAccountOptions = deploymentAccountOptions.filter((a) => a.accountType === DeploymentAccountType.AmazonWebServicesAccount || a.accountType === DeploymentAccountType.AmazonWebServicesRoleAccount).map(({ value, label }) => ({ value, label }))
-  const awsOidcAccountOptions = deploymentAccountOptions.filter((a) => a.accountType === DeploymentAccountType.AmazonWebServicesOidcAccount).map(({ value, label }) => ({ value, label }))
-  const googleCloudAccountOptions = deploymentAccountOptions.filter((a) => a.accountType === DeploymentAccountType.GoogleCloudAccount).map(({ value, label }) => ({ value, label }))
   const openClawAccountOptions = deploymentAccountOptions.filter((a) => a.accountType === DeploymentAccountType.OpenClawGateway).map(({ value, label }) => ({ value, label }))
   const sshAccountOptions = deploymentAccountOptions
     .filter((a) => a.accountType === DeploymentAccountType.SshKeyPair || a.accountType === DeploymentAccountType.UsernamePassword)
     .map(({ value, label }) => ({ value, label }))
-  const clientCertificateOptions = certificateOptions.map(({ value, label }) => ({ value, label }))
-  const clusterCertificateOptions = certificateOptions.map(({ value, label }) => ({ value, label }))
   const environmentNameById = useMemo(() => new Map(environmentOptions.map((option) => [option.value, option.label])), [environmentOptions])
   const listeningSelectedEnvironmentNames = useMemo(
     () => listeningEnvironments.map((id) => environmentNameById.get(id)).filter((name): name is string => !!name),
@@ -577,26 +366,10 @@ const AddDeploymentTargetPage: React.FC = () => {
     setApiDisplayName('')
     setApiEnvironments([])
     setApiTargetTags([])
-    setApiAuthType(undefined)
-    setApiSelectedAccountId(undefined)
-    setApiSelectedClientCertificateId(undefined)
-    setApiToken('')
-    setApiUsername('')
-    setApiPassword('')
-    setApiAwsUseInstanceServiceRole(false)
-    setApiAwsAssumeDifferentServiceRole(false)
-    setApiAwsServiceRoleArn('')
-    setApiAwsEksClusterName('')
-    setApiAwsRegion('')
-    setApiAzureAksClusterName('')
-    setApiAzureAksResourceGroupName('')
-    setApiAzureUseAdminCredentials(false)
-    setApiAwsAssumeRoleSessionDuration('')
-    setApiAwsAssumeRoleExternalId('')
-    setApiClusterUrl('')
-    setApiClusterCertificate(undefined)
-    setApiSkipTlsVerification(false)
-    setApiDefaultNamespace('')
+    setApiConnection(emptyKubernetesApiConnection())
+    setApiFieldErrors([])
+    setApiTestResult(null)
+    setApiTestError(null)
     setApiContainerOptions('')
     setApiSaving(false)
 
@@ -930,150 +703,65 @@ const AddDeploymentTargetPage: React.FC = () => {
     }
   }, [space.id])
 
+  // The register body, or null after showing why it cannot be sent yet.
+  const buildKubernetesApiCommand = (): RegisterKubernetesApiCommand | null => {
+    if (!apiDisplayName.trim()) { message.warning('Please enter a display name'); return null }
+    if (apiEnvironments.length === 0) { message.warning('Please select at least one environment'); return null }
+    if (apiTargetTags.length === 0) { message.warning('Please add at least one target tag'); return null }
+
+    const { payload, errors } = buildKubernetesApiConnection(apiConnection)
+    setApiFieldErrors(errors)
+
+    if (errors.length > 0) {
+      setApiExpanded((prev) => ({ ...prev, authentication: true, kubernetesDetails: true, proxy: true }))
+      message.warning(errors[0].message)
+      return null
+    }
+
+    return {
+      machineName: apiDisplayName.trim(),
+      spaceId: space.id,
+      roles: apiTargetTags,
+      environmentIds: apiEnvironments,
+      ...payload,
+    }
+  }
+
   const handleSaveKubernetesApi = async () => {
-    if (!apiDisplayName.trim()) { message.warning('Please enter a display name'); return }
-    if (apiEnvironments.length === 0) { message.warning('Please select at least one environment'); return }
-    if (apiTargetTags.length === 0) { message.warning('Please add at least one target tag'); return }
-    if (!apiAuthType) { message.warning('Please select an authentication type'); return }
-    if (apiAuthType !== 'azureserviceprincipal' && !apiClusterUrl.trim()) { message.warning('Please enter the Kubernetes cluster URL'); return }
+    const command = buildKubernetesApiCommand()
+    if (!command) return
 
     setApiSaving(true)
     try {
-      const resourceReferences: EndpointResourceReference[] = []
-
-      if (
-        apiAuthType === 'token' ||
-        apiAuthType === 'usernamepassword' ||
-        apiAuthType === 'azureserviceprincipal' ||
-        apiAuthType === 'azureoidc' ||
-        apiAuthType === 'awsoidc' ||
-        apiAuthType === 'googlecloud'
-      ) {
-        const accountId = Number(apiSelectedAccountId)
-        if (!Number.isFinite(accountId) || accountId <= 0) {
-          message.warning('Please select an account')
-          return
-        }
-        resourceReferences.push({
-          type: EndpointResourceType.AuthenticationAccount,
-          resourceId: accountId,
-        })
-      } else if (apiAuthType === 'awsaccount' && !apiAwsUseInstanceServiceRole) {
-        const accountId = Number(apiSelectedAccountId)
-        if (!Number.isFinite(accountId) || accountId <= 0) {
-          message.warning('Please select an AWS account')
-          return
-        }
-        resourceReferences.push({
-          type: EndpointResourceType.AuthenticationAccount,
-          resourceId: accountId,
-        })
-      } else if (apiAuthType === 'certificate') {
-        const clientCertificateId = Number(apiSelectedClientCertificateId)
-        if (!Number.isFinite(clientCertificateId) || clientCertificateId <= 0) {
-          message.warning('Please select a certificate')
-          return
-        }
-        resourceReferences.push({
-          type: EndpointResourceType.ClientCertificate,
-          resourceId: clientCertificateId,
-        })
-      }
-
-      if (apiAuthType === 'awsaccount' && apiAwsAssumeDifferentServiceRole && !apiAwsServiceRoleArn.trim()) {
-        message.warning('Please enter an AWS service role ARN')
-        return
-      }
-      if (apiAuthType === 'azureserviceprincipal' && !apiAzureAksClusterName.trim()) {
-        message.warning('Please enter an AKS cluster name')
-        return
-      }
-      if (apiAuthType === 'azureserviceprincipal' && !apiAzureAksResourceGroupName.trim()) {
-        message.warning('Please enter an AKS resource group name')
-        return
-      }
-      if (apiAuthType === 'awsaccount' && !apiAwsEksClusterName.trim()) {
-        message.warning('Please enter an EKS cluster name')
-        return
-      }
-      if (apiAuthType === 'awsaccount' && !apiAwsRegion.trim()) {
-        message.warning('Please enter an AWS region')
-        return
-      }
-      if (apiAuthType === 'awsaccount' && apiAwsAssumeRoleSessionDuration.trim() && !/^\d+$/.test(apiAwsAssumeRoleSessionDuration.trim())) {
-        message.warning('Assume role session duration must be a number of seconds')
-        return
-      }
-
-      const clusterCertificateId = Number(apiClusterCertificate)
-      if (apiAuthType !== 'azureserviceprincipal' && Number.isFinite(clusterCertificateId) && clusterCertificateId > 0) {
-        resourceReferences.push({
-          type: EndpointResourceType.ClusterCertificate,
-          resourceId: clusterCertificateId,
-        })
-      }
-
-      const allowNoAuthResourceReference = apiAuthType === 'awsaccount' && apiAwsUseInstanceServiceRole
-      if (resourceReferences.length === 0) {
-        if (apiAuthType === 'podserviceaccount') {
-          message.warning('Pod Service Account currently requires a cluster certificate selection before saving.')
-          return
-        }
-        if (!allowNoAuthResourceReference) {
-          message.warning('Please select at least one authentication or certificate resource')
-          return
-        }
-      }
-
-      let providerType: number | undefined
-      let providerConfig: string | undefined
-      if (apiAuthType === 'awsaccount') {
-        providerType = 1 // AwsEks
-        const providerConfigPayload: Record<string, unknown> = {
-          clusterName: apiAwsEksClusterName.trim(),
-          region: apiAwsRegion.trim(),
-          useInstanceRole: apiAwsUseInstanceServiceRole,
-        }
-        if (apiAwsAssumeDifferentServiceRole && apiAwsServiceRoleArn.trim()) {
-          providerConfigPayload.assumeRoleArn = apiAwsServiceRoleArn.trim()
-          if (apiAwsAssumeRoleSessionDuration.trim()) {
-            providerConfigPayload.assumeRoleSessionDuration = apiAwsAssumeRoleSessionDuration.trim()
-          }
-          if (apiAwsAssumeRoleExternalId.trim()) {
-            providerConfigPayload.assumeRoleExternalId = apiAwsAssumeRoleExternalId.trim()
-          }
-        }
-        providerConfig = JSON.stringify(providerConfigPayload)
-      } else if (apiAuthType === 'azureserviceprincipal') {
-        providerType = 2 // AzureAks
-        const providerConfigPayload: Record<string, unknown> = {
-          clusterName: apiAzureAksClusterName.trim(),
-          resourceGroup: apiAzureAksResourceGroupName.trim(),
-          useAdminCredentials: apiAzureUseAdminCredentials,
-        }
-        providerConfig = JSON.stringify(providerConfigPayload)
-      }
-
-      await registerKubernetesApi({
-        machineName: apiDisplayName.trim(),
-        spaceId: space.id,
-        roles: apiTargetTags,
-        environmentIds: apiEnvironments,
-        clusterUrl: apiAuthType === 'azureserviceprincipal' ? '' : apiClusterUrl.trim(),
-        namespace: apiDefaultNamespace.trim() || 'default',
-        skipTlsVerification: apiAuthType === 'azureserviceprincipal' ? false : apiSkipTlsVerification,
-        providerType,
-        providerConfig,
-        resourceReferences,
-      })
+      await registerKubernetesApi(command)
 
       message.success('Kubernetes API target registered successfully')
       closeAddModal()
       navigate(`/${space.slug}/deployment/targets`)
-    } catch {
-      message.error('Failed to register Kubernetes API target')
+    } catch (error) {
+      const errors = readFieldErrors(error)
+      setApiFieldErrors(errors)
+      message.error(errors.length > 0 ? 'The target was not saved: fix the highlighted fields.' : apiErrorMessage(error, 'Failed to register Kubernetes API target'))
     } finally {
       setApiSaving(false)
+    }
+  }
+
+  // Runs the real health check against the unsaved target, without saving it.
+  const handleTestKubernetesApi = async () => {
+    const command = buildKubernetesApiCommand()
+    if (!command) return
+
+    setApiTesting(true)
+    setApiTestResult(null)
+    setApiTestError(null)
+    try {
+      setApiTestResult(await testKubernetesApiConnection(command))
+    } catch (error) {
+      setApiFieldErrors(readFieldErrors(error))
+      setApiTestError(apiErrorMessage(error, 'The connection test could not be run'))
+    } finally {
+      setApiTesting(false)
     }
   }
 
@@ -1454,28 +1142,6 @@ const AddDeploymentTargetPage: React.FC = () => {
   }, [listeningCommunicationMode])
 
   useEffect(() => {
-    setApiSelectedAccountId(undefined)
-    setApiSelectedClientCertificateId(undefined)
-    if (apiAuthType !== 'awsaccount') {
-      setApiAwsUseInstanceServiceRole(false)
-      setApiAwsAssumeDifferentServiceRole(false)
-      setApiAwsServiceRoleArn('')
-      setApiAwsEksClusterName('')
-      setApiAwsRegion('')
-      setApiAwsAssumeRoleSessionDuration('')
-      setApiAwsAssumeRoleExternalId('')
-    }
-    if (apiAuthType !== 'azureserviceprincipal') {
-      setApiAzureAksClusterName('')
-      setApiAzureAksResourceGroupName('')
-      setApiAzureUseAdminCredentials(false)
-    }
-    if (apiAuthType === 'azureserviceprincipal') {
-      setApiClusterCertificate(undefined)
-    }
-  }, [apiAuthType])
-
-  useEffect(() => {
     if (openClawAuthMode === 'account') {
       setOpenClawInlineGatewayToken('')
       setOpenClawInlineHooksToken('')
@@ -1486,18 +1152,9 @@ const AddDeploymentTargetPage: React.FC = () => {
   }, [openClawAuthMode])
 
   useEffect(() => {
-    if (apiClusterCertificate) {
-      setApiSkipTlsVerification(false)
-      return
-    }
-
-    setApiSkipTlsVerification(true)
-  }, [apiClusterCertificate])
-
-  useEffect(() => {
-    if (apiAuthType !== 'certificate') return
+    if (apiConnection.authType !== 'certificate') return
     void loadCertificates()
-  }, [apiAuthType, loadCertificates])
+  }, [apiConnection.authType, loadCertificates])
 
   useEffect(() => {
     if (agentFormView !== 'listening-tentacle') return
@@ -3165,319 +2822,20 @@ const AddDeploymentTargetPage: React.FC = () => {
 
               <SectionHeading>Communication</SectionHeading>
 
-              <ExpandableFormCard
-                title="Authentication"
-                subtitle="Select the account or certificate that identifies the Kubernetes user."
-                expanded={apiExpanded.authentication}
-                onToggle={() => toggleApiSection('authentication')}
-              >
-                <SelectField
-                  label="Select an authentication type"
-                  placeholder="Select an authentication type"
-                  value={apiAuthType}
-                  onChange={(value) => setApiAuthType(value as KubernetesApiAuthType)}
-                  options={[
-                    { value: 'usernamepassword', label: 'Username and password' },
-                    { value: 'token', label: 'Token' },
-                    { value: 'azureserviceprincipal', label: 'Azure Service Principal' },
-                    { value: 'azureoidc', label: 'Azure OIDC Account' },
-                    { value: 'awsaccount', label: 'AWS Account' },
-                    { value: 'awsoidc', label: 'AWS OIDC Account' },
-                    { value: 'googlecloud', label: 'Google Cloud Account' },
-                    { value: 'certificate', label: 'Client Certificate' },
-                    { value: 'podserviceaccount', label: 'Pod Service Account' },
-                  ]}
-                />
-
-                {apiAuthType === 'token' && (
-                  <>
-                    <SelectField
-                      label="Select account"
-                      placeholder="Select a token account"
-                      value={apiSelectedAccountId}
-                      onChange={setApiSelectedAccountId}
-                      options={tokenAccountOptions}
-                      loading={loadingDeploymentAccounts}
-                    />
-                    <NoteBlock>Select a deployment account with Token credentials.</NoteBlock>
-                  </>
-                )}
-
-                {apiAuthType === 'usernamepassword' && (
-                  <>
-                    <SelectField
-                      label="Select account"
-                      placeholder="Select a username/password account"
-                      value={apiSelectedAccountId}
-                      onChange={setApiSelectedAccountId}
-                      options={usernamePasswordAccountOptions}
-                      loading={loadingDeploymentAccounts}
-                    />
-                    <NoteBlock>Select a deployment account with Username / Password credentials.</NoteBlock>
-                  </>
-                )}
-
-                {apiAuthType === 'azureserviceprincipal' && (
-                  <>
-                    <SelectField
-                      label="Select account"
-                      placeholder="Select an Azure service principal account"
-                      value={apiSelectedAccountId}
-                      onChange={setApiSelectedAccountId}
-                      options={azureServicePrincipalAccountOptions}
-                      loading={loadingDeploymentAccounts}
-                    />
-                    <NoteBlock>Only Azure Service Principal Accounts may be selected.</NoteBlock>
-                    <div className="mt-4">
-                      <FormField
-                        label="AKS cluster name"
-                        value={apiAzureAksClusterName}
-                        onChange={setApiAzureAksClusterName}
-                      />
-                    </div>
-                    <FormField
-                      label="AKS resource group name"
-                      value={apiAzureAksResourceGroupName}
-                      onChange={setApiAzureAksResourceGroupName}
-                    />
-                    <div className="mb-5">
-                      <Checkbox
-                        checked={apiAzureUseAdminCredentials}
-                        onChange={(event) => setApiAzureUseAdminCredentials(event.target.checked)}
-                      >
-                        <span className="text-base text-gray-700">Login with administrator credentials.</span>
-                      </Checkbox>
-                      <NoteBlock>
-                        Enabling this option passes the <code>--admin</code> flag to <code>az aks get-credentials</code>. This is useful for AKS clusters with Azure Active Directory integration. See the{' '}
-                        <a href="https://oc.to/KubeTargets" target="_blank" rel="noopener noreferrer" className="text-squid-blue hover:underline">
-                          documentation
-                        </a>{' '}
-                        for more details.
-                      </NoteBlock>
-                    </div>
-                  </>
-                )}
-
-                {apiAuthType === 'azureoidc' && (
-                  <>
-                    <SelectField
-                      label="Select account"
-                      placeholder="Select an Azure OIDC account"
-                      value={apiSelectedAccountId}
-                      onChange={setApiSelectedAccountId}
-                      options={azureOidcAccountOptions}
-                      loading={loadingDeploymentAccounts}
-                    />
-                    <NoteBlock>Select a deployment account with Azure OIDC credentials.</NoteBlock>
-                  </>
-                )}
-
-                {apiAuthType === 'awsaccount' && (
-                  <>
-                    <div className="mb-5">
-                      <label className="block text-sm font-medium text-gray-700 mb-1.5">Execute using the AWS service role for an EC2 instance</label>
-                      <Radio.Group
-                        value={apiAwsUseInstanceServiceRole ? 'yes' : 'no'}
-                        onChange={(event) => setApiAwsUseInstanceServiceRole(event.target.value === 'yes')}
-                      >
-                        <Radio value="yes">Yes</Radio>
-                        <Radio value="no">No</Radio>
-                      </Radio.Group>
-                    </div>
-
-                    {!apiAwsUseInstanceServiceRole && (
-                      <div className="mb-5">
-                        <div className="flex items-end gap-3">
-                          <div className="flex-1">
-                            <SelectField
-                              label="Select account"
-                              placeholder="Select an AWS account"
-                              value={apiSelectedAccountId}
-                              onChange={setApiSelectedAccountId}
-                              options={awsAccountOptions}
-                              loading={loadingDeploymentAccounts}
-                            />
-                          </div>
-                          <div className="flex items-center gap-1 pb-5">
-                            <Button
-                              icon={<ReloadOutlined />}
-                              aria-label="Refresh AWS accounts"
-                              loading={loadingDeploymentAccounts}
-                              onClick={() => { void loadDeploymentAccounts() }}
-                            />
-                            <Button
-                              icon={<PlusOutlined />}
-                              aria-label="Add AWS account"
-                              onClick={() => window.open(`/${space.slug}/infrastructure/accounts/create?accountType=6`, '_blank', 'noopener,noreferrer')}
-                            />
-                          </div>
-                        </div>
-                        <NoteBlock>Only Amazon Web Service Accounts may be selected.</NoteBlock>
-                      </div>
-                    )}
-
-                    <div className="mb-5">
-                      <label className="block text-sm font-medium text-gray-700 mb-1.5">Assume a different AWS service role</label>
-                      <Radio.Group
-                        value={apiAwsAssumeDifferentServiceRole ? 'yes' : 'no'}
-                        onChange={(event) => setApiAwsAssumeDifferentServiceRole(event.target.value === 'yes')}
-                      >
-                        <Radio value="yes">Yes</Radio>
-                        <Radio value="no">No</Radio>
-                      </Radio.Group>
-                    </div>
-
-                    {apiAwsAssumeDifferentServiceRole && (
-                      <>
-                        <FormField
-                          label="AWS service role ARN"
-                          placeholder="arn:aws:iam::123456789012:role/MyRole"
-                          value={apiAwsServiceRoleArn}
-                          onChange={setApiAwsServiceRoleArn}
-                        />
-                        <FormField
-                          label="Assume role session duration (seconds)"
-                          placeholder="3600"
-                          value={apiAwsAssumeRoleSessionDuration}
-                          onChange={setApiAwsAssumeRoleSessionDuration}
-                        />
-                        <FormField
-                          label="Assume role external ID"
-                          placeholder="optional-external-id"
-                          value={apiAwsAssumeRoleExternalId}
-                          onChange={setApiAwsAssumeRoleExternalId}
-                        />
-                      </>
-                    )}
-
-                    <FormField
-                      label="EKS cluster name"
-                      value={apiAwsEksClusterName}
-                      onChange={setApiAwsEksClusterName}
-                    />
-                    <FormField
-                      label="AWS region"
-                      placeholder="us-west-2"
-                      value={apiAwsRegion}
-                      onChange={setApiAwsRegion}
-                    />
-                  </>
-                )}
-
-                {apiAuthType === 'awsoidc' && (
-                  <>
-                    <SelectField
-                      label="Select account"
-                      placeholder="Select an AWS OIDC account"
-                      value={apiSelectedAccountId}
-                      onChange={setApiSelectedAccountId}
-                      options={awsOidcAccountOptions}
-                      loading={loadingDeploymentAccounts}
-                    />
-                    <NoteBlock>Select a deployment account with AWS OIDC credentials.</NoteBlock>
-                  </>
-                )}
-
-                {apiAuthType === 'googlecloud' && (
-                  <>
-                    <SelectField
-                      label="Select account"
-                      placeholder="Select a Google Cloud account"
-                      value={apiSelectedAccountId}
-                      onChange={setApiSelectedAccountId}
-                      options={googleCloudAccountOptions}
-                      loading={loadingDeploymentAccounts}
-                    />
-                    <NoteBlock>Select a deployment account with Google Cloud credentials.</NoteBlock>
-                  </>
-                )}
-
-                {apiAuthType === 'certificate' && (
-                  <>
-                    <SelectField
-                      label="Select certificate"
-                      placeholder="Select a client certificate"
-                      value={apiSelectedClientCertificateId}
-                      onChange={setApiSelectedClientCertificateId}
-                      options={clientCertificateOptions}
-                      loading={loadingCertificateOptions}
-                    />
-                  </>
-                )}
-
-                {apiAuthType === 'podserviceaccount' && (
-                  <NoteBlock>
-                    Pod Service Account will use the worker pod service account context. No deployment account is required.
-                  </NoteBlock>
-                )}
-              </ExpandableFormCard>
-
-              <ExpandableFormCard
-                title="Kubernetes Details"
-                subtitle={apiAuthType === 'azureserviceprincipal' ? 'Set the default namespace for Kubernetes operations.' : 'Enter the Kubernetes cluster details.'}
-                expanded={apiExpanded.kubernetesDetails}
-                onToggle={() => toggleApiSection('kubernetesDetails')}
-              >
-                {apiAuthType !== 'azureserviceprincipal' && (
-                  <>
-                    <FormField
-                      label="Kubernetes cluster URL"
-                      value={apiClusterUrl}
-                      onChange={setApiClusterUrl}
-                    />
-                    <NoteBlock>
-                      Must be an absolute URL. e.g. <em>https://kubernetes.example.com</em>
-                    </NoteBlock>
-
-                    <div className="mt-4 mb-5">
-                      <div className="flex items-end gap-3">
-                        <div className="flex-1">
-                          <SelectField
-                            label="Select certificate"
-                            placeholder="Select certificate"
-                            value={apiClusterCertificate}
-                            onChange={setApiClusterCertificate}
-                            options={clusterCertificateOptions}
-                            loading={loadingCertificateOptions}
-                          />
-                        </div>
-                        <div className="flex items-center gap-1 pb-5">
-                          <Button icon={<SearchOutlined />} aria-label="Search certificate" />
-                          <Button
-                            icon={<ReloadOutlined />}
-                            aria-label="Refresh certificates"
-                            loading={loadingCertificateOptions}
-                            onClick={() => { void loadCertificates() }}
-                          />
-                          <Button icon={<PlusOutlined />} aria-label="Add certificate" />
-                        </div>
-                      </div>
-                      <NoteBlock>The optional cluster certificate authority.</NoteBlock>
-                    </div>
-
-                    {!apiClusterCertificate && (
-                      <div className="mb-4">
-                        <Checkbox checked={apiSkipTlsVerification} disabled>
-                          <span className="text-base text-gray-700">Skip TLS verification</span>
-                        </Checkbox>
-                        <NoteBlock>
-                          Automatically enabled when no cluster certificate is selected.
-                        </NoteBlock>
-                      </div>
-                    )}
-                  </>
-                )}
-
-                <FormField
-                  label="Default Kubernetes namespace"
-                  placeholder="default"
-                  value={apiDefaultNamespace}
-                  onChange={setApiDefaultNamespace}
-                />
-                <NoteBlock>
-                  Provide an optional default namespace that can be overridden by your step configuration and YAML.
-                </NoteBlock>
-              </ExpandableFormCard>
+              <KubernetesApiConnectionForm
+                value={apiConnection}
+                onChange={setApiConnection}
+                accounts={deploymentAccountOptions}
+                certificates={certificateOptions.map(({ value, label }) => ({ value, label }))}
+                loadingAccounts={loadingDeploymentAccounts}
+                loadingCertificates={loadingCertificateOptions}
+                onRefreshAccounts={() => { void loadDeploymentAccounts() }}
+                onRefreshCertificates={() => { void loadCertificates() }}
+                fieldErrors={apiFieldErrors}
+                expanded={{ authentication: apiExpanded.authentication, kubernetesDetails: apiExpanded.kubernetesDetails, proxy: apiExpanded.proxy }}
+                onToggle={(section: KubernetesApiConnectionSection) => toggleApiSection(section)}
+                spaceSlug={space.slug}
+              />
 
               <ExpandableFormCard
                 title="Container Options"
@@ -3494,8 +2852,26 @@ const AddDeploymentTargetPage: React.FC = () => {
 
             </div>
 
+            {(apiTestResult || apiTestError || unmatchedFieldErrors(apiFieldErrors, KUBERNETES_API_FORM_FIELDS).length > 0) && (
+              <div className="px-8 pb-4 space-y-3" data-testid="kubernetes-api-test-result">
+                {unmatchedFieldErrors(apiFieldErrors, KUBERNETES_API_FORM_FIELDS).length > 0 && (
+                  <Alert
+                    type="error"
+                    showIcon
+                    message="The target was not accepted"
+                    description={<ul className="m-0 pl-4">{unmatchedFieldErrors(apiFieldErrors, KUBERNETES_API_FORM_FIELDS).map((error) => <li key={error.field}>{error.field}: {error.message}</li>)}</ul>}
+                  />
+                )}
+                {apiTestError && <ConnectionFailure title="Test could not run" cause={apiTestError} />}
+                {apiTestResult && <ConnectionTestResultView result={apiTestResult} />}
+              </div>
+            )}
+
             <div className="sticky bottom-0 z-10 border-t border-gray-200 bg-white px-8 py-4 flex justify-end gap-3">
               <Button size="large" onClick={closeAddModal}>Cancel</Button>
+              <Button size="large" loading={apiTesting} onClick={() => { void handleTestKubernetesApi() }}>
+                Test connection
+              </Button>
               <Button size="large" type="primary" loading={apiSaving} onClick={handleSaveKubernetesApi} className="!bg-green-700 !border-green-700">
                 Save
               </Button>

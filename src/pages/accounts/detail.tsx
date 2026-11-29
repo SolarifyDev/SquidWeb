@@ -1,38 +1,40 @@
-import React, { useEffect, useMemo, useState } from 'react'
-import { Button, Dropdown, Input, Modal, message, Spin } from 'antd'
+import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import { Alert, Button, Dropdown, Input, Modal, Select, message, Spin } from 'antd'
 import type { MenuProps } from 'antd'
 import { DownOutlined, MoreOutlined } from '@ant-design/icons'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import PageContainer from 'components/PageContainer'
 import { useSpace } from 'contexts/SpaceContext'
-import { getEnvironments } from 'pages/apis/environment'
+import { getEnvironments, type EnvironmentDto } from 'pages/apis/environment'
+import { getEvents } from 'pages/apis/events'
+import type { ConnectionTestResult } from 'pages/apis/connectionTest'
 import {
-  AwsCredentialsSummary,
-  AzureOidcCredentialsSummary,
-  AzureServicePrincipalCredentialsSummary,
-  ClientCertificateCredentialsSummary,
   DeploymentAccountDto,
-  GcpCredentialsSummary,
-  OpenClawGatewayCredentialsSummary,
-  SshKeyPairCredentialsSummary,
-  TokenCredentialsSummary,
-  UsernamePasswordCredentialsSummary,
   deleteDeploymentAccount,
   getDeploymentAccounts,
+  testDeploymentAccount,
+  testDeploymentAccountTargets,
+  updateDeploymentAccount,
+  type AccountTargetTestResult,
 } from 'pages/apis/deploymentAccount'
+import { ConnectionFailure, ConnectionTestResultView, TargetTestResultList } from 'components/connectionTest/ConnectionTestResultView'
+import DocumentChangeHistory from 'components/changeHistory/DocumentChangeHistory'
+import { showDeleteFailure } from 'components/deleteFailure'
+import { apiErrorMessage, fieldErrorFor, readFieldErrors, unmatchedFieldErrors, type ApiFieldError } from 'utils/apiErrors'
+import AccountCredentialsEditor from './AccountCredentialsEditor'
+import {
+  ACCOUNT_TYPE_LABELS,
+  buildCredentialEdit,
+  credentialFieldPath,
+  credentialFieldsFor,
+  credentialSummaryRows,
+  initialCredentialValues,
+} from './accountCredentials'
+import { buildAccountUpdate, localFieldErrors, startEdit, type AccountEditState } from './accountEdit'
 
-type SectionKey =
-  | 'name'
-  | 'description'
-  | 'token'
-  | 'username'
-  | 'password'
-  | 'accessKey'
-  | 'secretKey'
-  | 'credentialSummary'
-  | 'environments'
+type SectionKey = 'name' | 'description' | 'credentialSummary' | 'environments'
 
-type ActiveTab = 'details' | 'usage'
+type ActiveTab = 'details' | 'usage' | 'history'
 
 type DeploymentAccountLike = DeploymentAccountDto & {
   description?: string
@@ -41,16 +43,6 @@ type DeploymentAccountLike = DeploymentAccountDto & {
   environments?: unknown
   environmentIds?: unknown
   scopes?: unknown
-}
-
-interface AccountDetailViewModel {
-  id: number
-  name: string
-  slug: string
-  accountType: number
-  description?: string
-  environments: string[]
-  credentials: DeploymentAccountDto['credentials']
 }
 
 interface DetailPanelProps {
@@ -196,63 +188,6 @@ function extractDescription(account: DeploymentAccountLike): string | undefined 
   return undefined
 }
 
-function isTokenCredentials(creds: DeploymentAccountDto['credentials']): creds is TokenCredentialsSummary {
-  return !!creds && typeof creds === 'object' && 'tokenHasValue' in creds
-}
-
-function isUsernamePasswordCredentials(creds: DeploymentAccountDto['credentials']): creds is UsernamePasswordCredentialsSummary {
-  return !!creds && typeof creds === 'object' && 'passwordHasValue' in creds && 'username' in creds
-}
-
-function isAwsCredentials(creds: DeploymentAccountDto['credentials']): creds is AwsCredentialsSummary {
-  return !!creds && typeof creds === 'object' && 'secretKeyHasValue' in creds && 'accessKey' in creds
-}
-
-function isAzureServicePrincipalCredentials(creds: DeploymentAccountDto['credentials']): creds is AzureServicePrincipalCredentialsSummary {
-  return !!creds
-    && typeof creds === 'object'
-    && 'subscriptionNumber' in creds
-    && 'clientId' in creds
-    && 'tenantId' in creds
-    && 'keyHasValue' in creds
-}
-
-function isAzureOidcCredentials(creds: DeploymentAccountDto['credentials']): creds is AzureOidcCredentialsSummary {
-  return !!creds
-    && typeof creds === 'object'
-    && 'subscriptionNumber' in creds
-    && 'clientId' in creds
-    && 'tenantId' in creds
-    && 'jwtHasValue' in creds
-}
-
-function isSshKeyPairCredentials(creds: DeploymentAccountDto['credentials']): creds is SshKeyPairCredentialsSummary {
-  return !!creds
-    && typeof creds === 'object'
-    && 'username' in creds
-    && 'privateKeyFileHasValue' in creds
-}
-
-function isClientCertificateCredentials(creds: DeploymentAccountDto['credentials']): creds is ClientCertificateCredentialsSummary {
-  return !!creds
-    && typeof creds === 'object'
-    && 'certificateDataHasValue' in creds
-    && 'certificateKeyDataHasValue' in creds
-}
-
-function isGcpCredentials(creds: DeploymentAccountDto['credentials']): creds is GcpCredentialsSummary {
-  return !!creds
-    && typeof creds === 'object'
-    && 'jsonKeyHasValue' in creds
-}
-
-function isOpenClawGatewayCredentials(creds: DeploymentAccountDto['credentials']): creds is OpenClawGatewayCredentialsSummary {
-  return !!creds
-    && typeof creds === 'object'
-    && 'gatewayTokenHasValue' in creds
-    && 'hooksTokenHasValue' in creds
-}
-
 function matchAccount(account: DeploymentAccountLike, accountSlug: string): boolean {
   const normalized = accountSlug.trim().toLowerCase()
   if (!normalized) return false
@@ -262,26 +197,37 @@ function matchAccount(account: DeploymentAccountLike, accountSlug: string): bool
   return false
 }
 
+const HISTORY_PAGE_SIZE = 50
+
+const TAB_LABELS: Record<ActiveTab, string> = { details: 'Details', usage: 'Usage', history: 'History' }
+
 const AccountsDetailPage: React.FC = () => {
   const navigate = useNavigate()
   const { space } = useSpace()
   const { accountSlug = '', tab } = useParams()
-  const activeTab: ActiveTab = tab === 'usage' ? 'usage' : 'details'
+  const activeTab: ActiveTab = tab === 'usage' || tab === 'history' ? tab : 'details'
   const handleTabChange = (next: ActiveTab) => {
     navigate(`/${space.slug}/infrastructure/accounts/${encodeURIComponent(accountSlug)}${next === 'details' ? '' : `/${next}`}`, { replace: true })
   }
   const [loading, setLoading] = useState(false)
-  const [account, setAccount] = useState<AccountDetailViewModel | null>(null)
+  const [account, setAccount] = useState<DeploymentAccountDto | null>(null)
+  const [environmentOptions, setEnvironmentOptions] = useState<EnvironmentDto[]>([])
+
+  const [edit, setEdit] = useState<AccountEditState | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [fieldErrors, setFieldErrors] = useState<ApiFieldError[]>([])
+  const [historyVersion, setHistoryVersion] = useState(0)
+
+  const [testing, setTesting] = useState(false)
+  const [testResult, setTestResult] = useState<ConnectionTestResult | null>(null)
+  const [testError, setTestError] = useState<string | null>(null)
+  const [testingTargets, setTestingTargets] = useState(false)
+  const [targetResults, setTargetResults] = useState<AccountTargetTestResult[] | null>(null)
 
   const [expanded, setExpanded] = useState<Record<SectionKey, boolean>>({
     name: false,
     description: false,
-    token: false,
-    username: false,
-    password: false,
-    accessKey: false,
-    secretKey: false,
-    credentialSummary: false,
+    credentialSummary: true,
     environments: false,
   })
 
@@ -296,29 +242,8 @@ const AccountsDetailPage: React.FC = () => {
         ])
         if (!mounted) return
 
-        const envById = new Map<number, string>()
-        for (const env of envRes.environments ?? []) {
-          envById.set(env.id, env.name)
-        }
-
-        const candidate = (accountRes.deploymentAccounts ?? [])
-          .map((item) => item as DeploymentAccountLike)
-          .find((item) => matchAccount(item, accountSlug))
-
-        if (!candidate) {
-          setAccount(null)
-          return
-        }
-
-        setAccount({
-          id: candidate.id,
-          name: candidate.name,
-          slug: candidate.slug || `Accounts-${candidate.id}`,
-          accountType: candidate.accountType,
-          description: extractDescription(candidate),
-          environments: extractEnvironmentNames(candidate, envById),
-          credentials: candidate.credentials,
-        })
+        setEnvironmentOptions(envRes.environments ?? [])
+        setAccount((accountRes.deploymentAccounts ?? []).find((item) => matchAccount(item as DeploymentAccountLike, accountSlug)) ?? null)
       } catch (error) {
         console.error('Failed to load account detail', error)
         if (mounted) {
@@ -337,6 +262,13 @@ const AccountsDetailPage: React.FC = () => {
   }, [space.id, accountSlug])
 
   const basePath = `/${space.slug}/infrastructure/accounts`
+  const envById = useMemo(() => new Map(environmentOptions.map((env) => [env.id, env.name])), [environmentOptions])
+  const environmentNames = account ? extractEnvironmentNames(account as DeploymentAccountLike, envById) : []
+  const description = account ? extractDescription(account as DeploymentAccountLike) : undefined
+  const slug = account ? account.slug || `Accounts-${account.id}` : ''
+
+  const accountId = account?.id
+  const loadHistoryPage = useCallback((beforeId?: number) => getEvents({ documentType: 'DeploymentAccount', documentId: accountId, beforeId, take: HISTORY_PAGE_SIZE }), [accountId])
 
   const overflowMenuItems: MenuProps['items'] = useMemo(
     () => [
@@ -367,8 +299,8 @@ const AccountsDetailPage: React.FC = () => {
             await deleteDeploymentAccount({ id: account.id, spaceId: space.id })
             message.success('Account deleted')
             navigate(basePath)
-          } catch (error: any) {
-            message.error(error?.message || 'Failed to delete account')
+          } catch (error) {
+            showDeleteFailure(error, 'Failed to delete account')
           }
         },
       })
@@ -376,40 +308,110 @@ const AccountsDetailPage: React.FC = () => {
     }
 
     if (key === 'audit') {
-      message.info('Audit Trail is not available yet.')
+      handleTabChange('history')
       return
     }
     message.info(`${String(key)} is not implemented yet.`)
   }
 
+  const clearTestResults = () => {
+    setTestResult(null)
+    setTestError(null)
+    setTargetResults(null)
+  }
+
+  const beginEdit = () => {
+    if (!account) return
+    setEdit(startEdit(account))
+    setFieldErrors([])
+    clearTestResults()
+    handleTabChange('details')
+  }
+
+  const cancelEdit = () => {
+    setEdit(null)
+    setFieldErrors([])
+  }
+
+  const updateEdit = (patch: Partial<AccountEditState>) => setEdit((prev) => (prev ? { ...prev, ...patch } : prev))
+
+  const toggleClear = (key: string) => {
+    if (!edit) return
+    const cleared = new Set(edit.cleared)
+    if (cleared.has(key)) cleared.delete(key)
+    else cleared.add(key)
+    updateEdit({ cleared, credentials: { ...edit.credentials, [key]: '' } })
+  }
+
+  const handleSave = async () => {
+    if (!account || !edit) return
+
+    const local = localFieldErrors(account, edit)
+    setFieldErrors(local)
+    if (local.length > 0) return
+
+    setSaving(true)
+    try {
+      const updated = await updateDeploymentAccount(buildAccountUpdate(account, space.id, edit))
+      const next = updated ?? account
+      setAccount(next)
+      setEdit(null)
+      setHistoryVersion((version) => version + 1)
+      clearTestResults()
+      message.success('Account saved')
+      if (next.slug && next.slug !== slug && next.slug !== accountSlug) {
+        navigate(`${basePath}/${encodeURIComponent(next.slug)}`, { replace: true })
+      }
+    } catch (error) {
+      const errors = readFieldErrors(error)
+      setFieldErrors(errors)
+      if (errors.length === 0) message.error(apiErrorMessage(error, 'Failed to save account'))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleTest = async () => {
+    if (!account) return
+
+    setTesting(true)
+    clearTestResults()
+    try {
+      // While editing, the unsaved changes are tested the way a save would apply them.
+      const body = edit ? buildCredentialEdit(account.accountType, initialCredentialValues(account), edit.credentials, edit.cleared) : {}
+      setTestResult(await testDeploymentAccount(account.id, body))
+    } catch (error) {
+      const errors = readFieldErrors(error)
+      if (edit && errors.length > 0) setFieldErrors(errors)
+      setTestError(apiErrorMessage(error, 'The connection test could not be run'))
+    } finally {
+      setTesting(false)
+    }
+  }
+
+  const handleTestTargets = async () => {
+    if (!account) return
+
+    setTestingTargets(true)
+    try {
+      setTargetResults(await testDeploymentAccountTargets(account.id))
+    } catch (error) {
+      setTargetResults(null)
+      setTestError(apiErrorMessage(error, 'The targets that use this account could not be tested'))
+    } finally {
+      setTestingTargets(false)
+    }
+  }
+
   const allExpanded = Object.values(expanded).every(Boolean)
-  const isTokenAccount = !!account && account.accountType === 3 && isTokenCredentials(account.credentials)
-  const isUsernamePasswordAccount = !!account && account.accountType === 1 && isUsernamePasswordCredentials(account.credentials)
-  const isAwsAccount = !!account && (account.accountType === 6 || account.accountType === 7) && isAwsCredentials(account.credentials)
-  const isAzureServicePrincipalAccount = !!account && account.accountType === 5 && isAzureServicePrincipalCredentials(account.credentials)
-  const isAzureOidcAccount = !!account && account.accountType === 9 && isAzureOidcCredentials(account.credentials)
-  const isSshKeyPairAccount = !!account && account.accountType === 2 && isSshKeyPairCredentials(account.credentials)
-  const isClientCertificateAccount = !!account && account.accountType === 8 && isClientCertificateCredentials(account.credentials)
-  const isGoogleCloudAccount = !!account && account.accountType === 10 && isGcpCredentials(account.credentials)
-  const isOpenClawGatewayAccount = !!account && account.accountType === 12 && isOpenClawGatewayCredentials(account.credentials)
-  const hasTypedCredentialSummary = isTokenAccount
-    || isUsernamePasswordAccount
-    || isAwsAccount
-    || isAzureServicePrincipalAccount
-    || isAzureOidcAccount
-    || isSshKeyPairAccount
-    || isClientCertificateAccount
-    || isGoogleCloudAccount
-    || isOpenClawGatewayAccount
-  const tokenCredentials = isTokenAccount ? account?.credentials as TokenCredentialsSummary : null
-  const usernamePasswordCredentials = isUsernamePasswordAccount ? account?.credentials as UsernamePasswordCredentialsSummary : null
-  const awsCredentials = isAwsAccount ? account?.credentials as AwsCredentialsSummary : null
-  const azureServicePrincipalCredentials = isAzureServicePrincipalAccount ? account?.credentials as AzureServicePrincipalCredentialsSummary : null
-  const azureOidcCredentials = isAzureOidcAccount ? account?.credentials as AzureOidcCredentialsSummary : null
-  const sshKeyPairCredentials = isSshKeyPairAccount ? account?.credentials as SshKeyPairCredentialsSummary : null
-  const clientCertificateCredentials = isClientCertificateAccount ? account?.credentials as ClientCertificateCredentialsSummary : null
-  const gcpCredentials = isGoogleCloudAccount ? account?.credentials as GcpCredentialsSummary : null
-  const openClawGatewayCredentials = isOpenClawGatewayAccount ? account?.credentials as OpenClawGatewayCredentialsSummary : null
+  const editable = !!account && credentialFieldsFor(account.accountType).length > 0
+  const unmatchedErrors = account ? unmatchedFieldErrors(fieldErrors, ['Name', 'EnvironmentIds', ...credentialFieldsFor(account.accountType).map((field) => credentialFieldPath(field.key))]) : []
+
+  const testTargetsButton = (
+    <Button size="small" loading={testingTargets} onClick={() => void handleTestTargets()}>
+      Test the targets that use this account
+    </Button>
+  )
 
   return (
     <PageContainer>
@@ -428,67 +430,68 @@ const AccountsDetailPage: React.FC = () => {
             <div className="flex items-center justify-between gap-3">
               <h1 className="text-2xl font-semibold text-gray-900 m-0">{account?.name || 'Account'}</h1>
               <div className="flex items-center gap-2">
-                <Button
-                  type="primary"
-                  className="!bg-green-700 hover:!bg-green-800 !border-green-700 disabled:!bg-gray-300 disabled:!border-gray-300 disabled:!text-white"
-                  disabled
-                >
-                  Save
+                {edit && <Button onClick={cancelEdit} disabled={saving}>Cancel</Button>}
+                <Button disabled={!account} loading={testing} onClick={() => void handleTest()}>
+                  Test connection
                 </Button>
+                {edit ? (
+                  <Button
+                    type="primary"
+                    className="!bg-green-700 hover:!bg-green-800 !border-green-700"
+                    loading={saving}
+                    onClick={() => void handleSave()}
+                  >
+                    Save
+                  </Button>
+                ) : (
+                  <Button type="primary" disabled={!editable} onClick={beginEdit}>Edit</Button>
+                )}
                 <Dropdown menu={{ items: overflowMenuItems, onClick: handleOverflowClick }} trigger={['click']}>
                   <Button icon={<MoreOutlined />} aria-label="Overflow Menu Button" />
                 </Dropdown>
               </div>
             </div>
 
-            <div className="flex justify-end pt-2">
-              <button
-                type="button"
-                className="text-xs text-gray-500 hover:text-gray-700 uppercase font-semibold tracking-wide bg-transparent border-0 cursor-pointer"
-                onClick={() => {
-                  const next = !allExpanded
-                  setExpanded({
-                    name: next,
-                    description: next,
-                    token: next,
-                    username: next,
-                    password: next,
-                    accessKey: next,
-                    secretKey: next,
-                    credentialSummary: next,
-                    environments: next,
-                  })
-                }}
-              >
-                {allExpanded ? 'COLLAPSE ALL' : 'EXPAND ALL'}
-              </button>
-            </div>
+            {(testResult || testError || targetResults) && (
+              <div className="mt-3 space-y-3" data-testid="account-test-result">
+                {testError && <ConnectionFailure title="Test could not run" cause={testError} />}
+                {testResult && <ConnectionTestResultView result={testResult} notVerifiableAction={testTargetsButton} />}
+                {targetResults && <TargetTestResultList results={targetResults} />}
+              </div>
+            )}
+
+            {!edit && (
+              <div className="flex justify-end pt-2">
+                <button
+                  type="button"
+                  className="text-xs text-gray-500 hover:text-gray-700 uppercase font-semibold tracking-wide bg-transparent border-0 cursor-pointer"
+                  onClick={() => {
+                    const next = !allExpanded
+                    setExpanded({ name: next, description: next, credentialSummary: next, environments: next })
+                  }}
+                >
+                  {allExpanded ? 'COLLAPSE ALL' : 'EXPAND ALL'}
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="px-6 pt-3 border-b border-gray-200">
             <div className="flex">
-              <button
-                type="button"
-                className={`px-4 py-3 text-sm font-medium border-0 bg-transparent cursor-pointer ${
-                  activeTab === 'details'
-                    ? 'text-gray-900 border-b-2 border-squid-blue'
-                    : 'text-gray-500 hover:text-gray-700'
-                }`}
-                onClick={() => handleTabChange('details')}
-              >
-                Details
-              </button>
-              <button
-                type="button"
-                className={`px-4 py-3 text-sm font-medium border-0 bg-transparent cursor-pointer ${
-                  activeTab === 'usage'
-                    ? 'text-gray-900 border-b-2 border-squid-blue'
-                    : 'text-gray-500 hover:text-gray-700'
-                }`}
-                onClick={() => handleTabChange('usage')}
-              >
-                Usage
-              </button>
+              {(Object.keys(TAB_LABELS) as ActiveTab[]).map((key) => (
+                <button
+                  key={key}
+                  type="button"
+                  className={`px-4 py-3 text-sm font-medium border-0 bg-transparent cursor-pointer ${
+                    activeTab === key
+                      ? 'text-gray-900 border-b-2 border-squid-blue'
+                      : 'text-gray-500 hover:text-gray-700'
+                  }`}
+                  onClick={() => handleTabChange(key)}
+                >
+                  {TAB_LABELS[key]}
+                </button>
+              ))}
             </div>
           </div>
 
@@ -499,7 +502,64 @@ const AccountsDetailPage: React.FC = () => {
           ) : !account ? (
             <div className="px-6 py-8 text-sm text-gray-500">Account not found.</div>
           ) : activeTab === 'usage' ? (
-            <div className="px-6 py-8 text-sm text-gray-500">Usage data is not available yet.</div>
+            <div className="px-6 py-8 text-sm text-gray-500 space-y-3">
+              <div>Test the account through every deployment target that uses it.</div>
+              {testTargetsButton}
+            </div>
+          ) : activeTab === 'history' ? (
+            <div className="px-6 py-5">
+              <DocumentChangeHistory
+                key={historyVersion}
+                loadPage={loadHistoryPage}
+                emptyText="No changes to this account have been recorded yet."
+              />
+            </div>
+          ) : edit ? (
+            <div className="px-6 py-5 space-y-6" data-testid="account-edit-form">
+              {unmatchedErrors.length > 0 && (
+                <Alert
+                  type="error"
+                  showIcon
+                  message="The account was not saved"
+                  description={<ul className="m-0 pl-4">{unmatchedErrors.map((error) => <li key={error.field}>{error.message}</li>)}</ul>}
+                />
+              )}
+
+              <div className="max-w-[600px]">
+                <label className="block text-sm font-medium text-gray-700 mb-1">Name</label>
+                <Input aria-label="Name" value={edit.name} onChange={(e) => updateEdit({ name: e.target.value })} status={fieldErrorFor(fieldErrors, 'Name') ? 'error' : undefined} />
+                {fieldErrorFor(fieldErrors, 'Name') && <div className="text-xs text-red-600 mt-1" role="alert">{fieldErrorFor(fieldErrors, 'Name')}</div>}
+              </div>
+
+              <div>
+                <div className="text-sm font-semibold text-gray-700 mb-3">Credentials — {ACCOUNT_TYPE_LABELS[account.accountType] ?? 'Account'}</div>
+                <AccountCredentialsEditor
+                  accountType={account.accountType}
+                  values={edit.credentials}
+                  onChange={(key, value) => updateEdit({ credentials: { ...edit.credentials, [key]: value } })}
+                  fieldErrors={fieldErrors}
+                  account={account}
+                  cleared={edit.cleared}
+                  onToggleClear={toggleClear}
+                />
+              </div>
+
+              <div className="max-w-[600px]">
+                <label className="block text-sm font-medium text-gray-700 mb-1">Environments</label>
+                <p className="text-xs text-gray-500 mb-2">If left blank, the account can be used for deployments to any environment.</p>
+                <Select
+                  mode="multiple"
+                  aria-label="Environments"
+                  placeholder="Select environments"
+                  value={edit.environmentIds}
+                  onChange={(environmentIds: number[]) => updateEdit({ environmentIds })}
+                  options={environmentOptions.map((env) => ({ value: env.id, label: env.name }))}
+                  className="w-full"
+                  status={fieldErrorFor(fieldErrors, 'EnvironmentIds') ? 'error' : undefined}
+                />
+                {fieldErrorFor(fieldErrors, 'EnvironmentIds') && <div className="text-xs text-red-600 mt-1" role="alert">{fieldErrorFor(fieldErrors, 'EnvironmentIds')}</div>}
+              </div>
+            </div>
           ) : (
             <>
               <DetailPanel
@@ -507,7 +567,7 @@ const AccountsDetailPage: React.FC = () => {
                 subtitle={
                   <span className="flex flex-col">
                     <span className="text-gray-700 font-medium">{account.name}</span>
-                    <span className="text-gray-400">{account.slug}</span>
+                    <span className="text-gray-400">{slug}</span>
                   </span>
                 }
                 isOpen={expanded.name}
@@ -515,19 +575,19 @@ const AccountsDetailPage: React.FC = () => {
               >
                 <div className="max-w-[600px] space-y-2">
                   <Input value={account.name} disabled />
-                  <Input value={account.slug} disabled />
+                  <Input value={slug} disabled />
                 </div>
               </DetailPanel>
 
               <DetailPanel
                 title="Description"
-                subtitle={account.description || 'No account description provided'}
-                subtitlePlaceholder={!account.description}
+                subtitle={description || 'No account description provided'}
+                subtitlePlaceholder={!description}
                 isOpen={expanded.description}
                 onToggle={() => setExpanded((prev) => ({ ...prev, description: !prev.description }))}
               >
                 <div className="max-w-[600px]">
-                  <Input.TextArea rows={3} value={account.description || ''} disabled placeholder="No account description provided" />
+                  <Input.TextArea rows={3} value={description || ''} disabled placeholder="No account description provided" />
                 </div>
               </DetailPanel>
 
@@ -535,206 +595,22 @@ const AccountsDetailPage: React.FC = () => {
                 Credentials
               </div>
 
-              {isTokenAccount && (
-                <DetailPanel
-                  title="Token"
-                  subtitle={tokenCredentials?.tokenHasValue ? '********' : 'No token set'}
-                  isOpen={expanded.token}
-                  onToggle={() => setExpanded((prev) => ({ ...prev, token: !prev.token }))}
-                >
-                  <div className="max-w-[600px]">
-                    <Input.Password value="" placeholder="********" disabled />
-                  </div>
-                </DetailPanel>
-              )}
-
-              {isUsernamePasswordAccount && (
-                <>
-                  <DetailPanel
-                    title="Username"
-                    subtitle={usernamePasswordCredentials?.username || 'No username set'}
-                    subtitlePlaceholder={!usernamePasswordCredentials?.username}
-                    isOpen={expanded.username}
-                    onToggle={() => setExpanded((prev) => ({ ...prev, username: !prev.username }))}
-                  >
-                    <div className="max-w-[600px]">
-                      <Input value={usernamePasswordCredentials?.username || ''} disabled />
-                    </div>
-                  </DetailPanel>
-
-                  <DetailPanel
-                    title="Password"
-                    subtitle={usernamePasswordCredentials?.passwordHasValue ? '********' : 'No password set'}
-                    subtitlePlaceholder={!usernamePasswordCredentials?.passwordHasValue}
-                    isOpen={expanded.password}
-                    onToggle={() => setExpanded((prev) => ({ ...prev, password: !prev.password }))}
-                  >
-                    <div className="max-w-[600px]">
-                      <Input.Password value="" placeholder="********" disabled />
-                    </div>
-                  </DetailPanel>
-                </>
-              )}
-
-              {isAwsAccount && (
-                <>
-                  <DetailPanel
-                    title="Access Key"
-                    subtitle={awsCredentials?.accessKey || 'No access key set'}
-                    subtitlePlaceholder={!awsCredentials?.accessKey}
-                    isOpen={expanded.accessKey}
-                    onToggle={() => setExpanded((prev) => ({ ...prev, accessKey: !prev.accessKey }))}
-                  >
-                    <div className="max-w-[600px]">
-                      <Input value={awsCredentials?.accessKey || ''} disabled />
-                    </div>
-                  </DetailPanel>
-
-                  <DetailPanel
-                    title="Secret Key"
-                    subtitle={awsCredentials?.secretKeyHasValue ? '********' : 'No secret key set'}
-                    subtitlePlaceholder={!awsCredentials?.secretKeyHasValue}
-                    isOpen={expanded.secretKey}
-                    onToggle={() => setExpanded((prev) => ({ ...prev, secretKey: !prev.secretKey }))}
-                  >
-                    <div className="max-w-[600px]">
-                      <Input.Password value="" placeholder="********" disabled />
-                    </div>
-                  </DetailPanel>
-                </>
-              )}
-
-              {isAzureServicePrincipalAccount && (
-                <DetailPanel
-                  title="Azure Service Principal"
-                  subtitle={
-                    azureServicePrincipalCredentials?.subscriptionNumber
-                      ? `Subscription: ${azureServicePrincipalCredentials.subscriptionNumber}`
-                      : 'No subscription configured'
-                  }
-                  subtitlePlaceholder={!azureServicePrincipalCredentials?.subscriptionNumber}
-                  isOpen={expanded.credentialSummary}
-                  onToggle={() => setExpanded((prev) => ({ ...prev, credentialSummary: !prev.credentialSummary }))}
-                >
-                  <div className="max-w-[600px] space-y-2">
-                    <Input value={azureServicePrincipalCredentials?.subscriptionNumber || ''} disabled placeholder="Subscription ID" />
-                    <Input value={azureServicePrincipalCredentials?.tenantId || ''} disabled placeholder="Tenant ID" />
-                    <Input value={azureServicePrincipalCredentials?.clientId || ''} disabled placeholder="Application ID" />
-                    <Input.Password value="" placeholder={azureServicePrincipalCredentials?.keyHasValue ? '********' : 'No key set'} disabled />
-                  </div>
-                </DetailPanel>
-              )}
-
-              {isAzureOidcAccount && (
-                <DetailPanel
-                  title="Azure OIDC"
-                  subtitle={
-                    azureOidcCredentials?.subscriptionNumber
-                      ? `Subscription: ${azureOidcCredentials.subscriptionNumber}`
-                      : 'No subscription configured'
-                  }
-                  subtitlePlaceholder={!azureOidcCredentials?.subscriptionNumber}
-                  isOpen={expanded.credentialSummary}
-                  onToggle={() => setExpanded((prev) => ({ ...prev, credentialSummary: !prev.credentialSummary }))}
-                >
-                  <div className="max-w-[600px] space-y-2">
-                    <Input value={azureOidcCredentials?.subscriptionNumber || ''} disabled placeholder="Subscription ID" />
-                    <Input value={azureOidcCredentials?.tenantId || ''} disabled placeholder="Tenant ID" />
-                    <Input value={azureOidcCredentials?.clientId || ''} disabled placeholder="Application ID" />
-                    <Input.Password value="" placeholder={azureOidcCredentials?.jwtHasValue ? '********' : 'No JWT value set'} disabled />
-                  </div>
-                </DetailPanel>
-              )}
-
-              {isSshKeyPairAccount && (
-                <DetailPanel
-                  title="SSH Key Pair"
-                  subtitle={sshKeyPairCredentials?.username || 'No username set'}
-                  subtitlePlaceholder={!sshKeyPairCredentials?.username}
-                  isOpen={expanded.credentialSummary}
-                  onToggle={() => setExpanded((prev) => ({ ...prev, credentialSummary: !prev.credentialSummary }))}
-                >
-                  <div className="max-w-[600px] space-y-2">
-                    <Input value={sshKeyPairCredentials?.username || ''} disabled placeholder="Username" />
-                    <Input.Password value="" placeholder={sshKeyPairCredentials?.privateKeyFileHasValue ? '********' : 'No private key set'} disabled />
-                    <Input.Password value="" placeholder={sshKeyPairCredentials?.passphraseHasValue ? '********' : 'No passphrase set'} disabled />
-                  </div>
-                </DetailPanel>
-              )}
-
-              {isClientCertificateAccount && (
-                <DetailPanel
-                  title="Client Certificate"
-                  subtitle={
-                    clientCertificateCredentials?.certificateDataHasValue || clientCertificateCredentials?.certificateKeyDataHasValue
-                      ? 'Certificate configured'
-                      : 'No certificate configured'
-                  }
-                  subtitlePlaceholder={!clientCertificateCredentials?.certificateDataHasValue && !clientCertificateCredentials?.certificateKeyDataHasValue}
-                  isOpen={expanded.credentialSummary}
-                  onToggle={() => setExpanded((prev) => ({ ...prev, credentialSummary: !prev.credentialSummary }))}
-                >
-                  <div className="max-w-[600px] space-y-2">
-                    <Input.Password value="" placeholder={clientCertificateCredentials?.certificateDataHasValue ? '********' : 'No certificate data'} disabled />
-                    <Input.Password value="" placeholder={clientCertificateCredentials?.certificateKeyDataHasValue ? '********' : 'No certificate key data'} disabled />
-                  </div>
-                </DetailPanel>
-              )}
-
-              {isGoogleCloudAccount && (
-                <DetailPanel
-                  title="Google Cloud"
-                  subtitle={gcpCredentials?.jsonKeyHasValue ? 'Key file configured' : 'No key file set'}
-                  subtitlePlaceholder={!gcpCredentials?.jsonKeyHasValue}
-                  isOpen={expanded.credentialSummary}
-                  onToggle={() => setExpanded((prev) => ({ ...prev, credentialSummary: !prev.credentialSummary }))}
-                >
-                  <div className="max-w-[600px] space-y-2">
-                    <Input.Password value="" placeholder={gcpCredentials?.jsonKeyHasValue ? '********' : 'No key file set'} disabled />
-                  </div>
-                </DetailPanel>
-              )}
-
-              {isOpenClawGatewayAccount && (
-                <DetailPanel
-                  title="OpenClaw Gateway"
-                  subtitle={
-                    openClawGatewayCredentials?.gatewayTokenHasValue || openClawGatewayCredentials?.hooksTokenHasValue
-                      ? 'Gateway and hooks token summary available'
-                      : 'No OpenClaw tokens set'
-                  }
-                  subtitlePlaceholder={!openClawGatewayCredentials?.gatewayTokenHasValue && !openClawGatewayCredentials?.hooksTokenHasValue}
-                  isOpen={expanded.credentialSummary}
-                  onToggle={() => setExpanded((prev) => ({ ...prev, credentialSummary: !prev.credentialSummary }))}
-                >
-                  <div className="max-w-[600px] space-y-2">
-                    <Input.Password
-                      value=""
-                      placeholder={openClawGatewayCredentials?.gatewayTokenHasValue ? 'Gateway token is configured' : 'No gateway token set'}
-                      disabled
-                    />
-                    <Input.Password
-                      value=""
-                      placeholder={openClawGatewayCredentials?.hooksTokenHasValue ? 'Hooks token is configured' : 'No hooks token set'}
-                      disabled
-                    />
-                  </div>
-                </DetailPanel>
-              )}
-
-              {!hasTypedCredentialSummary && (
-                <DetailPanel
-                  title="Credential Summary"
-                  subtitle="Summary is not available for this account type."
-                  subtitlePlaceholder
-                  isOpen={expanded.credentialSummary}
-                  onToggle={() => setExpanded((prev) => ({ ...prev, credentialSummary: !prev.credentialSummary }))}
-                >
-                  <div className="text-sm text-gray-600">
-                    This account type does not expose a detailed credential summary in the current list API response.
-                  </div>
-                </DetailPanel>
-              )}
+              <DetailPanel
+                title={ACCOUNT_TYPE_LABELS[account.accountType] ?? 'Credentials'}
+                subtitle={credentialFieldsFor(account.accountType).length > 0 ? 'Secrets are never shown; edit the account to replace or clear them.' : 'Summary is not available for this account type.'}
+                subtitlePlaceholder
+                isOpen={expanded.credentialSummary}
+                onToggle={() => setExpanded((prev) => ({ ...prev, credentialSummary: !prev.credentialSummary }))}
+              >
+                <dl className="max-w-[600px] grid gap-x-6 gap-y-2 m-0" style={{ gridTemplateColumns: '200px 1fr' }} aria-label="Credential summary">
+                  {credentialSummaryRows(account).map((row) => (
+                    <React.Fragment key={row.label}>
+                      <dt className="text-sm text-gray-500">{row.label}</dt>
+                      <dd className={`text-sm m-0 break-all ${row.isSet ? 'text-gray-800' : 'text-gray-400'}`}>{row.value}</dd>
+                    </React.Fragment>
+                  ))}
+                </dl>
+              </DetailPanel>
 
               <div className="px-6 py-3 text-sm font-semibold text-gray-700 bg-gray-50 border-b border-gray-200">
                 Restrictions
@@ -743,16 +619,16 @@ const AccountsDetailPage: React.FC = () => {
               <DetailPanel
                 title="Environments"
                 subtitle={
-                  account.environments.length > 0
-                    ? account.environments.join(', ')
+                  environmentNames.length > 0
+                    ? environmentNames.join(', ')
                     : 'Available for deployments to any environment'
                 }
                 isOpen={expanded.environments}
                 onToggle={() => setExpanded((prev) => ({ ...prev, environments: !prev.environments }))}
               >
                 <div className="text-sm text-gray-600">
-                  {account.environments.length > 0
-                    ? account.environments.map((env) => (
+                  {environmentNames.length > 0
+                    ? environmentNames.map((env) => (
                       <span key={env} className="inline-flex items-center rounded-full border border-gray-200 bg-white text-gray-700 text-xs mr-2 mb-2 px-2 py-1">
                         {env}
                       </span>
