@@ -171,7 +171,7 @@ function EnvironmentCell({ ctx, item, env }: { ctx: DashboardContext; item: Rele
 
   return (
     <div className="flex h-full items-center px-2">
-      <Link to={`${releasePath}/deployments/create?environmentIds=Environments-${env.id}`} className="sq-btn sq-btn-secondary sq-btn-sm sq-dash-deploy no-underline hover:no-underline">Deploy…</Link>
+      <Link to={`${releasePath}/deployments/create?environmentIds=Environments-${env.id}`} className="sq-btn sq-btn-secondary sq-btn-sm no-underline hover:no-underline">Deploy…</Link>
     </div>
   );
 }
@@ -224,6 +224,23 @@ function DashboardSkeleton() {
 
 // ── Page ──────────────────────────────────────────────────────────────────────
 
+async function loadDeployability(progression: ProjectProgression): Promise<Record<number, number[]>> {
+  const candidates = progression.releases.filter((item) => item.release.id > 0 && (item.nextDeployments ?? []).length > 0);
+  const results = await Promise.all(candidates.map(async (item) => [item.release.id, getDeployableEnvironmentIds((await getReleaseLifecycleProgression(item.release.id).catch(() => null))?.phases)] as const));
+
+  return Object.fromEntries(results);
+}
+
+// Progression and per-release deployability arrive together so every "Deploy…" button renders with the grid, never after it.
+async function loadDashboard(projectName: string): Promise<{ progression: ProjectProgression; deployability: Record<number, number[]> } | null> {
+  const { projects } = await getProjects({ pageSize: 500 });
+  const project = projects.find((p) => p.slug === projectName || p.name === projectName);
+  if (!project) return null;
+
+  const progression = await getProjectProgression(project.id);
+  return { progression, deployability: await loadDeployability(progression) };
+}
+
 const Deployments: React.FC = () => {
   const { spaceId, projectName } = useParams<{ spaceId: string; projectName: string }>();
   const navigate = useNavigate();
@@ -235,25 +252,22 @@ const Deployments: React.FC = () => {
 
   useEffect(() => {
     if (!projectName) return;
+
+    let cancelled = false;
     setLoading(true);
-    setReleaseDeployability({});
 
-    (async () => {
-      try {
-        const projRes = await getProjects({ pageSize: 500 });
-        const project = projRes.projects.find(
-          (p) => p.slug === projectName || p.name === projectName
-        );
-        if (!project) return;
+    loadDashboard(projectName)
+      .then((result) => {
+        if (cancelled || !result) return;
+        setProgression(result.progression);
+        setReleaseDeployability(result.deployability);
+      })
+      .catch(() => undefined)
+      .finally(() => !cancelled && setLoading(false));
 
-        const data = await getProjectProgression(project.id);
-        setProgression(data);
-      } catch {
-        // silently handle
-      } finally {
-        setLoading(false);
-      }
-    })();
+    return () => {
+      cancelled = true;
+    };
   }, [projectName]);
 
   // Group releases by channel, preserving createdDate-desc order from server
@@ -278,52 +292,6 @@ const Deployments: React.FC = () => {
     selectedChannelId === null
       ? channelGroups
       : channelGroups.filter(({ channel }) => channel.id === selectedChannelId);
-
-  const deployabilityReleaseIds = useMemo(() => {
-    const ids = new Set<number>();
-    for (const group of displayGroups) {
-      for (const item of group.releases) {
-        if ((item.nextDeployments ?? []).length === 0) continue;
-        if (item.release.id > 0) ids.add(item.release.id);
-      }
-    }
-    return Array.from(ids);
-  }, [displayGroups]);
-
-  useEffect(() => {
-    if (deployabilityReleaseIds.length === 0) return;
-
-    const pendingIds = deployabilityReleaseIds.filter((id) => releaseDeployability[id] === undefined);
-    if (pendingIds.length === 0) return;
-
-    let cancelled = false;
-
-    (async () => {
-      const results = await Promise.all(
-        pendingIds.map(async (releaseId) => {
-          const progressionDetail = await getReleaseLifecycleProgression(releaseId).catch(() => null);
-          return {
-            releaseId,
-            deployableEnvIds: getDeployableEnvironmentIds(progressionDetail?.phases),
-          };
-        }),
-      );
-
-      if (cancelled) return;
-
-      setReleaseDeployability((prev) => {
-        const next = { ...prev };
-        for (const item of results) {
-          next[item.releaseId] = item.deployableEnvIds;
-        }
-        return next;
-      });
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [deployabilityReleaseIds, releaseDeployability]);
 
   const roles = useMemo(() => (progression ? resolveDeploymentRoles(progression) : new Map<number, DeploymentRole>()), [progression]);
   const currentByEnvironment = useMemo(() => (progression ? currentDeploymentByEnvironment(progression) : new Map<number, ProgressionDeployment>()), [progression]);
