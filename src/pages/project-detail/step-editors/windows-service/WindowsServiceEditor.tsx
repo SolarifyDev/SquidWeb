@@ -1,4 +1,3 @@
-import { resolveApiBaseUrl } from "utils/apiBase";
 import React, {
   forwardRef,
   useCallback,
@@ -45,8 +44,9 @@ import type {
   StepEditorProps,
 } from "../shared/StepEditorTypes";
 import "./WindowsServiceEditor.css";
+import { StepFormBody } from "../shared/StepFormBody";
+import { StepIcon } from "../shared/StepIcon";
 
-const API_BASE = resolveApiBaseUrl();
 const ACTION_TYPE = "Squid.DeployWindowsService";
 const DEFAULT_STEP_NAME = "Deploy a Windows Service";
 const FEATURES_PROPERTY = "Squid.Action.EnabledFeatures";
@@ -1168,35 +1168,24 @@ export const WindowsServiceEditor = forwardRef<
     step,
   ]);
 
-  const logoUrl = `${API_BASE}/${spaceId}/actiontemplates/${ACTION_TYPE}/logo`;
   const displayStepName = stepName.trim() || DEFAULT_STEP_NAME;
 
   return (
     <div className="flex h-full flex-col">
       <div className="flex shrink-0 items-center justify-between border-b border-slate-200 px-6 py-4">
         <div className="flex min-w-0 items-center gap-3">
-          <div className="h-10 w-10 shrink-0 overflow-hidden rounded bg-slate-100">
-            <img
-              src={logoUrl}
-              alt="Logo"
-              className="h-full w-full object-contain"
-              onError={(event) => {
-                (event.currentTarget as HTMLImageElement).style.display =
-                  "none";
-              }}
-            />
-          </div>
+          <StepIcon actionType={ACTION_TYPE} size={44} shape="circle" />
           <div className="min-w-0">
-            <div className="flex items-center gap-2 text-xs leading-tight text-slate-400">
+            <div className="flex items-center gap-2 text-[11px] font-semibold uppercase leading-tight tracking-[0.06em] text-slate-500">
               <span>Deploy a Windows Service</span>
             </div>
             <div className="flex items-center gap-1.5">
               {stepIndex != null ? (
-                <span className="text-sm font-medium text-slate-400">
+                <span className="text-lg font-semibold text-slate-400 tabular-nums">
                   {stepIndex + 1}.
                 </span>
               ) : null}
-              <span className="truncate text-sm font-semibold text-slate-800">
+              <span className="truncate text-lg font-semibold text-slate-900">
                 {displayStepName}
               </span>
             </div>
@@ -1204,14 +1193,14 @@ export const WindowsServiceEditor = forwardRef<
         </div>
 
         <button
-          className="rounded p-1.5 text-slate-500 transition-colors hover:bg-slate-100"
+          className="sq-btn sq-btn-icon"
           aria-label="More Step Actions"
         >
           <MoreOutlined style={{ fontSize: 18 }} />
         </button>
       </div>
 
-      <div className="flex-1 space-y-4 overflow-y-auto px-6 py-5">
+      <StepFormBody>
         <CollapsibleSection
           title="Step Name"
           subtitle="A short, memorable, unique name for this step."
@@ -1283,7 +1272,7 @@ export const WindowsServiceEditor = forwardRef<
                 </div>
                 <button
                   type="button"
-                  className="inline-flex h-[31px] w-[31px] items-center justify-center rounded border border-slate-200 text-slate-500 transition-colors hover:bg-slate-50"
+                  className="sq-btn sq-btn-square"
                   aria-label="Refresh feeds"
                   onClick={() => void loadFeeds()}
                 >
@@ -2227,7 +2216,7 @@ export const WindowsServiceEditor = forwardRef<
             </p>
           </CollapsibleSection>
         </CollapsibleSection>
-      </div>
+      </StepFormBody>
     </div>
   );
 });

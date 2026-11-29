@@ -1,4 +1,3 @@
-import { resolveApiBaseUrl } from 'utils/apiBase'
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useState } from 'react'
 import { Checkbox, Input, Modal, message } from 'antd'
 import { MoreOutlined } from '@ant-design/icons'
@@ -30,8 +29,9 @@ import {
   StartTriggerControl,
   TargetTagsSection,
 } from './sections/execution-controls-section'
+import { StepFormBody } from '../shared/StepFormBody'
+import { StepIcon } from '../shared/StepIcon'
 
-const API_BASE = resolveApiBaseUrl()
 
 export const DeployPackageEditor = forwardRef<StepEditorHandle, StepEditorProps>(function DeployPackageEditor(
   { step, processId, projectId, spaceId, stepIndex, onSave, onStepNameChange },
@@ -224,7 +224,6 @@ export const DeployPackageEditor = forwardRef<StepEditorHandle, StepEditorProps>
 
   useImperativeHandle(ref, () => ({ save: handleSave }), [handleSave])
 
-  const logoUrl = `${API_BASE}/${spaceId}/actiontemplates/${ACTION_TYPE}/logo`
   const displayName = stepName.trim() || DEFAULT_STEP_NAME
   const configurationVariablesFeatureEnabled = isFeatureEnabled('Squid.Features.ConfigurationVariables')
   const configurationTransformsFeatureEnabled = isFeatureEnabled('Squid.Features.ConfigurationTransforms')
@@ -238,21 +237,12 @@ export const DeployPackageEditor = forwardRef<StepEditorHandle, StepEditorProps>
     <div className='flex h-full flex-col'>
       <div className='flex shrink-0 items-center justify-between border-b border-slate-200 px-6 py-4'>
         <div className='flex min-w-0 items-center gap-3'>
-          <div className='h-10 w-10 shrink-0 overflow-hidden rounded bg-slate-100'>
-            <img
-              src={logoUrl}
-              alt=''
-              className='h-full w-full object-contain'
-              onError={(event) => {
-                ;(event.currentTarget as HTMLImageElement).style.display = 'none'
-              }}
-            />
-          </div>
+          <StepIcon actionType={ACTION_TYPE} size={44} shape="circle" />
           <div className='min-w-0'>
-            <div className='text-xs leading-tight text-slate-400'>Deploy a Package</div>
+            <div className='text-[11px] font-semibold uppercase leading-tight tracking-[0.06em] text-slate-500'>Deploy a Package</div>
             <div className='flex items-center gap-1.5'>
-              {stepIndex != null ? <span className='text-sm font-medium text-slate-400'>{stepIndex + 1}.</span> : null}
-              <span className='truncate text-sm font-semibold text-slate-800'>{displayName}</span>
+              {stepIndex != null ? <span className='text-lg font-semibold text-slate-400 tabular-nums'>{stepIndex + 1}.</span> : null}
+              <span className='truncate text-lg font-semibold text-slate-900'>{displayName}</span>
             </div>
           </div>
         </div>
@@ -260,13 +250,13 @@ export const DeployPackageEditor = forwardRef<StepEditorHandle, StepEditorProps>
         <div className='flex items-center gap-2'>
           <button
             type='button'
-            className='inline-flex items-center rounded border border-slate-300 px-3 py-[5px] text-[13px] font-medium text-slate-700 transition-colors hover:bg-slate-50'
+            className='sq-btn sq-btn-secondary'
             onClick={openFeaturesModal}
           >
             Configure features
           </button>
           <button
-            className='rounded p-1.5 text-slate-500 transition-colors hover:bg-slate-100'
+            className='sq-btn sq-btn-icon'
             aria-label='More Step Actions'
           >
             <MoreOutlined style={{ fontSize: 18 }} />
@@ -274,7 +264,7 @@ export const DeployPackageEditor = forwardRef<StepEditorHandle, StepEditorProps>
         </div>
       </div>
 
-      <div className='min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-5'>
+      <StepFormBody>
         <CollapsibleSection title='Step Name' subtitle='A short, memorable, unique name for this step.' defaultOpen>
           <Input value={stepName} onChange={(e) => setStepName(e.target.value)} placeholder={DEFAULT_STEP_NAME} />
         </CollapsibleSection>
@@ -371,7 +361,7 @@ export const DeployPackageEditor = forwardRef<StepEditorHandle, StepEditorProps>
           onRetryCountChange={setRetryCount}
           onTimeoutMinutesChange={setTimeoutMinutes}
         />
-      </div>
+      </StepFormBody>
 
       <Modal
         title='Enabled Features'

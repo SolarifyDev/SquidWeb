@@ -25,6 +25,7 @@ export default {
         shimmer: { '100%': { transform: 'translateX(100%)' } },
         'pulse-ring': { '0%': { transform: 'scale(1)', opacity: '0.5' }, '100%': { transform: 'scale(1.8)', opacity: '0' } },
         indeterminate: { '0%': { left: '-45%' }, '100%': { left: '100%' } },
+        'step-enter': { '0%': { opacity: '0', transform: 'translateY(6px)' }, '100%': { opacity: '1', transform: 'none' } },
       },
       animation: {
         'fade-in': 'fade-in 0.4s ease both',
@@ -33,6 +34,7 @@ export default {
         shimmer: 'shimmer 1.5s infinite',
         'pulse-ring': 'pulse-ring 1.5s ease-out infinite',
         indeterminate: 'indeterminate 1.1s ease-in-out infinite',
+        'step-enter': 'step-enter 0.22s cubic-bezier(0.2,0.7,0.2,1) backwards',
       },
     }
   },
