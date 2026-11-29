@@ -120,8 +120,17 @@ const SquidPackageDetail = () => {
         locale={{ emptyText: 'No versions.' }}
         onRow={(row) => ({ onClick: () => setSelected(row.version), style: { cursor: 'pointer' } })}
         columns={[
-          { title: 'Version', dataIndex: 'version', render: (value: string) => <span className="font-semibold text-squid-blue">{value}</span> },
-          { title: 'Size', dataIndex: 'sizeBytes', render: (value: number) => formatBytes(value) },
+          {
+            title: 'Version',
+            dataIndex: 'version',
+            render: (value: string, row: BuiltInPackageVersionDto) => (
+              <span className="inline-flex items-center gap-2">
+                <span className="font-semibold text-squid-blue">{value}</span>
+                <StoredStateTag version={row} />
+              </span>
+            ),
+          },
+          { title: 'Size', dataIndex: 'sizeBytes', render: (value: number, row: BuiltInPackageVersionDto) => (row.blobDeletedDate ? <span className="text-gray-400">{formatBytes(value)}</span> : formatBytes(value)) },
           { title: 'SHA-256', dataIndex: 'sha256', render: (value: string) => <code title={value}>{shortSha(value)}</code> },
           { title: 'Published', dataIndex: 'publishedDate', render: (value: string) => formatDate(value) },
           { title: 'Source', dataIndex: 'source', render: (value: string) => <Tag>{value}</Tag> },
@@ -169,3 +178,22 @@ const SquidPackageDetail = () => {
 }
 
 export default SquidPackageDetail
+
+/** Says when a version is an ephemeral upload, and when its file is already gone (the version and its releases stay). */
+function StoredStateTag({ version }: { version: BuiltInPackageVersionDto }) {
+  if (version.blobDeletedDate)
+    return (
+      <Tooltip title={`The stored file was removed after its deployments finished (${formatDate(version.blobDeletedDate)}). Upload the same file as version ${version.version} again to deploy it.`}>
+        <Tag color="default">Not stored</Tag>
+      </Tooltip>
+    )
+
+  if (version.deleteAfterDeploy)
+    return (
+      <Tooltip title="Uploaded with Delete after deployment: the stored file is removed once the deployments that use it finish.">
+        <Tag color="orange">Deletes after deploy</Tag>
+      </Tooltip>
+    )
+
+  return null
+}

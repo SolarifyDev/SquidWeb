@@ -45,6 +45,10 @@ export interface BuiltInPackageVersionDto {
   usedByReleaseCount?: number | null
   /** At most five of those releases. Absent from an older server. */
   usedBy?: PackageVersionUsage[] | null
+  /** An ephemeral upload: its stored file is removed once its deployments finish. Absent from an older server. */
+  deleteAfterDeploy?: boolean | null
+  /** When the stored file was removed after its deployments finished; the version and its releases stay. Absent while stored. */
+  blobDeletedDate?: string | null
 }
 
 export interface ListBuiltInPackagesData {
@@ -106,6 +110,8 @@ export interface PushBuiltInPackageData {
   package: BuiltInPackageVersionDto
   deduplicated: boolean
   replaced: boolean
+  /** The version's file had been removed after its deployments and this upload stored the same content again. Absent from an older server. */
+  restored?: boolean | null
 }
 
 export interface PushBuiltInPackageOptions {
@@ -115,6 +121,8 @@ export interface PushBuiltInPackageOptions {
   /** Empty means the package's version rule decides; no version parameter is sent. */
   version?: string
   replace?: boolean
+  /** Remove the stored file once the deployments that use it finish. Off by default: the version is kept. */
+  deleteAfterDeploy?: boolean
   onProgress?: (sentBytes: number, totalBytes: number) => void
   signal?: AbortSignal
 }
@@ -188,6 +196,8 @@ export function buildPushParams(options: PushBuiltInPackageOptions) {
     ...(version ? { version } : {}),
     // Replacing only means something for a version the caller named.
     ...(options.replace && version ? { replace: true } : {}),
+    // Left out unless asked for, so an older server sees exactly the request it always did.
+    ...(options.deleteAfterDeploy ? { deleteAfterDeploy: true } : {}),
   }
 }
 
