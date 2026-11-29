@@ -19,7 +19,7 @@ describe('VersionRuleEditor', () => {
 
   it.each([
     ['Auto-increment', '1.0.{counter}'],
-    ['Date + daily counter', '{date:yyyy.MM.dd}.{counter:daily}'],
+    ['Date + daily counter', '{date:yyyy.MM.dd}.{counter}'],
     ['From project file', '{source.version}'],
     ['Typed each time', '{input}'],
   ])('preset%s_FillsTheInput', async (label, template) => {
