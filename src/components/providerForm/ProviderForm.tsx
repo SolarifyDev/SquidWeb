@@ -30,7 +30,7 @@ function describedBy(field: ProviderFieldDescriptor, ids: FieldIds, error?: stri
 function FieldMessages({ field, ids, error }: { field: ProviderFieldDescriptor; ids: FieldIds; error?: string }) {
   return (
     <>
-      {field.helpText ? <div id={ids.help} className="mt-1 text-xs text-slate-500">{field.helpText}</div> : null}
+      {field.helpText ? <div id={ids.help} className="mt-2 text-xs text-slate-500">{field.helpText}</div> : null}
       {error ? <div id={ids.error} role="alert" className="mt-1 text-xs text-red-600">{error}</div> : null}
     </>
   )

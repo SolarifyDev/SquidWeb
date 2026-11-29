@@ -170,7 +170,7 @@ export default function PackageStoreDialog({ providers, store, onClose, onChange
           options={providers.map((item) => ({ value: item.kind, label: item.displayName }))}
           onChange={changeKind}
         />
-        {provider?.description ? <div className="mt-1 text-xs text-slate-500">{provider.description}</div> : null}
+        {provider?.description ? <div className="mt-2 text-xs text-slate-500">{provider.description}</div> : null}
       </div>
 
       <ProviderForm fields={fields} value={value} onChange={changeValue} secretHasValue={secretHasValue} errors={errors} disabled={busy || providerMissing} />
