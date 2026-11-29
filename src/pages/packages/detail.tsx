@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Drawer, Spin, Table, Tag, message } from 'antd'
+import { Button, Drawer, Modal, Spin, Table, Tag, Tooltip, message } from 'antd'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import PageContainer from 'components/PageContainer'
 import { useSpace } from 'contexts/SpaceContext'
 import { usePermissions } from 'contexts/PermissionContext'
 import {
   getRecipeRecommendations,
+  deleteBuiltInPackageVersion,
   listBuiltInPackages,
   listBuiltInPackageVersions,
   type BuiltInPackageVersionDto,
@@ -14,6 +15,7 @@ import {
 import { UploadPanel } from './UploadPanel'
 import { VersionRuleEditor } from './VersionRuleEditor'
 import { FactsView, RecipesView } from './FactsView'
+import { UsedBy, inUseReason } from './UsedBy'
 import { apiErrorMessage, formatBytes, formatDate, shortSha } from './packageUi'
 
 export function VersionDetail({ packageId, version }: { packageId: string; version: string }) {
@@ -62,6 +64,8 @@ const SquidPackageDetail = () => {
   const [versions, setVersions] = useState<BuiltInPackageVersionDto[]>([])
   const [loading, setLoading] = useState(false)
   const [selected, setSelected] = useState<string | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<BuiltInPackageVersionDto | null>(null)
+  const [deleting, setDeleting] = useState(false)
 
   const load = useCallback(() => {
     setLoading(true)
@@ -77,6 +81,25 @@ const SquidPackageDetail = () => {
   useEffect(() => {
     if (space?.id) load()
   }, [space?.id, load])
+
+  const confirmDelete = () => {
+    if (!deleteTarget) return
+
+    setDeleting(true)
+    deleteBuiltInPackageVersion(space.id, packageId, deleteTarget.version)
+      .then(() => {
+        message.success(`Deleted ${packageId} ${deleteTarget.version}`)
+      })
+      // 409 (a release uses it now) and 404 (already gone) both carry the server's own message; either way the list is stale.
+      .catch((error) => {
+        message.error(apiErrorMessage(error, 'Failed to delete the version'))
+      })
+      .finally(() => {
+        setDeleting(false)
+        setDeleteTarget(null)
+        load()
+      })
+  }
 
   return (
     <PageContainer title={packageId} actions={<Link to={`/${space.slug}/library/packages`}>All packages</Link>}>
@@ -102,8 +125,42 @@ const SquidPackageDetail = () => {
           { title: 'SHA-256', dataIndex: 'sha256', render: (value: string) => <code title={value}>{shortSha(value)}</code> },
           { title: 'Published', dataIndex: 'publishedDate', render: (value: string) => formatDate(value) },
           { title: 'Source', dataIndex: 'source', render: (value: string) => <Tag>{value}</Tag> },
+          { title: 'Used by', key: 'usedBy', render: (_: unknown, row: BuiltInPackageVersionDto) => <UsedBy spaceSlug={space.slug} version={row} /> },
+          ...(canEdit
+            ? [
+                {
+                  title: '',
+                  key: 'actions',
+                  render: (_: unknown, row: BuiltInPackageVersionDto) => {
+                    const reason = inUseReason(row)
+
+                    return (
+                      <Tooltip title={reason}>
+                        <span onClick={(event) => event.stopPropagation()}>
+                          <Button danger size="small" disabled={reason != null} aria-label={`Delete ${row.version}`} onClick={() => setDeleteTarget(row)}>
+                            Delete
+                          </Button>
+                        </span>
+                      </Tooltip>
+                    )
+                  },
+                },
+              ]
+            : []),
         ]}
       />
+      <Modal
+        open={deleteTarget != null}
+        title="Delete version"
+        okText="Delete"
+        okButtonProps={{ danger: true, loading: deleting }}
+        onOk={confirmDelete}
+        onCancel={() => setDeleteTarget(null)}
+      >
+        <p>
+          Delete <strong>{packageId} {deleteTarget?.version}</strong>? The stored package is removed and this cannot be undone.
+        </p>
+      </Modal>
       <Drawer title={selected ? `${packageId} ${selected}` : ''} width={560} open={selected != null} onClose={() => setSelected(null)}>
         {selected != null && <VersionDetail packageId={packageId} version={selected} />}
       </Drawer>

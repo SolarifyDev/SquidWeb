@@ -13,7 +13,6 @@ import {
   UpdateExternalFeedCommand,
 } from 'pages/apis/externalFeed';
 import { useSpace } from 'contexts/SpaceContext';
-import { useNavigate } from 'react-router-dom';
 import { isBuiltInFeedType } from 'pages/apis/builtInPackages';
 
 const { Password } = Input;
@@ -1101,8 +1100,6 @@ function FeedForm({ spaceId, feed, onBack, onSaved }: FeedFormProps) {
 
 const ExternalFeeds: React.FC = () => {
   const { space } = useSpace();
-  const navigate = useNavigate();
-  const openBuiltInFeed = () => navigate(`/${space.slug}/library/packages`);
   const [searchText, setSearchText] = useState('');
   const [editFeed, setEditFeed] = useState<ExternalFeedDto | null>(null);
   const [showCreate, setShowCreate] = useState(false);
@@ -1170,8 +1167,9 @@ const ExternalFeeds: React.FC = () => {
     );
   }
 
+  // The built-in repository has its own Packages page; it is only hidden here, pickers elsewhere still list it.
   const filtered = feeds.filter((f) =>
-    f.name.toLowerCase().includes(searchText.toLowerCase())
+    !isBuiltInFeedType(f.feedType) && f.name.toLowerCase().includes(searchText.toLowerCase())
   );
 
   return (
@@ -1222,8 +1220,7 @@ const ExternalFeeds: React.FC = () => {
 
                 {filtered.map((feed, idx) => {
                   const meta = getFeedMeta(feed.feedType);
-                  const builtIn = isBuiltInFeedType(feed.feedType);
-                  const openFeed = () => (builtIn ? openBuiltInFeed() : setEditFeed(feed));
+                  const openFeed = () => setEditFeed(feed);
                   return (
                     <div
                       key={feed.id}
@@ -1249,12 +1246,10 @@ const ExternalFeeds: React.FC = () => {
                           <div
                             className="font-semibold text-sm text-squid-blue hover:underline cursor-pointer truncate"
                           >
-                            {builtIn ? 'Squid packages' : feed.name}
+                            {feed.name}
                           </div>
                           <div className="text-xs text-gray-500 mt-0.5">
-                            {builtIn ? (
-                              <span className="rounded bg-teal-50 px-1.5 py-0.5 font-medium text-teal-700" data-testid="builtin-badge">Built-in</span>
-                            ) : meta.label}
+                            {meta.label}
                           </div>
                         </div>
                       </div>
@@ -1282,7 +1277,7 @@ const ExternalFeeds: React.FC = () => {
 
                       {/* Overflow menu */}
                       <div className="flex justify-end">
-                        {!builtIn && <Dropdown
+                        <Dropdown
                           trigger={['click']}
                           menu={{
                             items: [
@@ -1306,7 +1301,7 @@ const ExternalFeeds: React.FC = () => {
                             className="text-gray-400 hover:text-gray-700"
                             onClick={(e) => e.stopPropagation()}
                           />
-                        </Dropdown>}
+                        </Dropdown>
                       </div>
                     </div>
                   );

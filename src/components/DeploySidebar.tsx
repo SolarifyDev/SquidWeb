@@ -34,6 +34,7 @@ function buildMenu(spaceSlug: string): MenuItem[] {
     { type: 'link', label: 'Certificates', path: `/${spaceSlug}/library/certificates` },
     { type: 'link', label: 'External Feeds', path: `/${spaceSlug}/external/feeds` },
     { type: 'link', label: 'Lifecycles', path: `/${spaceSlug}/lifecycles` },
+    { type: 'link', label: 'Packages', path: `/${spaceSlug}/library/packages` },
 
     { type: 'divider' },
 
