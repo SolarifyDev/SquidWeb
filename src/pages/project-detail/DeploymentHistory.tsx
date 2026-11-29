@@ -112,7 +112,7 @@ export default function DeploymentHistory({ releaseId, releaseVersion, projectNa
                   role="button"
                   tabIndex={0}
                   aria-expanded={isExpanded}
-                  className="grid cursor-pointer grid-cols-1 items-center gap-3 px-4 py-3 transition-colors hover:bg-slate-50 md:grid-cols-[47%_33%_16%_36px]"
+                  className="grid cursor-pointer grid-cols-1 items-center gap-3 px-4 py-3 transition-colors hover:bg-slate-50 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,160px)_28px]"
                   onClick={() => toggle(key)}
                   onKeyDown={(e) => {
                     if (e.key !== 'Enter' && e.key !== ' ') return
@@ -133,11 +133,11 @@ export default function DeploymentHistory({ releaseId, releaseVersion, projectNa
                     {formatHistoryDateTime(event.occurred)}
                   </div>
 
-                  <div className="inline-flex items-center gap-1.5 text-sm text-slate-600" title={event.establishedWithName}>
-                    <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-slate-100 text-[11px] font-semibold text-slate-600">
+                  <div className="inline-flex min-w-0 items-center gap-1.5 text-sm text-slate-600" title={event.establishedWithName}>
+                    <span className="inline-flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full bg-slate-100 text-[11px] font-semibold text-slate-600">
                       {actor.charAt(0).toUpperCase()}
                     </span>
-                    <span>{actor}</span>
+                    <span className="truncate">{actor}</span>
                   </div>
 
                   <div className="inline-flex h-7 w-7 items-center justify-center rounded text-slate-500">

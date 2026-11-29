@@ -13,11 +13,11 @@ import {
   ProgressionEnvironment,
   ProgressionChannel,
   ReleaseProgression,
-  DeploymentState,
   deploymentDisplayDate,
 } from "pages/apis/projectProgression";
 import { ReleaseWindowFooter } from "./ReleaseWindowFooter";
 import "./dashboard.css";
+import { DeploymentStatusIcon, deploymentStatusTone } from "components/deployments/DeploymentStatusIcon";
 import { DeploymentRole, currentDeploymentByEnvironment, describeDeployment, resolveDeploymentRoles } from "./dashboardModel";
 import type { ProgressionDeployment } from "pages/apis/projectProgression";
 
@@ -53,74 +53,6 @@ function getDeployableEnvironmentIds(
   return deployableEnvIds;
 }
 
-// ── Status icon ───────────────────────────────────────────────────────────────
-
-function StateIcon({ state, hasWarnings }: { state: DeploymentState; hasWarnings: boolean }) {
-  // Success with warnings → yellow
-  if (state === "Success" && hasWarnings) {
-    return (
-      <svg viewBox="0 0 16 16" width="12" height="12" fill="white">
-        <path d="M8 2L1 14h14L8 2zm0 3.2l4.2 7.8H3.8L8 5.2zm-.6 2.8v3h1.2V8H7.4zm0 4v1.2h1.2V12H7.4z" />
-      </svg>
-    );
-  }
-  switch (state) {
-    case "Success":
-      return (
-        <svg viewBox="0 0 16 16" width="12" height="12" fill="white">
-          <path d="M6.5 11.5L2.5 7.5l1-1 3 3 6-6 1 1z" />
-        </svg>
-      );
-    case "Failed":
-    case "TimedOut":
-      return (
-        <svg viewBox="0 0 16 16" width="12" height="12" fill="white">
-          <path d="M12 4.7L11.3 4 8 7.3 4.7 4 4 4.7 7.3 8 4 11.3l.7.7L8 8.7l3.3 3.3.7-.7L8.7 8z" />
-        </svg>
-      );
-    case "Executing":
-      return (
-        <svg viewBox="0 0 16 16" width="12" height="12" fill="white" className="animate-spin">
-          <path d="M8 2a6 6 0 00-6 6h1.5A4.5 4.5 0 018 3.5V2z" />
-        </svg>
-      );
-    case "Pending":
-      return (
-        <svg viewBox="0 0 16 16" width="12" height="12" fill="white">
-          <path d="M8 1a7 7 0 100 14A7 7 0 008 1zm.5 7.7V4.5H7.5v4.8l3 3 .7-.7L8.5 8.7z" />
-        </svg>
-      );
-    case "Cancelling":
-      return (
-        <svg viewBox="0 0 16 16" width="12" height="12" fill="white">
-          <path d="M8 1a7 7 0 100 14A7 7 0 008 1zm3 9.3-.7.7L8 8.7l-2.3 2.3-.7-.7L7.3 8 5 5.7l.7-.7L8 7.3l2.3-2.3.7.7L8.7 8z" />
-        </svg>
-      );
-    case "Cancelled":
-      return (
-        <svg viewBox="0 0 16 16" width="12" height="12" fill="white">
-          <path d="M11.3 4.7l-6.6 6.6-.7-.7 6.6-6.6.7.7z" />
-        </svg>
-      );
-    default:
-      return null;
-  }
-}
-
-function stateBg(state: DeploymentState, hasWarnings: boolean): string {
-  if (state === "Success" && hasWarnings) return "#d97706";
-  switch (state) {
-    case "Success":   return "#00874d";
-    case "Failed":
-    case "TimedOut":  return "#d63d3d";
-    case "Executing": return "#0d80d8";
-    case "Pending":   return "#94a3b8";
-    case "Cancelling":return "#ea580c";
-    case "Cancelled": return "#64748b";
-    default:          return "#94a3b8";
-  }
-}
-
 // ── Deployment status cell ────────────────────────────────────────────────────
 
 const ROLE_OPACITY: Record<DeploymentRole, number> = { current: 1, previous: 1, history: 0.42 };
@@ -129,9 +61,7 @@ function DeploymentCell({ deployment, role, date, hint }: { deployment: Progress
   return (
     <Tooltip title={hint} placement="top" mouseEnterDelay={0.35}>
       <div className="sq-dash-cell flex h-full w-full items-center gap-2.5 rounded-md px-2 py-2.5" style={{ opacity: ROLE_OPACITY[role] }} data-role={role}>
-        <span className="inline-flex h-6 w-6 flex-shrink-0 items-center justify-center rounded" style={{ backgroundColor: stateBg(deployment.state, deployment.hasWarningsOrErrors) }}>
-          <StateIcon state={deployment.state} hasWarnings={deployment.hasWarningsOrErrors} />
-        </span>
+        <DeploymentStatusIcon tone={deploymentStatusTone(deployment.state, { hasWarnings: deployment.hasWarningsOrErrors })} size={24} />
         <div className="flex min-w-0 flex-col">
           <span className="truncate text-[13px] font-semibold leading-snug text-slate-800" title={deployment.releaseVersion}>{deployment.releaseVersion}</span>
           <span className="mt-0.5 truncate text-xs text-slate-400">{date}</span>

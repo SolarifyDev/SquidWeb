@@ -1,0 +1,156 @@
+/* Deployment task page: header chip, step list, log tree. */
+
+.sq-task-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.sq-task-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 14px;
+  border: 0;
+  background: transparent;
+  font-size: 13.5px;
+  color: #475569;
+  cursor: pointer;
+  transition: color 150ms ease;
+}
+
+.sq-task-tab:hover { color: #0f172a; }
+
+.sq-task-tab[aria-selected='true'] {
+  color: #0d80d8;
+  font-weight: 600;
+}
+
+.sq-task-tab[aria-selected='true']::after {
+  content: '';
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: #0d80d8;
+}
+
+/* Step list */
+.sq-task-step {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border: 0;
+  border-top: 1px solid rgba(15, 23, 42, 0.06);
+  background: #fff;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.sq-task-step:first-child { border-top: 0; }
+.sq-task-step:hover { background: #fbfaf8; }
+.sq-task-step[data-status='Running'] { background: rgba(13, 128, 216, 0.04); }
+
+/* Log tree */
+.sq-task-node-head {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+  padding-top: 7px;
+  padding-bottom: 7px;
+  padding-right: 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.sq-task-node-head:hover { background: #fbfaf8; }
+
+.sq-task-node-head:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px rgba(13, 128, 216, 0.3);
+}
+
+.sq-task-chevron {
+  flex-shrink: 0;
+  font-size: 9px;
+  color: #94a3b8;
+  transition: transform 180ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.sq-task-node-body {
+  animation: sq-task-reveal 180ms ease both;
+}
+
+@keyframes sq-task-reveal {
+  from { opacity: 0; transform: translateY(-2px); }
+  to { opacity: 1; transform: none; }
+}
+
+.sq-task-bar {
+  display: inline-flex;
+  width: 96px;
+  height: 4px;
+  flex-shrink: 0;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #f1f5f9;
+}
+
+.sq-task-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: #94a3b8;
+  transition: width 400ms ease;
+}
+
+/* Log lines */
+.sq-task-line {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  gap: 10px;
+  padding: 1px 10px 1px 0;
+  border-radius: 4px;
+  font-family: 'Geist Mono', ui-monospace, monospace;
+  font-size: 12.5px;
+  line-height: 20px;
+  color: #334155;
+}
+
+.sq-task-line:hover { background: #f8fafc; }
+.sq-task-line-no { text-align: right; color: #cbd5e1; user-select: none; }
+.sq-task-line[data-category='Warning'] { background: rgba(245, 158, 11, 0.07); color: #92400e; }
+.sq-task-line[data-category='Error'] { background: rgba(225, 29, 72, 0.06); color: #9f1239; }
+
+.sq-task-skeleton {
+  height: 12px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, #f1f5f9 0%, #e2e8f0 50%, #f1f5f9 100%);
+  background-size: 200% 100%;
+  animation: sq-task-shimmer 1.2s ease-in-out infinite;
+}
+
+@keyframes sq-task-shimmer {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sq-task-node-body,
+  .sq-task-skeleton { animation: none; }
+  .sq-task-chevron,
+  .sq-task-bar > span { transition: none; }
+}
