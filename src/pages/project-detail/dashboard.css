@@ -33,17 +33,6 @@ a:focus-visible > .sq-dash-cell {
   opacity: 1 !important;
 }
 
-/* "Deploy…" stays quiet until its row is hovered, so the grid reads as status first. */
-.sq-dash-deploy {
-  opacity: 0.55;
-  transition: opacity 150ms ease, background-color 150ms ease, border-color 150ms ease;
-}
-
-.sq-dash-row:hover .sq-dash-deploy,
-.sq-dash-deploy:focus-visible {
-  opacity: 1;
-}
-
 .sq-dash-skeleton {
   height: 12px;
   border-radius: 6px;
