@@ -69,6 +69,25 @@ describe('package versions table', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
+  it('anEphemeralVersion_IsTagged_AndOneWhoseFileIsGone_SaysNotStored', async () => {
+    listVersions.mockResolvedValue([
+      version('1.0.2', { id: 3, deleteAfterDeploy: true, blobDeletedDate: null }),
+      version('1.0.1', { id: 2, deleteAfterDeploy: true, blobDeletedDate: '2026-11-29T10:00:00Z', usedByReleaseCount: 1, usedBy: [usage(1)] }),
+      version('1.0.0', { id: 1 }),
+    ])
+    renderPage()
+
+    const ephemeral = (await screen.findByText('1.0.2')).closest('tr') as HTMLElement
+    const removed = screen.getByText('1.0.1').closest('tr') as HTMLElement
+    const kept = screen.getByText('1.0.0').closest('tr') as HTMLElement
+
+    expect(within(ephemeral).getByText('Deletes after deploy')).toBeInTheDocument()
+    expect(within(removed).getByText('Not stored')).toBeInTheDocument()
+    expect(within(removed).queryByText('Deletes after deploy')).toBeNull()
+    expect(within(kept).queryByText('Not stored')).toBeNull()
+    expect(within(kept).queryByText('Deletes after deploy')).toBeNull()
+  })
+
   it('anOlderServerWithoutUsage_ShowsADash_AndAllowsDelete', async () => {
     listVersions.mockResolvedValue([version('1.0.0')])
     renderPage()

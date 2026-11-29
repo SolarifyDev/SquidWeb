@@ -10,6 +10,7 @@ import {
   SearchOutlined,
 } from '@ant-design/icons'
 import { getProjects, type ProjectDto } from 'pages/apis/project'
+import { PackageNoLongerStoredAlert, deployBlockedReason } from './releasePackageState'
 import {
   getReleaseVariableSnapshot,
   getRelease,
@@ -973,6 +974,8 @@ const ReleaseDetail: React.FC = () => {
   }
 
   const deployCreatePath = `${basePath}/releases/${encodeURIComponent(release.version)}/deployments/create`
+  // A built-in package uploaded with "Delete after deployment" whose file is gone: no new deployment can get it until the same file is uploaded again.
+  const deployBlocked = deployBlockedReason(release.selectedPackages)
 
   return (
     <div className="rounded-xl border border-slate-200 overflow-visible flex flex-col min-h-full max-w-7xl mx-auto w-full">
@@ -994,7 +997,8 @@ const ReleaseDetail: React.FC = () => {
             <button
               type="button"
               className="inline-flex items-center px-3 py-[5px] text-[13px] font-medium rounded border border-squid-blue text-squid-blue bg-white hover:bg-blue-50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-              disabled={nextDeployEnvIds.length === 0}
+              disabled={nextDeployEnvIds.length === 0 || deployBlocked != null}
+              title={deployBlocked}
               onClick={() => {
                 const defaultTarget = nextDeployEnvIds[0]
                 if (defaultTarget == null) return
@@ -1010,7 +1014,8 @@ const ReleaseDetail: React.FC = () => {
                 type="button"
                 className="inline-flex items-center gap-1.5 px-3 py-[5px] text-[13px] font-medium rounded bg-green-600 hover:bg-green-700 text-white border border-green-600 transition-colors"
                 onClick={() => setDeployMenuOpen((v) => !v)}
-                disabled={nextDeployEnvIds.length === 0}
+                disabled={nextDeployEnvIds.length === 0 || deployBlocked != null}
+                title={deployBlocked}
               >
                 Deploy to...
                 <DownOutlined style={{ fontSize: 10 }} />
@@ -1079,6 +1084,8 @@ const ReleaseDetail: React.FC = () => {
 
       {/* ── Content ── */}
       <div className="relative z-0 flex-1 px-6 py-5">
+
+        <PackageNoLongerStoredAlert reason={deployBlocked} />
 
         {/* ── Progression section ── */}
         <SectionHeading title="Progression" />
@@ -1182,7 +1189,9 @@ const ReleaseDetail: React.FC = () => {
                       {canDeploy && (
                         <button
                           type="button"
-                          className="inline-flex items-center px-3 py-[5px] text-[13px] font-medium rounded border border-squid-blue text-squid-blue bg-white hover:bg-blue-50 transition-colors"
+                          className="inline-flex items-center px-3 py-[5px] text-[13px] font-medium rounded border border-squid-blue text-squid-blue bg-white hover:bg-blue-50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                          disabled={deployBlocked != null}
+                          title={deployBlocked}
                           onClick={() => {
                             if (deployableEnvIds.length === 0) return
                             const query = buildEnvironmentIdsQuery(deployableEnvIds)

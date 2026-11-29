@@ -355,4 +355,36 @@ describe('UploadPanel', () => {
     expect(await screen.findByText(/Folder site \(2 files/)).toBeInTheDocument()
     expect(screen.queryByTestId('scan-progress')).toBeNull()
   })
+
+  it('deleteAfterDeploy_IsOffByDefault_AndSentWhenTicked_ThenResetForTheNextUpload', async () => {
+    push.mockResolvedValue({ package: { ...stored('1.0.4'), deleteAfterDeploy: true }, deduplicated: false, replaced: false })
+    renderPanel()
+    pick('file-input', [zip()])
+
+    const checkbox = screen.getByRole('checkbox', { name: 'Delete after deployment' })
+
+    expect(checkbox).not.toBeChecked()
+    expect(screen.getByTestId('delete-after-deploy-hint')).toHaveTextContent('needs the same file uploaded again')
+
+    fireEvent.click(checkbox)
+    fireEvent.click(screen.getByRole('button', { name: 'Upload' }))
+
+    expect(await screen.findByText('Published version 1.0.4')).toBeInTheDocument()
+    expect(push.mock.calls[0][1]).toMatchObject({ deleteAfterDeploy: true })
+
+    pick('file-input', [zip()])
+
+    expect(screen.getByRole('checkbox', { name: 'Delete after deployment' })).not.toBeChecked()
+  })
+
+  it('aNormalUpload_DoesNotAskForDeletion', async () => {
+    push.mockResolvedValue({ package: stored('1.0.4'), deduplicated: false, replaced: false })
+    renderPanel()
+    pick('file-input', [zip()])
+
+    fireEvent.click(screen.getByRole('button', { name: 'Upload' }))
+
+    await screen.findByText('Published version 1.0.4')
+    expect(push.mock.calls[0][1]).toMatchObject({ deleteAfterDeploy: false })
+  })
 })

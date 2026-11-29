@@ -13,6 +13,12 @@ describe('push params', () => {
     expect('version' in params).toBe(false)
   })
 
+  it('deleteAfterDeploy_IsSentOnlyWhenAskedFor_SoAnOlderServerSeesTheSameRequest', () => {
+    expect(buildPushParams({ spaceId: 3, fileName: 'a.zip', deleteAfterDeploy: true })).toEqual({ spaceId: 3, fileName: 'a.zip', source: 'Upload', deleteAfterDeploy: true })
+    expect('deleteAfterDeploy' in buildPushParams({ spaceId: 3, fileName: 'a.zip', deleteAfterDeploy: false })).toBe(false)
+    expect('deleteAfterDeploy' in buildPushParams({ spaceId: 3, fileName: 'a.zip' })).toBe(false)
+  })
+
   it('givenValuesAreTrimmedAndSent', () => {
     expect(buildPushParams({ spaceId: 3, fileName: 'a.zip', packageId: ' Acme ', version: ' 2.0.0 ', replace: true })).toEqual({
       spaceId: 3, fileName: 'a.zip', source: 'Upload', packageId: 'Acme', version: '2.0.0', replace: true,
@@ -30,6 +36,18 @@ describe('results', () => {
 
   it('published_NamesTheAssignedVersion', () => {
     expect(describePushResult({ package: pkg, deduplicated: false, replaced: false }).title).toBe('Published version 1.0.7')
+  })
+
+  it('restored_SaysTheReleasesCanBeDeployedAgain', () => {
+    const outcome = describePushResult({ package: pkg, deduplicated: false, replaced: false, restored: true })
+
+    expect(outcome.title).toBe('Restored version 1.0.7')
+    expect(outcome.detail).toContain('its releases can be deployed again')
+  })
+
+  it('anEphemeralUpload_SaysItsFileGoesAfterItsDeployments', () => {
+    expect(describePushResult({ package: { ...pkg, deleteAfterDeploy: true }, deduplicated: false, replaced: false }).detail).toContain('removed once the deployments that use it finish')
+    expect(describePushResult({ package: pkg, deduplicated: false, replaced: false }).detail).not.toContain('removed once')
   })
 
   it('replaced_SaysSo', () => {

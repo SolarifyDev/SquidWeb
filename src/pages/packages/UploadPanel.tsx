@@ -75,6 +75,7 @@ export function UploadPanel({ canEdit, feedId, spaceId, fixedPackageId, onUpload
   const [packageId, setPackageId] = useState(fixedPackageId ?? '')
   const [version, setVersion] = useState('')
   const [replace, setReplace] = useState(false)
+  const [deleteAfterDeploy, setDeleteAfterDeploy] = useState(false)
   const [includeSecrets, setIncludeSecrets] = useState(false)
   const [rule, setRule] = useState<string | null>(null)
   const [phase, setPhase] = useState<Phase>('idle')
@@ -179,6 +180,7 @@ export function UploadPanel({ canEdit, feedId, spaceId, fixedPackageId, onUpload
         packageId,
         version,
         replace: sendReplace,
+        deleteAfterDeploy,
         signal: controller.signal,
         onProgress: (sent, total) => alive.current && setPercent(total > 0 ? Math.round((sent / total) * 100) : 0),
       })
@@ -189,6 +191,7 @@ export function UploadPanel({ canEdit, feedId, spaceId, fixedPackageId, onUpload
       setChosen(null)
       setVersion('')
       setReplace(false)
+      setDeleteAfterDeploy(false)
       onUploaded()
     } catch (error) {
       if (!alive.current) return
@@ -305,6 +308,15 @@ export function UploadPanel({ canEdit, feedId, spaceId, fixedPackageId, onUpload
               Replace this version if it already exists (not allowed when a release uses it)
             </Checkbox>
           )}
+          <div>
+            <Checkbox checked={deleteAfterDeploy} disabled={busy} onChange={(event) => setDeleteAfterDeploy(event.target.checked)}>
+              Delete after deployment
+            </Checkbox>
+            <span data-testid="delete-after-deploy-hint" className="mt-1 block text-xs text-gray-500">
+              For a one-off deploy: the stored file is removed once the deployments that use it finish. The release and its history stay, but redeploying, promoting or
+              retrying it needs the same file uploaded again.
+            </span>
+          </div>
           {busy && (
             <div data-testid="upload-progress">
               <div className="mb-1 text-xs text-gray-500">{phase === 'packing' ? 'Packing folder...' : 'Uploading...'}</div>
