@@ -27,13 +27,13 @@ vi.mock('pages/apis/serverTask', async importOriginal => {
 
 const POLL_INTERVAL_MS = 3000;
 
-const details = (state: string, isImported: boolean): ServerTaskDetailsDto => ({
+const details = (state: string, isImported: boolean, hasPendingInterruptions = false): ServerTaskDetailsDto => ({
   task: {
     id: 42,
     name: 'Deploy',
     description: 'Deploy',
     state,
-    hasPendingInterruptions: false,
+    hasPendingInterruptions,
     queueTime: '2026-01-01T00:00:00Z',
     startTime: '2026-01-01T00:00:00Z',
     completedTime: null,
@@ -95,5 +95,19 @@ describe('DeploymentDetail', () => {
     expect(screen.queryByRole('button', { name: 'Cancel' }) !== null).toBe(cancel);
     expect(pollIntervals(setIntervalSpy).length > 0).toBe(polls);
     expect(vi.mocked(getServerTaskInterruptions).mock.calls.length > 0).toBe(interruptions);
+  });
+
+  it('keeps polling while the task waits at an interruption so a response made elsewhere shows up', async () => {
+    const task = details('Executing', false, true);
+    vi.mocked(getDeployment).mockResolvedValue({
+      deployment: { id: 7, taskId: 42, projectId: 1, releaseId: 1, environmentId: 1 } as unknown as DeploymentDto,
+      taskDetails: task,
+    });
+    vi.mocked(getServerTaskDetails).mockResolvedValue(task);
+
+    renderPage();
+
+    await waitFor(() => expect(getServerTaskInterruptions).toHaveBeenCalled());
+    expect(pollIntervals(setIntervalSpy).length > 0).toBe(true);
   });
 });

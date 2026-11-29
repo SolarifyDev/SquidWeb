@@ -1,0 +1,61 @@
+/* Deploy release page — preview table rows, their animated customisation panel, and loading skeletons. */
+
+.dc-preview-row {
+  transition: background-color 160ms ease;
+}
+
+.dc-preview-row:hover {
+  background: rgba(15, 23, 42, 0.025);
+}
+
+/* Each summary row starts a new block; its details row hangs under it without a divider. */
+.dc-details-row + .dc-preview-row {
+  border-top: 1px solid rgba(15, 23, 42, 0.07);
+}
+
+.dc-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 260ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.dc-collapse.dc-open {
+  grid-template-rows: 1fr;
+}
+
+.dc-collapse > div {
+  min-height: 0;
+  overflow: hidden;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 160ms ease, visibility 0s linear 260ms;
+}
+
+.dc-collapse.dc-open > div {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 200ms ease 40ms, visibility 0s;
+}
+
+.dc-skeleton {
+  border-radius: 4px;
+  background: linear-gradient(90deg, #f1f5f9 25%, #e2e8f0 37%, #f1f5f9 63%);
+  background-size: 400% 100%;
+  animation: dc-shimmer 1.4s ease infinite;
+}
+
+@keyframes dc-shimmer {
+  from { background-position: 100% 50%; }
+  to { background-position: 0 50%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dc-collapse,
+  .dc-collapse > div {
+    transition: none;
+  }
+
+  .dc-skeleton {
+    animation: none;
+  }
+}

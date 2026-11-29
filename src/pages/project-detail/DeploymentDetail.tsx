@@ -1,16 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
-import { Button, Dropdown, Input, Select, Spin, Tooltip, message, type MenuProps } from 'antd'
-import {
-  CheckOutlined,
-  CloseOutlined,
-  DownOutlined,
-  DownloadOutlined,
-  ExclamationCircleFilled,
-  LoadingOutlined,
-  MoreOutlined,
-  SettingOutlined,
-} from '@ant-design/icons'
+import { Dropdown, Select, Switch, message, type MenuProps } from 'antd'
+import { DownloadOutlined, MoreOutlined } from '@ant-design/icons'
 import { getDeployment, type DeploymentDto } from 'pages/apis/deployment'
 import { getChannels } from 'pages/apis/channel'
 import { getEnvironments, type EnvironmentDto } from 'pages/apis/environment'
@@ -34,19 +25,14 @@ import {
   type ServerTaskLogElementDto,
 } from 'pages/apis/serverTask'
 import { getAuthUser } from 'utils/auth'
+import { chronologicalLogs, earliestStart, elapsedSeconds, runningPaths, taskTone } from './deploymentTaskModel'
+import { InterruptionCard, LogNode, StepList, TaskActivityBar, TaskFacts, TaskHeaderMeta, TaskSkeleton, TaskStatusTile, useNow, type InterruptionField, type LogTreeContext } from './deploymentTaskView'
 
 type ActiveTabKey = 'taskSummary' | 'taskLog'
 type NormalizedNodeStatus = 'Pending' | 'Running' | 'Success' | 'Failed' | 'Unknown'
 type NormalizedNodeType = 'Task' | 'Step' | 'Action' | 'LogEntry' | 'Unknown'
 type NormalizedLogCategory = 'Info' | 'Warning' | 'Error' | 'Unknown'
 type HealthCheckEventKind = 'starting' | 'target' | 'completed'
-
-interface InterruptionButtonUi {
-  type: 'primary' | 'default'
-  danger?: boolean
-  className?: string
-  tooltip?: string
-}
 
 interface FormattedHealthCheckLog {
   messageText: string
@@ -99,44 +85,6 @@ function parseResponsibleTeamIds(rawValue: string | null | undefined): string[] 
     .filter(Boolean)
 }
 
-function formatRelative(value: string | null | undefined): string {
-  if (!value) return 'just now'
-  const parsed = new Date(value).getTime()
-  if (!Number.isFinite(parsed)) return value
-  const diffSeconds = Math.max(0, Math.floor((Date.now() - parsed) / 1000))
-  if (diffSeconds < 60) return `${diffSeconds}s ago`
-  const diffMinutes = Math.floor(diffSeconds / 60)
-  if (diffMinutes < 60) return `${diffMinutes}m ago`
-  const diffHours = Math.floor(diffMinutes / 60)
-  if (diffHours < 24) return `${diffHours}h ago`
-  const diffDays = Math.floor(diffHours / 24)
-  return `${diffDays}d ago`
-}
-
-function formatDuration(seconds: number | null | undefined): string {
-  if (!seconds || seconds <= 0) return '<1s'
-  const hours = Math.floor(seconds / 3600)
-  const minutes = Math.floor((seconds % 3600) / 60)
-  const remainSeconds = seconds % 60
-  if (hours > 0) return `${hours}h ${minutes}m ${remainSeconds}s`
-  if (minutes > 0) return `${minutes}m ${remainSeconds}s`
-  return `${remainSeconds}s`
-}
-
-function parseTime(value: string | null | undefined): number | null {
-  if (!value) return null
-  const parsed = Date.parse(value)
-  return Number.isFinite(parsed) ? parsed : null
-}
-
-function getNodeDurationSeconds(node: ServerTaskActivityNodeDto): number | null {
-  const started = parseTime(node.startedAt)
-  if (started == null) return null
-  const ended = parseTime(node.endedAt) ?? Date.now()
-  if (ended < started) return null
-  return Math.max(0, Math.floor((ended - started) / 1000))
-}
-
 function isTaskActive(state: string | null | undefined): boolean {
   return state === 'Pending'
     || state === 'Executing'
@@ -187,88 +135,6 @@ function uniquePendingInterruptions(items: InterruptionDto[]): InterruptionDto[]
     if (!map.has(item.id)) map.set(item.id, item)
   }
   return Array.from(map.values())
-}
-
-function deploymentStateLabel(state: string | null | undefined): string {
-  switch (state) {
-    case 'Pending':
-      return 'Pending'
-    case 'Executing':
-      return 'Executing'
-    case 'Paused':
-      return 'Paused'
-    case 'Suspended':
-      return 'Suspended'
-    case 'Success':
-      return 'Success'
-    case 'Failed':
-      return 'Failed'
-    case 'TimedOut':
-      return 'Timed out'
-    case 'Cancelling':
-      return 'Cancelling'
-    case 'Cancelled':
-      return 'Cancelled'
-    default:
-      return 'Unknown'
-  }
-}
-
-function deploymentStateColors(state: string | null | undefined) {
-  switch (state) {
-    case 'Success':
-      return { bg: '#00874d', text: 'text-emerald-700' }
-    case 'Executing':
-      return { bg: '#1a77ca', text: 'text-blue-700' }
-    case 'Paused':
-    case 'Suspended':
-      return { bg: '#f59e0b', text: 'text-amber-700' }
-    case 'Pending':
-      return { bg: '#757575', text: 'text-slate-600' }
-    case 'Cancelling':
-      return { bg: '#f59e0b', text: 'text-amber-700' }
-    case 'Failed':
-    case 'TimedOut':
-      return { bg: '#d92d20', text: 'text-rose-700' }
-    case 'Cancelled':
-      return { bg: '#6b7280', text: 'text-slate-600' }
-    default:
-      return { bg: '#757575', text: 'text-slate-600' }
-  }
-}
-
-function renderDeploymentStateIcon(state: string | null | undefined) {
-  const tone = deploymentStateColors(state)
-
-  if (state === 'Executing' || state === 'Pending' || state === 'Cancelling') {
-    return (
-      <span className="inline-flex h-6 w-6 items-center justify-center rounded-full text-white" style={{ backgroundColor: tone.bg }}>
-        <LoadingOutlined style={{ fontSize: 11 }} />
-      </span>
-    )
-  }
-
-  if (state === 'Success') {
-    return (
-      <span className="inline-flex h-6 w-6 items-center justify-center rounded-full text-white" style={{ backgroundColor: tone.bg }}>
-        <CheckOutlined style={{ fontSize: 11 }} />
-      </span>
-    )
-  }
-
-  if (state === 'Paused' || state === 'Suspended') {
-    return (
-      <span className="inline-flex h-6 w-6 items-center justify-center rounded-full text-white" style={{ backgroundColor: tone.bg }}>
-        <ExclamationCircleFilled style={{ fontSize: 12 }} />
-      </span>
-    )
-  }
-
-  return (
-    <span className="inline-flex h-6 w-6 items-center justify-center rounded-full text-white" style={{ backgroundColor: tone.bg }}>
-      <CloseOutlined style={{ fontSize: 11 }} />
-    </span>
-  )
 }
 
 function normalizeNodeStatus(value: DeploymentActivityLogNodeStatusValue): NormalizedNodeStatus {
@@ -324,47 +190,6 @@ function normalizeLogCategory(value: ServerTaskLogCategoryValue): NormalizedLogC
 
   if (value === 'Info' || value === 'Warning' || value === 'Error') return value
   return 'Unknown'
-}
-
-function nodeStatusTextClass(status: NormalizedNodeStatus): string {
-  if (status === 'Running') return 'text-blue-700'
-  if (status === 'Success') return 'text-emerald-700'
-  if (status === 'Failed') return 'text-rose-700'
-  return 'text-slate-500'
-}
-
-function renderStatusDot(status: NormalizedNodeStatus) {
-  if (status === 'Running') {
-    return (
-      <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-blue-600 text-white">
-        <LoadingOutlined style={{ fontSize: 9 }} />
-      </span>
-    )
-  }
-
-  if (status === 'Success') {
-    return (
-      <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-emerald-700 text-white">
-        <CheckOutlined style={{ fontSize: 9 }} />
-      </span>
-    )
-  }
-
-  if (status === 'Failed') {
-    return (
-      <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-rose-700 text-white">
-        <CloseOutlined style={{ fontSize: 9 }} />
-      </span>
-    )
-  }
-
-  return <span className="inline-flex h-4 w-4 rounded-full bg-slate-400" />
-}
-
-function logCategoryClass(category: NormalizedLogCategory): string {
-  if (category === 'Error') return 'text-rose-700'
-  if (category === 'Warning') return 'text-amber-700'
-  return 'text-slate-700'
 }
 
 function parseJsonObject(value: string | null | undefined): Record<string, unknown> | null {
@@ -494,23 +319,6 @@ function formatHealthCheckLog(log: ServerTaskLogElementDto): FormattedHealthChec
   }
 }
 
-function interruptionButtonUi(buttonLabel: string): InterruptionButtonUi {
-  const baseActionButtonClass = '!h-9 !px-4 !border-squid-blue !text-squid-blue !bg-transparent hover:!border-blue-700 hover:!text-blue-700 hover:!bg-blue-50'
-  const normalized = buttonLabel.trim().toLowerCase()
-  if (normalized === 'abort') return { type: 'default', className: baseActionButtonClass }
-  if (normalized === 'retry') return { type: 'default', className: baseActionButtonClass }
-  if (normalized === 'ignore') return { type: 'default', className: baseActionButtonClass }
-  if (normalized === 'proceed') return { type: 'default', className: baseActionButtonClass }
-  if (normalized === 'exclude machine') {
-    return {
-      type: 'default',
-      className: '!h-9 !px-4 !border-amber-400 !text-amber-700 !bg-transparent hover:!border-amber-500 hover:!text-amber-800 hover:!bg-amber-50',
-      tooltip: '排除此机器，后续步骤将不再在此机器上执行',
-    }
-  }
-  return { type: 'default', className: baseActionButtonClass }
-}
-
 function sortActivityNodes(nodes: ServerTaskActivityNodeDto[]): ServerTaskActivityNodeDto[] {
   return [...nodes].sort((a, b) => {
     if (a.sortOrder !== b.sortOrder) return a.sortOrder - b.sortOrder
@@ -572,10 +380,10 @@ function exportTaskLogs(taskId: number, roots: ServerTaskActivityNodeDto[]) {
     const status = normalizeNodeStatus(node.status)
     lines.push(`${indent}${node.name} [${status}]`)
 
-    const logs = [...(node.logElements ?? [])].sort((a, b) => a.sequenceNumber - b.sequenceNumber)
-    for (const log of logs) {
+    const logs = chronologicalLogs(node.logElements ?? [])
+    for (const [index, log] of logs.entries()) {
       const category = normalizeLogCategory(log.category)
-      lines.push(`${indent}  ${log.sequenceNumber}: [${category}] ${log.messageText}`)
+      lines.push(`${indent}  ${index + 1}: [${category}] ${log.messageText}`)
     }
 
     const children = sortActivityNodes(node.children ?? [])
@@ -628,7 +436,6 @@ const DeploymentDetail: React.FC = () => {
   const [interruptions, setInterruptions] = useState<InterruptionDto[]>([])
   const [interruptionDraftValues, setInterruptionDraftValues] = useState<Record<number, Record<string, string>>>({})
   const [interruptionLoadError, setInterruptionLoadError] = useState<string | null>(null)
-  const [interruptionDetailsVisible, setInterruptionDetailsVisible] = useState(false)
   const [responsibilityLoadingId, setResponsibilityLoadingId] = useState<number | null>(null)
   const [submittingInterruptionId, setSubmittingInterruptionId] = useState<number | null>(null)
   const [locallyClaimedInterruptionIds, setLocallyClaimedInterruptionIds] = useState<number[]>([])
@@ -687,9 +494,6 @@ const DeploymentDetail: React.FC = () => {
   const activeInterruptionClaimedByOtherUser = Boolean(
     activeInterruptionAssignedUserId != null && !activeInterruptionClaimedByCurrentUser,
   )
-  const activeInterruptionRequiresAssignment = Boolean(
-    activeInterruption != null && activeInterruptionAssignedUserId == null,
-  )
   const activeInterruptionCanSubmit = Boolean(
     activeInterruptionCanTakeResponsibility && activeInterruptionClaimedByCurrentUser,
   )
@@ -714,7 +518,6 @@ const DeploymentDetail: React.FC = () => {
 
   const environmentName = environmentId != null ? envMap.get(environmentId)?.name ?? `Environment ${environmentId}` : '—'
   const releaseVersion = release?.version ?? decodedVersion
-  const startedAt = taskSummary?.startTime ?? deployment?.created ?? null
   const deploymentTitle = `Deploy ${project?.name ?? projectName ?? ''} release ${releaseVersion} to ${environmentName}`
 
   const getNodeDisplayName = (node: ServerTaskActivityNodeDto): string => {
@@ -727,7 +530,6 @@ const DeploymentDetail: React.FC = () => {
   const rootNodes = useMemo(() => sortActivityNodes(taskDetails?.activityLogs ?? []), [taskDetails])
   const allNodeIds = useMemo(() => flattenNodeIds(rootNodes), [rootNodes])
   const allExpanded = allNodeIds.length > 0 && allNodeIds.every((id) => expandedNodeIds.includes(id))
-  const progressPercentage = Math.max(0, Math.min(100, taskDetails?.progress?.progressPercentage ?? 0))
   const lifecyclePhases = useMemo(
     () => lifecycle?.phases?.slice().sort((a, b) => a.sortOrder - b.sortOrder) ?? [],
     [lifecycle],
@@ -880,7 +682,7 @@ const DeploymentDetail: React.FC = () => {
   }, [taskId, verbose, tail])
 
   useEffect(() => {
-    if (taskId == null || taskIsImported || !isTaskActive(taskState) || taskHasPendingInterruptions) return
+    if (taskId == null || taskIsImported || !isTaskActive(taskState)) return
 
     let cancelled = false
 
@@ -898,7 +700,7 @@ const DeploymentDetail: React.FC = () => {
       cancelled = true
       window.clearInterval(timer)
     }
-  }, [taskId, taskState, taskIsImported, taskHasPendingInterruptions, verbose, tail])
+  }, [taskId, taskState, taskIsImported, verbose, tail])
 
   useEffect(() => {
     const shouldLoadInterruptions = taskHasPendingInterruptions || taskMayBeWaitingInterruption
@@ -952,23 +754,6 @@ const DeploymentDetail: React.FC = () => {
       return prev.filter((id) => allNodeIds.includes(id))
     })
   }, [allNodeIds])
-
-  useEffect(() => {
-    if (!shouldShowInterruptionPanel) {
-      setInterruptionDetailsVisible(false)
-    }
-  }, [shouldShowInterruptionPanel])
-
-  useEffect(() => {
-    if (!shouldShowInterruptionPanel || activeInterruption == null) return
-    if (activeInterruptionClaimedByCurrentUser) {
-      setInterruptionDetailsVisible(true)
-    }
-  }, [
-    shouldShowInterruptionPanel,
-    activeInterruption?.id,
-    activeInterruptionClaimedByCurrentUser,
-  ])
 
   useEffect(() => {
     if (!shouldShowInterruptionPanel) return
@@ -1101,8 +886,6 @@ const DeploymentDetail: React.FC = () => {
       await takeInterruptionResponsibility(interruptionId, { userId: currentUserIdentifier })
       setLocallyClaimedInterruptionIds((prev) => prev.includes(interruptionId) ? prev : [...prev, interruptionId])
       await reloadInterruptions(taskId)
-      setInterruptionDetailsVisible(true)
-      message.success('Responsibility updated.')
     } catch (error: any) {
       message.error(error?.message || 'Failed to take responsibility.')
     } finally {
@@ -1137,7 +920,6 @@ const DeploymentDetail: React.FC = () => {
         setInterruptions([])
       }
 
-      message.success('Interruption submitted, task resumed.')
     } catch (error: any) {
       message.error(error?.message || 'Failed to submit interruption.')
     } finally {
@@ -1161,455 +943,179 @@ const DeploymentDetail: React.FC = () => {
     }
   }
 
-  const renderLogLine = (nodeId: number, log: ServerTaskLogElementDto, index: number, depth: number) => {
+  const startedAt = earliestStart(rootNodes[0]?.startedAt, taskSummary?.startTime, deployment?.created)
+  const statusOf = (node: ServerTaskActivityNodeDto) => finalizeNodeStatusForCompletedTask(normalizeNodeStatus(node.status), taskState)
+  const activeTask = isTaskActive(taskState) && !taskIsImported
+  const tone = taskTone(taskState, taskHasPendingInterruptions || hasPendingInterruptionsByList)
+  const now = useNow(activeTask)
+  const celebrate = useFinishFeedback(taskState)
+
+  useEffect(() => {
+    if (!activeTask) return
+    const running = runningPaths(rootNodes, (node) => statusOf(node) === 'Running').flat()
+    if (running.length > 0) setExpandedNodeIds((prev) => Array.from(new Set([...prev, ...running])))
+  }, [rootNodes, activeTask]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const renderLogLines = (node: ServerTaskActivityNodeDto, depth: number) => chronologicalLogs(node.logElements ?? []).map((log, index) => {
     const healthCheckLog = formatHealthCheckLog(log)
-    const category = healthCheckLog?.category ?? normalizeLogCategory(log.category)
-    const messageText = healthCheckLog?.messageText ?? log.messageText
     const detailText = healthCheckLog?.detail ?? (verbose ? log.detail : null)
 
     return (
-      <div key={`${nodeId}-log-${log.id}-${log.sequenceNumber}`} className="grid grid-cols-[42px_minmax(0,1fr)] gap-1.5 py-1" style={{ paddingLeft: `${depth * 8 + 2}px` }}>
-        <span className="text-right text-xs text-slate-400">{log.sequenceNumber || index + 1}</span>
-        <div className="min-w-0">
-          <div className={`break-words text-[13px] ${logCategoryClass(category)}`}>{messageText}</div>
-          {detailText ? <div className="mt-0.5 break-words text-xs text-slate-500">{detailText}</div> : null}
+      <div key={`${node.id}-log-${log.id}-${log.sequenceNumber}`} className="sq-task-line" data-category={healthCheckLog?.category ?? normalizeLogCategory(log.category)} style={{ paddingLeft: depth * 18 + 22 }}>
+        <span className="sq-task-line-no">{index + 1}</span>
+        <div className="min-w-0 whitespace-pre-wrap break-words">
+          {healthCheckLog?.messageText ?? log.messageText}
+          {detailText ? <div className="text-slate-500">{detailText}</div> : null}
         </div>
       </div>
     )
+  })
+
+  const logTree: LogTreeContext = {
+    expanded: new Set(expandedNodeIds),
+    now,
+    paused: tone === 'paused',
+    verbose,
+    toggle: toggleNode,
+    statusOf,
+    nameOf: getNodeDisplayName,
+    typeOf: (node) => normalizeNodeType(node.nodeType),
+    renderLogLines,
+    sortChildren: sortActivityNodes,
   }
 
-  const renderLogBlock = (node: ServerTaskActivityNodeDto, depth: number, parentDurationSeconds: number | null): React.ReactNode => {
-    const children = sortActivityNodes(node.children ?? [])
-    const logs = [...(node.logElements ?? [])].sort((a, b) => a.sequenceNumber - b.sequenceNumber)
-    const expandable = children.length > 0 || logs.length > 0
-    const expanded = expandedNodeIds.includes(node.id)
-    const status = finalizeNodeStatusForCompletedTask(normalizeNodeStatus(node.status), taskState)
-    const nodeType = normalizeNodeType(node.nodeType)
-    const displayName = getNodeDisplayName(node)
-    const nodeDurationSeconds = getNodeDurationSeconds(node)
-    const barPercent = parentDurationSeconds && nodeDurationSeconds
-      ? Math.max(2, Math.min(100, Math.round(nodeDurationSeconds * 100 / parentDurationSeconds)))
-      : nodeDurationSeconds
-        ? 3
-        : 0
+  if (loading) return <TaskSkeleton />
 
-    return (
-      <div key={node.id} id={`task-log-node-${node.id}`} className="bg-white">
-        <button
-          type="button"
-          className="w-full px-3 py-2 text-left flex items-center justify-between gap-3 hover:bg-slate-50"
-          onClick={() => toggleNode(node.id, expandable)}
-          style={{ paddingLeft: `${depth * 12 + 4}px` }}
-        >
-          <span className="min-w-0 flex items-center gap-2">
-            <span className={`inline-flex w-4 justify-center transition-transform ${expanded ? 'rotate-90' : ''}`}>
-              {expandable ? <DownOutlined style={{ fontSize: 10 }} /> : <span className="inline-block w-2" />}
-            </span>
-            {renderStatusDot(status)}
-            <span className="truncate text-sm text-slate-800">{displayName}</span>
-            {verbose ? <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-500">{nodeType}</span> : null}
-          </span>
-          <span className="flex items-center gap-2 shrink-0">
-            <span className="inline-flex h-1.5 w-[100px] rounded bg-slate-100 overflow-hidden">
-              <span className="h-full rounded bg-slate-400" style={{ width: `${barPercent}%` }} />
-            </span>
-            <span className={`text-xs ${nodeStatusTextClass(status)}`}>{formatDuration(nodeDurationSeconds)}</span>
-          </span>
-        </button>
+  if (deploymentId == null) return <div className="px-6 py-8 text-sm text-slate-500">Invalid deployment id.</div>
 
-        {expanded ? (
-          <div className="bg-white py-1">
-            {logs.map((log, index) => renderLogLine(node.id, log, index, depth))}
-            {children.length > 0 ? (
-              <div className="space-y-1 px-0 py-1">
-                {children.map((child) => renderLogBlock(child, depth + 1, nodeDurationSeconds))}
-              </div>
-            ) : null}
-          </div>
-        ) : null}
-      </div>
-    )
-  }
+  if (!deployment) return <div className="px-6 py-8 text-sm text-slate-500">Deployment not found.</div>
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-20">
-        <Spin size="large" />
-      </div>
-    )
-  }
+  const interruptionFields: InterruptionField[] = activeInterruption ? activeInterruptionDetailElements.flatMap((element) => (element.control.type === 'TextArea' ? [{ name: element.name, label: element.control.label || element.name, value: interruptionDraftValues[activeInterruption.id]?.[element.name] ?? '' }] : [])) : []
+  const interruptionInstructions = activeInterruptionDetailElements.flatMap((element) => (element.control.type === 'Paragraph' ? [element.control.text] : []))
+  const interruptionButtons = activeInterruptionSubmitGroups.flatMap((element) => (element.control.type === 'SubmitButtonGroup' ? element.control.buttons : []))
 
-  if (deploymentId == null) {
-    return <div className="px-6 py-8 text-sm text-slate-500">Invalid deployment id.</div>
-  }
+  const interruptionBlockedReason = !activeInterruptionCanTakeResponsibility
+    ? 'You are not in a team responsible for this step.'
+    : activeInterruptionClaimedByOtherUser ? `Being handled by ${activeInterruptionAssignedUserId}.` : null
 
-  if (!deployment) {
-    return <div className="px-6 py-8 text-sm text-slate-500">Deployment not found.</div>
-  }
-
-  const deploymentTone = deploymentStateColors(taskState)
+  const steps = summaryNodes.map((node) => ({ node, status: statusOf(node), name: getNodeDisplayName(node) }))
 
   return (
-    <div className="min-h-full bg-white rounded-lg border border-slate-200 overflow-hidden">
-      {isTaskActive(taskState) ? (
-        <div className="h-1 bg-blue-100">
-          <div className="h-full w-1/3 bg-blue-500 animate-pulse" />
-        </div>
-      ) : null}
+    <div className="min-h-full overflow-hidden rounded-xl border border-slate-200/70 bg-white shadow-card">
+      <TaskActivityBar tone={tone} active={activeTask} />
 
-      <div className="px-6 pt-4 pb-3 border-b border-slate-200">
-        <nav className="mb-3">
-          <ol className="flex items-center gap-1 text-sm">
-            <li>
-              <Link to={`${baseProjectPath}/releases`} className="text-squid-blue hover:underline">Releases</Link>
-            </li>
-            <li><span className="text-slate-300 mx-1">/</span></li>
-            <li>
-              <Link
-                to={`${baseProjectPath}/releases/${encodedVersion}${release?.id ? `?releaseId=${release.id}` : ''}`}
-                className="text-squid-blue hover:underline"
-              >
-                {releaseVersion}
-              </Link>
-            </li>
+      <div className="border-b border-slate-200 px-6 pb-4 pt-4">
+        <nav className="mb-2.5" aria-label="Breadcrumb">
+          <ol className="m-0 flex list-none items-center gap-1 p-0 text-sm">
+            <li><Link to={`${baseProjectPath}/releases`} className="text-squid-blue hover:underline">Releases</Link></li>
+            <li className="mx-1 text-slate-300">/</li>
+            <li><Link to={`${baseProjectPath}/releases/${encodedVersion}${release?.id ? `?releaseId=${release.id}` : ''}`} className="text-squid-blue hover:underline">{releaseVersion}</Link></li>
           </ol>
         </nav>
 
-        <div className="flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 min-w-0">
-              {renderDeploymentStateIcon(taskState)}
-              <h1 className="m-0 text-2xl font-semibold text-slate-900 truncate">{deploymentTitle}</h1>
+        <div className="flex items-start justify-between gap-4">
+          <div className="flex min-w-0 items-start gap-3">
+            <TaskStatusTile tone={tone} celebrate={celebrate} />
+            <div className="min-w-0">
+              <h1 className="m-0 truncate text-[22px] font-semibold leading-8 text-slate-900">{deploymentTitle}</h1>
+              <TaskHeaderMeta tone={tone} state={taskState} startedAt={startedAt} completedAt={taskSummary?.completedTime} active={activeTask} isImported={taskIsImported} now={now} />
             </div>
-            {taskState !== 'Success' ? (
-              <div className={`mt-1 text-sm ${deploymentTone.text}`}>{deploymentStateLabel(taskState)}</div>
-            ) : null}
-            {taskIsImported ? (
-              <div className="mt-1 text-sm text-slate-500">Imported from Octopus (read-only)</div>
-            ) : null}
           </div>
-          <div className="flex items-center gap-2 mr-2">
-            <Button type="default" onClick={() => setActiveTab('taskSummary')}>Timeline</Button>
+
+          <div className="flex flex-shrink-0 items-center gap-2">
             {showCancelButton ? (
-              <Button
-                type="primary"
-                danger
-                onClick={handleCancelTask}
-                loading={cancelInProgress}
-                disabled={cancelInProgress}
-                className="!shadow-none"
-              >
-                {cancelInProgress ? 'Cancelling...' : 'Cancel'}
-              </Button>
+              <button type="button" className="sq-btn sq-btn-destructive" disabled={cancelInProgress || !canCancelTask} aria-busy={cancelInProgress} onClick={handleCancelTask}>
+                {cancelInProgress ? <><span className="sq-btn-spinner" aria-hidden />Cancelling…</> : 'Cancel'}
+              </button>
             ) : nextLifecycleDeployHref ? (
-              <Link to={nextLifecycleDeployHref}>
-                <Button type="primary" className="!bg-green-700 hover:!bg-green-800 !border-green-700">
-                  {nextLifecycleDeployLabel}
-                </Button>
-              </Link>
+              <Link to={nextLifecycleDeployHref} className="sq-btn sq-btn-primary no-underline hover:no-underline">{nextLifecycleDeployLabel}</Link>
             ) : (
-              <Button type="default" disabled className="!text-slate-400">{nextLifecycleDeployLabel}</Button>
+              <Link to={redeployHref} className="sq-btn sq-btn-secondary no-underline hover:no-underline">Re-deploy…</Link>
             )}
             <Dropdown menu={{ items: overflowMenuItems, onClick: handleOverflowMenuClick }} trigger={['click']} placement="bottomRight">
-              <Button
-                type="text"
-                icon={<MoreOutlined style={{ fontSize: 20, color: '#1677ff' }} />}
-                className="!border-0 !shadow-none hover:!bg-blue-50"
-                aria-label="Overflow Menu Button"
-              />
+              <button type="button" className="sq-btn sq-btn-icon" aria-label="Overflow Menu Button"><MoreOutlined /></button>
             </Dropdown>
           </div>
         </div>
       </div>
 
-      <div className="px-6 pt-2 border-b border-slate-200">
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            className={`px-4 py-2 text-sm border-b-2 ${activeTab === 'taskSummary' ? 'border-squid-blue text-squid-blue font-medium' : 'border-transparent text-slate-600'}`}
-            onClick={() => setActiveTab('taskSummary')}
-          >
-            <span className="inline-flex items-center gap-1.5">
-              <span>Task Summary</span>
-              {shouldShowInterruptionPanel ? (
-                <span className="inline-flex text-amber-500" aria-hidden="true">
-                  <svg viewBox="0 0 20 20" width="16" height="16" fill="currentColor">
-                    <path d="M10 2.5L1.5 17h17L10 2.5zM10 6.8c.5 0 .9.4.9.9v4.1a.9.9 0 11-1.8 0V7.7c0-.5.4-.9.9-.9zm0 8.2a1.1 1.1 0 100 2.2 1.1 1.1 0 000-2.2z" />
-                  </svg>
-                </span>
-              ) : null}
-            </span>
-          </button>
-          <button
-            type="button"
-            className={`px-4 py-2 text-sm border-b-2 ${activeTab === 'taskLog' ? 'border-squid-blue text-squid-blue font-medium' : 'border-transparent text-slate-600'}`}
-            onClick={() => setActiveTab('taskLog')}
-          >
-            Task Log
-          </button>
-        </div>
+      <div className="border-b border-slate-200 px-4" role="tablist">
+        <button type="button" role="tab" aria-selected={activeTab === 'taskSummary'} className="sq-task-tab" onClick={() => setActiveTab('taskSummary')}>
+          Task Summary
+          {shouldShowInterruptionPanel && <span className="h-2 w-2 rounded-full bg-amber-500" aria-label="Needs your attention" />}
+        </button>
+        <button type="button" role="tab" aria-selected={activeTab === 'taskLog'} className="sq-task-tab" onClick={() => setActiveTab('taskLog')}>Task Log</button>
       </div>
 
       {activeTab === 'taskSummary' ? (
-        <div className="px-6 py-5 space-y-4">
-          {shouldShowInterruptionPanel ? (
-            <section className="rounded border border-amber-300 bg-amber-50 px-4 py-4">
-              <div className="flex items-start gap-3">
-                <span className="mt-0.5 inline-flex h-6 w-6 items-center justify-center rounded-full bg-amber-200 text-amber-800">
-                  <svg viewBox="0 0 20 20" width="14" height="14" fill="currentColor" aria-hidden="true">
-                    <path d="M10 2.5L1.5 17h17L10 2.5zM10 6.8c.5 0 .9.4.9.9v4.1a.9.9 0 11-1.8 0V7.7c0-.5.4-.9.9-.9zm0 8.2a1.1 1.1 0 100 2.2 1.1 1.1 0 000-2.2z" />
-                  </svg>
-                </span>
-                <div className="min-w-0 flex-1">
-                  <div className="text-base font-semibold leading-6 text-amber-900">{activeInterruptionTitle}</div>
-                  <div className="mt-1 text-sm text-amber-800">
-                    {activeInterruptionRequiresAssignment
-                      ? 'This task is waiting for manual intervention and must be assigned before proceeding.'
-                      : 'This task is waiting for manual intervention.'}
-                  </div>
+        <div key="summary" className="animate-step-enter space-y-5 px-6 py-5">
+          {shouldShowInterruptionPanel && (
+            <InterruptionCard
+              title={activeInterruptionTitle}
+              typeLabel={activeInterruption ? interruptionTypeLabel(activeInterruption.interruptionType) : 'Interruption'}
+              instructions={interruptionInstructions}
+              fields={interruptionFields}
+              buttons={interruptionButtons}
+              assignee={activeInterruptionAssignedUserId == null ? null : activeInterruptionClaimedByCurrentUser ? 'you' : String(activeInterruptionAssignedUserId)}
+              teamNames={activeInterruptionTeamNames}
+              claimedByMe={activeInterruptionCanSubmit}
+              blockedReason={interruptionBlockedReason}
+              claimDisabledReason={currentUserIdentifier ? null : 'Your user could not be identified — sign in again.'}
+              claiming={activeInterruption != null && responsibilityLoadingId === activeInterruption.id}
+              submitting={activeInterruption != null && submittingInterruptionId === activeInterruption.id}
+              loading={activeInterruption == null && !interruptionLoadError}
+              error={interruptionLoadError}
+              onClaim={() => activeInterruption && handleTakeResponsibility(activeInterruption.id)}
+              onFieldChange={(name, value) => activeInterruption && updateInterruptionDraftValue(activeInterruption.id, name, value)}
+              onSubmit={(button) => activeInterruption && handleSubmitInterruption(activeInterruption, button)}
+              onRetry={() => taskId != null && void reloadInterruptions(taskId)}
+              onViewLog={() => setActiveTab('taskLog')}
+            />
+          )}
 
-                  <div className="mt-2 flex flex-col items-end gap-2">
-                    <div className="flex flex-wrap items-center justify-end gap-2 text-sm text-amber-900">
-                      <span>
-                        Assigned to:{' '}
-                        {activeInterruptionAssignedUserId == null ? (
-                          <strong><em>no one</em></strong>
-                        ) : (
-                          <strong>{activeInterruptionClaimedByCurrentUser ? 'you' : activeInterruptionAssignedUserId}</strong>
-                        )}
-                      </span>
-                      {activeInterruptionRequiresAssignment && activeInterruption ? (
-                        <Button
-                          type="primary"
-                          className="!h-10 !px-5 !bg-green-700 hover:!bg-green-800 !border-green-700"
-                          loading={responsibilityLoadingId === activeInterruption.id}
-                          disabled={!currentUserIdentifier || !activeInterruptionCanTakeResponsibility}
-                          onClick={() => handleTakeResponsibility(activeInterruption.id)}
-                        >
-                          Assign to me
-                        </Button>
-                      ) : null}
-                    </div>
-
-                    {activeInterruptionTeamNames.length > 0 ? (
-                      <div className="text-sm text-amber-900 text-right">
-                        Responsible teams: <strong>{activeInterruptionTeamNames.join(', ')}</strong>
-                      </div>
-                    ) : null}
-
-                    <div className="flex items-center justify-end gap-3">
-                      <button
-                        type="button"
-                        className="text-sm text-squid-blue hover:underline"
-                        onClick={() => setInterruptionDetailsVisible((prev) => !prev)}
-                      >
-                        {interruptionDetailsVisible ? 'Hide details' : 'Show details'}
-                      </button>
-                      <button
-                        type="button"
-                        className="text-sm text-squid-blue hover:underline"
-                        onClick={() => setActiveTab('taskLog')}
-                      >
-                        View log
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {interruptionDetailsVisible ? (
-                interruptionsLoading ? (
-                  <div className="mt-3 flex items-center gap-2 text-sm text-amber-800">
-                    <Spin size="small" />
-                    <span>Loading interruptions...</span>
-                  </div>
-                ) : interruptionLoadError ? (
-                  <div className="mt-3 flex flex-wrap items-center gap-2 text-sm text-amber-800">
-                    <span>{interruptionLoadError}</span>
-                    {taskId != null ? (
-                      <Button size="small" onClick={() => void reloadInterruptions(taskId)}>
-                        Retry
-                      </Button>
-                    ) : null}
-                  </div>
-                ) : activeInterruption == null ? (
-                  <div className="mt-3 text-sm text-amber-800">No pending interruption details are available yet.</div>
-                ) : !activeInterruptionCanTakeResponsibility ? (
-                  <div className="mt-3 text-sm text-amber-800">
-                    You are not a member of any responsible team for this interruption.
-                  </div>
-                ) : !activeInterruptionClaimedByCurrentUser ? (
-                  <div className="mt-3 text-sm text-amber-800">
-                    {activeInterruptionRequiresAssignment
-                      ? 'Assign this interruption to yourself to continue.'
-                      : activeInterruptionClaimedByOtherUser
-                        ? `This interruption is currently handled by ${activeInterruptionAssignedUserId}.`
-                        : 'You do not have permission to submit this interruption.'}
-                  </div>
-                ) : (
-                  <div className="mt-4 rounded border border-slate-200 bg-white px-4 py-3">
-                    <div className="text-sm font-semibold text-slate-900">
-                      {interruptionTypeLabel(activeInterruption.interruptionType)}
-                    </div>
-
-                    <div className="mt-3 space-y-3">
-                      {activeInterruptionDetailElements.map((element) => {
-                        const control = element.control
-                        const key = `${activeInterruption.id}-${element.name}`
-                        const draftValues = interruptionDraftValues[activeInterruption.id] ?? {}
-
-                        if (control.type === 'Paragraph') {
-                          return (
-                            <div key={key} className="rounded border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700 whitespace-pre-wrap">
-                              {control.text}
-                            </div>
-                          )
-                        }
-
-                        if (control.type === 'TextArea') {
-                          return (
-                            <div key={key}>
-                              <div className="mb-1 text-xs font-medium text-slate-600">{control.label || element.name}</div>
-                              <Input.TextArea
-                                autoSize={{ minRows: 1, maxRows: 6 }}
-                                value={draftValues[element.name] ?? ''}
-                                onChange={(event) => updateInterruptionDraftValue(activeInterruption.id, element.name, event.target.value)}
-                              />
-                            </div>
-                          )
-                        }
-
-                        return (
-                          <div key={key} className="rounded border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
-                            Unsupported control payload for "{element.name}". Please verify backend JSON polymorphic serialization.
-                          </div>
-                        )
-                      })}
-                    </div>
-
-                    {activeInterruptionSubmitGroups.length > 0 ? (
-                      <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
-                        {activeInterruptionSubmitGroups.flatMap((element) => {
-                          const control = element.control
-                          if (control.type !== 'SubmitButtonGroup') return []
-                          const groupKey = `${activeInterruption.id}-${element.name}`
-                          const submitDisabled = submittingInterruptionId === activeInterruption.id || !activeInterruptionCanSubmit
-
-                          return control.buttons.map((buttonLabel) => {
-                            const ui = interruptionButtonUi(buttonLabel)
-                            const button = (
-                              <Button
-                                key={`${groupKey}-${buttonLabel}`}
-                                size="middle"
-                                type={ui.type}
-                                danger={ui.danger}
-                                className={ui.className}
-                                disabled={submitDisabled}
-                                loading={submittingInterruptionId === activeInterruption.id}
-                                onClick={() => handleSubmitInterruption(activeInterruption, buttonLabel)}
-                              >
-                                {buttonLabel}
-                              </Button>
-                            )
-
-                            return ui.tooltip ? (
-                              <Tooltip key={`${groupKey}-${buttonLabel}-tooltip`} title={ui.tooltip}>
-                                {button}
-                              </Tooltip>
-                            ) : button
-                          })
-                        })}
-                      </div>
-                    ) : null}
-                  </div>
-                )
-              ) : null}
-            </section>
-          ) : null}
-
-          <section className="bg-white">
-            <div className="px-1 py-2 text-sm text-slate-600">
-              Started <span className="font-medium text-slate-700">{formatRelative(startedAt)}</span> and ran for <span className="font-medium text-slate-700">{formatDuration(taskSummary?.durationSeconds)}</span>
-            </div>
-            <div className="px-1 py-1 space-y-0.5">
-              {summaryNodes.length === 0 ? (
-                <div className="px-2 py-2 text-sm text-slate-500">No activity summary available.</div>
-              ) : (
-                summaryNodes.map((node) => {
-                  const status = finalizeNodeStatusForCompletedTask(normalizeNodeStatus(node.status), taskState)
-                  const displayName = getNodeDisplayName(node)
-
-                  return (
-                    <button
-                      key={node.id}
-                      type="button"
-                      className="w-full flex items-center gap-2 px-2 py-1.5 hover:bg-slate-50 text-left"
-                      onClick={() => handleSummaryJump(node.id)}
-                    >
-                      {renderStatusDot(status)}
-                      <span className="truncate text-sm text-slate-700">{displayName}</span>
-                    </button>
-                  )
-                })
-              )}
-            </div>
-          </section>
-
+          <TaskFacts environmentName={environmentName} releaseVersion={releaseVersion} startedAt={startedAt} completedAt={taskSummary?.completedTime} active={activeTask} now={now} />
+          <StepList steps={steps} active={activeTask} paused={tone === 'paused'} now={now} onJump={handleSummaryJump} />
         </div>
       ) : (
-        <div className="px-6 py-5 space-y-4">
-          <section className="bg-white">
-            <div className="px-0 py-2 flex items-center justify-between gap-3">
-              <div className="text-sm text-slate-600">
-                This task started <span className="font-medium text-slate-700">{formatRelative(startedAt)}</span> and ran for <span className="font-medium text-slate-700">{formatDuration(taskSummary?.durationSeconds)}</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <label className="inline-flex items-center gap-2 text-sm text-slate-600 select-none">
-                  <input type="checkbox" checked={verbose} onChange={(e) => setVerbose(e.target.checked)} />
-                  Verbose
-                </label>
-                <Button type="default" onClick={toggleAllNodes} disabled={allNodeIds.length === 0}>
-                  Expand/Collapse
-                </Button>
-                <Button
-                  type="default"
-                  icon={<DownloadOutlined />}
-                  disabled={taskId == null || rootNodes.length === 0}
-                  onClick={() => {
-                    if (taskId == null) return
-                    exportTaskLogs(taskId, rootNodes)
-                  }}
-                >
-                  Download
-                </Button>
-                <Select
-                  value={tail}
-                  style={{ width: 130 }}
-                  onChange={(value) => setTail(value)}
-                  options={DETAIL_TAIL_OPTIONS.map((item) => ({ label: `Tail ${item}`, value: item }))}
-                />
-                <Button type="default" icon={<SettingOutlined />} />
-              </div>
+        <div key="log" className="animate-step-enter px-6 py-4">
+          <div className="sticky top-0 z-10 -mx-6 mb-2 flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-white/95 px-6 py-2.5 backdrop-blur">
+            <span className="text-[13px] text-slate-500">{activeTask ? 'Live output — the running step stays open as it progresses' : `${allNodeIds.length} activities`}</span>
+            <div className="flex items-center gap-1">
+              <label className="mr-2 inline-flex cursor-pointer select-none items-center gap-2 text-[13px] text-slate-600"><Switch size="small" checked={verbose} onChange={setVerbose} />Verbose</label>
+              <button type="button" className="sq-btn sq-btn-quiet sq-btn-sm" disabled={allNodeIds.length === 0} onClick={toggleAllNodes}>{allExpanded ? 'Collapse all' : 'Expand all'}</button>
+              <button type="button" className="sq-btn sq-btn-quiet sq-btn-sm" disabled={taskId == null || rootNodes.length === 0} onClick={() => taskId != null && exportTaskLogs(taskId, rootNodes)}><DownloadOutlined />Download</button>
+              <Select size="small" variant="borderless" value={tail} onChange={setTail} options={DETAIL_TAIL_OPTIONS.map((item) => ({ label: `Last ${item} lines`, value: item }))} popupMatchSelectWidth={false} />
             </div>
-            <div className="px-0 py-2">
-              <div className="text-sm text-slate-700">Progress: {progressPercentage}%</div>
-              <div className="mt-2 h-2 rounded bg-slate-200 overflow-hidden">
-                <div className="h-full bg-squid-blue transition-all" style={{ width: `${progressPercentage}%` }} />
-              </div>
-            </div>
-          </section>
+          </div>
 
-          <section className="space-y-2">
-            {rootNodes.length === 0 ? (
-              <div className="bg-white px-4 py-5 text-sm text-slate-500">No task activity logs available.</div>
-            ) : (
-              rootNodes.map((node) => renderLogBlock(node, 0, taskSummary?.durationSeconds ?? null))
-            )}
-          </section>
+          {rootNodes.length === 0
+            ? <div className="px-1 py-8 text-[13px] text-slate-400">{activeTask ? 'Waiting for the first log lines…' : 'This task produced no log output.'}</div>
+            : rootNodes.map((node) => <LogNode key={node.id} ctx={logTree} node={node} depth={0} parentSeconds={elapsedSeconds(startedAt, activeTask ? null : taskSummary?.completedTime, now)} />)}
         </div>
       )}
     </div>
   )
+}
+
+// A short moment of acknowledgement when a deployment the user is watching finishes.
+function useFinishFeedback(state: string | null): boolean {
+  const previous = useRef(state)
+  const [celebrate, setCelebrate] = useState(false)
+
+  useEffect(() => {
+    const wasActive = isTaskActive(previous.current)
+    previous.current = state
+    if (!wasActive) return
+
+    if (state === 'Success') {
+      setCelebrate(true)
+      message.success('Deployment succeeded')
+    }
+
+    if (state === 'Failed' || state === 'TimedOut') message.error('Deployment failed — the log shows where it stopped')
+  }, [state])
+
+  return celebrate
 }
 
 export default DeploymentDetail
