@@ -71,7 +71,8 @@ const SquidPackages = () => {
     }
   }, [space?.id, filter, skip, reloadKey])
 
-  const hasNext = total != null ? skip + PACKAGE_PAGE_SIZE < total : packages.length >= PACKAGE_PAGE_SIZE
+  // A server that sends no total also ignores skip (both arrived together), so asking it for the next page would repeat this one.
+  const hasNext = total != null && skip + PACKAGE_PAGE_SIZE < total
   const hasPrevious = skip > 0
   const pageText = describePage(skip, packages.length, total)
   const showEmpty = !loading && packages.length === 0 && skip === 0

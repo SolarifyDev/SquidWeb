@@ -110,7 +110,7 @@ describe('Built-in Package Repository page', () => {
     expect(listPackages).toHaveBeenCalledWith('Acme', { skip: 0, take: 30 })
   })
 
-  it('anOlderServerWithoutTotals_StillPages_AndShowsDashes', async () => {
+  it('anOlderServerWithoutTotals_ShowsTheRange_AndDashes', async () => {
     listPackages.mockResolvedValue({ feedId: 7, packages: [{ packageId: 'Old', versionCount: 1, lastPublishedDate: '2026-11-20T10:00:00Z' }] })
     renderPage()
 
@@ -119,6 +119,17 @@ describe('Built-in Package Repository page', () => {
     expect(screen.getByTestId('pager-text')).toHaveTextContent(/^1 - 1$/)
     expect(screen.getByRole('button', { name: 'Next page' })).toBeDisabled()
     expect(within(screen.getByText('Old').closest('tr') as HTMLElement).getAllByText('—')).toHaveLength(2)
+  })
+
+  it('anOlderServerWithoutTotals_IgnoresSkip_SoAFullPageOffersNoNextPage', async () => {
+    // A server without totalCount also has no skip: asking it for page 2 would show page 1 again, forever.
+    listPackages.mockResolvedValue({ feedId: 7, packages: many(0, 30) })
+    renderPage()
+
+    await screen.findByText('pkg-0')
+
+    expect(screen.getByTestId('pager-text')).toHaveTextContent(/^1 - 30$/)
+    expect(screen.getByRole('button', { name: 'Next page' })).toBeDisabled()
   })
 
   it('withoutFeedEdit_NoUploadButton', async () => {
