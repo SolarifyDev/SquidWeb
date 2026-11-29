@@ -16,6 +16,7 @@ import { TargetTagSelect } from '../shared/TargetTagSelect'
 import type { StepEditorHandle, StepEditorProps } from '../shared/StepEditorTypes'
 import { StepFormBody } from '../shared/StepFormBody'
 import { StepIcon } from '../shared/StepIcon'
+import { Val, Default, Empty } from '../shared/Summary'
 
 const ACTION_TYPE = 'Squid.HealthCheck'
 const DEFAULT_STEP_NAME = 'Health Check'
@@ -140,6 +141,42 @@ function normalizeErrorHandling(value: string | undefined): HealthCheckErrorHand
 
 function normalizeNewMachineBehavior(value: string | undefined): NewMachineBehavior {
   return value === 'IncludeCheckedMachines' ? 'IncludeCheckedMachines' : 'DoNotAlterMachines'
+}
+
+const RUN_CONDITION_PHRASES: Record<string, string> = { Success: 'when previous steps succeed', Failure: 'only when a previous step fails', Always: 'always', Variable: 'when a variable expression is true' }
+
+function summarizeTargetTags(tags: string[]): React.ReactNode {
+  if (tags.length === 0) return <Empty>No target tags</Empty>
+  return <Val>{tags.join(', ')}</Val>
+}
+
+function summarizeHealthCheckType(type: HealthCheckType): React.ReactNode {
+  if (type === 'ConnectionTest') return <>Check <Val>connection</Val> to deployment targets</>
+  return <>Perform a <Val>full health check</Val><Default /></>
+}
+
+function summarizeErrorHandling(errorHandling: HealthCheckErrorHandling): React.ReactNode {
+  if (errorHandling === 'TreatExceptionsAsWarnings') return <><Val>Skip</Val> unavailable targets</>
+  return <><Val>Fail the deployment</Val><Default /></>
+}
+
+function summarizeHealthCheck(type: HealthCheckType, errorHandling: HealthCheckErrorHandling): React.ReactNode {
+  return <>{summarizeHealthCheckType(type)}; on error: {summarizeErrorHandling(errorHandling)}</>
+}
+
+function summarizeNewMachines(behavior: NewMachineBehavior): React.ReactNode {
+  if (behavior === 'IncludeCheckedMachines') return <><Val>Include</Val> new deployment targets</>
+  return <>Do not include new targets<Default /></>
+}
+
+function summarizeConditions(conditions: StepConditionsValue): React.ReactNode {
+  const environments = conditions.environmentMode === 'all' || conditions.environmentIds.length === 0 ? 'all environments' : `${conditions.environmentIds.length} ${conditions.environmentMode === 'exclude' ? 'excluded' : 'selected'} environment(s)`
+  return <>Run for <Val>{environments}</Val> <Val>{RUN_CONDITION_PHRASES[conditions.runCondition] ?? conditions.runCondition}</Val>{conditions.disabled ? <> (<Val>disabled</Val>)</> : null}</>
+}
+
+function summarizeStartTrigger(trigger: StartTriggerMode): React.ReactNode {
+  if (trigger === 'StartWithPrevious') return <>Run <Val>in parallel</Val> with the previous step</>
+  return <><Val>Wait</Val> for all previous steps to complete, then start<Default /></>
 }
 
 export const HealthCheckEditor = forwardRef<StepEditorHandle, StepEditorProps>(
@@ -281,7 +318,7 @@ export const HealthCheckEditor = forwardRef<StepEditorHandle, StepEditorProps>(
         </div>
 
         <StepFormBody>
-          <CollapsibleSection title="Step Name" subtitle="A short, memorable, unique name for this step." defaultOpen>
+          <CollapsibleSection title="Step Name" subtitle="A short, memorable, unique name for this step." summary={<Val>{stepName.trim() || DEFAULT_STEP_NAME}</Val>} defaultOpen>
             <label className="mb-1 block text-xs font-medium text-slate-600">Step name</label>
             <Input
               size="small"
@@ -292,7 +329,7 @@ export const HealthCheckEditor = forwardRef<StepEditorHandle, StepEditorProps>(
             <Button type="link" className="!h-auto !px-0 !text-xs">Add notes</Button>
           </CollapsibleSection>
 
-          <CollapsibleSection title="Target Tags" subtitle="This step will deploy to deployment targets with any of these matching tags." defaultOpen>
+          <CollapsibleSection title="Target Tags" subtitle="This step will deploy to deployment targets with any of these matching tags." summary={summarizeTargetTags(targetTags)} defaultOpen>
             <TargetTagSelect
               value={targetTags}
               onChange={setTargetTags}
@@ -301,8 +338,8 @@ export const HealthCheckEditor = forwardRef<StepEditorHandle, StepEditorProps>(
             <div className="text-xs text-slate-500">You need at least one tag to select matching targets.</div>
           </CollapsibleSection>
 
-          <CollapsibleSection title="Health check" subtitle="Configure health check behavior." defaultOpen fullWidth>
-            <CollapsibleSection title="Health check type" subtitle="Choose to perform a full health check or a connection-only test." defaultOpen>
+          <CollapsibleSection title="Health check" subtitle="Configure health check behavior." summary={summarizeHealthCheck(healthCheckType, errorHandling)} defaultOpen fullWidth>
+            <CollapsibleSection title="Health check type" subtitle="Choose to perform a full health check or a connection-only test." summary={summarizeHealthCheckType(healthCheckType)} defaultOpen>
               <Radio.Group
                 value={healthCheckType}
                 onChange={(event) => setHealthCheckType(event.target.value as HealthCheckType)}
@@ -317,7 +354,7 @@ export const HealthCheckEditor = forwardRef<StepEditorHandle, StepEditorProps>(
               </Radio.Group>
             </CollapsibleSection>
 
-            <CollapsibleSection title="Health check errors" subtitle="Select which action to take on a health check error." defaultOpen>
+            <CollapsibleSection title="Health check errors" subtitle="Select which action to take on a health check error." summary={summarizeErrorHandling(errorHandling)} defaultOpen>
               <Radio.Group
                 value={errorHandling}
                 onChange={(event) => setErrorHandling(event.target.value as HealthCheckErrorHandling)}
@@ -333,8 +370,8 @@ export const HealthCheckEditor = forwardRef<StepEditorHandle, StepEditorProps>(
             </CollapsibleSection>
           </CollapsibleSection>
 
-          <CollapsibleSection title="Machine Selection" subtitle="Control machine selection behaviors for this step." defaultOpen fullWidth>
-            <CollapsibleSection title="New Deployment Targets" subtitle="Select which action to take on new machines." defaultOpen>
+          <CollapsibleSection title="Machine Selection" subtitle="Control machine selection behaviors for this step." summary={summarizeNewMachines(newMachineBehavior)} defaultOpen fullWidth>
+            <CollapsibleSection title="New Deployment Targets" subtitle="Select which action to take on new machines." summary={summarizeNewMachines(newMachineBehavior)} defaultOpen>
               <Radio.Group
                 value={newMachineBehavior}
                 onChange={(event) => setNewMachineBehavior(event.target.value as NewMachineBehavior)}
@@ -350,14 +387,14 @@ export const HealthCheckEditor = forwardRef<StepEditorHandle, StepEditorProps>(
             </CollapsibleSection>
           </CollapsibleSection>
 
-          <CollapsibleSection title="Conditions" subtitle="Configure when and where this step should run." defaultOpen fullWidth>
+          <CollapsibleSection title="Conditions" subtitle="Configure when and where this step should run." summary={summarizeConditions(conditions)} defaultOpen fullWidth>
             <StepConditionsSection
               value={conditions}
               onChange={setConditions}
               projectId={projectId}
               hideRootSection
               afterRunCondition={(
-                <CollapsibleSection title="Start Trigger" subtitle="Control whether this step waits for the previous step to complete, or runs in parallel with it." defaultOpen>
+                <CollapsibleSection title="Start Trigger" subtitle="Control whether this step waits for the previous step to complete, or runs in parallel with it." summary={summarizeStartTrigger(startTrigger)} defaultOpen>
                   <Radio.Group
                     value={startTrigger}
                     onChange={(event) => setStartTrigger(event.target.value as StartTriggerMode)}

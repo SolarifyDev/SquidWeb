@@ -1,0 +1,248 @@
+/* Variables table — shared by Library Variable Sets and Project Variables. */
+
+.sq-var-table {
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.sq-var-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(160px, 24%) minmax(0, 1fr) minmax(0, 32%) 84px;
+  align-items: center;
+  min-height: 48px;
+  border-top: 1px solid rgba(15, 23, 42, 0.06);
+  transition: background-color 120ms ease;
+}
+
+.sq-var-row:hover {
+  background: #fbfaf8;
+}
+
+.sq-var-cell {
+  min-width: 0;
+  padding: 0 14px;
+}
+
+.sq-var-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding-right: 8px;
+}
+
+/* Header */
+.sq-var-head {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  min-height: 40px;
+  border-top: 0;
+  border-radius: 12px 12px 0 0;
+  background: #fbfaf8;
+  /* second shadow paints over the scroll container's top padding so rows never peek above a stuck header */
+  box-shadow: inset 0 -1px 0 rgba(15, 23, 42, 0.07), 0 -12px 0 0 #fff;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: #64748b;
+}
+
+.sq-var-head:hover {
+  background: #fbfaf8;
+}
+
+/* Row state accents: a 3px bar on the leading edge */
+.sq-var-row[data-state='modified']::before,
+.sq-var-row[data-state='added']::before,
+.sq-var-row[data-state='deleted']::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 6px;
+  bottom: 6px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+}
+
+.sq-var-row[data-state='modified']::before { background: #f59e0b; }
+.sq-var-row[data-state='added']::before { background: #10b981; }
+.sq-var-row[data-state='deleted']::before { background: #ef4444; }
+
+.sq-var-row[data-state='added'] { background: rgba(16, 185, 129, 0.035); }
+.sq-var-row[data-state='modified'] { background: rgba(245, 158, 11, 0.04); }
+
+.sq-var-row[data-state='deleted'] .sq-var-cell:not(.sq-var-actions) {
+  opacity: 0.45;
+  text-decoration: line-through;
+}
+
+/* Draft (new variable) area */
+.sq-var-draft {
+  background: linear-gradient(#fff, #fcfcfb);
+  border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+}
+
+.sq-var-draft > .sq-var-row:first-child {
+  border-top: 0;
+}
+
+/* Groups (one name, several scoped values) */
+.sq-var-group-head .sq-var-name-input {
+  font-weight: 600;
+}
+
+.sq-var-child {
+  min-height: 46px;
+  border-top-color: transparent;
+}
+
+/* Child rows draw their divider from the value column on, leaving the name column open like a merged cell. */
+.sq-var-child > .sq-var-cell:not(:first-child) {
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  box-shadow: inset 0 1px 0 rgba(15, 23, 42, 0.06);
+}
+
+.sq-var-child > .sq-var-cell:nth-child(2) > * {
+  width: 100%;
+}
+
+.sq-var-guide {
+  display: block;
+  height: 46px;
+}
+
+/* Inputs & triggers */
+.sq-var-name-input {
+  width: 100%;
+  padding: 5px 0;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  background: transparent;
+  font-family: 'Geist Mono', ui-monospace, monospace;
+  font-size: 13px;
+  color: #0f172a;
+  outline: none;
+  transition: border-color 150ms ease;
+}
+
+.sq-var-name-input::placeholder { color: #94a3b8; font-family: inherit; }
+.sq-var-row:hover .sq-var-name-input:not(:disabled) { border-bottom-color: #cbd5e1; }
+.sq-var-name-input:focus { border-bottom-color: #0d80d8 !important; }
+
+.sq-var-value-trigger,
+.sq-var-scope-trigger {
+  display: flex;
+  width: 100%;
+  min-height: 32px;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 0;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 150ms ease;
+}
+
+.sq-var-scope-trigger { flex-wrap: wrap; }
+
+.sq-var-row:hover .sq-var-value-trigger:not(:disabled),
+.sq-var-row:hover .sq-var-scope-trigger:not(:disabled) {
+  border-bottom-color: #cbd5e1;
+}
+
+.sq-var-value-trigger:disabled,
+.sq-var-scope-trigger:disabled { cursor: default; }
+
+.sq-var-value-trigger:focus-visible,
+.sq-var-scope-trigger:focus-visible {
+  outline: none;
+  border-bottom-color: #0d80d8;
+}
+
+.sq-var-placeholder {
+  font-size: 13px;
+  color: #94a3b8;
+}
+
+/* Floating active editor for a value cell */
+.sq-var-popover {
+  position: absolute;
+  top: -8px;
+  left: -10px;
+  right: -10px;
+  z-index: 30;
+  padding: 8px 10px 10px;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.08), 0 12px 32px rgba(15, 23, 42, 0.14);
+  animation: sq-var-pop 140ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+@keyframes sq-var-pop {
+  from { opacity: 0; transform: translateY(-2px) scale(0.99); }
+  to { opacity: 1; transform: none; }
+}
+
+/* Chips & pills */
+.sq-var-chip {
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.05);
+  font-size: 12px;
+  line-height: 18px;
+  color: #334155;
+}
+
+.sq-var-pill {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 16px;
+  color: #64748b;
+}
+
+.sq-var-pill-amber {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+/* Row action menu shows on hover / focus to keep rows calm */
+.sq-var-row-menu { opacity: 0; transition: opacity 120ms ease; }
+.sq-var-row:hover .sq-var-row-menu,
+.sq-var-row-menu:focus-visible,
+.sq-var-row-menu.ant-dropdown-open { opacity: 1; }
+
+/* Loading skeleton */
+.sq-var-skeleton {
+  height: 12px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, #f1f5f9 0%, #e2e8f0 50%, #f1f5f9 100%);
+  background-size: 200% 100%;
+  animation: sq-var-shimmer 1.2s ease-in-out infinite;
+}
+
+@keyframes sq-var-shimmer {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sq-var-popover,
+  .sq-var-skeleton { animation: none; }
+}
