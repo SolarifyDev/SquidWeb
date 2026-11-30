@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { Modal } from 'antd'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from 'utils/request'
@@ -45,8 +46,15 @@ describe('package detail page', () => {
   })
 })
 
-describe('package versions table', () => {
+const openDelete = async (v: string) => {
+  fireEvent.click(await screen.findByRole('button', { name: `Actions for ${v}` }))
+  return screen.findByRole('menuitem', { name: /Delete/ })
+}
+
+describe('package versions list', () => {
   beforeEach(() => {
+    Modal.destroyAll()
+    document.querySelectorAll('.ant-modal-root').forEach((node) => node.remove())
     canEdit = true
     listVersions.mockReset()
     deleteVersion.mockReset().mockResolvedValue({ deleted: true })
@@ -77,9 +85,9 @@ describe('package versions table', () => {
     ])
     renderPage()
 
-    const ephemeral = (await screen.findByText('1.0.2')).closest('tr') as HTMLElement
-    const removed = screen.getByText('1.0.1').closest('tr') as HTMLElement
-    const kept = screen.getByText('1.0.0').closest('tr') as HTMLElement
+    const ephemeral = (await screen.findByText('1.0.2')).closest('.sq-list-row') as HTMLElement
+    const removed = screen.getByText('1.0.1').closest('.sq-list-row') as HTMLElement
+    const kept = screen.getByText('1.0.0').closest('.sq-list-row') as HTMLElement
 
     expect(within(ephemeral).getByText('Deletes after deploy')).toBeInTheDocument()
     expect(within(removed).getByText('Not stored')).toBeInTheDocument()
@@ -92,16 +100,16 @@ describe('package versions table', () => {
     listVersions.mockResolvedValue([version('1.0.0')])
     renderPage()
 
-    const row = (await screen.findByText('1.0.0')).closest('tr') as HTMLElement
+    const row = (await screen.findByText('1.0.0')).closest('.sq-list-row') as HTMLElement
 
     expect(within(row).getByText('—')).toBeInTheDocument()
-    expect(within(row).getByRole('button', { name: 'Delete 1.0.0' })).toBeEnabled()
+    expect(await openDelete('1.0.0')).not.toHaveAttribute('aria-disabled', 'true')
   })
 
   it('delete_AsksToConfirm_ThenDeletesAndRefreshes', async () => {
     listVersions.mockResolvedValue([version('1.0.0', { usedByReleaseCount: 0, usedBy: [] })])
     renderPage()
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete 1.0.0' }))
+    fireEvent.click(await openDelete('1.0.0'))
 
     expect(await screen.findByRole('dialog')).toHaveTextContent('100% 1.0.0')
     expect(deleteVersion).not.toHaveBeenCalled()
@@ -115,7 +123,7 @@ describe('package versions table', () => {
   it('cancellingTheConfirmation_DeletesNothing', async () => {
     listVersions.mockResolvedValue([version('1.0.0', { usedByReleaseCount: 0, usedBy: [] })])
     renderPage()
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete 1.0.0' }))
+    fireEvent.click(await openDelete('1.0.0'))
 
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel' }))
 
@@ -126,13 +134,14 @@ describe('package versions table', () => {
     listVersions.mockResolvedValue([version('1.0.0', { usedByReleaseCount: 3, usedBy: [usage(1), usage(2)] })])
     renderPage()
 
-    const button = await screen.findByRole('button', { name: 'Delete 1.0.0' })
+    const item = await openDelete('1.0.0')
 
-    expect(button).toBeDisabled()
+    expect(item).toHaveAttribute('aria-disabled', 'true')
+    expect(item).toHaveTextContent(/Used by Proj 1 1\.0\.1, Proj 2 1\.0\.2 and 1 more/)
 
-    fireEvent.mouseEnter(button.parentElement as HTMLElement)
+    fireEvent.click(item)
 
-    expect(await screen.findByText(/Used by Proj 1 1\.0\.1, Proj 2 1\.0\.2 and 1 more/)).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 
   it.each([
@@ -142,7 +151,7 @@ describe('package versions table', () => {
     listVersions.mockResolvedValue([version('1.0.0', { usedByReleaseCount: 0, usedBy: [] })])
     deleteVersion.mockRejectedValue(new ApiError(text, status, 200))
     renderPage()
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete 1.0.0' }))
+    fireEvent.click(await openDelete('1.0.0'))
     const loadsBefore = listVersions.mock.calls.length
 
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete' }))
@@ -151,14 +160,14 @@ describe('package versions table', () => {
     await waitFor(() => expect(listVersions.mock.calls.length).toBeGreaterThan(loadsBefore))
   })
 
-  it('withoutFeedEdit_NoDeleteColumn', async () => {
+  it('withoutFeedEdit_NoRowMenu', async () => {
     canEdit = false
     listVersions.mockResolvedValue([version('1.0.0', { usedByReleaseCount: 0, usedBy: [] })])
     renderPage()
 
     await screen.findByText('1.0.0')
 
-    expect(screen.queryByRole('button', { name: 'Delete 1.0.0' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Actions for 1.0.0' })).toBeNull()
   })
 })
 

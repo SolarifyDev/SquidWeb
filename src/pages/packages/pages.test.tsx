@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from 'utils/request'
-import SquidPackages, { describePage } from './index'
+import SquidPackages from './index'
 
 let permissions: string[] = []
 const listPackages = vi.fn()
@@ -27,18 +27,6 @@ function renderPage() {
   return render(<MemoryRouter><SquidPackages /></MemoryRouter>)
 }
 
-describe('describePage', () => {
-  it.each([
-    [0, 30, 135, '1 - 30 of 135 Packages'],
-    [120, 15, 135, '121 - 135 of 135 Packages'],
-    [0, 4, null, '1 - 4'],
-    [0, 0, 0, '0 Packages'],
-    [0, 0, null, ''],
-  ])('skip %s count %s total %s', (skip, count, total, expected) => {
-    expect(describePage(skip, count, total)).toBe(expected)
-  })
-})
-
 describe('Built-in Package Repository page', () => {
   beforeEach(() => {
     permissions = []
@@ -50,18 +38,18 @@ describe('Built-in Package Repository page', () => {
     getSummary.mockRejectedValue(new ApiError('nope', 404, 200))
   })
 
-  it('showsTheTitle_AndTableColumns_WithALinkToTheDetail', async () => {
+  it('showsTheTitle_AndOneLinkedRowPerPackage_WithLatestVersionAndSize', async () => {
     renderPage()
 
     expect(screen.getByRole('heading', { name: 'Built-in Package Repository' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Loading')).toBeInTheDocument()
 
-    const link = await screen.findByRole('link', { name: 'Acme.Web' })
+    const link = await screen.findByRole('link', { name: /Acme\.Web/ })
 
     expect(link).toHaveAttribute('href', '/Spaces-1/library/packages/Acme.Web')
-    for (const header of ['ID', 'Highest version', 'Versions', 'Size', 'Last published']) expect(screen.getByRole('columnheader', { name: header })).toBeInTheDocument()
-    expect(screen.getByText('2.1.0')).toBeInTheDocument()
-    expect(screen.getByText('2.0 KB')).toBeInTheDocument()
-    expect(screen.getByTestId('pager-text')).toHaveTextContent('1 - 1 of 1 Packages')
+    expect(link).toHaveTextContent('Latest 2.1.0 · 3 versions')
+    expect(link).toHaveTextContent('2.0 KB')
+    expect(screen.queryByRole('navigation', { name: 'Pagination' })).toBeNull()
   })
 
   it('pagesWithSkipAndTake_ThirtyAtATime', async () => {
@@ -77,7 +65,7 @@ describe('Built-in Package Repository page', () => {
 
     await screen.findByText('pkg-30')
     expect(listPackages).toHaveBeenLastCalledWith('', { skip: 30, take: 30 })
-    expect(screen.getByTestId('pager-text')).toHaveTextContent('31 - 60 of 70 Packages')
+    expect(screen.getByRole('navigation', { name: 'Pagination' })).toHaveTextContent('31–60 of 70')
 
     listPackages.mockResolvedValue({ feedId: 7, totalCount: 70, packages: many(60, 10) })
     fireEvent.click(screen.getByRole('button', { name: 'Next page' }))
@@ -101,7 +89,7 @@ describe('Built-in Package Repository page', () => {
     listPackages.mockClear()
     listPackages.mockResolvedValue({ feedId: 7, totalCount: 1, packages: [pkg('Acme.Web')] })
 
-    const box = screen.getByPlaceholderText('Search by name')
+    const box = screen.getByPlaceholderText('Filter by package ID…')
     fireEvent.change(box, { target: { value: 'Ac' } })
     fireEvent.change(box, { target: { value: 'Acme' } })
 
@@ -110,15 +98,16 @@ describe('Built-in Package Repository page', () => {
     expect(listPackages).toHaveBeenCalledWith('Acme', { skip: 0, take: 30 })
   })
 
-  it('anOlderServerWithoutTotals_ShowsTheRange_AndDashes', async () => {
+  it('anOlderServerWithoutTotals_ShowsTheVersionCount_AndNoSize', async () => {
     listPackages.mockResolvedValue({ feedId: 7, packages: [{ packageId: 'Old', versionCount: 1, lastPublishedDate: '2026-11-20T10:00:00Z' }] })
     renderPage()
 
-    await screen.findByText('Old')
+    const link = await screen.findByRole('link', { name: /Old/ })
 
-    expect(screen.getByTestId('pager-text')).toHaveTextContent(/^1 - 1$/)
-    expect(screen.getByRole('button', { name: 'Next page' })).toBeDisabled()
-    expect(within(screen.getByText('Old').closest('tr') as HTMLElement).getAllByText('—')).toHaveLength(2)
+    expect(link).toHaveTextContent('1 version')
+    expect(link).not.toHaveTextContent('Latest')
+    expect(link).not.toHaveTextContent('KB')
+    expect(screen.queryByRole('button', { name: 'Next page' })).toBeNull()
   })
 
   it('anOlderServerWithoutTotals_IgnoresSkip_SoAFullPageOffersNoNextPage', async () => {
@@ -128,15 +117,15 @@ describe('Built-in Package Repository page', () => {
 
     await screen.findByText('pkg-0')
 
-    expect(screen.getByTestId('pager-text')).toHaveTextContent(/^1 - 30$/)
-    expect(screen.getByRole('button', { name: 'Next page' })).toBeDisabled()
+    expect(screen.queryByRole('navigation', { name: 'Pagination' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Next page' })).toBeNull()
   })
 
   it('withoutFeedEdit_NoUploadButton', async () => {
     renderPage()
     await screen.findByText('Acme.Web')
 
-    expect(screen.queryByRole('button', { name: 'Upload package' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Upload Package' })).toBeNull()
   })
 
   it('uploadButton_OpensAModalWithTheUploadPanel', async () => {
@@ -146,10 +135,10 @@ describe('Built-in Package Repository page', () => {
 
     expect(screen.queryByTestId('upload-panel')).toBeNull()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Upload package' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Upload Package' }))
 
     expect(await screen.findByTestId('upload-panel')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Choose folder' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Choose Folder' })).toBeInTheDocument()
   })
 
   it('aSuccessfulUpload_RefreshesTheList', async () => {
@@ -161,7 +150,7 @@ describe('Built-in Package Repository page', () => {
     })
     renderPage()
     await screen.findByText('Acme.Web')
-    fireEvent.click(screen.getByRole('button', { name: 'Upload package' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Upload Package' }))
     await screen.findByTestId('upload-panel')
     listPackages.mockClear()
 
@@ -179,10 +168,11 @@ describe('Built-in Package Repository page', () => {
     listPackages.mockResolvedValue({ feedId: 7, totalCount: 0, packages: [] })
     renderPage()
 
-    const empty = await screen.findByTestId('empty-state')
+    const empty = (await screen.findByText('No packages yet')).parentElement as HTMLElement
 
-    expect(empty).toHaveTextContent('No packages yet.')
-    fireEvent.click(within(empty).getByRole('button', { name: 'Upload package' }))
+    expect(empty).toHaveTextContent('push packages from your build server through the API')
+    expect(screen.queryByPlaceholderText('Filter by package ID…')).toBeNull()
+    fireEvent.click(within(empty).getByRole('button', { name: 'Upload Package' }))
     expect(await screen.findByTestId('upload-panel')).toBeInTheDocument()
   })
 
@@ -191,9 +181,9 @@ describe('Built-in Package Repository page', () => {
     await screen.findByText('Acme.Web')
     listPackages.mockResolvedValue({ feedId: 7, totalCount: 0, packages: [] })
 
-    fireEvent.change(screen.getByPlaceholderText('Search by name'), { target: { value: 'zzz' } })
+    fireEvent.change(screen.getByPlaceholderText('Filter by package ID…'), { target: { value: 'zzz' } })
 
-    expect(await screen.findByTestId('empty-state')).toHaveTextContent('No packages match "zzz".')
+    expect(await screen.findByText('Nothing matches “zzz”')).toBeInTheDocument()
   })
 
   it('anOlderBackend_HidesTheRetentionAndStorageCards_ButKeepsTheList', async () => {

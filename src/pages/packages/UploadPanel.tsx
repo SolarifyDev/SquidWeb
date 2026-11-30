@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { DragEvent } from 'react'
-import { Alert, Button, Checkbox, Input, Progress } from 'antd'
-import { InboxOutlined } from '@ant-design/icons'
+import { Alert, Checkbox, Input, Progress } from 'antd'
+import { CloudUploadOutlined } from '@ant-design/icons'
 import { getPackageVersionRule, pushBuiltInPackage } from 'pages/apis/builtInPackages'
 import { filesFromDirectoryInput, readDrop, type DroppedContent } from './dropEntries'
 import { countPackable, findWithheld, folderNameOf, packFolder, type FolderFile } from './packFolder'
@@ -14,6 +14,7 @@ import {
   type UploadFailure,
   type UploadOutcome,
 } from './packageUi'
+import { dropZoneState, dropZoneText, uploadButtonLabel, type DropZoneState } from './packagesModel'
 
 type Chosen = { kind: 'archive'; file: File } | { kind: 'folder'; name: string; files: FolderFile[]; withheld: string[] }
 type Choice = { kind: 'archive'; file: File } | { kind: 'folder'; name: string; files: FolderFile[] }
@@ -69,6 +70,36 @@ function WithheldNotice({ paths, include, disabled, onChange }: { paths: string[
 type Phase = 'idle' | 'packing' | 'uploading'
 
 const directoryInputProps = { webkitdirectory: '', directory: '' } as Record<string, string>
+
+const DROP_ZONE_STYLE: Record<DropZoneState, string> = {
+  idle: 'border-slate-300 bg-slate-50/60 hover:border-slate-400',
+  dragging: 'border-sky-500 bg-sky-50 ring-4 ring-sky-100',
+  reading: 'border-sky-300 bg-sky-50/60',
+  busy: 'border-slate-200 bg-slate-50/60 opacity-70',
+}
+
+function UploadProgress({ phase, percent }: { phase: Phase; percent: number }) {
+  return (
+    <div data-testid="upload-progress" aria-live="polite">
+      <div className="mb-1 flex justify-between text-[12.5px] text-slate-500">
+        <span>{phase === 'packing' ? 'Packing folder…' : 'Uploading…'}</span>
+        <span className="tabular-nums">{percent}%</span>
+      </div>
+      <Progress percent={percent} size="small" showInfo={false} strokeColor="#0d80d8" />
+    </div>
+  )
+}
+
+function UploadButton({ phase, onClick }: { phase: Phase; onClick: () => void }) {
+  const busy = phase !== 'idle'
+
+  return (
+    <button type="button" className={`sq-btn sq-btn-primary ${busy ? 'is-loading' : ''}`} aria-busy={busy} disabled={busy} onClick={onClick}>
+      {busy ? <span className="sq-btn-spinner" aria-hidden /> : null}
+      {uploadButtonLabel(phase)}
+    </button>
+  )
+}
 
 export function UploadPanel({ canEdit, feedId, spaceId, fixedPackageId, onUploaded }: UploadPanelProps) {
   const [chosen, setChosen] = useState<Chosen | null>(null)
@@ -225,29 +256,36 @@ export function UploadPanel({ canEdit, feedId, spaceId, fixedPackageId, onUpload
   }
 
   const busy = phase !== 'idle'
+  const zone = dropZoneState(dragging, scanned != null, busy)
   const summary = chosen ? (chosen.kind === 'archive' ? `${chosen.file.name} (${formatBytes(chosen.file.size)})` : describeFolder(chosen.name, chosen.files, includeSecrets)) : null
 
   return (
-    <div data-testid="upload-panel" className="rounded border border-gray-200 bg-white p-4">
+    <div data-testid="upload-panel">
       <div
         data-testid="drop-zone"
-        className={`mb-3 rounded border-2 border-dashed p-6 text-center ${dragging ? 'border-blue-400 bg-blue-50' : 'border-gray-300'}`}
+        data-state={zone}
+        className={`mb-3 rounded-xl border-2 border-dashed px-6 py-7 text-center transition-colors duration-150 ${DROP_ZONE_STYLE[zone]}`}
         onDragOver={(event) => {
           event.preventDefault()
           setDragging(true)
         }}
-        onDragLeave={() => setDragging(false)}
+        onDragLeave={(event) => !event.currentTarget.contains(event.relatedTarget as Node | null) && setDragging(false)}
         onDrop={(event) => void handleDrop(event)}
       >
-        <InboxOutlined className="text-3xl text-gray-400" />
-        <div className="mt-1 text-sm text-gray-600">Drop a .zip, .tar.gz or .tgz file, or a folder, here</div>
+        <CloudUploadOutlined aria-hidden className={`text-[28px] ${zone === 'dragging' ? 'text-sky-600' : 'text-slate-400'}`} />
+        <div className="mt-1 text-[13.5px] font-medium text-slate-700">{dropZoneText(zone)}</div>
+        {scanned != null && (
+          <div data-testid="scan-progress" className="mt-1 text-[12.5px] text-slate-500" aria-live="polite">
+            Reading folder… {scanned} {scanned === 1 ? 'file' : 'files'} found
+          </div>
+        )}
         <div className="mt-3 flex justify-center gap-2">
-          <Button disabled={busy} onClick={() => fileInput.current?.click()}>
-            Choose file
-          </Button>
-          <Button disabled={busy} onClick={() => folderInput.current?.click()}>
-            Choose folder
-          </Button>
+          <button type="button" className="sq-btn sq-btn-secondary sq-btn-sm" disabled={busy} onClick={() => fileInput.current?.click()}>
+            Choose File
+          </button>
+          <button type="button" className="sq-btn sq-btn-secondary sq-btn-sm" disabled={busy} onClick={() => folderInput.current?.click()}>
+            Choose Folder
+          </button>
         </div>
         <input
           ref={fileInput}
@@ -278,26 +316,20 @@ export function UploadPanel({ canEdit, feedId, spaceId, fixedPackageId, onUpload
         />
       </div>
 
-      {scanned != null && (
-        <div data-testid="scan-progress" className="mb-3 text-sm text-gray-600">
-          Reading folder... {scanned} {scanned === 1 ? 'file' : 'files'} found
-        </div>
-      )}
-
       {chosen && (
         <div className="space-y-3">
-          <div className="text-sm text-gray-700">{summary}</div>
+          <div className="rounded-lg bg-slate-50 px-3 py-2 text-[13px] text-slate-700">{summary}</div>
           {chosen.kind === 'folder' && chosen.withheld.length > 0 && <WithheldNotice paths={chosen.withheld} include={includeSecrets} disabled={busy} onChange={setIncludeSecrets} />}
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="block text-sm">
-              <span className="mb-1 block text-gray-600">Package id</span>
+              <span className="mb-1 block text-[12.5px] font-medium text-slate-600">Package id</span>
               <Input aria-label="Package id" value={packageId} disabled={busy} readOnly={!!fixedPackageId} onChange={(event) => setPackageId(event.target.value)} />
             </label>
             <label className="block text-sm">
-              <span className="mb-1 block text-gray-600">Version (optional)</span>
+              <span className="mb-1 block text-[12.5px] font-medium text-slate-600">Version (optional)</span>
               <Input aria-label="Version" value={version} disabled={busy} placeholder="Leave empty to use the version rule" onChange={(event) => changeVersion(event.target.value)} />
               {!version.trim() && rule && (
-                <span data-testid="effective-rule" className="mt-1 block text-xs text-gray-500">
+                <span data-testid="effective-rule" className="mt-1 block text-[12px] leading-4 text-slate-500">
                   Version rule: <code>{rule}</code>
                 </span>
               )}
@@ -312,22 +344,19 @@ export function UploadPanel({ canEdit, feedId, spaceId, fixedPackageId, onUpload
             <Checkbox checked={deleteAfterDeploy} disabled={busy} onChange={(event) => setDeleteAfterDeploy(event.target.checked)}>
               Delete after deployment
             </Checkbox>
-            <span data-testid="delete-after-deploy-hint" className="mt-1 block text-xs text-gray-500">
+            <span data-testid="delete-after-deploy-hint" className="mt-1 block text-[12px] leading-4 text-slate-500">
               For a one-off deploy: the stored file is removed once the deployments that use it finish. The release and its history stay, but redeploying, promoting or
               retrying it needs the same file uploaded again.
             </span>
           </div>
-          {busy && (
-            <div data-testid="upload-progress">
-              <div className="mb-1 text-xs text-gray-500">{phase === 'packing' ? 'Packing folder...' : 'Uploading...'}</div>
-              <Progress percent={percent} size="small" />
-            </div>
-          )}
+          {busy && <UploadProgress phase={phase} percent={percent} />}
           <div className="flex gap-2">
-            <Button type="primary" disabled={busy} onClick={() => void upload()}>
-              Upload
-            </Button>
-            {busy && <Button onClick={() => abortRef.current?.abort()}>Cancel</Button>}
+            <UploadButton phase={phase} onClick={() => void upload()} />
+            {busy && (
+              <button type="button" className="sq-btn sq-btn-neutral" onClick={() => abortRef.current?.abort()}>
+                Cancel
+              </button>
+            )}
           </div>
         </div>
       )}

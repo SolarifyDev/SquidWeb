@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react'
-import { Button, Input, Modal, Table, message } from 'antd'
-import { LeftOutlined, RightOutlined, SearchOutlined } from '@ant-design/icons'
-import { Link } from 'react-router-dom'
+import { useCallback, useEffect, useState } from 'react'
+import { Modal, message } from 'antd'
+import { CodeSandboxOutlined, UploadOutlined } from '@ant-design/icons'
 import PageContainer from 'components/PageContainer'
+import { EmptyState, ListPage, ListPagination, ListRows, ListSearch, ListSkeleton, NoMatches, ResourceRow } from 'components/listPage/ListPage'
 import { useSpace } from 'contexts/SpaceContext'
 import { usePermissions } from 'contexts/PermissionContext'
 import { listBuiltInPackages, PACKAGE_PAGE_SIZE, type BuiltInPackageDto } from 'pages/apis/builtInPackages'
@@ -10,31 +10,22 @@ import { UploadPanel } from './UploadPanel'
 import { RetentionCard } from './RetentionCard'
 import { StorageCard } from './StorageCard'
 import { apiErrorMessage, formatBytes, formatDate } from './packageUi'
+import { knownTotal, packageSummary, pageOfSkip, skipOfPage } from './packagesModel'
 
 const SEARCH_DELAY_MS = 300
 
-/** "1 - 30 of 135 Packages"; an older server sends no total, so only the range is shown. */
-export function describePage(skip: number, count: number, total: number | null) {
-  if (count === 0) return total === 0 ? '0 Packages' : ''
-
-  const range = `${skip + 1} - ${skip + count}`
-
-  return total != null ? `${range} of ${total} Packages` : range
+interface PackagePage {
+  feedId: number | null
+  packages: BuiltInPackageDto[]
+  total: number | null
+  loaded: boolean
 }
 
-const SquidPackages = () => {
-  const { space } = useSpace()
-  const { hasPermission } = usePermissions()
-  const canEdit = hasPermission('FeedEdit')
-  const [feedId, setFeedId] = useState<number | null>(null)
-  const [packages, setPackages] = useState<BuiltInPackageDto[]>([])
-  const [total, setTotal] = useState<number | null>(null)
-  const [loading, setLoading] = useState(false)
-  const [query, setQuery] = useState('')
+const EMPTY_PAGE: PackagePage = { feedId: null, packages: [], total: null, loaded: false }
+
+// The filter box answers at once; the server is asked only once typing pauses, and always from page one.
+function useDebouncedFilter(query: string, onSettled: () => void) {
   const [filter, setFilter] = useState('')
-  const [skip, setSkip] = useState(0)
-  const [reloadKey, setReloadKey] = useState(0)
-  const [uploading, setUploading] = useState(false)
 
   useEffect(() => {
     const trimmed = query.trim()
@@ -42,109 +33,110 @@ const SquidPackages = () => {
 
     const timer = setTimeout(() => {
       setFilter(trimmed)
-      setSkip(0)
+      onSettled()
     }, SEARCH_DELAY_MS)
 
     return () => clearTimeout(timer)
-  }, [query, filter])
+  }, [query, filter, onSettled])
+
+  return filter
+}
+
+// One server page of packages; the previous page stays on screen while the next one loads.
+function usePackagePage(spaceId: number | undefined, filter: string, skip: number, reloadKey: number) {
+  const [page, setPage] = useState<PackagePage>(EMPTY_PAGE)
 
   useEffect(() => {
-    if (!space?.id) return
+    if (!spaceId) return
 
     let cancelled = false
 
-    setLoading(true)
     listBuiltInPackages(filter, { skip, take: PACKAGE_PAGE_SIZE })
-      .then((data) => {
-        if (cancelled) return
-        setFeedId(data.feedId)
-        setPackages(data.packages ?? [])
-        setTotal(typeof data.totalCount === 'number' ? data.totalCount : null)
-      })
+      .then((data) => !cancelled && setPage({ feedId: data.feedId, packages: data.packages ?? [], total: typeof data.totalCount === 'number' ? data.totalCount : null, loaded: true }))
       .catch((error) => {
-        if (!cancelled) message.error(apiErrorMessage(error, 'Failed to load packages'))
+        if (cancelled) return
+
+        message.error(apiErrorMessage(error, 'Failed to load packages'))
+        setPage((current) => ({ ...current, loaded: true }))
       })
-      .finally(() => !cancelled && setLoading(false))
 
     return () => {
       cancelled = true
     }
-  }, [space?.id, filter, skip, reloadKey])
+  }, [spaceId, filter, skip, reloadKey])
 
-  // A server that sends no total also ignores skip (both arrived together), so asking it for the next page would repeat this one.
-  const hasNext = total != null && skip + PACKAGE_PAGE_SIZE < total
-  const hasPrevious = skip > 0
-  const pageText = describePage(skip, packages.length, total)
-  const showEmpty = !loading && packages.length === 0 && skip === 0
-  const uploadButton = canEdit && (
-    <Button type="primary" className="!bg-green-700 hover:!bg-green-800 !border-green-700 text-sm font-semibold" onClick={() => setUploading(true)}>
-      Upload package
-    </Button>
-  )
+  return page
+}
+
+function PackageRow({ pkg, spaceSlug }: { pkg: BuiltInPackageDto; spaceSlug: string }) {
+  const size = typeof pkg.totalSizeBytes === 'number' ? formatBytes(pkg.totalSizeBytes) : null
 
   return (
-    <PageContainer title="Built-in Package Repository" actions={uploadButton}>
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
-        <div className="min-w-0 flex-1 overflow-hidden rounded-xl border border-slate-200/70 bg-white shadow-card">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 px-5 py-3">
-            <Input
-              placeholder="Search by name"
-              prefix={<SearchOutlined className="text-gray-400" />}
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              allowClear
-              style={{ maxWidth: 300 }}
-            />
-            <div className="flex items-center gap-2 text-sm text-gray-600">
-              <span data-testid="pager-text">{pageText}</span>
-              <Button size="small" aria-label="Previous page" icon={<LeftOutlined />} disabled={!hasPrevious || loading} onClick={() => setSkip(Math.max(0, skip - PACKAGE_PAGE_SIZE))} />
-              <Button size="small" aria-label="Next page" icon={<RightOutlined />} disabled={!hasNext || loading} onClick={() => setSkip(skip + PACKAGE_PAGE_SIZE)} />
-            </div>
-          </div>
-          {showEmpty ? (
-            <div data-testid="empty-state" className="px-6 py-12 text-center text-sm text-gray-500">
-              {filter ? (
-                <>No packages match &quot;{filter}&quot;.</>
-              ) : (
-                <>
-                  <div>No packages yet.</div>
-                  {canEdit && <div className="mt-3">{uploadButton}</div>}
-                </>
-              )}
-            </div>
-          ) : (
-            <Table<BuiltInPackageDto>
-              rowKey="packageId"
-              loading={loading}
-              dataSource={packages}
-              pagination={false}
-              columns={[
-                {
-                  title: 'ID',
-                  dataIndex: 'packageId',
-                  render: (value: string) => (
-                    <Link to={`/${space.slug}/library/packages/${encodeURIComponent(value)}`} className="font-semibold text-squid-blue hover:underline">
-                      {value}
-                    </Link>
-                  ),
-                },
-                { title: 'Highest version', dataIndex: 'highestVersion', render: (value?: string | null) => value || '—' },
-                { title: 'Versions', dataIndex: 'versionCount' },
-                { title: 'Size', dataIndex: 'totalSizeBytes', render: (value?: number | null) => (typeof value === 'number' ? formatBytes(value) : '—') },
-                { title: 'Last published', dataIndex: 'lastPublishedDate', render: (value: string) => formatDate(value) },
-              ]}
-            />
-          )}
-        </div>
-        <div className="flex w-full flex-col gap-4 lg:w-80 lg:shrink-0">
+    <ResourceRow
+      to={`/${spaceSlug}/library/packages/${encodeURIComponent(pkg.packageId)}`}
+      icon={<CodeSandboxOutlined />}
+      title={pkg.packageId}
+      description={packageSummary(pkg)}
+      meta={
+        <>
+          <span title="Last published">{formatDate(pkg.lastPublishedDate)}</span>
+          {size ? <span className="w-16 text-right tabular-nums">{size}</span> : null}
+        </>
+      }
+    />
+  )
+}
+
+const SquidPackages = () => {
+  const { space } = useSpace()
+  const { hasPermission } = usePermissions()
+  const canEdit = hasPermission('FeedEdit')
+  const [query, setQuery] = useState('')
+  const [skip, setSkip] = useState(0)
+  const [reloadKey, setReloadKey] = useState(0)
+  const [uploading, setUploading] = useState(false)
+  const backToFirstPage = useCallback(() => setSkip(0), [])
+  const filter = useDebouncedFilter(query, backToFirstPage)
+  const { feedId, packages, total, loaded } = usePackagePage(space?.id, filter, skip, reloadKey)
+
+  const openUpload = () => setUploading(true)
+  const uploadButton = canEdit ? (
+    <button type="button" className="sq-btn sq-btn-primary" onClick={openUpload}>
+      <span aria-hidden><UploadOutlined /></span>Upload Package
+    </button>
+  ) : null
+
+  const isEmptyRepository = loaded && packages.length === 0 && skip === 0 && !filter
+
+  const renderBody = () => {
+    if (!loaded) return <ListSkeleton />
+    if (isEmptyRepository) return <EmptyState icon={<CodeSandboxOutlined />} title="No packages yet" description="The built-in repository stores the packages your deployments use. Upload a .zip, .tar.gz or folder here, or push packages from your build server through the API." action={uploadButton} />
+    if (packages.length === 0) return <NoMatches query={filter} onClear={() => setQuery('')} />
+
+    return <ListRows>{packages.map((pkg) => <PackageRow key={pkg.packageId} pkg={pkg} spaceSlug={space.slug} />)}</ListRows>
+  }
+
+  return (
+    <>
+      <ListPage
+        title="Built-in Package Repository"
+        description="Packages stored by Squid itself, ready for deployment steps to use. Each package keeps every version you push."
+        actions={uploadButton}
+        toolbar={isEmptyRepository ? undefined : <ListSearch value={query} onChange={setQuery} placeholder="Filter by package ID…" />}
+        footer={<ListPagination page={pageOfSkip(skip, PACKAGE_PAGE_SIZE)} pageSize={PACKAGE_PAGE_SIZE} total={knownTotal(skip, packages.length, total)} onChange={(page) => setSkip(skipOfPage(page, PACKAGE_PAGE_SIZE))} />}
+      >
+        {renderBody()}
+      </ListPage>
+      <PageContainer className="!pt-0">
+        <div className="grid gap-4 xl:grid-cols-2">
           <RetentionCard spaceId={space.id} canEdit={canEdit} refreshKey={reloadKey} />
           <StorageCard spaceSlug={space.slug} canManage={hasPermission('AdministerSystem')} refreshKey={reloadKey} />
         </div>
-      </div>
-      <Modal open={uploading} title="Upload package" footer={null} destroyOnClose maskClosable={false} width={720} onCancel={() => setUploading(false)}>
+      </PageContainer>
+      <Modal open={uploading} title="Upload Package" footer={null} destroyOnClose maskClosable={false} width={720} onCancel={() => setUploading(false)}>
         <UploadPanel canEdit={canEdit} feedId={feedId} spaceId={space.id} onUploaded={() => setReloadKey((key) => key + 1)} />
       </Modal>
-    </PageContainer>
+    </>
   )
 }
 

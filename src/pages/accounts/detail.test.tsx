@@ -56,8 +56,8 @@ async function renderPage(account: DeploymentAccountDto, tab = '') {
   await waitFor(() => expect(screen.getByRole('button', { name: 'Test connection' })).toBeEnabled())
 }
 
+// The details tab is always the edit form; stored secrets show masked until "Change" is clicked.
 async function startEditing() {
-  fireEvent.click(await screen.findByRole('button', { name: 'Edit' }))
   return screen.findByTestId('account-edit-form')
 }
 
@@ -71,7 +71,8 @@ describe('account detail — edit', () => {
     await renderPage(sshAccount)
     await startEditing()
 
-    expect(screen.getByLabelText('Private Key File')).toHaveAttribute('placeholder', 'Unchanged — leave blank to keep')
+    expect(screen.getByLabelText('Private Key File is set')).toHaveTextContent('••••••••')
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
 
     fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'ops' } })
     fireEvent.click(screen.getByRole('button', { name: 'Clear Passphrase' }))
@@ -85,6 +86,7 @@ describe('account detail — edit', () => {
     await renderPage(sshAccount)
     await startEditing()
 
+    fireEvent.click(screen.getByRole('button', { name: 'Change Private Key File' }))
     fireEvent.change(screen.getByLabelText('Private Key File'), { target: { value: '-----BEGIN KEY-----' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 
@@ -102,8 +104,9 @@ describe('account detail — edit', () => {
     fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'root' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 
-    const usernameField = screen.getByLabelText('Username').closest('div')!.parentElement!
-    expect(await within(usernameField).findByText('Username is not allowed')).toBeInTheDocument()
+    await screen.findByText('Username is not allowed')
+    const usernameField = screen.getByLabelText('Username').closest('section')!
+    expect(within(usernameField).getByText('Username is not allowed')).toBeInTheDocument()
     expect(within(form).getByText("'x' is not a credential field")).toBeInTheDocument()
   })
 })
@@ -141,6 +144,7 @@ describe('account detail — test connection', () => {
     await renderPage(awsAccount)
     await startEditing()
 
+    fireEvent.click(screen.getByRole('button', { name: 'Change Secret Key' }))
     fireEvent.change(screen.getByLabelText('Secret Key'), { target: { value: 'new-secret' } })
     fireEvent.click(screen.getByRole('button', { name: 'Test connection' }))
 
@@ -214,7 +218,7 @@ describe('account detail — summaries, history and delete', () => {
     deleteAccount.mockRejectedValue(new ApiError("Cannot delete: Account 6 is used by deployment target 'k8s-prod' (ID 12). Remove or change those references first.", 409, 200))
     await renderPage(awsAccount)
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Overflow Menu Button' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'More actions' }))
     fireEvent.click(await screen.findByText('Delete'))
     fireEvent.click(await screen.findByRole('button', { name: 'Delete' }))
 
