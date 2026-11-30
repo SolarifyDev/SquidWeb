@@ -155,7 +155,7 @@ function TriggerList({ scope, basePath }: TriggerPageProps) {
   const canEdit = hasPermission('ProjectEdit')
   const [filterText, setFilterText] = useState('')
   const [pageIndex, setPageIndex] = useState(1)
-  const [result, setResult] = useState<ProjectTriggerPage<ProjectTriggerSummary>>({ count: 0, items: [] })
+  const [result, setResult] = useState<ProjectTriggerPage<ProjectTriggerSummary>>({ totalCount: 0, items: [] })
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [reload, setReload] = useState(0)
@@ -176,14 +176,14 @@ function TriggerList({ scope, basePath }: TriggerPageProps) {
       // The list API only supports pagination. Read every page for project-wide name filtering.
       const pageSize = isFiltering ? 100 : TRIGGER_PAGE_SIZE
       const first = await getProjectTriggers({ ...scope, pageIndex: requestPageIndex, pageSize }, config)
-      if (!isFiltering || first.count <= pageSize) return first
+      if (!isFiltering || first.totalCount <= pageSize) return first
 
       const items = [...first.items]
-      for (let page = 2; (page - 1) * pageSize < first.count && !controller.signal.aborted; page += 1) {
+      for (let page = 2; (page - 1) * pageSize < first.totalCount && !controller.signal.aborted; page += 1) {
         const next = await getProjectTriggers({ ...scope, pageIndex: page, pageSize }, config)
         items.push(...next.items)
       }
-      return { items, count: items.length }
+      return { items, totalCount: items.length }
     }
 
     load()
@@ -299,7 +299,7 @@ function TriggerList({ scope, basePath }: TriggerPageProps) {
             pagination={{
               current: pageIndex,
               pageSize: TRIGGER_PAGE_SIZE,
-              total: isFiltering ? visibleItems.length : result.count,
+              total: isFiltering ? visibleItems.length : result.totalCount,
               showSizeChanger: false,
               hideOnSinglePage: true,
               className: 'px-4',

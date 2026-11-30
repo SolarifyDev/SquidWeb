@@ -35,7 +35,7 @@ const columns: TableColumnsType<ProjectTriggerRun> = [
 
 export default function ProjectTriggerHistory({ projectId, spaceId, triggerId }: ProjectTriggerKey) {
   const [pageIndex, setPageIndex] = useState(1)
-  const [result, setResult] = useState<ProjectTriggerPage<ProjectTriggerRun>>({ count: 0, items: [] })
+  const [result, setResult] = useState<ProjectTriggerPage<ProjectTriggerRun>>({ totalCount: 0, items: [] })
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [reload, setReload] = useState(0)
@@ -76,7 +76,7 @@ export default function ProjectTriggerHistory({ projectId, spaceId, triggerId }:
           pagination={{
             current: pageIndex,
             pageSize: TRIGGER_PAGE_SIZE,
-            total: result.count,
+            total: result.totalCount,
             showSizeChanger: false,
             hideOnSinglePage: true,
             className: 'px-4',
