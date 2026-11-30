@@ -153,6 +153,33 @@ describe('Projects page', () => {
     expect(getProjectGroups).toHaveBeenCalledTimes(2);
   });
 
+  it.each(['success', 'failure', 'empty'])('preserves a selected group on a later page when loading ends with %s', async (result) => {
+    getProjectGroups.mockResolvedValueOnce({ count: 1001, projectGroups: Array.from({ length: 1000 }, (_, index) => ({ id: index + 100, name: `Group ${index}` })) });
+    if (result === 'success') getProjectGroups.mockResolvedValueOnce({ count: 1001, projectGroups: [{ id: 10, name: 'Solar' }] });
+    else if (result === 'failure') getProjectGroups.mockRejectedValueOnce(new Error('Offline'));
+    else getProjectGroups.mockResolvedValueOnce({ count: 1001, projectGroups: [] });
+    createProject.mockResolvedValue({ id: 9, slug: 'billing-api' });
+    renderPage();
+    await screen.findByText('Squid Engine');
+    fireEvent.click(screen.getByRole('button', { name: /^(plus )?Add Project$/ }));
+    const dialog = await screen.findByRole('dialog');
+    await waitFor(() => expect(getProjectGroups).toHaveBeenCalledWith({ spaceId: 1, pageIndex: 2 }));
+    if (result !== 'success') await within(dialog).findByRole('alert');
+    else {
+      const groupField = within(dialog).getByText('Project group').closest('label')!;
+      fireEvent.mouseDown(within(groupField).getByRole('combobox'));
+      expect(await screen.findByText('Group 0')).toBeInTheDocument();
+      fireEvent.mouseDown(within(groupField).getByRole('combobox'));
+    }
+    expect(within(dialog).getByText('Solar')).toBeInTheDocument();
+    expect(within(dialog).queryByText('The selected group is no longer available. Choose a group.')).not.toBeInTheDocument();
+    fireEvent.change(within(dialog).getByPlaceholderText('For example Checkout Service'), { target: { value: 'Billing API' } });
+    await within(dialog).findByText('TEST');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create Project' }));
+    expect(await screen.findByText('project page')).toBeInTheDocument();
+    expect(createProject.mock.calls[0][0].project.projectGroupId).toBe(10);
+  });
+
   it('clears a selected group when a successful refresh confirms it was removed', async () => {
     getProjectGroups.mockResolvedValue({ count: 1, projectGroups: [{ id: 20, name: 'Payments' }] });
     renderPage();

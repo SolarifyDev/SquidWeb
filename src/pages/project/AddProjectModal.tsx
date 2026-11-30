@@ -100,9 +100,16 @@ export function AddProjectModal({ open, spaceId, spaceSlug, groups, defaultGroup
     setGroupsLoading(true);
     setGroupsError(null);
     getProjectGroups({ spaceId })
-      .then((response) => {
+      .then(async (response) => {
+        const availableGroups = [...(response.projectGroups ?? [])];
+        let pageIndex = 1;
+        while (availableGroups.length < response.count) {
+          if (cancelled) return;
+          const next = await getProjectGroups({ spaceId, pageIndex: ++pageIndex });
+          if (next.projectGroups.length === 0) throw new Error('Could not load all project groups. Please retry.');
+          availableGroups.push(...next.projectGroups);
+        }
         if (cancelled) return;
-        const availableGroups = response.projectGroups ?? [];
         setGroupOptions(availableGroups);
         setDraft((current) => {
           const selectionRemoved = current.groupId != null && !availableGroups.some((group) => group.id === current.groupId);
