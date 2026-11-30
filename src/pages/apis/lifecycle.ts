@@ -1,4 +1,4 @@
-import { get, post } from 'utils/request'
+import { get, post, type RequestConfig } from 'utils/request'
 
 export type RetentionPolicyUnit = 0 | 1 | 2 | 3 | 4
 
@@ -64,14 +64,14 @@ export interface GetLifecyclesRequest {
   keyword?: string
 }
 
-export function getLifecycles(params?: GetLifecyclesRequest) {
+export function getLifecycles(params?: GetLifecyclesRequest, config?: RequestConfig) {
   const query = {
     pageIndex: params?.pageIndex ?? 1,
     pageSize: params?.pageSize ?? 100,
     ...(params?.keyword ? { keyword: params.keyword } : {}),
   }
 
-  return get<{ count: number; lifeCycles: LifecycleDetailDto[] }>('/lifecycles/list', { params: query })
+  return get<{ count: number; lifeCycles: LifecycleDetailDto[] }>('/lifecycles/list', { params: query, ...config })
     .then((res) => ({
       count: res.count ?? 0,
       lifecycles: (res.lifeCycles ?? []).map((item) => {

@@ -68,7 +68,7 @@ function readStored<T>(key: string, fallback: T): T {
 function useStoredState<T>(key: string, fallback: T): [T, (value: T) => void] {
   const [value, setValue] = useState<T>(() => readStored(key, fallback));
 
-  useEffect(() => setValue(readStored(key, fallback)), [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setValue(readStored(key, fallback)); }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const update = (next: T) => {
     setValue(next);
