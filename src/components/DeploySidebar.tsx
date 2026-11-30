@@ -35,11 +35,6 @@ function buildMenu(spaceSlug: string): MenuItem[] {
     { type: 'link', label: 'External Feeds', path: `/${spaceSlug}/external/feeds` },
     { type: 'link', label: 'Lifecycles', path: `/${spaceSlug}/lifecycles` },
     { type: 'link', label: 'Packages', path: `/${spaceSlug}/library/packages` },
-
-    { type: 'divider' },
-
-    { type: 'group', label: 'Other' },
-    { type: 'link', label: 'Chat', path: `/${spaceSlug}/chat` },
   ];
 }
 
