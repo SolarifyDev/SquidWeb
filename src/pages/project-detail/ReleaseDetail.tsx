@@ -4,6 +4,7 @@ import { SearchOutlined } from '@ant-design/icons'
 import type { ReleaseDto } from 'pages/apis/release'
 import { PackageNoLongerStoredAlert, deployBlockedReason } from './releasePackageState'
 import DeploymentHistory from './DeploymentHistory'
+import DeleteReleaseButton from './DeleteReleaseButton'
 import { buildEnvironmentIdsQuery, buildPhaseRows, filterSnapshotRows, formatRelativeTime, formatWhen, nextDeployEnvIds, releaseCreatedAt } from './releaseDetailModel'
 import { useVariableSnapshot, usePackageNotes, useReleasePackages, useReleasePage, type VariableSnapshotState } from './releaseDetailData'
 import { ChannelChip, DeployMenu, PackageList, ProgressionTable, ReleaseDetailSkeleton, ReleaseSection, SnapshotTable } from './releaseDetailSections'
@@ -40,9 +41,10 @@ interface ReleaseHeaderProps {
   environmentName: (environmentId: number) => string | undefined
   blockedReason: string | undefined
   onDeploy: (environmentIds: number[]) => void
+  onDeleted: () => void
 }
 
-function ReleaseHeader({ release, releasesPath, channelName, deployTargets, environmentName, blockedReason, onDeploy }: ReleaseHeaderProps) {
+function ReleaseHeader({ release, releasesPath, channelName, deployTargets, environmentName, blockedReason, onDeploy, onDeleted }: ReleaseHeaderProps) {
   const firstTarget = deployTargets[0]
   const quickDeployTitle = blockedReason ?? (firstTarget != null ? `Deploy to ${environmentName(firstTarget) ?? 'the next environment'}` : undefined)
 
@@ -61,6 +63,7 @@ function ReleaseHeader({ release, releasesPath, channelName, deployTargets, envi
         </div>
 
         <div className="flex items-center gap-2">
+          <DeleteReleaseButton release={release} onDeleted={onDeleted} />
           <button type="button" className="sq-btn sq-btn-secondary" disabled={firstTarget == null || blockedReason != null} title={quickDeployTitle} onClick={() => onDeploy([firstTarget])}>Deploy</button>
           <DeployMenu environmentIds={deployTargets} environmentName={environmentName} disabledReason={blockedReason} onDeploy={onDeploy} />
         </div>
@@ -172,7 +175,7 @@ const ReleaseDetail: React.FC = () => {
 
   return (
     <article className={`${CARD} animate-step-enter`}>
-      <ReleaseHeader release={release} releasesPath={releasesPath} channelName={channel?.name} deployTargets={deployTargets} environmentName={(id) => environmentNames.get(id)} blockedReason={blockedReason} onDeploy={deployTo} />
+      <ReleaseHeader release={release} releasesPath={releasesPath} channelName={channel?.name} deployTargets={deployTargets} environmentName={(id) => environmentNames.get(id)} blockedReason={blockedReason} onDeploy={deployTo} onDeleted={() => navigate(releasesPath, { replace: true })} />
 
       {blockedReason && <div className="px-6"><PackageNoLongerStoredAlert reason={blockedReason} /></div>}
 
