@@ -1,4 +1,4 @@
-import { get, post } from 'utils/request'
+import { get, post, type RequestConfig } from 'utils/request'
 
 export type HealthCheckScheduleType = 'Interval' | 'Never' | 'Cron'
 export type PolicyHealthCheckType = 'RunScript' | 'OnlyConnectivity'
@@ -74,8 +74,8 @@ export interface DeleteMachinePolicyCommand {
   spaceId?: number
 }
 
-export function getMachinePolicies() {
-  return get<GetMachinePoliciesResponseData>('/machine-policies/list')
+export function getMachinePolicies(config?: RequestConfig) {
+  return get<GetMachinePoliciesResponseData>('/machine-policies/list', config)
 }
 
 export function getMachinePolicy(id: number) {

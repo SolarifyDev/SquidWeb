@@ -1,4 +1,4 @@
-import { get, post } from 'utils/request'
+import { get, post, type RequestConfig } from 'utils/request'
 import { CONNECTION_TEST_TIMEOUT_MS, type ConnectionTestResult } from 'pages/apis/connectionTest'
 
 export enum DeploymentAccountType {
@@ -256,14 +256,14 @@ export function deleteDeploymentAccount(command: DeleteDeploymentAccountCommand)
   })
 }
 
-export function getDeploymentAccounts(params?: GetDeploymentAccountsRequest) {
+export function getDeploymentAccounts(params?: GetDeploymentAccountsRequest, config?: RequestConfig) {
   const query = {
     pageIndex: params?.pageIndex ?? 1,
     pageSize: params?.pageSize ?? 1000,
     ...(params?.spaceId ? { spaceId: params.spaceId } : {}),
   }
 
-  return get<GetDeploymentAccountsResponseData>('/deployment-accounts/list', { params: query })
+  return get<GetDeploymentAccountsResponseData>('/deployment-accounts/list', { params: query, ...config })
 }
 
 export function testDraftDeploymentAccount(command: TestDraftDeploymentAccountCommand) {

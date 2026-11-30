@@ -1,4 +1,4 @@
-import { get, post } from 'utils/request'
+import { get, post, type RequestConfig } from 'utils/request'
 
 export interface EnvironmentDto {
   id: number
@@ -24,14 +24,14 @@ export interface GetEnvironmentsResponseData {
   environments: EnvironmentDto[]
 }
 
-export function getEnvironments(params?: GetEnvironmentsRequest) {
+export function getEnvironments(params?: GetEnvironmentsRequest, config?: RequestConfig) {
   const query = {
     pageIndex: params?.pageIndex ?? 1,
     pageSize: params?.pageSize ?? 1000,
     ...(params?.spaceId ? { spaceId: params.spaceId } : {}),
   }
 
-  return get<GetEnvironmentsResponseData>('/environments/list', { params: query })
+  return get<GetEnvironmentsResponseData>('/environments/list', { params: query, ...config })
 }
 
 export interface CreateEnvironmentCommand {

@@ -109,7 +109,7 @@ function NavItem({ to, label, active, hover, children }: { to: string; label: st
 function useDeployFlyout(enabled: boolean, pathname: string) {
   const { open, close, handlers } = useHoverIntent();
 
-  useEffect(() => close(), [pathname, close]);
+  useEffect(() => { close(); }, [pathname, close]);
 
   useEffect(() => {
     if (!open) return;
