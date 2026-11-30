@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { AxiosError, AxiosHeaders } from 'axios'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { getEnvironments, type EnvironmentDto } from 'pages/apis/environment'
@@ -14,7 +15,6 @@ import {
   updateProjectTrigger,
   type ProjectTriggerDetail,
 } from 'pages/apis/projectTrigger'
-import { ApiError } from 'utils/request'
 import ProjectTriggers from './ProjectTriggers'
 import ProjectTaskDetail from './ProjectTaskDetail'
 
@@ -31,7 +31,7 @@ vi.mock('pages/apis/machine', () => ({ getMachines: vi.fn() }))
 vi.mock('pages/apis/serverTask', () => ({ getServerTaskDetails: vi.fn() }))
 vi.mock('pages/apis/projectTrigger', () => ({
   changeProjectTrigger: vi.fn(),
-  getProjectTriggers: vi.fn().mockResolvedValue({ count: 0, items: [] }),
+  getProjectTriggers: vi.fn().mockResolvedValue({ totalCount: 0, items: [] }),
   getProjectTriggerTypes: vi.fn(),
   getProjectTriggerHistory: vi.fn(),
   getProjectTrigger: vi.fn(),
@@ -55,6 +55,16 @@ const trigger = {
 } as ProjectTriggerDetail
 const change = { id: 31, revision: 3, isDisabled: false, isDeleted: false, executionUserId: 8 }
 
+function triggerRequestError(status: number, msg: string) {
+  return new AxiosError(`Request failed with status code ${status}`, undefined, undefined, undefined, {
+    config: { headers: new AxiosHeaders() },
+    data: { code: status, msg },
+    headers: {},
+    status,
+    statusText: msg,
+  })
+}
+
 function renderPage(path: string) {
   return render(
     <MemoryRouter initialEntries={[`/Spaces-1/projects/web/triggers/${path}`]}>
@@ -70,7 +80,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   vi.mocked(getProjectTriggerTypes).mockResolvedValue([type])
   vi.mocked(getProjectTrigger).mockResolvedValue(trigger)
-  vi.mocked(getProjectTriggerHistory).mockResolvedValue({ count: 0, items: [] })
+  vi.mocked(getProjectTriggerHistory).mockResolvedValue({ totalCount: 0, items: [] })
   vi.mocked(createProjectTrigger).mockResolvedValue(change)
   vi.mocked(updateProjectTrigger).mockResolvedValue(change)
 })
@@ -87,7 +97,10 @@ it('summarizes the events, environments, and target tags in the trigger list', a
   }
   const allEnvironments = { ...trigger, id: 32, name: 'Default events' }
   const unavailable = { ...trigger, id: 33, name: 'Unregistered trigger', isAvailable: false }
-  vi.mocked(getProjectTriggers).mockResolvedValueOnce({ count: 3, items: [configured, allEnvironments, unavailable] })
+  vi.mocked(getProjectTriggers).mockResolvedValueOnce({
+    totalCount: 3,
+    items: [configured, allEnvironments, unavailable],
+  })
   vi.mocked(getProjectTrigger).mockImplementation(async ({ triggerId }) => triggerId === 31 ? configured : allEnvironments)
   vi.mocked(getEnvironments).mockResolvedValueOnce({
     count: 1, environments: [{ id: 9, name: 'Production' } as EnvironmentDto],
@@ -232,12 +245,13 @@ it('omits the obsolete roles field when adding a custom tag to an older trigger'
 it('keeps the draft after a revision conflict and uses the latest untouched configuration on retry', async () => {
   const latest = { ...trigger, revision: 5, description: 'Changed on server', configuration: { schemaVersion: 1, tags: ['new-tag'] } }
   vi.mocked(getProjectTrigger).mockResolvedValueOnce(trigger).mockResolvedValue(latest)
-  vi.mocked(updateProjectTrigger).mockRejectedValueOnce(new ApiError('Revision conflict', 409))
+  vi.mocked(updateProjectTrigger).mockRejectedValueOnce(triggerRequestError(409, 'Revision conflict'))
   renderPage('31/edit')
 
   fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'My draft' } })
   fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
   expect(await screen.findByText(/Latest revision is 5/)).toBeInTheDocument()
+  expect(screen.getByText('Revision conflict')).toBeInTheDocument()
   expect(screen.getByLabelText('Name')).toHaveValue('My draft')
   fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
 
@@ -265,10 +279,10 @@ it('returns to the trigger list after deleting from the details page', async () 
   )
 })
 
-it('shows history for a deleted trigger and only links records with IDs', async () => {
-  vi.mocked(getProjectTrigger).mockRejectedValue(new ApiError('Trigger not found', 404))
+it('paginates history for a deleted trigger and only links records with IDs', async () => {
+  vi.mocked(getProjectTrigger).mockRejectedValue(triggerRequestError(404, 'Trigger not found'))
   vi.mocked(getProjectTriggerHistory).mockResolvedValue({
-    count: 1,
+    totalCount: 21,
     items: [{
       ...type,
       id: 10,
@@ -301,6 +315,11 @@ it('shows history for a deleted trigger and only links records with IDs', async 
   expect(screen.getByRole('link', { name: 'Task #183' })).toHaveAttribute('href', '/Spaces-1/projects/web/tasks/183')
   expect(screen.queryByRole('link', { name: /^Release #/ })).toBeNull()
   expect(screen.queryByRole('link', { name: /^Deployment #/ })).toBeNull()
+
+  fireEvent.click(within(screen.getByRole('region', { name: 'Run history' })).getByTitle('2'))
+  await waitFor(() => expect(getProjectTriggerHistory).toHaveBeenLastCalledWith(
+    { projectId: 17, spaceId: 1, triggerId: 31, pageIndex: 2, pageSize: 20 }, expect.anything(),
+  ))
 
   fireEvent.click(screen.getByRole('link', { name: 'Task #183' }))
   expect(await screen.findByRole('heading', { name: 'Deploy to target' })).toBeInTheDocument()

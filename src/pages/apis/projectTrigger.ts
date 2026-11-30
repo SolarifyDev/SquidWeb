@@ -1,4 +1,6 @@
-import { get, post, type RequestConfig } from 'utils/request'
+import { del, get, post, put, type RequestConfig } from 'utils/request'
+
+const PROJECT_TRIGGERS_PATH = '/v2/project-triggers'
 
 export interface ProjectTriggerType {
   triggerType: string
@@ -56,7 +58,7 @@ export interface ProjectTriggerRun extends ProjectTriggerType {
 }
 
 export interface ProjectTriggerPage<T> {
-  count: number
+  totalCount: number
   items: T[]
 }
 
@@ -85,30 +87,33 @@ export interface ProjectTriggerChange {
 
 export type ProjectTriggerAction = 'enable' | 'disable' | 'delete'
 
-export function getProjectTriggerTypes(params: ProjectTriggerScope, config?: RequestConfig) {
-  return get<ProjectTriggerType[]>('/project-triggers/types', { ...config, params })
+export async function getProjectTriggerTypes(params: ProjectTriggerScope, config?: RequestConfig) {
+  const { items } = await get<ProjectTriggerPage<ProjectTriggerType>>(`${PROJECT_TRIGGERS_PATH}/types`, { ...config, params })
+  return items
 }
 
 export function getProjectTriggers(params: ProjectTriggerScope & TriggerPageParams, config?: RequestConfig) {
-  return get<ProjectTriggerPage<ProjectTriggerSummary>>('/project-triggers/list', { ...config, params })
+  return get<ProjectTriggerPage<ProjectTriggerSummary>>(PROJECT_TRIGGERS_PATH, { ...config, params })
 }
 
-export function getProjectTrigger(params: ProjectTriggerKey, config?: RequestConfig) {
-  return get<ProjectTriggerDetail>('/project-triggers/detail', { ...config, params })
+export function getProjectTrigger({ triggerId, ...params }: ProjectTriggerKey, config?: RequestConfig) {
+  return get<ProjectTriggerDetail>(`${PROJECT_TRIGGERS_PATH}/${triggerId}`, { ...config, params })
 }
 
-export function getProjectTriggerHistory(params: ProjectTriggerKey & TriggerPageParams, config?: RequestConfig) {
-  return get<ProjectTriggerPage<ProjectTriggerRun>>('/project-triggers/history', { ...config, params })
+export function getProjectTriggerHistory({ triggerId, ...params }: ProjectTriggerKey & TriggerPageParams, config?: RequestConfig) {
+  return get<ProjectTriggerPage<ProjectTriggerRun>>(`${PROJECT_TRIGGERS_PATH}/${triggerId}/history`, { ...config, params })
 }
 
 export function createProjectTrigger(command: ProjectTriggerWrite & { isDisabled: boolean }) {
-  return post<ProjectTriggerChange>('/project-triggers/create', command)
+  return post<ProjectTriggerChange>(PROJECT_TRIGGERS_PATH, command)
 }
 
-export function updateProjectTrigger(command: ProjectTriggerWrite & ProjectTriggerRevision) {
-  return post<ProjectTriggerChange>('/project-triggers/update', command)
+export function updateProjectTrigger({ triggerId, ...command }: ProjectTriggerWrite & ProjectTriggerRevision) {
+  return put<ProjectTriggerChange>(`${PROJECT_TRIGGERS_PATH}/${triggerId}`, command)
 }
 
-export function changeProjectTrigger(action: ProjectTriggerAction, command: ProjectTriggerRevision) {
-  return post<ProjectTriggerChange>(`/project-triggers/${action}`, command)
+export function changeProjectTrigger(action: ProjectTriggerAction, { triggerId, ...command }: ProjectTriggerRevision) {
+  const path = `${PROJECT_TRIGGERS_PATH}/${triggerId}`
+  if (action === 'delete') return del<ProjectTriggerChange>(path, { params: command })
+  return post<ProjectTriggerChange>(`${path}/${action}`, command)
 }

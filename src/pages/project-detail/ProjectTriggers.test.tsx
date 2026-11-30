@@ -12,7 +12,7 @@ vi.mock('pages/apis/project', () => ({
 }))
 vi.mock('pages/apis/projectTrigger', () => ({
   changeProjectTrigger: vi.fn(),
-  getProjectTriggers: vi.fn().mockResolvedValue({ items: [], count: 0 }),
+  getProjectTriggers: vi.fn().mockResolvedValue({ items: [], totalCount: 0 }),
   getProjectTriggerTypes: vi.fn(),
 }))
 vi.mock('./projectTriggerTypes', () => {
@@ -88,7 +88,7 @@ it('does not offer a type if the server reports a different action', async () =>
 
 it('uses the registered summary as the action and falls back to the action name', async () => {
   vi.mocked(getProjectTriggers).mockResolvedValueOnce({
-    count: 2,
+    totalCount: 2,
     items: [trigger, { ...trigger, id: 32, name: 'Deployment targets', triggerType: 'DeploymentTarget', actionType: 'AutoDeploy' }],
   })
   renderPage()
@@ -104,7 +104,7 @@ it('uses the registered summary as the action and falls back to the action name'
 })
 
 it('opens confirmation from the row actions menu before changing a trigger', async () => {
-  vi.mocked(getProjectTriggers).mockResolvedValueOnce({ count: 1, items: [trigger] })
+  vi.mocked(getProjectTriggers).mockResolvedValueOnce({ totalCount: 1, items: [trigger] })
   vi.mocked(changeProjectTrigger).mockResolvedValueOnce({
     id: 31, revision: 3, executionUserId: 8, isDisabled: true, isDeleted: false,
   })
@@ -124,11 +124,11 @@ it('filters by name across list pages and restores the unfiltered list when clea
   const firstBatch = Array.from({ length: 100 }, (_, index) => ({
     ...trigger, id: index + 1, name: `Web targets ${index + 1}`, description: 'Deploys to production',
   }))
-  const pageOne = { count: 101, items: firstBatch.slice(0, 20) }
+  const pageOne = { totalCount: 101, items: firstBatch.slice(0, 20) }
   vi.mocked(getProjectTriggers)
     .mockResolvedValueOnce(pageOne)
-    .mockResolvedValueOnce({ count: 101, items: firstBatch })
-    .mockResolvedValueOnce({ count: 101, items: [{ ...trigger, id: 101, name: 'Production workers' }] })
+    .mockResolvedValueOnce({ totalCount: 101, items: firstBatch })
+    .mockResolvedValueOnce({ totalCount: 101, items: [{ ...trigger, id: 101, name: 'Production workers' }] })
     .mockResolvedValueOnce(pageOne)
 
   renderPage()
