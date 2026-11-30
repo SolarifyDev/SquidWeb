@@ -30,6 +30,14 @@ describe('apiKeyModel', () => {
     expect(lastUsedText({ lastUsedAt: null }, NOW)).toBe('Never')
   })
 
+  it.each([
+    [{ expiresAt: new Date(NOW + 300 * DAY_MS).toISOString(), isExpired: false }, 'Expires in 10 mo.'],
+    [{ expiresAt: new Date(NOW - 300 * DAY_MS).toISOString(), isExpired: true }, 'Expired 10 mo. ago'],
+    [{ expiresAt: null, isExpired: false }, 'Does not expire'],
+  ])('expiryStatus short style for narrow columns: %j → %s', (key, text) => {
+    expect(expiryStatus(key, NOW, 'short').text).toBe(text)
+  })
+
   it('relativeTime_PastAndFuture', () => {
     expect(relativeTime(new Date(NOW - 2 * DAY_MS).toISOString(), NOW)).toBe('2 days ago')
     expect(relativeTime(new Date(NOW - DAY_MS).toISOString(), NOW)).toBe('yesterday')

@@ -10,17 +10,21 @@ const TONE_CLASSES: Record<ExpiryTone, string> = {
 interface ApiKeyExpiryPillProps {
   apiKey: Pick<ApiKeyItem, 'expiresAt' | 'isExpired'>
   now?: number
+  /** Short units ("Expires in 10 mo.") for a narrow table column; the full wording stays in the tooltip. */
+  compact?: boolean
 }
 
 /** Green outline while the key will expire later, red outline when it never expires, solid red once expired. */
-export function ApiKeyExpiryPill({ apiKey, now }: ApiKeyExpiryPillProps) {
-  const status = expiryStatus(apiKey, now)
+export function ApiKeyExpiryPill({ apiKey, now, compact = false }: ApiKeyExpiryPillProps) {
+  const status = expiryStatus(apiKey, now, compact ? 'short' : 'long')
+  const fullText = compact ? expiryStatus(apiKey, now).text : status.text
+  const when = apiKey.expiresAt ? absoluteTime(apiKey.expiresAt) : null
 
   return (
     <span
       data-tone={status.tone}
-      title={apiKey.expiresAt ? absoluteTime(apiKey.expiresAt) : undefined}
-      className={`inline-flex items-center whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-medium ${TONE_CLASSES[status.tone]}`}
+      title={compact ? [fullText, when].filter(Boolean).join(' · ') : when ?? undefined}
+      className={`inline-flex items-center whitespace-nowrap rounded-full border py-0.5 text-xs font-medium ${compact ? 'px-2' : 'px-2.5'} ${TONE_CLASSES[status.tone]}`}
     >
       {status.text}
     </span>

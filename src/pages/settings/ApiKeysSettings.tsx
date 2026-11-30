@@ -14,9 +14,17 @@ import { useApiKeyPage } from 'components/apiKeys/useApiKeyPage'
 export const ALL_KEYS_PAGE_SIZE = 30
 export const PURPOSE_SEARCH_DEBOUNCE_MS = 300
 export const EXPIRING_WITHIN_DAYS = 14
-// Fixed widths for the short columns; Purpose takes what is left. Below the minimum the table scrolls inside its card.
-export const COLUMN_WIDTHS = { user: 220, hint: 170, created: 130, lastUsed: 130, expires: 170, actions: 56 }
-export const TABLE_MIN_WIDTH = 1060
+// Column widths include the cell padding (8px a side at size "middle"). They are sized from their content so the
+// table fits the ~850px a 1280px viewport leaves beside the app rail and settings nav:
+//   hint      `API-XXXX••••••••`, 16 monospace characters at 12px (≈7.2px each) ≈ 115px
+//   created / last used   "10 months ago" at 13px ≈ 85px
+//   expires   the compact pill, longest "Expired 10 mo. ago" ≈ 130px
+//   user      name (ellipsized) plus a small "Service" tag
+// Purpose takes the rest, never less than its floor; below the resulting minimum the table scrolls inside its card
+// with the delete column pinned to the right.
+export const COLUMN_WIDTHS = { user: 160, hint: 136, created: 104, lastUsed: 104, expires: 150, actions: 44 }
+export const PURPOSE_MIN_WIDTH = 120
+export const TABLE_MIN_WIDTH = Object.values(COLUMN_WIDTHS).reduce((sum, width) => sum + width, 0) + PURPOSE_MIN_WIDTH
 
 export const BOOTSTRAP_DELETE_TOOLTIP = 'Bootstrap keys are rotated from the install-script settings, not deleted here.'
 
@@ -30,6 +38,10 @@ interface ApiKeysSettingsProps {
   spaceId: string
   /** Deleting another user's key needs UserEdit. */
   canEdit: boolean
+}
+
+function ownerName(key: ApiKeyItem) {
+  return key.ownerDisplayName || `Users-${key.ownerUserId}`
 }
 
 function useDebounced<T>(value: T, delayMs: number): T {
@@ -80,14 +92,14 @@ export function ApiKeysSettings({ spaceId, canEdit }: ApiKeysSettingsProps) {
       key: 'user',
       width: COLUMN_WIDTHS.user,
       render: (_, key) => (
-        <span className="inline-flex flex-wrap items-center gap-2">
+        <span className="flex min-w-0 items-center gap-1.5">
           {key.kind === API_KEY_KIND_BOOTSTRAP ? (
             // A bootstrap key belongs to an internal account that the Users list does not show, so there is no page to link to.
-            <span>{key.ownerDisplayName || `Users-${key.ownerUserId}`}</span>
+            <span className="min-w-0 truncate" title={ownerName(key)}>{ownerName(key)}</span>
           ) : (
-            <Link to={`/${spaceId}/settings/users/Users-${key.ownerUserId}`} className="text-squid-blue hover:underline">{key.ownerDisplayName || `Users-${key.ownerUserId}`}</Link>
+            <Link to={`/${spaceId}/settings/users/Users-${key.ownerUserId}`} className="min-w-0 truncate text-squid-blue hover:underline" title={ownerName(key)}>{ownerName(key)}</Link>
           )}
-          {key.ownerIsServiceAccount ? <Tag className="m-0">Service account</Tag> : null}
+          {key.ownerIsServiceAccount ? <Tag className="m-0 shrink-0 px-1 text-[11px] leading-4" title="Service account">Service</Tag> : null}
         </span>
       ),
     },
@@ -104,14 +116,16 @@ export function ApiKeysSettings({ spaceId, canEdit }: ApiKeysSettingsProps) {
         </span>
       ),
     },
-    { title: 'Hint', key: 'hint', width: COLUMN_WIDTHS.hint, render: (_, key) => <span className="whitespace-nowrap font-mono text-slate-600">{maskedHint(key.hint) ?? '-'}</span> },
-    { title: 'Created', key: 'created', width: COLUMN_WIDTHS.created, render: (_, key) => <abbr title={absoluteTime(key.createdDate)} className="cursor-help whitespace-nowrap no-underline">{relativeTime(key.createdDate)}</abbr> },
-    { title: 'Last used', key: 'lastUsed', width: COLUMN_WIDTHS.lastUsed, render: (_, key) => <span title={key.lastUsedAt ? absoluteTime(key.lastUsedAt) : undefined} className={key.lastUsedAt ? 'whitespace-nowrap' : 'whitespace-nowrap text-slate-400'}>{lastUsedText(key)}</span> },
-    { title: 'Expires', key: 'expires', width: COLUMN_WIDTHS.expires, render: (_, key) => <ApiKeyExpiryPill apiKey={key} /> },
+    { title: 'Hint', key: 'hint', width: COLUMN_WIDTHS.hint, render: (_, key) => <span className="whitespace-nowrap font-mono text-xs text-slate-600">{maskedHint(key.hint) ?? '-'}</span> },
+    { title: 'Created', key: 'created', width: COLUMN_WIDTHS.created, render: (_, key) => <abbr title={absoluteTime(key.createdDate)} className="cursor-help whitespace-nowrap text-[13px] no-underline">{relativeTime(key.createdDate)}</abbr> },
+    { title: 'Last used', key: 'lastUsed', width: COLUMN_WIDTHS.lastUsed, render: (_, key) => <span title={key.lastUsedAt ? absoluteTime(key.lastUsedAt) : undefined} className={key.lastUsedAt ? 'whitespace-nowrap text-[13px]' : 'whitespace-nowrap text-[13px] text-slate-400'}>{lastUsedText(key)}</span> },
+    { title: 'Expires', key: 'expires', width: COLUMN_WIDTHS.expires, render: (_, key) => <ApiKeyExpiryPill apiKey={key} compact /> },
     {
       title: '',
       key: 'actions',
       width: COLUMN_WIDTHS.actions,
+      fixed: 'right',
+      align: 'center',
       render: (_, key) => {
         if (!canEdit) return null
         if (key.kind === API_KEY_KIND_BOOTSTRAP) {

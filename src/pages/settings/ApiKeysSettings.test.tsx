@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import * as api from 'pages/apis/apiKey'
 import * as users from 'pages/apis/user'
-import { ApiKeysSettings, BOOTSTRAP_DELETE_TOOLTIP, COLUMN_WIDTHS, PURPOSE_SEARCH_DEBOUNCE_MS, TABLE_MIN_WIDTH } from './ApiKeysSettings'
+import { ApiKeysSettings, BOOTSTRAP_DELETE_TOOLTIP, COLUMN_WIDTHS, PURPOSE_MIN_WIDTH, PURPOSE_SEARCH_DEBOUNCE_MS, TABLE_MIN_WIDTH } from './ApiKeysSettings'
 
 vi.mock('pages/apis/apiKey', async (importOriginal) => {
   const actual = await importOriginal<typeof import('pages/apis/apiKey')>()
@@ -95,12 +95,13 @@ describe('ApiKeysSettings', () => {
     expect(alice.getByRole('link', { name: 'Alice' })).toHaveAttribute('href', '/Spaces-1/settings/users/Users-7')
     expect(alice.getByText('API-H0G4••••••••')).toBeInTheDocument()
     expect(alice.getByText('3 days ago')).toBeInTheDocument()
-    expect(alice.getByText('Expires in 5 months')).toBeInTheDocument()
+    expect(alice.getByText('Expires in 5 mo.')).toHaveAttribute('title', expect.stringMatching(/^Expires in 5 months · /))
     expect(screen.getByRole('columnheader', { name: 'Last used' })).toBeInTheDocument()
     expect(alice.getByText('2 days ago')).toBeInTheDocument()
 
     const bot = rowOf('Nightly deploy')
-    expect(bot.getByText('Service account')).toBeInTheDocument()
+    expect(bot.getByText('Service')).toHaveAttribute('title', 'Service account')
+    expect(alice.queryByText('Service')).toBeNull()
     expect(bot.getByText('Does not expire')).toBeInTheDocument()
     expect(bot.getByText('Never')).toBeInTheDocument()
     expect(screen.getByTestId('api-key-pager-text')).toHaveTextContent('1 - 3 of 3 API Keys')
@@ -225,7 +226,9 @@ describe('ApiKeysSettings', () => {
     expect(row.getByText('API-5NV3••••••••')).toHaveClass('whitespace-nowrap')
     expect(row.getByText('3 days ago')).toHaveClass('whitespace-nowrap')
     expect(row.getByText('Never')).toHaveClass('whitespace-nowrap')
-    expect(row.getByText('Expires in 5 months')).toHaveClass('whitespace-nowrap')
+    expect(row.getByText('Expires in 5 mo.')).toHaveClass('whitespace-nowrap')
+    const actionCell = row.getByRole('button', { name: /^Delete / }).closest('td') as HTMLElement
+    expect(actionCell).toHaveClass('ant-table-cell-fix-right')
 
     const purpose = screen.getByTestId('purpose-1')
     expect(purpose).toHaveClass('truncate')
@@ -233,6 +236,14 @@ describe('ApiKeysSettings', () => {
     fireEvent.mouseEnter(purpose)
     expect(await screen.findByRole('tooltip', {}, { timeout: 3000 })).toHaveTextContent(longPurpose)
     expect(within(screen.getByTestId('purpose-3').parentElement as HTMLElement).getByText('Bootstrap')).toHaveClass('shrink-0')
+  })
+
+  it('fits the ~850px a 1280px viewport leaves: fixed widths plus the Purpose floor stay within 820px', () => {
+    const fixed = Object.values(COLUMN_WIDTHS).reduce((sum, width) => sum + width, 0)
+
+    expect(fixed + PURPOSE_MIN_WIDTH).toBeLessThanOrEqual(820)
+    expect(TABLE_MIN_WIDTH).toBe(fixed + PURPOSE_MIN_WIDTH)
+    expect(PURPOSE_MIN_WIDTH).toBeGreaterThanOrEqual(120)
   })
 
   it('links to My API Keys', async () => {

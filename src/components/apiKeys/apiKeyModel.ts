@@ -12,10 +12,15 @@ const RELATIVE_UNITS: Array<[Intl.RelativeTimeFormatUnit, number]> = [
   ['minute', 1],
 ]
 
-const relativeFormat = new Intl.RelativeTimeFormat('en', { numeric: 'auto' })
+export type RelativeStyle = 'long' | 'short'
 
-/** "in 5 months" / "4 months ago" / "yesterday"; the value as given when it is not a date. */
-export function relativeTime(value: string, now: number = Date.now()): string {
+const RELATIVE_FORMATS: Record<RelativeStyle, Intl.RelativeTimeFormat> = {
+  long: new Intl.RelativeTimeFormat('en', { numeric: 'auto' }),
+  short: new Intl.RelativeTimeFormat('en', { numeric: 'auto', style: 'short' }),
+}
+
+/** "in 5 months" / "4 months ago" / "yesterday" ("in 5 mo." / "4 mo. ago" when short); the value as given when it is not a date. */
+export function relativeTime(value: string, now: number = Date.now(), style: RelativeStyle = 'long'): string {
   const parsed = Date.parse(value)
 
   if (!Number.isFinite(parsed)) return value || '-'
@@ -23,7 +28,7 @@ export function relativeTime(value: string, now: number = Date.now()): string {
   const diffMinutes = Math.round((parsed - now) / MINUTE_MS)
   const [unit, minutesPerUnit] = RELATIVE_UNITS.find(([, size]) => Math.abs(diffMinutes) >= size) ?? ['minute', 1]
 
-  return relativeFormat.format(Math.round(diffMinutes / minutesPerUnit), unit)
+  return RELATIVE_FORMATS[style].format(Math.round(diffMinutes / minutesPerUnit), unit)
 }
 
 export function absoluteTime(value: string | null | undefined): string {
@@ -57,7 +62,7 @@ export interface ExpiryStatus {
   text: string
 }
 
-export function expiryStatus(key: Pick<ApiKeyItem, 'expiresAt' | 'isExpired'>, now: number = Date.now()): ExpiryStatus {
+export function expiryStatus(key: Pick<ApiKeyItem, 'expiresAt' | 'isExpired'>, now: number = Date.now(), style: RelativeStyle = 'long'): ExpiryStatus {
   if (!key.expiresAt) return { tone: 'never', text: 'Does not expire' }
 
   const expiresAt = Date.parse(key.expiresAt)
@@ -66,9 +71,9 @@ export function expiryStatus(key: Pick<ApiKeyItem, 'expiresAt' | 'isExpired'>, n
   // The server's isExpired wins; when this browser's clock disagrees, do not say "Expired in 3 days".
   if (key.isExpired && !pastDate) return { tone: 'expired', text: 'Expired' }
 
-  if (key.isExpired || pastDate) return { tone: 'expired', text: `Expired ${relativeTime(key.expiresAt, now)}` }
+  if (key.isExpired || pastDate) return { tone: 'expired', text: `Expired ${relativeTime(key.expiresAt, now, style)}` }
 
-  return { tone: 'valid', text: `Expires ${relativeTime(key.expiresAt, now)}` }
+  return { tone: 'valid', text: `Expires ${relativeTime(key.expiresAt, now, style)}` }
 }
 
 // ── Create form ─────────────────────────────────────────────────────────────
