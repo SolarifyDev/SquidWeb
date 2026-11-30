@@ -1,17 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Button, Dropdown, Input, Modal, Spin, message } from 'antd'
 import type { MenuProps } from 'antd'
-import { CloseOutlined, MoreOutlined } from '@ant-design/icons'
+import { MoreOutlined } from '@ant-design/icons'
 import { useLocation, useNavigate } from 'react-router-dom'
-import {
-  changePassword,
-  createApiKey,
-  deleteApiKey,
-  getApiKeys,
-  getCurrentUser,
-  type ApiKeyDto,
-  type CurrentUserDto,
-} from 'pages/apis/account'
+import { changePassword, getCurrentUser, type CurrentUserDto } from 'pages/apis/account'
+import { MY_API_KEYS } from 'pages/apis/apiKey'
+import { ApiKeyList } from 'components/apiKeys/ApiKeyList'
 import { SettingsDetailPanel as DetailPanel } from 'pages/settings/components/DetailFormTemplate'
 import { clearMustChangePasswordRequirement, getAuthUser } from 'utils/auth'
 
@@ -47,43 +41,6 @@ const INITIAL_LOGIN_CARDS: Record<LoginCardKey, boolean> = {
   ldap: false,
 }
 
-function formatDateTime(value: string) {
-  const parsed = Date.parse(value)
-  if (!Number.isFinite(parsed)) return value || '-'
-  return new Intl.DateTimeFormat(undefined, {
-    year: 'numeric',
-    month: 'short',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(new Date(parsed))
-}
-
-function formatRelativeTime(value: string) {
-  const parsed = Date.parse(value)
-  if (!Number.isFinite(parsed)) return value || '-'
-
-  const diffMs = parsed - Date.now()
-  const diffMinutes = Math.round(diffMs / (1000 * 60))
-  const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' })
-  const units: Array<[Intl.RelativeTimeFormatUnit, number]> = [
-    ['year', 60 * 24 * 365],
-    ['month', 60 * 24 * 30],
-    ['week', 60 * 24 * 7],
-    ['day', 60 * 24],
-    ['hour', 60],
-    ['minute', 1],
-  ]
-
-  for (const [unit, minutesPerUnit] of units) {
-    if (Math.abs(diffMinutes) >= minutesPerUnit || unit === 'minute') {
-      return rtf.format(Math.round(diffMinutes / minutesPerUnit), unit)
-    }
-  }
-
-  return value || '-'
-}
-
 function readSection(search: string): AccountSectionKey {
   const params = new URLSearchParams(search)
   const value = params.get('tab')
@@ -100,14 +57,9 @@ export default function PersonalSettingsPage() {
 
   const [loading, setLoading] = useState(true)
   const [currentUser, setCurrentUser] = useState<CurrentUserDto | null>(null)
-  const [apiKeys, setApiKeys] = useState<ApiKeyDto[]>([])
   const [passwordForm, setPasswordForm] = useState<PasswordFormState>(EMPTY_PASSWORD_FORM)
   const [passwordDialogOpen, setPasswordDialogOpen] = useState(false)
   const [savingPassword, setSavingPassword] = useState(false)
-  const [createDialogOpen, setCreateDialogOpen] = useState(false)
-  const [apiKeyDescription, setApiKeyDescription] = useState('')
-  const [creatingApiKey, setCreatingApiKey] = useState(false)
-  const [revealedApiKey, setRevealedApiKey] = useState<string | null>(null)
   const [profileCards, setProfileCards] = useState<Record<ProfileCardKey, boolean>>(INITIAL_PROFILE_CARDS)
   const [loginCards, setLoginCards] = useState<Record<LoginCardKey, boolean>>(INITIAL_LOGIN_CARDS)
 
@@ -124,15 +76,9 @@ export default function PersonalSettingsPage() {
   const loadData = async () => {
     try {
       setLoading(true)
-      const [userResult, apiKeysResult] = await Promise.all([
-        getCurrentUser(),
-        getApiKeys(),
-      ])
-      setCurrentUser(userResult)
-      setApiKeys(apiKeysResult)
+      setCurrentUser(await getCurrentUser())
     } catch (error: any) {
       message.error(error?.message || 'Failed to load your profile.')
-      setApiKeys([])
     } finally {
       setLoading(false)
     }
@@ -222,40 +168,6 @@ export default function PersonalSettingsPage() {
     } finally {
       setSavingPassword(false)
     }
-  }
-
-  const handleCreateApiKey = async () => {
-    try {
-      setCreatingApiKey(true)
-      const result = await createApiKey({ description: apiKeyDescription.trim() || undefined })
-      setCreateDialogOpen(false)
-      setApiKeyDescription('')
-      if (result.plainTextKey) setRevealedApiKey(result.plainTextKey)
-      message.success('API key created.')
-      await loadData()
-    } catch (error: any) {
-      message.error(error?.message || 'Failed to create API key.')
-    } finally {
-      setCreatingApiKey(false)
-    }
-  }
-
-  const handleDeleteApiKey = (apiKey: ApiKeyDto) => {
-    Modal.confirm({
-      title: 'Delete API key?',
-      content: apiKey.description || apiKey.maskedKey,
-      okText: 'Delete',
-      okButtonProps: { danger: true },
-      onOk: async () => {
-        try {
-          await deleteApiKey(apiKey.id)
-          message.success('API key deleted.')
-          await loadData()
-        } catch (error: any) {
-          message.error(error?.message || 'Failed to delete API key.')
-        }
-      },
-    })
   }
 
   const headerMenuItems: MenuProps['items'] = [
@@ -397,57 +309,7 @@ export default function PersonalSettingsPage() {
       </section>
 
       <section className="rounded-xl border border-slate-200 bg-white shadow-sm px-6 py-5">
-        <div className="flex justify-end">
-          <Button type="primary" onClick={() => setCreateDialogOpen(true)}>
-            New API Key
-          </Button>
-        </div>
-
-        {apiKeys.length === 0 ? (
-          <div className="mt-5 rounded-lg border border-slate-200 bg-slate-50 px-4 py-4 text-sm text-slate-500">
-            No API keys created yet.
-          </div>
-        ) : (
-          <ul className="mt-5 space-y-3">
-            {apiKeys.map((apiKey) => {
-              const entryTitle = apiKey.description?.trim() || apiKey.maskedKey || `API Key ${apiKey.id}`
-              return (
-                <li key={apiKey.id} className="rounded-xl border border-slate-200 bg-white px-5 py-4 shadow-sm">
-                  <div className="flex items-start justify-between gap-4">
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-3">
-                        <h3 className="m-0 truncate text-base font-semibold text-slate-900">{entryTitle}</h3>
-                        <span className="inline-flex items-center rounded-full px-0 text-sm font-medium text-emerald-700">
-                          Does not expire
-                        </span>
-                      </div>
-                      <div className="mt-2 text-sm text-slate-500">
-                        Created{' '}
-                        <abbr title={formatDateTime(apiKey.createdAtUtc)} className="cursor-help no-underline">
-                          {formatRelativeTime(apiKey.createdAtUtc)}
-                        </abbr>
-                      </div>
-                    </div>
-
-                    <Button
-                      type="text"
-                      danger
-                      icon={<CloseOutlined />}
-                      aria-label={`Delete ${entryTitle}`}
-                      onClick={() => handleDeleteApiKey(apiKey)}
-                    />
-                  </div>
-                </li>
-              )
-            })}
-          </ul>
-        )}
-
-        <div className="mt-5 flex justify-end">
-          <Button type="primary" onClick={() => setCreateDialogOpen(true)}>
-            New API Key
-          </Button>
-        </div>
+        <ApiKeyList source={MY_API_KEYS} canCreate canDelete emptyText="No API keys created yet." />
       </section>
     </div>
   )
@@ -615,42 +477,6 @@ export default function PersonalSettingsPage() {
               placeholder="Re-enter new password"
             />
           </div>
-        </div>
-      </Modal>
-
-      <Modal
-        open={createDialogOpen}
-        title="Create API Key"
-        onCancel={() => setCreateDialogOpen(false)}
-        onOk={() => void handleCreateApiKey()}
-        okText="Create"
-        confirmLoading={creatingApiKey}
-      >
-        <div className="pt-1">
-          <label className="block text-xs font-medium text-slate-600 mb-1">Description</label>
-          <Input
-            value={apiKeyDescription}
-            onChange={(event) => setApiKeyDescription(event.target.value)}
-            placeholder="Optional description"
-          />
-        </div>
-      </Modal>
-
-      <Modal
-        open={revealedApiKey != null}
-        title="API Key Created"
-        footer={[
-          <Button key="close" type="primary" onClick={() => setRevealedApiKey(null)}>
-            Close
-          </Button>,
-        ]}
-        onCancel={() => setRevealedApiKey(null)}
-      >
-        <div className="space-y-3">
-          <p className="m-0 text-sm text-slate-600">
-            Copy this API key now. You will not be able to see the full key again.
-          </p>
-          <Input.TextArea value={revealedApiKey || ''} autoSize={{ minRows: 3, maxRows: 6 }} readOnly />
         </div>
       </Modal>
     </div>

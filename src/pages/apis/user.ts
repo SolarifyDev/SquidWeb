@@ -1,4 +1,4 @@
-import { get, post } from 'utils/request'
+import { apiV2, get } from 'utils/request'
 
 export interface UserDto {
   id: number
@@ -22,8 +22,10 @@ export interface GetUsersResponseData {
 
 export interface CreateUserCommand {
   userName: string
+  displayName: string
+  /** Ignored by the server for a service account, which cannot sign in. */
   password: string
-  displayName?: string
+  isService: boolean
 }
 
 function toUserDto(raw: any): UserDto | null {
@@ -85,7 +87,10 @@ export async function getUsers(params?: GetUsersRequest): Promise<GetUsersRespon
 }
 
 export async function createUser(command: CreateUserCommand): Promise<UserDto> {
-  const data = await post<any, CreateUserCommand>('/users/create', command)
+  const data = await apiV2.post<any, CreateUserCommand>('/v2/users', command)
+
+  if (data?.isSucceeded === false) throw new Error('The server did not create the user.')
+
   const candidates = [data?.userAccount, data?.user, data]
 
   for (const candidate of candidates) {

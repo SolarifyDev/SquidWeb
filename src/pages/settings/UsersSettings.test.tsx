@@ -1,0 +1,137 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { MemoryRouter } from 'react-router-dom'
+import * as apiKeys from 'pages/apis/apiKey'
+import * as users from 'pages/apis/user'
+import { UsersSettings } from './UsersSettings'
+
+vi.mock('pages/apis/user', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('pages/apis/user')>()
+  return { ...actual, getUsers: vi.fn(), createUser: vi.fn() }
+})
+
+vi.mock('pages/apis/apiKey', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('pages/apis/apiKey')>()
+  return { ...actual, listApiKeys: vi.fn(), createApiKey: vi.fn(), deleteApiKey: vi.fn() }
+})
+
+vi.mock('pages/apis/team', () => ({ getTeams: vi.fn().mockResolvedValue({ teams: [] }), getTeamMembers: vi.fn().mockResolvedValue({ members: [] }) }))
+vi.mock('pages/apis/account', () => ({ changePassword: vi.fn(), updateUserStatus: vi.fn() }))
+vi.mock('utils/auth', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('utils/auth')>()
+  return { ...actual, getAuthUser: () => ({ id: 1, userName: 'admin', displayName: 'Admin' }) }
+})
+
+const ALICE: users.UserDto = { id: 7, userName: 'alice', displayName: 'Alice', isService: false }
+const BOT: users.UserDto = { id: 9, userName: 'deploy-bot', displayName: 'Deploy Bot', isService: true }
+
+const BOT_KEY: apiKeys.ApiKeyItem = {
+  id: 5,
+  ownerUserId: 9,
+  ownerDisplayName: 'Deploy Bot',
+  ownerIsServiceAccount: true,
+  purpose: 'Nightly deploy',
+  hint: 'API-ZZ99',
+  kind: apiKeys.API_KEY_KIND_USER,
+  createdDate: '2026-11-01T00:00:00Z',
+  expiresAt: null,
+  lastUsedAt: null,
+  isExpired: false,
+}
+
+function renderAt(path: string, canEdit = true) {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <UsersSettings spaceId="Spaces-1" canView canEdit={canEdit} canResetPassword={canEdit} />
+    </MemoryRouter>,
+  )
+}
+
+async function openApiKeysPanel() {
+  fireEvent.click(await screen.findByRole('button', { name: 'Expand API Keys' }))
+}
+
+async function openAddUser() {
+  fireEvent.click(await screen.findByRole('button', { name: 'Add User' }))
+  const heading = await screen.findByText('Add User', { selector: '.ant-modal-title' })
+  return within(heading.closest('.ant-modal') as HTMLElement)
+}
+
+describe('UsersSettings service accounts and API keys', () => {
+  beforeEach(() => {
+    vi.mocked(users.getUsers).mockResolvedValue({ users: [ALICE, BOT] })
+    vi.mocked(users.createUser).mockResolvedValue(BOT)
+    vi.mocked(apiKeys.listApiKeys).mockResolvedValue({ items: [BOT_KEY], totalCount: 1 })
+  })
+
+  afterEach(() => {
+    vi.clearAllMocks()
+    document.body.innerHTML = ''
+  })
+
+  it('tags service accounts in the list', async () => {
+    renderAt('/Spaces-1/settings/users')
+    await screen.findByText('Deploy Bot')
+
+    expect(screen.getByText('Deploy Bot').closest('li')).toHaveTextContent('Service account')
+    expect(screen.getByText('Alice').closest('li')).not.toHaveTextContent('Service account')
+  })
+
+  it('creates a service account without a password', async () => {
+    renderAt('/Spaces-1/settings/users')
+    const dialog = await openAddUser()
+
+    fireEvent.click(dialog.getByLabelText('Service account'))
+    expect(dialog.queryByText('Password')).toBeNull()
+    expect(dialog.getByText(/A service account cannot sign in/)).toBeInTheDocument()
+
+    fireEvent.change(dialog.getByPlaceholderText('new.user'), { target: { value: 'deploy-bot' } })
+    fireEvent.click(dialog.getByRole('button', { name: 'Create' }))
+
+    await waitFor(() => expect(users.createUser).toHaveBeenCalledWith({ userName: 'deploy-bot', displayName: 'deploy-bot', password: '', isService: true }))
+  })
+
+  it('creates a person with a password as before', async () => {
+    renderAt('/Spaces-1/settings/users')
+    const dialog = await openAddUser()
+
+    fireEvent.change(dialog.getByPlaceholderText('new.user'), { target: { value: 'bob' } })
+    fireEvent.change(dialog.getByPlaceholderText('New User'), { target: { value: 'Bob' } })
+    fireEvent.change(dialog.getByPlaceholderText('••••••••'), { target: { value: 'secret1' } })
+    fireEvent.click(dialog.getByRole('button', { name: 'Create' }))
+
+    await waitFor(() => expect(users.createUser).toHaveBeenCalledWith({ userName: 'bob', displayName: 'Bob', password: 'secret1', isService: false }))
+  })
+
+  it("shows a service account's keys and lets a UserEdit holder create one for it", async () => {
+    renderAt('/Spaces-1/settings/users/Users-9')
+    await screen.findByRole('heading', { name: 'Deploy Bot' })
+    expect(screen.getByRole('heading', { name: 'Deploy Bot' }).parentElement).toHaveTextContent('Service account')
+
+    await openApiKeysPanel()
+
+    expect(await screen.findByText('Nightly deploy')).toBeInTheDocument()
+    expect(apiKeys.listApiKeys).toHaveBeenCalledWith({ scope: 'user', userId: 9 }, { skip: 0, take: 30 }, {})
+    expect(screen.getByRole('button', { name: 'New API Key' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Delete Nightly deploy' })).toBeInTheDocument()
+  })
+
+  it("offers no create for a person's keys, only delete", async () => {
+    vi.mocked(apiKeys.listApiKeys).mockResolvedValue({ items: [{ ...BOT_KEY, ownerUserId: 7, ownerIsServiceAccount: false, purpose: 'Laptop' }], totalCount: 1 })
+    renderAt('/Spaces-1/settings/users/Users-7')
+    await openApiKeysPanel()
+
+    expect(await screen.findByText('Laptop')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'New API Key' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Delete Laptop' })).toBeInTheDocument()
+  })
+
+  it('offers neither create nor delete without UserEdit', async () => {
+    renderAt('/Spaces-1/settings/users/Users-9', false)
+    await openApiKeysPanel()
+
+    expect(await screen.findByText('Nightly deploy')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'New API Key' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Delete / })).toBeNull()
+  })
+})

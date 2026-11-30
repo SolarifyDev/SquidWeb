@@ -7,6 +7,7 @@ import { TeamsSettings } from './TeamsSettings'
 import { UsersSettings } from './UsersSettings'
 import { UserRolesSettings } from './UserRolesSettings'
 import { PackageStorageSettings } from './PackageStorageSettings'
+import { ApiKeysSettings } from './ApiKeysSettings'
 
 type SettingsSection = {
   key: string
@@ -20,6 +21,7 @@ const SETTINGS_SECTIONS: SettingsSection[] = [
   { key: 'teams', label: 'Teams', description: 'Manage team membership and access scope.', requiredPermission: 'TeamView' },
   { key: 'users', label: 'Users', description: 'Manage local users and identity details.', requiredPermission: 'UserView' },
   { key: 'user-roles', label: 'User Roles', description: 'Manage role definitions and granted permissions.', requiredPermission: 'UserRoleView' },
+  { key: 'api-keys', label: 'API Keys', description: 'Review and revoke the API keys of every user.', requiredPermission: 'UserView' },
   { key: 'package-storage', label: 'Built-in feed storage', description: 'Choose where the built-in feed stores pushed packages.', requiredPermission: 'AdministerSystem' },
 ]
 
@@ -139,6 +141,8 @@ export default function SettingsPage() {
               canView={hasPermission('UserRoleView')}
               canEdit={hasPermission('UserRoleEdit')}
             />
+          ) : activeSection?.key === 'api-keys' ? (
+            <ApiKeysSettings spaceId={spaceId} canEdit={hasPermission('UserEdit')} />
           ) : activeSection?.key === 'package-storage' ? (
             <PackageStorageSettings />
           ) : (

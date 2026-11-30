@@ -46,6 +46,20 @@ export function apiErrorCode(error: unknown): number | null {
   return error instanceof ApiError ? error.code : null
 }
 
+/** The permission a 403 names in its envelope (`missingPermission`), when it names one. */
+export function readMissingPermission(error: unknown): string | null {
+  const value = envelopeOf(error)?.missingPermission
+
+  return typeof value === 'string' && value.trim() ? value.trim() : null
+}
+
+/** A sentence for a refused request, naming the missing permission when the server says which. */
+export function permissionDeniedMessage(error: unknown): string {
+  const missing = readMissingPermission(error)
+
+  return missing ? `You don't have permission to do this. It requires the ${missing} permission.` : "You don't have permission to do this."
+}
+
 export function apiErrorMessage(error: unknown, fallback: string): string {
   if (error instanceof Error && error.message) return error.message
 
