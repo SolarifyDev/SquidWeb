@@ -293,16 +293,7 @@ export default function PersonalSettingsPage() {
     <div className="space-y-5">
       <section className="rounded-xl border border-slate-200 bg-white shadow-sm px-6 py-5">
         <div className="text-sm leading-6 text-slate-600">
-          You can use an API key to connect{' '}
-          <a
-            href="https://oc.to/ExternalToolOctoTools"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-squid-blue hover:underline"
-          >
-            automated tools
-          </a>{' '}
-          to Squid, in place of a username and password. API keys are useful because they avoid the need to record
+          You can use an API key to connect automated tools to Squid, in place of a username and password. API keys are useful because they avoid the need to record
           your personal password in configuration files and scripts. A unique API key can be created for each use,
           and then individually revoked when no longer needed.
         </div>

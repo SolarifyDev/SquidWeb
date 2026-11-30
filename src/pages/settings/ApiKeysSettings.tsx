@@ -14,6 +14,10 @@ import { useApiKeyPage } from 'components/apiKeys/useApiKeyPage'
 export const ALL_KEYS_PAGE_SIZE = 30
 export const PURPOSE_SEARCH_DEBOUNCE_MS = 300
 export const EXPIRING_WITHIN_DAYS = 14
+// Fixed widths for the short columns; Purpose takes what is left. Below the minimum the table scrolls inside its card.
+export const COLUMN_WIDTHS = { user: 220, hint: 170, created: 130, lastUsed: 130, expires: 170, actions: 56 }
+export const TABLE_MIN_WIDTH = 1060
+
 export const BOOTSTRAP_DELETE_TOOLTIP = 'Bootstrap keys are rotated from the install-script settings, not deleted here.'
 
 const STATE_OPTIONS: Array<{ value: ApiKeyState; label: string }> = [
@@ -74,6 +78,7 @@ export function ApiKeysSettings({ spaceId, canEdit }: ApiKeysSettingsProps) {
     {
       title: 'User',
       key: 'user',
+      width: COLUMN_WIDTHS.user,
       render: (_, key) => (
         <span className="inline-flex flex-wrap items-center gap-2">
           {key.kind === API_KEY_KIND_BOOTSTRAP ? (
@@ -89,21 +94,24 @@ export function ApiKeysSettings({ spaceId, canEdit }: ApiKeysSettingsProps) {
     {
       title: 'Purpose',
       key: 'purpose',
+      ellipsis: { showTitle: false },
       render: (_, key) => (
-        <span>
-          {keyTitle(key)}
-          {key.kind === API_KEY_KIND_BOOTSTRAP ? <Tag className="ml-2" color="blue">Bootstrap</Tag> : null}
+        <span className="flex min-w-0 items-center gap-2">
+          <Tooltip title={keyTitle(key)} placement="topLeft">
+            <span className="min-w-0 truncate" data-testid={`purpose-${key.id}`}>{keyTitle(key)}</span>
+          </Tooltip>
+          {key.kind === API_KEY_KIND_BOOTSTRAP ? <Tag className="m-0 shrink-0" color="blue">Bootstrap</Tag> : null}
         </span>
       ),
     },
-    { title: 'Hint', key: 'hint', render: (_, key) => <span className="font-mono text-slate-600">{maskedHint(key.hint) ?? '-'}</span> },
-    { title: 'Created', key: 'created', render: (_, key) => <abbr title={absoluteTime(key.createdDate)} className="cursor-help no-underline">{relativeTime(key.createdDate)}</abbr> },
-    { title: 'Last used', key: 'lastUsed', render: (_, key) => <span title={key.lastUsedAt ? absoluteTime(key.lastUsedAt) : undefined} className={key.lastUsedAt ? '' : 'text-slate-400'}>{lastUsedText(key)}</span> },
-    { title: 'Expires', key: 'expires', render: (_, key) => <ApiKeyExpiryPill apiKey={key} /> },
+    { title: 'Hint', key: 'hint', width: COLUMN_WIDTHS.hint, render: (_, key) => <span className="whitespace-nowrap font-mono text-slate-600">{maskedHint(key.hint) ?? '-'}</span> },
+    { title: 'Created', key: 'created', width: COLUMN_WIDTHS.created, render: (_, key) => <abbr title={absoluteTime(key.createdDate)} className="cursor-help whitespace-nowrap no-underline">{relativeTime(key.createdDate)}</abbr> },
+    { title: 'Last used', key: 'lastUsed', width: COLUMN_WIDTHS.lastUsed, render: (_, key) => <span title={key.lastUsedAt ? absoluteTime(key.lastUsedAt) : undefined} className={key.lastUsedAt ? 'whitespace-nowrap' : 'whitespace-nowrap text-slate-400'}>{lastUsedText(key)}</span> },
+    { title: 'Expires', key: 'expires', width: COLUMN_WIDTHS.expires, render: (_, key) => <ApiKeyExpiryPill apiKey={key} /> },
     {
       title: '',
       key: 'actions',
-      width: 56,
+      width: COLUMN_WIDTHS.actions,
       render: (_, key) => {
         if (!canEdit) return null
         if (key.kind === API_KEY_KIND_BOOTSTRAP) {
@@ -174,7 +182,7 @@ export function ApiKeysSettings({ spaceId, canEdit }: ApiKeysSettingsProps) {
         {error ? (
           <Alert type="warning" showIcon message={error} />
         ) : (
-          <Table<ApiKeyItem> rowKey="id" size="middle" columns={columns} dataSource={items} loading={loading} pagination={false} locale={{ emptyText: 'No API keys match.' }} />
+          <Table<ApiKeyItem> rowKey="id" size="middle" tableLayout="fixed" scroll={{ x: TABLE_MIN_WIDTH }} columns={columns} dataSource={items} loading={loading} pagination={false} locale={{ emptyText: 'No API keys match.' }} />
         )}
       </div>
 

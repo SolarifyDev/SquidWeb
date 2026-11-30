@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import * as api from 'pages/apis/apiKey'
 import * as users from 'pages/apis/user'
-import { ApiKeysSettings, BOOTSTRAP_DELETE_TOOLTIP, PURPOSE_SEARCH_DEBOUNCE_MS } from './ApiKeysSettings'
+import { ApiKeysSettings, BOOTSTRAP_DELETE_TOOLTIP, COLUMN_WIDTHS, PURPOSE_SEARCH_DEBOUNCE_MS, TABLE_MIN_WIDTH } from './ApiKeysSettings'
 
 vi.mock('pages/apis/apiKey', async (importOriginal) => {
   const actual = await importOriginal<typeof import('pages/apis/apiKey')>()
@@ -202,6 +202,38 @@ describe('ApiKeysSettings', () => {
     fireEvent.change(screen.getByLabelText('Search by purpose'), { target: { value: 'Last' } })
     await waitFor(() => expect(mocked.listApiKeys).toHaveBeenLastCalledWith(api.ALL_API_KEYS, { skip: 0, take: 30 }, expect.objectContaining({ purpose: 'Last' })), SLOW)
   }, 20000)
+
+  // happy-dom computes no layout, so these pin the rules that keep the columns readable at any width: a fixed table
+  // layout with a minimum width that scrolls inside the card, fixed widths for the short columns, no wrapping in them,
+  // and a Purpose cell that ellipsizes and shows the full text in a tooltip.
+  it.each([1280, 1024, 800])('keeps short columns on one line and scrolls instead of squeezing at %ipx', async (width) => {
+    window.innerWidth = width
+    window.dispatchEvent(new Event('resize'))
+    const longPurpose = `Deploy pipeline for the payments platform ${'and its many satellites '.repeat(4)}`.trim()
+    mocked.listApiKeys.mockResolvedValue({ items: [key({ id: 1, purpose: longPurpose, hint: 'API-5NV3' }), BOOTSTRAP], totalCount: 2 })
+    renderPage()
+    await screen.findByTestId('purpose-1')
+
+    const table = document.querySelector('.ant-table table') as HTMLTableElement
+    expect(table.style.tableLayout).toBe('fixed')
+    expect(table.style.width).toBe(`${TABLE_MIN_WIDTH}px`)
+    expect(table.closest('.ant-table-content')).toHaveStyle({ overflowX: 'auto' })
+    const widths = Array.from(table.querySelectorAll('colgroup col')).map((col) => (col as HTMLElement).style.width)
+    expect(widths).toEqual([`${COLUMN_WIDTHS.user}px`, '', `${COLUMN_WIDTHS.hint}px`, `${COLUMN_WIDTHS.created}px`, `${COLUMN_WIDTHS.lastUsed}px`, `${COLUMN_WIDTHS.expires}px`, `${COLUMN_WIDTHS.actions}px`])
+
+    const row = rowOf('API-5NV3••••••••')
+    expect(row.getByText('API-5NV3••••••••')).toHaveClass('whitespace-nowrap')
+    expect(row.getByText('3 days ago')).toHaveClass('whitespace-nowrap')
+    expect(row.getByText('Never')).toHaveClass('whitespace-nowrap')
+    expect(row.getByText('Expires in 5 months')).toHaveClass('whitespace-nowrap')
+
+    const purpose = screen.getByTestId('purpose-1')
+    expect(purpose).toHaveClass('truncate')
+    expect(purpose.closest('td')).toHaveClass('ant-table-cell-ellipsis')
+    fireEvent.mouseEnter(purpose)
+    expect(await screen.findByRole('tooltip', {}, { timeout: 3000 })).toHaveTextContent(longPurpose)
+    expect(within(screen.getByTestId('purpose-3').parentElement as HTMLElement).getByText('Bootstrap')).toHaveClass('shrink-0')
+  })
 
   it('links to My API Keys', async () => {
     renderPage()

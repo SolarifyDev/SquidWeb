@@ -30,18 +30,18 @@ function ApiKeyRow({ apiKey, canDelete, onDelete }: ApiKeyRowProps) {
   return (
     <li className="flex items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white px-5 py-4 shadow-sm" data-testid={`api-key-${apiKey.id}`}>
       <div className="min-w-0 flex-1">
-        <div className="truncate text-base font-semibold text-slate-900">
-          {title}
-          {hint ? <span className="ml-1 font-mono text-sm font-normal text-slate-500">({hint})</span> : null}
-          {apiKey.kind === API_KEY_KIND_BOOTSTRAP ? <Tag className="ml-2" color="blue">Bootstrap</Tag> : null}
+        <div className="flex min-w-0 items-baseline gap-1 text-base font-semibold text-slate-900">
+          <span className="min-w-0 truncate" title={title}>{title}</span>
+          {hint ? <span className="shrink-0 whitespace-nowrap font-mono text-sm font-normal text-slate-500">({hint})</span> : null}
+          {apiKey.kind === API_KEY_KIND_BOOTSTRAP ? <Tag className="ml-1 shrink-0 self-center" color="blue">Bootstrap</Tag> : null}
         </div>
         <div className="mt-1 text-sm text-slate-500">
-          Created <abbr title={absoluteTime(apiKey.createdDate)} className="cursor-help no-underline">{relativeTime(apiKey.createdDate)}</abbr>
+          <span className="whitespace-nowrap">Created <abbr title={absoluteTime(apiKey.createdDate)} className="cursor-help no-underline">{relativeTime(apiKey.createdDate)}</abbr></span>
           <span className="mx-1.5 text-slate-300">·</span>
-          Last used <abbr title={apiKey.lastUsedAt ? absoluteTime(apiKey.lastUsedAt) : undefined} className="no-underline" data-testid={`api-key-${apiKey.id}-last-used`}>{lastUsedText(apiKey)}</abbr>
+          <span className="whitespace-nowrap">Last used <abbr title={apiKey.lastUsedAt ? absoluteTime(apiKey.lastUsedAt) : undefined} className="no-underline" data-testid={`api-key-${apiKey.id}-last-used`}>{lastUsedText(apiKey)}</abbr></span>
         </div>
       </div>
-      <ApiKeyExpiryPill apiKey={apiKey} />
+      <span className="shrink-0"><ApiKeyExpiryPill apiKey={apiKey} /></span>
       {canDelete ? <Button type="text" icon={<CloseOutlined />} aria-label={`Delete ${title}`} onClick={() => onDelete(apiKey)} /> : null}
     </li>
   )

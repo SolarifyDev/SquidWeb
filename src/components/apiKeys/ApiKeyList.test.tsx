@@ -87,7 +87,11 @@ describe('ApiKeyList', () => {
 
     expect(mocked.listApiKeys).toHaveBeenCalledWith(api.MY_API_KEYS, { skip: 0, take: 30 }, {})
 
-    expect(rowOf(1).getByText('(API-H0G4••••••••)')).toBeInTheDocument()
+    expect(rowOf(1).getByText('(API-H0G4••••••••)')).toHaveClass('whitespace-nowrap', 'shrink-0')
+    expect(rowOf(1).getByText('CI pipeline')).toHaveClass('truncate')
+    expect(rowOf(1).getByText('CI pipeline')).toHaveAttribute('title', 'CI pipeline')
+    expect(rowOf(1).getByText('2 days ago').parentElement).toHaveClass('whitespace-nowrap')
+    expect(screen.getByTestId('api-key-1-last-used').parentElement).toHaveClass('whitespace-nowrap')
     expect(rowOf(1).getByText('2 days ago')).toBeInTheDocument()
     expect(rowOf(1).getByText('Expires in 5 months')).toHaveAttribute('data-tone', 'valid')
     expect(screen.getByTestId('api-key-1-last-used')).toHaveTextContent('3 hours ago')
@@ -166,7 +170,8 @@ describe('ApiKeyList', () => {
     renderList()
     const dialog = await openCreateDialog()
 
-    expect(dialog.getByText('Record the purpose of this key so that you can revoke it when no longer required.')).toBeInTheDocument()
+    // Helper text is the field's `extra`, so it keeps the form's spacing before the next field and stays under an error.
+    expect(dialog.getByText('Record the purpose of this key so that you can revoke it when no longer required.').closest('.ant-form-item-extra')).not.toBeNull()
     fireEvent.change(dialog.getByLabelText('Purpose'), { target: { value: 'Deploy bot' } })
     fireEvent.click(dialog.getByRole('button', { name: 'Generate New' }))
 
@@ -179,7 +184,8 @@ describe('ApiKeyList', () => {
 
     fireEvent.click(dialog.getByRole('button', { name: 'Generate New' }))
 
-    expect(await dialog.findByText('Purpose is required.')).toBeInTheDocument()
+    expect((await dialog.findByText('Purpose is required.')).closest('.ant-form-item-explain')).not.toBeNull()
+    expect(dialog.getByText('Record the purpose of this key so that you can revoke it when no longer required.')).toBeInTheDocument()
     expect(mocked.createApiKey).not.toHaveBeenCalled()
   })
 

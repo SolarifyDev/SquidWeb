@@ -25,7 +25,9 @@ describe('My API Keys', () => {
     render(<MemoryRouter initialEntries={['/users/me?tab=api-keys']}><PersonalSettingsPage /></MemoryRouter>)
 
     expect(await screen.findByText('No API keys created yet.')).toBeInTheDocument()
-    expect(screen.getByText(/in place of a username and password/)).toBeInTheDocument()
+    expect(screen.getByText(/connect automated tools to Squid, in place of a username and password/)).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'automated tools' })).toBeNull()
+    expect(document.querySelector('a[href*="ExternalToolOctoTools"]')).toBeNull()
     expect(screen.getByRole('button', { name: 'New API Key' })).toBeInTheDocument()
     await waitFor(() => expect(apiKeys.listApiKeys).toHaveBeenCalledWith(apiKeys.MY_API_KEYS, { skip: 0, take: 30 }, {}))
   })

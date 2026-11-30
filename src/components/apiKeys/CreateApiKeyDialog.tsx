@@ -107,7 +107,7 @@ export function CreateApiKeyDialog({ open, source, onCancel, onCreated }: Create
       {failure ? <Alert className="mb-4" type="error" showIcon message={failure} /> : null}
 
       <Form layout="vertical" component="div">
-        <Form.Item label="Purpose" required validateStatus={errors.purpose ? 'error' : undefined} help={errors.purpose ?? PURPOSE_HELP}>
+        <Form.Item label="Purpose" required validateStatus={errors.purpose ? 'error' : undefined} help={errors.purpose} extra={PURPOSE_HELP}>
           <Input aria-label="Purpose" value={purpose} onChange={(event) => setPurpose(event.target.value)} maxLength={200} autoFocus />
         </Form.Item>
 
