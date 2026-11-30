@@ -363,6 +363,11 @@ const routes = [
                     name: "RunbookRunPreview",
                   },
                   {
+                    path: "runs/by-id/:runId",
+                    component: RunbookRunDetailPage,
+                    name: "RunbookRunDetailById",
+                  },
+                  {
                     path: "runs/:taskId",
                     component: RunbookRunDetailPage,
                     name: "RunbookRunDetail",

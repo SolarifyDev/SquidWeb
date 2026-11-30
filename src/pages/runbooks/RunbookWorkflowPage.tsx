@@ -175,9 +175,9 @@ export function RunbookRunPage() {
         environmentId: selectedEnvironment.id,
       })
       if (!mounted.current) return
-      navigate(`../runs/${acceptedRun.taskId}`, {
+      navigate(`../runs/by-id/${acceptedRun.id}`, {
         replace: true,
-        state: { runbookRun: acceptedRun, environmentName: selectedEnvironment.name },
+        state: { runId: acceptedRun.id, environmentId: selectedEnvironment.id, environmentName: selectedEnvironment.name },
       })
     } catch (caught) {
       if (mounted.current) setError(getRunbookApiErrorDetails(caught).message)
