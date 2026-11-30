@@ -281,7 +281,6 @@ export function formatHealthLastCheckedRelative(healthLastChecked: string | null
 
 // ── Settings form ────────────────────────────────────────────────────────────
 
-// Everything the Settings tab edits. OpenClaw targets edit their scope and connection here; other types edit name and enabled only.
 export interface TargetSettingsForm {
   name: string
   enabled: boolean
@@ -365,6 +364,14 @@ export function buildUpdatePayload(machine: MachineDto, form: TargetSettingsForm
     const changes = openClawChanges(machine, form)
     if (typeof changes === 'string') return changes
     Object.assign(payload, changes)
+  } else {
+    const roles = normalizeStringArray(form.targetTags)
+    const environmentIds = normalizeNumberArray(form.environmentIds)
+    if (environmentIds.length === 0) return 'Please select at least one environment'
+    if (roles.length === 0) return 'Please add at least one target tag'
+
+    if (!arraysEqual(normalizeStringArray(machine.roles ?? []), roles)) payload.roles = roles
+    if (!arraysEqual(normalizeNumberArray(machine.environmentIds ?? []), environmentIds)) payload.environmentIds = environmentIds
   }
 
   return Object.keys(payload).length === 1 ? null : payload
