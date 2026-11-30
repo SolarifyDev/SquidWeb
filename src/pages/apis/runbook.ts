@@ -1,6 +1,7 @@
 import { ApiError, get, post } from 'utils/request'
 import type { DeploymentProcessDto } from 'pages/apis/deploymentProcess'
 import type { EnvironmentDto } from 'pages/apis/environment'
+import type { GetServerTaskLogsParams, ServerTaskLogPageDto } from 'pages/apis/serverTask'
 
 export interface RunbookDto {
   id: number
@@ -39,6 +40,12 @@ export interface RunbookRunDto {
   initiatedBy: number
   state: string
   createdDate: string
+}
+
+export interface RunbookRunStatusDto extends RunbookRunDto {
+  startTime: string | null
+  completedTime: string | null
+  errorMessage: string | null
 }
 
 export interface RunbookEligibleEnvironmentsResponseData {
@@ -186,6 +193,14 @@ export function getRunbookEligibleEnvironments(id: number, projectId: number, sp
 
 export function runRunbook(command: RunRunbookCommand) {
   return post<RunbookRunDto>('/runbooks/run', command)
+}
+
+export function getRunbookRun(runId: number) {
+  return get<RunbookRunStatusDto>(`/runbooks/runs/${runId}`, { silentLoading: true })
+}
+
+export function getRunbookRunLogs(runId: number, params: GetServerTaskLogsParams = {}) {
+  return get<ServerTaskLogPageDto>(`/runbooks/runs/${runId}/logs`, { params, silentLoading: true })
 }
 
 export function getRunbookOwnedProcess(

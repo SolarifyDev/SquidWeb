@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Alert, Button, Descriptions, Spin, Tag } from 'antd'
 import { Link, useLocation, useOutletContext, useParams } from 'react-router-dom'
-import { getRunbookApiErrorDetails, type RunbookRunDto } from 'pages/apis/runbook'
+import { getRunbookApiErrorDetails, getRunbookRun, getRunbookRunLogs, type RunbookRunStatusDto } from 'pages/apis/runbook'
 import { getServerTask, getServerTaskLogs, type ServerTaskLogElementDto, type ServerTaskSummaryDto } from 'pages/apis/serverTask'
 import type { RunbookDetailOutletContext } from './RunbookDetailLayout'
 import { FAILURE_MODES } from './runbookPreview'
@@ -17,11 +17,14 @@ const STATUS_COLORS = { success: 'green', danger: 'red', warning: 'gold', info: 
 const row = (label: string, value: ReactNode) => ({ key: label, label, children: value })
 
 export function RunbookRunDetailPage() {
-  const { taskId, previewId } = useParams()
+  const { runId, taskId, previewId } = useParams()
   const { preview } = useOutletContext<RunbookDetailOutletContext>()
   const run = preview.runs.find((item) => item.id === previewId)
+  const parsedRunId = parsePositiveId(runId)
+  if (parsedRunId) return <RunbookTaskDetails key={`run-${parsedRunId}`} id={parsedRunId} kind="run" />
+
   const parsedTaskId = parsePositiveId(taskId)
-  if (parsedTaskId) return <RunbookTaskDetails key={parsedTaskId} taskId={parsedTaskId} />
+  if (parsedTaskId) return <RunbookTaskDetails key={`task-${parsedTaskId}`} id={parsedTaskId} kind="task" />
 
   return (
     <>
@@ -48,15 +51,12 @@ export function RunbookRunDetailPage() {
   )
 }
 
-function RunbookTaskDetails({ taskId }: { taskId: number }) {
+function RunbookTaskDetails({ id, kind }: { id: number; kind: 'run' | 'task' }) {
   const { state } = useLocation()
   const { runbook } = useOutletContext<RunbookDetailOutletContext>()
   const { id: runbookId, name: runbookName, projectId, spaceId } = runbook
-  const navigation = state as { runbookRun?: RunbookRunDto; environmentName?: string } | null
-  const accepted = navigation?.runbookRun
-  const acceptedRun = accepted?.taskId === taskId && accepted.runbookId === runbookId
-    && accepted.projectId === projectId && accepted.spaceId === spaceId ? accepted : null
-  const [task, setTask] = useState<ServerTaskSummaryDto | null>(null)
+  const navigation = state as { runId?: number; environmentId?: number; environmentName?: string } | null
+  const [result, setResult] = useState<RunbookRunStatusDto | ServerTaskSummaryDto | null>(null)
   const [logs, setLogs] = useState<ServerTaskLogElementDto[]>([])
   const cursor = useRef<number>()
   const [hasMoreLogs, setHasMoreLogs] = useState(false)
@@ -71,20 +71,26 @@ function RunbookTaskDetails({ taskId }: { taskId: number }) {
     setError(null)
     const load = async () => {
       try {
-        const next = await getServerTask(taskId, { silentLoading: true })
+        const next = kind === 'run' ? await getRunbookRun(id) : await getServerTask(id, { silentLoading: true })
         if (!active) return
-        const descriptionPrefix = `Run Runbook ${runbookName} version `
-        const matchesRunbook = next?.name === 'Runbook'
-          ? Boolean(acceptedRun) || (next.description.startsWith(descriptionPrefix)
-            && /^\d+$/.test(next.description.slice(descriptionPrefix.length)))
-          : next && taskBelongsToRunbook(next, { id: runbookId, name: runbookName })
-        if (!next || next.id !== taskId || next.projectId !== projectId || next.spaceId !== spaceId || !matchesRunbook) {
-          throw new Error('This Runbook task is not available.')
+        if (!next || next.id !== id || next.projectId !== projectId || next.spaceId !== spaceId) {
+          throw new Error('This Runbook run is not available.')
         }
-        setTask(next)
-
-        const page = await getServerTaskLogs(taskId, { afterSequenceNumber: cursor.current }, { silentLoading: true })
+        if ('runbookId' in next) {
+          if (next.runbookId !== runbookId) throw new Error('This Runbook run is not available.')
+        } else {
+          const descriptionPrefix = `Run Runbook ${runbookName} version `
+          const matchesRunbook = next.name === 'Runbook'
+            ? next.description?.startsWith(descriptionPrefix) && /^\d+$/.test(next.description.slice(descriptionPrefix.length))
+            : taskBelongsToRunbook(next, { id: runbookId, name: runbookName })
+          if (!matchesRunbook) throw new Error('This Runbook run is not available.')
+        }
+        const params = { afterSequenceNumber: cursor.current }
+        const page = kind === 'run'
+          ? await getRunbookRunLogs(id, params)
+          : await getServerTaskLogs(id, params, { silentLoading: true })
         if (!active) return
+        setResult(next)
         if (page.items.length) {
           cursor.current = page.nextAfterSequenceNumber ?? page.items[page.items.length - 1].sequenceNumber
           setLogs((current) => [...current, ...page.items])
@@ -95,7 +101,7 @@ function RunbookTaskDetails({ taskId }: { taskId: number }) {
         }
       } catch (caught) {
         if (active) {
-          setTask(null)
+          setResult(null)
           setLogs([])
           cursor.current = undefined
           setHasMoreLogs(false)
@@ -111,36 +117,39 @@ function RunbookTaskDetails({ taskId }: { taskId: number }) {
       active = false
       if (refreshTimer !== undefined) window.clearTimeout(refreshTimer)
     }
-  }, [taskId, projectId, spaceId, runbookId, runbookName, acceptedRun, reloadKey])
+  }, [id, kind, projectId, spaceId, runbookId, runbookName, reloadKey])
 
-  const terminal = task ? !isTaskActive(task.state) : false
-  const status = task ? classifyRunbookTask({
-    state: task.state,
-    hasPendingInterruptions: task.hasPendingInterruptions ?? task.HasPendingInterruptions ?? false,
+  const run = result && 'runbookId' in result ? result : null
+  const task = result && 'queueTime' in result ? result : null
+  const terminal = result ? !isTaskActive(result.state) : false
+  const status = result ? classifyRunbookTask({
+    state: result.state,
+    hasPendingInterruptions: task?.hasPendingInterruptions ?? task?.HasPendingInterruptions ?? false,
     isCompleted: terminal,
   }) : null
-  const items = task ? [
-    row('State', <Tag color={status && STATUS_COLORS[status.tone] || 'default'}>{status?.label}</Tag>),
-    row('Task ID', task.id),
-    row('Description', task.description || '—'),
-    row('Environment', (acceptedRun?.environmentId === task.environmentId ? navigation?.environmentName : null)
-      ?? (task.environmentId ? `Environment #${task.environmentId}` : '—')),
-    row('Queued', formatRunbookTaskDateTime(task.queueTime)),
-    row('Started', formatRunbookTaskDateTime(task.startTime)),
-    row('Completed', formatRunbookTaskDateTime(task.completedTime)),
-    row('Duration', formatRunbookTaskDuration(task.durationSeconds ?? 0)),
-    ...(acceptedRun ? [row('Runbook version', acceptedRun.snapshotVersion), row('Run ID', acceptedRun.id)] : []),
-    ...(task.errorMessage ? [row('Error', task.errorMessage)] : []),
+  const environmentName = run && navigation?.runId === run.id && navigation.environmentId === run.environmentId
+    ? navigation.environmentName : undefined
+  const items = result && status ? [
+    row('State', <Tag color={STATUS_COLORS[status.tone]}>{status.label}</Tag>),
+    row('Task ID', run?.taskId ?? task?.id),
+    ...(task ? [row('Description', task.description || '—')] : []),
+    row('Environment', environmentName ?? (result.environmentId ? `Environment #${result.environmentId}` : '—')),
+    row('Queued', formatRunbookTaskDateTime(run?.createdDate ?? task?.queueTime)),
+    row('Started', formatRunbookTaskDateTime(result.startTime)),
+    row('Completed', formatRunbookTaskDateTime(result.completedTime)),
+    ...(task ? [row('Duration', formatRunbookTaskDuration(task.durationSeconds ?? 0))] : []),
+    ...(run ? [row('Runbook version', run.snapshotVersion), row('Run ID', run.id)] : []),
+    ...(result.errorMessage ? [row('Error', result.errorMessage)] : []),
   ] : []
 
   return (
     <>
       <WorkflowHeader title="Run details" backTo="../runs" backLabel="Runs" />
       <div className="space-y-4 px-5 py-4 sm:px-7">
-        {loading && !task ? <div className="flex min-h-[120px] items-center justify-center"><Spin /></div> : null}
-        {error ? <Alert type="error" showIcon message="Unable to refresh Runbook task status or logs." description={error}
+        {loading && !result ? <div className="flex min-h-[120px] items-center justify-center"><Spin /></div> : null}
+        {error ? <Alert type="error" showIcon message="Unable to refresh Runbook status or logs." description={error}
           action={<Button size="small" onClick={() => setReloadKey((value) => value + 1)}>Retry</Button>} /> : null}
-        {task ? <>
+        {result ? <>
           <Descriptions bordered size="small" column={1} items={items} />
           <section aria-labelledby="runbook-task-logs" className="space-y-2">
             <h3 id="runbook-task-logs" className="m-0 text-sm font-semibold text-slate-900">Task logs</h3>
