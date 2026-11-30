@@ -28,6 +28,8 @@ describe('buildUpdatePayload', () => {
     ['disabled', k8s, { enabled: false }, { machineId: 3, isDisabled: true }],
     ['blank name is ignored', k8s, { name: '  ' }, null],
     ['changed environments and tags', k8s, { environmentIds: [2], targetTags: ['api'] }, { machineId: 3, environmentIds: [2], roles: ['api'] }],
+    ['removed all environments', k8s, { environmentIds: [] }, 'Please select at least one environment'],
+    ['removed all target tags', k8s, { targetTags: [] }, 'Please add at least one target tag'],
     ['openclaw unchanged', openClaw, {}, null],
     ['openclaw new tags', openClaw, { targetTags: ['web', 'api'] }, { machineId: 9, roles: ['api', 'web'] }],
     ['openclaw new url', openClaw, { baseUrl: 'https://claw:2' }, { machineId: 9, baseUrl: 'https://claw:2' }],

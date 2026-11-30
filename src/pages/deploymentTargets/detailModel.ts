@@ -316,9 +316,11 @@ export function settingsFromMachine(machine: MachineDto): TargetSettingsForm {
 
 export type UpdatePayload = { machineId: number } & Record<string, unknown>
 
-// What changed in the OpenClaw connection, or why it can't be saved.
-function openClawChanges(machine: MachineDto, form: TargetSettingsForm, environmentIds: number[], roles: string[]): Record<string, unknown> | string {
+// What changed in the OpenClaw scope and connection, or why it can't be saved.
+function openClawChanges(machine: MachineDto, form: TargetSettingsForm): Record<string, unknown> | string {
   const endpoint = readEndpoint(machine)
+  const roles = normalizeStringArray(form.targetTags)
+  const environmentIds = normalizeNumberArray(form.environmentIds)
   const baseUrl = form.baseUrl.trim()
 
   if (!baseUrl) return 'Please enter the OpenClaw URL'
@@ -329,6 +331,8 @@ function openClawChanges(machine: MachineDto, form: TargetSettingsForm, environm
   if (typeof auth === 'string') return auth
 
   return {
+    ...(arraysEqual(normalizeStringArray(machine.roles ?? []), roles) ? {} : { roles }),
+    ...(arraysEqual(normalizeNumberArray(machine.environmentIds ?? []), environmentIds) ? {} : { environmentIds }),
     ...(baseUrl === readOpenClawEndpointBaseUrl(endpoint).trim() ? {} : { baseUrl }),
     ...auth,
   }
@@ -354,20 +358,20 @@ function openClawAuthChanges(existingAccountId: number | null, form: TargetSetti
 export function buildUpdatePayload(machine: MachineDto, form: TargetSettingsForm): UpdatePayload | string | null {
   const name = form.name.trim()
   const isDisabled = !form.enabled
-  const roles = normalizeStringArray(form.targetTags)
-  const environmentIds = normalizeNumberArray(form.environmentIds)
-  const payload: UpdatePayload = {
-    machineId: machine.id,
-    ...(name && name !== machine.name ? { name } : {}),
-    ...(isDisabled !== machine.isDisabled ? { isDisabled } : {}),
-    ...(arraysEqual(normalizeStringArray(machine.roles ?? []), roles) ? {} : { roles }),
-    ...(arraysEqual(normalizeNumberArray(machine.environmentIds ?? []), environmentIds) ? {} : { environmentIds }),
-  }
+  const payload: UpdatePayload = { machineId: machine.id, ...(name && name !== machine.name ? { name } : {}), ...(isDisabled !== machine.isDisabled ? { isDisabled } : {}) }
 
   if (isOpenClawStyle(readEndpoint(machine)?.CommunicationStyle)) {
-    const changes = openClawChanges(machine, form, environmentIds, roles)
+    const changes = openClawChanges(machine, form)
     if (typeof changes === 'string') return changes
     Object.assign(payload, changes)
+  } else {
+    const roles = normalizeStringArray(form.targetTags)
+    const environmentIds = normalizeNumberArray(form.environmentIds)
+    if (environmentIds.length === 0) return 'Please select at least one environment'
+    if (roles.length === 0) return 'Please add at least one target tag'
+
+    if (!arraysEqual(normalizeStringArray(machine.roles ?? []), roles)) payload.roles = roles
+    if (!arraysEqual(normalizeNumberArray(machine.environmentIds ?? []), environmentIds)) payload.environmentIds = environmentIds
   }
 
   return Object.keys(payload).length === 1 ? null : payload
