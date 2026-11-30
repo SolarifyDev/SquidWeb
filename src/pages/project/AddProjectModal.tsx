@@ -6,6 +6,7 @@ import { createProject, type ProjectDto } from 'pages/apis/project';
 import { getLifecycles, type LifecycleDto } from 'pages/apis/lifecycle';
 import type { ProjectGroupDto } from 'pages/apis/projectGroup';
 import { apiErrorMessage } from 'utils/apiErrors';
+import { useFocusWhenOpen } from 'components/useFocusWhenOpen';
 import { projectNameProblem } from './projectsModel';
 import { ProjectAvatar } from './ProjectsGrid';
 
@@ -77,10 +78,10 @@ export function AddProjectModal({ open, spaceId, spaceSlug, groups, defaultGroup
   const [touched, setTouched] = useState(false);
   const [saving, setSaving] = useState(false);
   const nameRef = useRef<InputRef>(null);
+  useFocusWhenOpen(nameRef, open);
 
   useEffect(() => {
     if (open) { setDraft({ name: '', description: '', groupId: defaultGroupId ?? groups[0]?.id }); setTouched(false); }
-    if (open) requestAnimationFrame(() => nameRef.current?.focus());
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
