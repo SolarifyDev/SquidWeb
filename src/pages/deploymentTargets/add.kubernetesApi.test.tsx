@@ -38,9 +38,7 @@ async function choose(label: string, option: string) {
 async function openKubernetesApiForm() {
   render(<MemoryRouter><AddDeploymentTargetPage /></MemoryRouter>)
 
-  const card = (await screen.findByText('Kubernetes API')).closest('.relative') as HTMLElement
-  fireEvent.mouseEnter(card)
-  fireEvent.click(within(card).getByRole('button', { name: 'Add' }))
+  fireEvent.click(await screen.findByRole('button', { name: /^Kubernetes API/ }))
 
   await screen.findByText('Add Kubernetes API')
   fireEvent.change(screen.getByLabelText('Display name'), { target: { value: 'k8s' } })

@@ -1,0 +1,84 @@
+import React from 'react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import ProjectsPage from './index';
+
+const getProjectSummaries = vi.fn();
+const createProject = vi.fn();
+
+vi.mock('pages/apis/project', () => ({
+  getProjectSummaries: (...args: unknown[]) => getProjectSummaries(...args),
+  createProject: (...args: unknown[]) => createProject(...args),
+}));
+vi.mock('pages/apis/lifecycle', () => ({ getLifecycles: () => Promise.resolve({ count: 1, lifecycles: [{ id: 4, name: 'Default', phases: [{ id: 1, name: 'TEST', sortOrder: 0, isOptionalPhase: false }] }] }) }));
+vi.mock('pages/apis/projectGroup', () => ({ createProjectGroup: vi.fn() }));
+
+const summaries = {
+  environments: [{ id: 1, name: 'TEST' }, { id: 2, name: 'PRD' }],
+  groups: [
+    { id: 10, name: 'Solar', description: '', slug: 'solar', environmentIds: [1, 2], projects: [{ id: 1, name: 'Squid Engine', slug: 'squid', isDisabled: false, projectGroupId: 10 }, { id: 2, name: 'Checkout Service', slug: 'checkout-service', isDisabled: false, projectGroupId: 10 }] },
+  ],
+  items: [{ projectId: 1, environmentId: 1, releaseVersion: '1.0.6', deploymentId: 8, channelId: 1, channelName: 'Default', state: 'Success', completedTime: '2026-11-12T09:02:00Z', hasWarningsOrErrors: false }],
+};
+
+function renderPage(url = '/Spaces-1/projects') {
+  return render(
+    <MemoryRouter initialEntries={[url]}>
+      <Routes>
+        <Route path="/Spaces-1/projects" element={<ProjectsPage />} />
+        <Route path="/Spaces-1/projects/:name/*" element={<div>project page</div>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+describe('Projects page', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.localStorage?.clear?.();
+    getProjectSummaries.mockResolvedValue(summaries);
+  });
+
+  it('shows each group as a project × environment grid with links to deployments', async () => {
+    renderPage();
+
+    expect(await screen.findByText('Squid Engine')).toBeInTheDocument();
+    expect(screen.getByText('1.0.6').closest('a')?.getAttribute('href')).toBe('/Spaces-1/projects/squid/releases/1.0.6/deployments/8');
+    expect(screen.getByText('Checkout Service').closest('a')?.getAttribute('href')).toBe('/Spaces-1/projects/checkout-service');
+    expect(screen.getAllByText('Not deployed')).toHaveLength(3);
+    expect(screen.getByText('2 projects')).toBeInTheDocument();
+  });
+
+  it('filters from the URL query and offers to clear a filter that matches nothing', async () => {
+    renderPage('/Spaces-1/projects?q=zzz');
+
+    expect(await screen.findByText('Nothing matches “zzz”')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Clear filter'));
+    expect(await screen.findByText('Squid Engine')).toBeInTheDocument();
+  });
+
+  it('explains what a project is when there are none', async () => {
+    getProjectSummaries.mockResolvedValue({ environments: [], groups: [], items: [] });
+    renderPage();
+
+    expect(await screen.findByText('No projects yet')).toBeInTheDocument();
+  });
+
+  it('creates a project and opens it', async () => {
+    createProject.mockResolvedValue({ id: 9, name: 'Billing API', slug: 'billing-api' });
+    renderPage();
+
+    fireEvent.click(await screen.findByRole('button', { name: /^(plus )?Add Project$/ }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByPlaceholderText('For example Checkout Service'), { target: { value: 'squid engine' } });
+    expect(within(dialog).getByText('A project named “squid engine” already exists.')).toBeInTheDocument();
+
+    fireEvent.change(within(dialog).getByPlaceholderText('For example Checkout Service'), { target: { value: 'Billing API' } });
+    await waitFor(() => expect(within(dialog).getByText('TEST')).toBeInTheDocument());
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create Project' }));
+
+    expect(await screen.findByText('project page')).toBeInTheDocument();
+    expect(createProject.mock.calls[0][0].project).toMatchObject({ name: 'Billing API', projectGroupId: 10, lifecycleId: 4 });
+  });
+});

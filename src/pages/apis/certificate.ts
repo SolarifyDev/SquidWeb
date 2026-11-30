@@ -1,4 +1,4 @@
-import { get, post } from 'utils/request'
+import { get, post, type RequestConfig } from 'utils/request'
 
 export interface CertificateDto {
   id: number
@@ -39,14 +39,14 @@ export interface GetCertificatesResponseData {
   certificates: CertificateDto[]
 }
 
-export function getCertificates(params?: GetCertificatesRequest) {
+export function getCertificates(params?: GetCertificatesRequest, config?: RequestConfig) {
   const query = {
     pageIndex: params?.pageIndex ?? 1,
     pageSize: params?.pageSize ?? 1000,
     ...(params?.spaceId ? { spaceId: params.spaceId } : {}),
   }
 
-  return get<GetCertificatesResponseData>('/certificates/list', { params: query })
+  return get<GetCertificatesResponseData>('/certificates/list', { params: query, ...config })
 }
 
 export interface CreateCertificateCommand {

@@ -27,8 +27,25 @@ describe('External feeds list', () => {
   it('otherFeeds_KeepTheirMenu', async () => {
     render(<MemoryRouter><ExternalFeeds /></MemoryRouter>)
 
-    const row = (await screen.findByText('Docker Hub')).closest('[role="button"]') as HTMLElement
+    const row = (await screen.findByText('Docker Hub')).closest('a') as HTMLElement
 
     expect(row.querySelector('.anticon-more')).not.toBeNull()
+  })
+})
+
+describe('External feed editor', () => {
+  it('edit_SaveStaysGreyUntilDirty_AndPasswordIsMasked', async () => {
+    render(<MemoryRouter initialEntries={['/Spaces-1/external/feeds?feedId=2']}><ExternalFeeds /></MemoryRouter>)
+
+    const save = await screen.findByRole('button', { name: 'Save' })
+    expect(save).toBeDisabled()
+    expect(screen.getByText('Anonymous (default)')).toBeInTheDocument()
+  })
+
+  it('new_AsksForTheFeedTypeFirst', async () => {
+    render(<MemoryRouter initialEntries={['/Spaces-1/external/feeds?new']}><ExternalFeeds /></MemoryRouter>)
+
+    const docker = await screen.findByText('Docker Container Registry')
+    expect(docker.closest('a')?.getAttribute('href')).toBe('/Spaces-1/external/feeds?new&type=Docker%20Container%20Registry')
   })
 })
