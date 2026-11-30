@@ -2,6 +2,8 @@ import { useState, useRef, useEffect } from "react";
 import routes from "../routes";
 import { Link, Route, Routes, useLocation, Navigate, useNavigate, Outlet, matchPath } from "react-router-dom";
 import DeploySidebar from "./DeploySidebar";
+import { useHoverIntent, type HoverIntentHandlers } from "./useHoverIntent";
+import "./deployFlyout.css";
 import TopProgressBar from "./TopProgressBar";
 import SpaceSwitcherDropdown from "./SpaceSwitcherDropdown";
 import ProjectSearchPalette from "./ProjectSearchPalette";
@@ -82,26 +84,11 @@ const ConfigIcon = ({ className }: { className?: string }) => (
 
 // ── Nav item helper ──────────────────────────────────────────────────────────
 
-function NavItem({
-  to,
-  label,
-  active,
-  onMouseEnter,
-  onMouseLeave,
-  children,
-}: {
-  to: string;
-  label: string;
-  active: boolean;
-  onMouseEnter?: () => void;
-  onMouseLeave?: () => void;
-  children: React.ReactNode;
-}) {
+function NavItem({ to, label, active, hover, children }: { to: string; label: string; active: boolean; hover?: HoverIntentHandlers; children: React.ReactNode }) {
   return (
     <Link
       to={to}
-      onMouseEnter={onMouseEnter}
-      onMouseLeave={onMouseLeave}
+      {...hover}
       className={[
         "relative my-1 flex flex-col items-center justify-center h-14 px-1 font-medium text-sm transition-colors duration-200 select-none",
         active
@@ -116,6 +103,23 @@ function NavItem({
       )}
     </Link>
   );
+}
+
+// On a project page the Deploy menu floats over the page: slides in after the pointer rests, Esc or navigating closes it.
+function useDeployFlyout(enabled: boolean, pathname: string) {
+  const { open, close, handlers } = useHoverIntent();
+
+  useEffect(() => close(), [pathname, close]);
+
+  useEffect(() => {
+    if (!open) return;
+
+    const onKeyDown = (event: KeyboardEvent) => { if (event.key === 'Escape') close(); };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, close]);
+
+  return { open: enabled && open, handlers: enabled ? handlers : undefined };
 }
 
 // ── Header SVG icons ─────────────────────────────────────────────────────────
@@ -154,7 +158,6 @@ function App() {
   const isProjectGroupDetailPage = Boolean(
     matchPath("/:spaceId/projects/project-groups/:projectGroupId", location.pathname),
   );
-  const [isProjectHovered, setIsProjectHovered] = useState(false);
   const [showSpaceSwitcher, setShowSpaceSwitcher] = useState(false);
   const spaceSwitcherRef = useRef<HTMLDivElement>(null);
   const [showUserMenu, setShowUserMenu] = useState(false);
@@ -252,7 +255,7 @@ function App() {
     !isImportProjectsPage &&
     !isProjectGroupDetailPage;
   const showSidebarInline = isDeploySection && !isProjectDetailPage;
-  const showSidebarOverlay = isDeploySection && isProjectDetailPage && isProjectHovered;
+  const deployFlyout = useDeployFlyout(isDeploySection && isProjectDetailPage, location.pathname);
   const currentPath = `${location.pathname}${location.search}${location.hash}`;
 
   if (!isAuthenticated) {
@@ -363,8 +366,7 @@ function App() {
               to={deployHomePath}
               label="Deploy"
               active={isDeployActive}
-              onMouseEnter={() => setIsProjectHovered(true)}
-              onMouseLeave={() => setIsProjectHovered(false)}
+              hover={deployFlyout.handlers}
             >
               <DeployIcon className="w-6 h-6" />
             </NavItem>
@@ -461,17 +463,18 @@ function App() {
           </div>
         </div>
 
-        {isDeploySection && (
+        {showSidebarInline && (
+          <div className="page-content-deploy-sidebar w-[220px] flex-shrink-0 overflow-hidden rounded-tl-md">
+            <DeploySidebar />
+          </div>
+        )}
+
+        {isDeploySection && isProjectDetailPage && (
           <div
-            className={[
-              "page-content-deploy-sidebar transition-all duration-300 ease-in-out overflow-hidden rounded-tl-md",
-              isProjectDetailPage ? "absolute left-[72px] top-0 h-full z-10 bg-[#fbfcfd]" : "",
-              showSidebarInline || showSidebarOverlay
-                ? "w-[220px] opacity-100"
-                : "w-0 opacity-0 pointer-events-none",
-            ].join(" ")}
-            onMouseEnter={() => setIsProjectHovered(true)}
-            onMouseLeave={() => setIsProjectHovered(false)}
+            className="sq-deploy-flyout absolute left-[72px] top-0 z-20 h-full w-[220px] overflow-hidden rounded-tl-md"
+            data-open={deployFlyout.open}
+            aria-hidden={!deployFlyout.open}
+            {...deployFlyout.handlers}
           >
             <DeploySidebar />
           </div>
