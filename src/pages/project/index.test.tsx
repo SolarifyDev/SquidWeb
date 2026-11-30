@@ -6,13 +6,18 @@ import ProjectsPage from './index';
 
 const getProjectSummaries = vi.fn();
 const createProject = vi.fn();
+const getProjectGroups = vi.fn();
+const createProjectGroup = vi.fn();
 
 vi.mock('pages/apis/project', () => ({
   getProjectSummaries: (...args: unknown[]) => getProjectSummaries(...args),
   createProject: (...args: unknown[]) => createProject(...args),
 }));
 vi.mock('pages/apis/lifecycle', () => ({ getLifecycles: () => Promise.resolve({ count: 1, lifecycles: [{ id: 4, name: 'Default', phases: [{ id: 1, name: 'TEST', sortOrder: 0, isOptionalPhase: false }] }] }) }));
-vi.mock('pages/apis/projectGroup', () => ({ createProjectGroup: vi.fn() }));
+vi.mock('pages/apis/projectGroup', () => ({
+  getProjectGroups: (...args: unknown[]) => getProjectGroups(...args),
+  createProjectGroup: (...args: unknown[]) => createProjectGroup(...args),
+}));
 
 const summaries = {
   environments: [{ id: 1, name: 'TEST' }, { id: 2, name: 'PRD' }],
@@ -38,6 +43,7 @@ describe('Projects page', () => {
     vi.clearAllMocks();
     window.localStorage?.clear?.();
     getProjectSummaries.mockResolvedValue(summaries);
+    getProjectGroups.mockResolvedValue({ count: 1, projectGroups: [{ id: 10, name: 'Solar', description: '', slug: 'solar', spaceId: 1 }] });
   });
 
   it('shows each group as a project × environment grid with links to deployments', async () => {
@@ -63,6 +69,100 @@ describe('Projects page', () => {
     renderPage();
 
     expect(await screen.findByText('No projects yet')).toBeInTheDocument();
+  });
+
+  it.each([false, true])('offers a newly created empty group when summaries omit it (refresh fails: %s)', async (refreshFails) => {
+    const group = { id: 20, name: 'Payments', description: '', slug: 'payments', spaceId: 1 };
+    createProjectGroup.mockResolvedValue(group);
+    if (refreshFails) getProjectGroups.mockRejectedValue(new Error('Offline'));
+    else getProjectGroups.mockResolvedValue({ count: 2, projectGroups: [{ id: 10, name: 'Solar' }, group] });
+    createProject.mockResolvedValue({ id: 9, name: 'Billing API', slug: 'billing-api' });
+    renderPage();
+    await screen.findByText('Squid Engine');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add Project Group' }));
+    fireEvent.change(await screen.findByPlaceholderText('For example Payments'), { target: { value: 'Payments' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create Group' }));
+    await waitFor(() => expect(createProjectGroup).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(getProjectSummaries).toHaveBeenCalledTimes(2));
+
+    fireEvent.click(screen.getByRole('button', { name: /^(plus )?Add Project$/ }));
+    const dialog = (await screen.findByText('Add New Project')).closest('[role="dialog"]') as HTMLElement;
+    const groupField = within(dialog).getByText('Project group').closest('label')!;
+    await waitFor(() => expect(within(groupField).getByText('Solar')).toBeInTheDocument());
+    fireEvent.mouseDown(within(groupField).getByRole('combobox'));
+    fireEvent.click(await screen.findByText('Payments'));
+    fireEvent.change(within(dialog).getByPlaceholderText('For example Checkout Service'), { target: { value: 'Billing API' } });
+    await waitFor(() => expect(within(dialog).getByText('TEST')).toBeInTheDocument());
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create Project' }));
+
+    expect(await screen.findByText('project page')).toBeInTheDocument();
+    expect(getProjectGroups).toHaveBeenCalledWith({ spaceId: 1 });
+    expect(createProject.mock.calls[0][0].project).toMatchObject({ projectGroupId: 20 });
+  });
+
+  it('selects a valid group after loading when summaries contain no groups', async () => {
+    getProjectSummaries.mockResolvedValue({ environments: [], groups: [], items: [] });
+    getProjectGroups.mockResolvedValue({ count: 1, projectGroups: [{ id: 20, name: 'Payments' }] });
+    createProject.mockResolvedValue({ id: 9, name: 'Billing API', slug: 'billing-api' });
+    renderPage();
+    await screen.findByText('No projects yet');
+    fireEvent.click(screen.getAllByRole('button', { name: /^(plus )?Add Project$/ })[0]);
+    const dialog = await screen.findByRole('dialog');
+    await within(dialog).findByText('Payments');
+    fireEvent.change(within(dialog).getByPlaceholderText('For example Checkout Service'), { target: { value: 'Billing API' } });
+    await waitFor(() => expect(within(dialog).getByText('TEST')).toBeInTheDocument());
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create Project' }));
+
+    expect(await screen.findByText('project page')).toBeInTheDocument();
+    expect(createProject.mock.calls[0][0].project).toMatchObject({ projectGroupId: 20 });
+  });
+
+  it('keeps existing groups usable when refreshing fails', async () => {
+    getProjectGroups.mockRejectedValue(new Error('Offline'));
+    createProject.mockResolvedValue({ id: 9, slug: 'billing-api' });
+    renderPage();
+    await screen.findByText('Squid Engine');
+    fireEvent.click(screen.getByRole('button', { name: /^(plus )?Add Project$/ }));
+    const dialog = await screen.findByRole('dialog');
+    await within(dialog).findByRole('alert');
+    expect(within(dialog).getByText('Solar')).toBeInTheDocument();
+    fireEvent.change(within(dialog).getByPlaceholderText('For example Checkout Service'), { target: { value: 'Billing API' } });
+    await within(dialog).findByText('TEST');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create Project' }));
+    expect(await screen.findByText('project page')).toBeInTheDocument();
+    expect(createProject.mock.calls[0][0].project.projectGroupId).toBe(10);
+  });
+
+  it('retries failed group loading without losing the project draft', async () => {
+    getProjectSummaries.mockResolvedValue({ environments: [], groups: [], items: [] });
+    getProjectGroups.mockRejectedValueOnce(new Error('Offline'))
+      .mockResolvedValue({ count: 1, projectGroups: [{ id: 20, name: 'Payments' }] });
+    renderPage();
+    await screen.findByText('No projects yet');
+    fireEvent.click(screen.getAllByRole('button', { name: /^(plus )?Add Project$/ })[0]);
+    const dialog = await screen.findByRole('dialog');
+    await within(dialog).findByRole('alert');
+    fireEvent.change(within(dialog).getByPlaceholderText('For example Checkout Service'), { target: { value: 'Billing API' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create Project' }));
+    expect(createProject).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Retry loading groups' }));
+    await within(dialog).findByText('Payments');
+    expect(within(dialog).getByPlaceholderText('For example Checkout Service')).toHaveValue('Billing API');
+    expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
+    expect(getProjectGroups).toHaveBeenCalledTimes(2);
+  });
+
+  it('clears a selected group when a successful refresh confirms it was removed', async () => {
+    getProjectGroups.mockResolvedValue({ count: 1, projectGroups: [{ id: 20, name: 'Payments' }] });
+    renderPage();
+    await screen.findByText('Squid Engine');
+    fireEvent.click(screen.getByRole('button', { name: /^(plus )?Add Project$/ }));
+    const dialog = await screen.findByRole('dialog');
+    await within(dialog).findByText('The selected group is no longer available. Choose a group.');
+    fireEvent.change(within(dialog).getByPlaceholderText('For example Checkout Service'), { target: { value: 'Billing API' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create Project' }));
+    expect(createProject).not.toHaveBeenCalled();
   });
 
   it('creates a project and opens it', async () => {

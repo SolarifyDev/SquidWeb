@@ -4,7 +4,7 @@ import { Input, Modal, Select, message } from 'antd';
 import type { InputRef } from 'antd';
 import { createProject, type ProjectDto } from 'pages/apis/project';
 import { getLifecycles, type LifecycleDto } from 'pages/apis/lifecycle';
-import type { ProjectGroupDto } from 'pages/apis/projectGroup';
+import { getProjectGroups, type ProjectGroupDto } from 'pages/apis/projectGroup';
 import { apiErrorMessage } from 'utils/apiErrors';
 import { useFocusWhenOpen } from 'components/useFocusWhenOpen';
 import { projectNameProblem } from './projectsModel';
@@ -77,19 +77,55 @@ export function AddProjectModal({ open, spaceId, spaceSlug, groups, defaultGroup
   const [draft, setDraft] = useState<ProjectDraft>({ name: '', description: '' });
   const [touched, setTouched] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [groupOptions, setGroupOptions] = useState<ProjectGroupDto[]>([]);
+  const [groupsLoading, setGroupsLoading] = useState(false);
+  const [groupsError, setGroupsError] = useState<string | null>(null);
+  const [groupsRetry, setGroupsRetry] = useState(0);
   const nameRef = useRef<InputRef>(null);
   useFocusWhenOpen(nameRef, open);
 
   useEffect(() => {
-    if (open) { setDraft({ name: '', description: '', groupId: defaultGroupId ?? groups[0]?.id }); setTouched(false); }
+    if (open) {
+      setDraft({ name: '', description: '', groupId: groups.find((group) => group.id === defaultGroupId)?.id ?? groups[0]?.id });
+      setGroupOptions(groups);
+      setGroupsError(null);
+      setTouched(false);
+    }
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!open) return;
+
+    let cancelled = false;
+    setGroupsLoading(true);
+    setGroupsError(null);
+    getProjectGroups({ spaceId })
+      .then((response) => {
+        if (cancelled) return;
+        const availableGroups = response.projectGroups ?? [];
+        setGroupOptions(availableGroups);
+        setDraft((current) => {
+          const selectionRemoved = current.groupId != null && !availableGroups.some((group) => group.id === current.groupId);
+          return {
+            ...current,
+            groupId: selectionRemoved ? undefined : current.groupId ?? availableGroups[0]?.id,
+          };
+        });
+      })
+      .catch((error) => {
+        if (!cancelled) setGroupsError(apiErrorMessage(error, 'Could not load project groups'));
+      })
+      .finally(() => { if (!cancelled) setGroupsLoading(false); });
+
+    return () => { cancelled = true; };
+  }, [open, spaceId, defaultGroupId, groupsRetry]);
 
   useEffect(() => {
     if (open && draft.lifecycleId == null && lifecycles.length > 0) setDraft((current) => ({ ...current, lifecycleId: lifecycles[0].id }));
   }, [open, lifecycles]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const nameProblem = projectNameProblem(draft.name, existingNames);
-  const ready = !nameProblem && draft.groupId != null && draft.lifecycleId != null;
+  const ready = !nameProblem && groupOptions.some((group) => group.id === draft.groupId) && draft.lifecycleId != null;
   const lifecycle = lifecycles.find((item) => item.id === draft.lifecycleId);
 
   const submit = async () => {
@@ -128,13 +164,20 @@ export function AddProjectModal({ open, spaceId, spaceSlug, groups, defaultGroup
         </Field>
 
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Project group">
-            <Select className="w-full" value={draft.groupId} onChange={(groupId) => update({ groupId })} options={groups.map((group) => ({ value: group.id, label: group.name }))} placeholder="Choose a group" />
+          <Field label="Project group" error={!groupsLoading && !groupsError && groupOptions.length > 0 && draft.groupId == null ? 'The selected group is no longer available. Choose a group.' : null}>
+            <Select className="w-full" loading={groupsLoading} value={groupOptions.some((group) => group.id === draft.groupId) ? draft.groupId : undefined} onChange={(groupId) => update({ groupId })} options={groupOptions.map((group) => ({ value: group.id, label: group.name }))} placeholder={groupsLoading ? 'Loading…' : 'Choose a group'} />
           </Field>
           <Field label="Lifecycle">
             <Select className="w-full" loading={loading} value={draft.lifecycleId} onChange={(lifecycleId) => update({ lifecycleId })} options={lifecycles.map((item) => ({ value: item.id, label: item.name }))} placeholder={loading ? 'Loading…' : 'Choose a lifecycle'} />
           </Field>
         </div>
+
+        {groupsError ? (
+          <div role="alert" className="text-[12.5px] text-rose-600">
+            {groupsError}
+            <button type="button" className="sq-btn sq-btn-quiet sq-btn-sm ml-2" onClick={() => setGroupsRetry((current) => current + 1)}>Retry loading groups</button>
+          </div>
+        ) : null}
 
         <LifecyclePreview lifecycle={lifecycle} spaceSlug={spaceSlug} />
       </div>
