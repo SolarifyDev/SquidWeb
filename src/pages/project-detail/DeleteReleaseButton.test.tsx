@@ -35,6 +35,12 @@ describe('DeleteReleaseButton', () => {
     expect(screen.queryByRole('button')).toBeNull()
   })
 
+  it('centers the dialog and focuses Cancel when opened', async () => {
+    const dialog = openDialog()
+    expect(screen.getByRole('dialog').closest('.ant-modal-wrap')).toHaveClass('ant-modal-centered')
+    await waitFor(() => expect(dialog.getByRole('button', { name: 'Cancel' })).toHaveFocus())
+  })
+
   it('allows cancellation without sending a request', () => {
     const dialog = openDialog()
     fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }))

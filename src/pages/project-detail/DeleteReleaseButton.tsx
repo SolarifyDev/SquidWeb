@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react'
-import { Alert, Button, Modal, message } from 'antd'
+import { useEffect, useRef, useState } from 'react'
+import { Alert, Button, Modal, message, type GetRef } from 'antd'
 import { DeleteOutlined } from '@ant-design/icons'
 import { usePermissions } from 'contexts/PermissionContext'
 import { deleteRelease, type ReleaseDto } from 'pages/apis/release'
@@ -16,6 +16,10 @@ export default function DeleteReleaseButton({ release, onDeleted }: DeleteReleas
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const pending = useRef(false)
+  const cancelButtonRef = useRef<GetRef<typeof Button> | null>(null)
+  useEffect(() => {
+    if (open) cancelButtonRef.current?.focus()
+  }, [open])
 
   if (!hasPermission('ReleaseDelete')) return null
 
@@ -52,10 +56,17 @@ export default function DeleteReleaseButton({ release, onDeleted }: DeleteReleas
       <Modal
         title={`Delete release ${release.version}?`}
         open={open}
+        centered
+        afterOpenChange={(visible) => { if (visible) cancelButtonRef.current?.focus() }}
         okText="Delete"
         okButtonProps={{ danger: true }}
         confirmLoading={deleting}
-        cancelButtonProps={{ disabled: deleting }}
+        footer={(_, { OkBtn }) => (
+          <>
+            <Button ref={cancelButtonRef} disabled={deleting} onClick={() => { if (!pending.current) setOpen(false) }}>Cancel</Button>
+            <OkBtn />
+          </>
+        )}
         closable={!deleting}
         maskClosable={!deleting}
         keyboard={!deleting}
