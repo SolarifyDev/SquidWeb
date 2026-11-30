@@ -32,7 +32,7 @@ export function ListPage({ title, description, actions, toolbar, footer, childre
   )
 }
 
-function ListHeader({ title, description, actions }: Pick<ListPageProps, 'title' | 'description' | 'actions'>) {
+export function ListHeader({ title, description, actions }: Pick<ListPageProps, 'title' | 'description' | 'actions'>) {
   return (
     <div className="mb-5 flex items-start justify-between gap-4">
       <div className="min-w-0">
