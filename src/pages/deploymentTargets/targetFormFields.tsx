@@ -1,34 +1,30 @@
 import React from 'react'
-import { Button, Input, Select } from 'antd'
-import { DownOutlined } from '@ant-design/icons'
+import { Input, Select } from 'antd'
+import 'pages/project-detail/step-editors/shared/step-form.css'
 
-// Form building blocks shared by the add-target dialog and the target detail page.
+// Form building blocks shared by the add-target forms and the target detail page.
 
 export function FieldError({ error }: { error?: string }) {
-  return error ? <p className="text-sm text-red-600 mt-1.5 mb-0" role="alert">{error}</p> : null
+  return error ? <p className="text-[13px] text-red-600 mt-1.5 mb-0" role="alert">{error}</p> : null
 }
 
 export function InfoHint() {
   return (
-    <span
-      className="inline-flex items-center justify-center w-4 h-4 rounded-full border border-gray-300 text-[10px] font-semibold text-gray-500 align-middle"
-      title="More information"
-      aria-label="More information"
-    >
+    <span className="inline-flex items-center justify-center w-4 h-4 rounded-full border border-slate-300 text-[10px] font-semibold text-slate-500 align-middle" title="More information" aria-label="More information">
       i
     </span>
   )
 }
 
-export function FormField({
-  label,
-  helper,
-  placeholder,
-  value,
-  onChange,
-  error,
-  type,
-}: {
+function FieldLabel({ children }: { children: React.ReactNode }) {
+  return <label className="block text-[13px] font-medium text-slate-700 mb-1.5">{children}</label>
+}
+
+function FieldHelp({ children }: { children?: React.ReactNode }) {
+  return children ? <p className="text-[13px] leading-5 text-slate-500 mt-1.5 mb-0">{children}</p> : null
+}
+
+interface FormFieldProps {
   label: string
   helper?: React.ReactNode
   placeholder?: string
@@ -36,38 +32,20 @@ export function FormField({
   onChange: (v: string) => void
   error?: string
   type?: 'text' | 'password'
-}) {
+}
+
+export function FormField({ label, helper, placeholder, value, onChange, error, type }: FormFieldProps) {
   return (
     <div className="mb-5">
-      <label className="block text-sm font-medium text-gray-700 mb-1.5">{label}</label>
-      <Input
-        variant="borderless"
-        aria-label={label}
-        type={type}
-        placeholder={placeholder}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="px-0 rounded-none text-base"
-        style={{ borderBottom: `1px solid ${error ? '#dc2626' : '#9e9e9e'}`, borderRadius: 0, fontSize: 16 }}
-      />
+      <FieldLabel>{label}</FieldLabel>
+      <Input aria-label={label} type={type} placeholder={placeholder} value={value} onChange={(e) => onChange(e.target.value)} status={error ? 'error' : undefined} />
       <FieldError error={error} />
-      {helper && <p className="text-sm leading-5 text-gray-500 mt-1.5">{helper}</p>}
+      <FieldHelp>{helper}</FieldHelp>
     </div>
   )
 }
 
-export function MultiSelectField<T extends string | number = string>({
-  label,
-  helper,
-  options,
-  loading,
-  value,
-  onChange,
-  searchValue,
-  onSearch,
-  onCreateFromSearch,
-  createHintLabel = 'Press Enter to create',
-}: {
+interface MultiSelectFieldProps<T> {
   label: string
   helper?: React.ReactNode
   options: { value: T; label: string }[]
@@ -78,21 +56,29 @@ export function MultiSelectField<T extends string | number = string>({
   onSearch?: (v: string) => void
   onCreateFromSearch?: (v: string) => void
   createHintLabel?: string
-}) {
+}
+
+function hasOptionMatching(options: { label: string }[], search: string): boolean {
+  return search.length === 0 || options.some((option) => option.label.toLowerCase().includes(search.toLowerCase()))
+}
+
+export function MultiSelectField<T extends string | number = string>({ label, helper, options, loading, value, onChange, searchValue, onSearch, onCreateFromSearch, createHintLabel = 'Press Enter to create' }: MultiSelectFieldProps<T>) {
   const trimmedSearch = (searchValue ?? '').trim()
-  const hasMatchingOption = trimmedSearch.length === 0
-    ? true
-    : options.some((option) => option.label.toLowerCase().includes(trimmedSearch.toLowerCase()))
-  const canCreateFromSearch = !!onCreateFromSearch && trimmedSearch.length > 0 && !hasMatchingOption
+  const canCreateFromSearch = !!onCreateFromSearch && trimmedSearch.length > 0 && !hasOptionMatching(options, trimmedSearch)
+
+  const onInputKeyDown = (e: React.KeyboardEvent) => {
+    if (!canCreateFromSearch || e.key !== 'Enter') return
+
+    e.preventDefault()
+    onCreateFromSearch?.(trimmedSearch)
+  }
 
   return (
     <div className="mb-5">
-      <label className="block text-sm font-medium text-gray-700 mb-1.5">{label}</label>
+      <FieldLabel>{label}</FieldLabel>
       <Select
         mode="multiple"
         className="w-full"
-        variant="borderless"
-        size="large"
         value={value}
         onChange={onChange}
         options={options}
@@ -100,38 +86,16 @@ export function MultiSelectField<T extends string | number = string>({
         searchValue={searchValue}
         onSearch={onSearch}
         optionFilterProp="label"
-        filterOption={(input, option) =>
-          String(option?.label ?? '').toLowerCase().includes(input.toLowerCase())
-        }
-        notFoundContent={
-          canCreateFromSearch ? (
-            <div className="px-2 py-2 text-sm text-gray-600">
-              {createHintLabel} <code>"{trimmedSearch}"</code>
-            </div>
-          ) : undefined
-        }
-        onInputKeyDown={(e) => {
-          if (!canCreateFromSearch || e.key !== 'Enter') return
-          e.preventDefault()
-          onCreateFromSearch?.(trimmedSearch)
-        }}
-        style={{ borderBottom: '1px solid #9e9e9e', fontSize: 16 }}
+        filterOption={(input, option) => String(option?.label ?? '').toLowerCase().includes(input.toLowerCase())}
+        notFoundContent={canCreateFromSearch ? <div className="px-2 py-2 text-sm text-slate-600">{createHintLabel} <code>"{trimmedSearch}"</code></div> : undefined}
+        onInputKeyDown={onInputKeyDown}
       />
-      {helper && <p className="text-sm leading-5 text-gray-500 mt-1.5">{helper}</p>}
+      <FieldHelp>{helper}</FieldHelp>
     </div>
   )
 }
 
-export function SelectField({
-  label,
-  helper,
-  options,
-  value,
-  onChange,
-  placeholder,
-  loading,
-  error,
-}: {
+interface SelectFieldProps {
   label: string
   helper?: React.ReactNode
   options: { value: string; label: string }[]
@@ -140,66 +104,90 @@ export function SelectField({
   placeholder?: string
   loading?: boolean
   error?: string
-}) {
+}
+
+export function SelectField({ label, helper, options, value, onChange, placeholder, loading, error }: SelectFieldProps) {
   return (
     <div className="mb-5">
-      <label className="block text-sm font-medium text-gray-700 mb-1.5">{label}</label>
-      <Select
-        className="w-full"
-        variant="borderless"
-        size="large"
-        value={value}
-        onChange={onChange}
-        options={options}
-        placeholder={placeholder}
-        loading={loading}
-        aria-label={label}
-        style={{ borderBottom: `1px solid ${error ? '#dc2626' : '#9e9e9e'}`, fontSize: 16 }}
-      />
+      <FieldLabel>{label}</FieldLabel>
+      <Select className="w-full" value={value} onChange={onChange} options={options} placeholder={placeholder} loading={loading} aria-label={label} status={error ? 'error' : undefined} />
       <FieldError error={error} />
-      {helper && <p className="text-sm leading-5 text-gray-500 mt-1.5">{helper}</p>}
+      <FieldHelp>{helper}</FieldHelp>
     </div>
   )
 }
 
 export function SectionHeading({ children }: { children: React.ReactNode }) {
-  return <div className="text-sm font-semibold uppercase tracking-wide text-gray-500 mt-2 mb-3">{children}</div>
+  return <div className="text-[12px] font-semibold uppercase tracking-[0.06em] text-slate-400 mt-3 mb-1 px-1">{children}</div>
 }
 
 export function NoteBlock({ children }: { children: React.ReactNode }) {
-  return <div className="text-sm leading-5 text-gray-500 mt-1.5">{children}</div>
+  return <div className="text-[13px] leading-5 text-slate-500 mt-1.5">{children}</div>
 }
 
-export function ExpandableFormCard({
-  title,
-  subtitle,
-  expanded,
-  onToggle,
-  children,
-}: {
+// ── Expander card (Octopus expander row, same look as CollapsibleSection, but controlled) ──
+
+interface ExpandableFormCardProps {
   title: React.ReactNode
   subtitle?: React.ReactNode
+  summary?: React.ReactNode
   expanded: boolean
   onToggle: () => void
   children: React.ReactNode
-}) {
+}
+
+function Chevron() {
   return (
-    <div className="border border-gray-200 rounded-md bg-white overflow-hidden shadow-sm">
-      <div className="flex items-start justify-between gap-4 px-5 py-4">
-        <div className="min-w-0">
-          <div className="text-base font-semibold text-gray-900">{title}</div>
-          {subtitle && <div className="text-sm text-gray-500 mt-1">{subtitle}</div>}
-        </div>
-        <Button
-          type="text"
-          size="small"
-          icon={<DownOutlined className={expanded ? '' : '-rotate-90'} />}
-          onClick={onToggle}
-          aria-label={expanded ? 'Collapse section' : 'Expand section'}
-          className="text-gray-500"
-        />
-      </div>
-      {expanded && <div className="px-5 pb-5 border-t border-gray-100 pt-4">{children}</div>}
-    </div>
+    <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" className="sq-chevron mt-[1px] ml-auto flex-shrink-0 text-slate-400" aria-hidden>
+      <path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6z" />
+    </svg>
   )
+}
+
+// Collapsed → the current value (summary) when given; open → the help text.
+function HeaderText({ expanded, subtitle, summary }: { expanded: boolean; subtitle?: React.ReactNode; summary?: React.ReactNode }) {
+  const showSummary = !expanded && summary != null
+  const text = showSummary ? summary : subtitle
+  if (!text) return null
+
+  return <span key={showSummary ? 'summary' : 'subtitle'} className={`sq-swap min-w-0 flex-1 text-[13px] leading-5 ${showSummary ? 'text-slate-600' : 'text-slate-500'}`}>{text}</span>
+}
+
+export function ExpandableFormCard({ title, subtitle, summary, expanded, onToggle, children }: ExpandableFormCardProps) {
+  return (
+    <section className={`sq-card ${expanded ? 'sq-open sq-settled' : ''}`}>
+      <button type="button" aria-expanded={expanded} onClick={onToggle} className="sq-header flex w-full items-start gap-4 px-5 py-3.5 text-left">
+        <span className="flex-shrink-0 text-sm font-semibold leading-5 text-slate-800" style={{ width: 200 }}>{title}</span>
+        <HeaderText expanded={expanded} subtitle={subtitle} summary={summary} />
+        <Chevron />
+      </button>
+      {expanded ? <div className="px-5 pt-4 pb-1">{children}</div> : null}
+    </section>
+  )
+}
+
+// ── Buttons ──────────────────────────────────────────────────────────────────
+
+interface ActionButtonProps {
+  children: React.ReactNode
+  onClick?: () => void
+  busy?: boolean
+  busyLabel?: string
+  disabled?: boolean
+  variant?: 'primary' | 'loud' | 'secondary' | 'neutral' | 'quiet'
+  icon?: React.ReactNode
+}
+
+// sq-btn with the shared waiting state ("Saving…" + spinner, aria-busy).
+export function ActionButton({ children, onClick, busy = false, busyLabel, disabled = false, variant = 'neutral', icon }: ActionButtonProps) {
+  return (
+    <button type="button" className={`sq-btn sq-btn-${variant} ${busy ? 'is-loading' : ''}`} aria-busy={busy} disabled={disabled || busy} onClick={onClick}>
+      {busy ? <span className="sq-btn-spinner" aria-hidden /> : icon}
+      {busy && busyLabel ? busyLabel : children}
+    </button>
+  )
+}
+
+export function CopyButton({ onClick, disabled, label = 'Copy' }: { onClick: () => void; disabled?: boolean; label?: string }) {
+  return <button type="button" className="sq-btn sq-btn-quiet sq-btn-sm" onClick={onClick} disabled={disabled}>{label}</button>
 }

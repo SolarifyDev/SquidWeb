@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Button, Dropdown, Spin, message } from 'antd';
+import { Dropdown, message } from 'antd';
 import type { MenuProps } from 'antd';
-import { DownOutlined } from '@ant-design/icons';
+import { DownOutlined, KeyOutlined, PlusOutlined } from '@ant-design/icons';
+import { accountTypeIcon } from './accountIcons';
 import { useNavigate } from 'react-router-dom';
-import PageContainer from 'components/PageContainer';
+import { EmptyState, ListGroup, ListPage, ListSearch, ListSkeleton, NoMatches, ResourceRow } from 'components/listPage/ListPage';
+import { matchesQuery } from 'components/listPage/listModel';
 import { useSpace } from 'contexts/SpaceContext';
 import { getEnvironments } from 'pages/apis/environment';
 import { DeploymentAccountDto, getDeploymentAccounts } from 'pages/apis/deploymentAccount';
@@ -226,26 +228,32 @@ const addAccountMenuItems: MenuProps['items'] = [
   { key: '4', label: 'Azure Subscription (not supported)' },
 ];
 
-const ScopeChip: React.FC<{ name: string }> = ({ name }) => (
-  <span className="inline-flex items-center rounded-full border border-gray-200 bg-white text-gray-700 text-xs mr-1 mb-1 pr-2 pl-1.5 py-0.5">
-    <span className="inline-flex items-center justify-center rounded-full bg-gray-200 mr-1" style={{ width: 16, height: 16 }}>
-      <svg viewBox="0 0 200 200" width="10" height="10" aria-hidden="true">
-        <path
-          fill="#4b5563"
-          d="M14 30v35h172V30zm26 26H23V39h17zM14 83v35h95V83zm26 26H23V92h17zM14 134v35h172v-35zm26 26H23v-17h17z"
-        />
-      </svg>
-    </span>
-    {name}
-  </span>
-);
+function accountMatches(account: AccountViewModel, query: string): boolean {
+  return matchesQuery(query, account.name, account.description, ...account.environments);
+}
+
+function groupAccounts(accounts: AccountViewModel[]) {
+  const grouped = new Map<AccountGroupTitle, AccountViewModel[]>();
+
+  for (const account of accounts) {
+    const group = getGroupTitle(account.accountType);
+    grouped.set(group, [...(grouped.get(group) ?? []), account]);
+  }
+
+  return GROUP_ORDER.map((title) => ({ title, items: (grouped.get(title) ?? []).slice().sort((a, b) => a.name.localeCompare(b.name)) })).filter((section) => section.items.length > 0);
+}
+
+function environmentSummary(environments: string[]): string {
+  return environments.length === 0 ? 'All environments' : environments.join(', ');
+}
 
 const AccountsPage: React.FC = () => {
   const navigate = useNavigate();
   const { space } = useSpace();
 
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [accounts, setAccounts] = useState<AccountViewModel[]>([]);
+  const [query, setQuery] = useState('');
 
   useEffect(() => {
     let mounted = true;
@@ -294,22 +302,7 @@ const AccountsPage: React.FC = () => {
     };
   }, [space.id]);
 
-  const groupedAccounts = useMemo(() => {
-    const grouped = new Map<AccountGroupTitle, AccountViewModel[]>();
-    for (const account of accounts) {
-      const group = getGroupTitle(account.accountType);
-      const list = grouped.get(group) ?? [];
-      list.push(account);
-      grouped.set(group, list);
-    }
-
-    const sections = GROUP_ORDER.map((title) => ({
-      title,
-      items: (grouped.get(title) ?? []).slice().sort((a, b) => a.name.localeCompare(b.name)),
-    })).filter((section) => section.items.length > 0);
-
-    return sections;
-  }, [accounts]);
+  const groupedAccounts = useMemo(() => groupAccounts(accounts.filter((account) => accountMatches(account, query))), [accounts, query]);
 
   const handleAddMenuClick: MenuProps['onClick'] = ({ key }) => {
     const accountTypeKey = String(key);
@@ -330,64 +323,42 @@ const AccountsPage: React.FC = () => {
     message.info(`Add ${label} is not implemented yet.`);
   };
 
-  return (
-    <PageContainer>
-        <div className="border border-slate-200/70 rounded-xl bg-white overflow-hidden shadow-card">
-          <div className="px-6 pt-5 pb-5 border-b border-gray-200">
-            <div className="flex justify-between items-center">
-              <h1 className="text-3xl font-semibold text-gray-900 m-0">Accounts</h1>
-              <Dropdown menu={{ items: addAccountMenuItems, onClick: handleAddMenuClick }} trigger={['click']}>
-                <Button type="primary" className="!bg-green-700 hover:!bg-green-800 !border-green-700">
-                  Add Account <DownOutlined />
-                </Button>
-              </Dropdown>
-            </div>
-          </div>
+  const addButton = (
+    <Dropdown menu={{ items: addAccountMenuItems, onClick: handleAddMenuClick }} trigger={['click']} placement="bottomRight">
+      <button type="button" className="sq-btn sq-btn-primary"><PlusOutlined />Add Account<DownOutlined style={{ fontSize: 10 }} /></button>
+    </Dropdown>
+  );
 
-          <div className="p-6">
-            {loading ? (
-              <div className="py-12 flex justify-center">
-                <Spin tip="Loading accounts..." />
-              </div>
-            ) : groupedAccounts.length === 0 ? (
-              <div className="text-sm text-gray-500 py-8">No accounts found.</div>
-            ) : (
-              groupedAccounts.map((section) => (
-                <section key={section.title} className="mb-8 last:mb-0">
-                  <div className="mb-2">
-                    <h2 className="text-lg font-semibold text-gray-900 m-0">{section.title}</h2>
-                  </div>
-                  <ul className="border border-gray-200 rounded-md overflow-hidden bg-white">
-                    {section.items.map((account) => (
-                      <li key={account.id} className="border-b border-gray-200 last:border-b-0">
-                        <button
-                          type="button"
-                          className="w-full text-left px-5 py-4 hover:bg-gray-50 transition-colors"
-                          onClick={() => navigate(`/${space.slug}/infrastructure/accounts/${account.slug}`)}
-                        >
-                          <h3 className="m-0 text-base font-semibold text-gray-900">{account.name}</h3>
-                          {account.environments.length > 0 && (
-                            <div className="mt-2 flex flex-wrap">
-                              {account.environments.map((env) => (
-                                <ScopeChip key={`${account.id}-${env}`} name={env} />
-                              ))}
-                            </div>
-                          )}
-                          {account.description && (
-                            <div className="text-sm text-gray-500 mt-1 whitespace-pre-wrap">
-                              {account.description}
-                            </div>
-                          )}
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              ))
-            )}
-          </div>
-        </div>
-    </PageContainer>
+  const renderBody = () => {
+    if (loading) return <ListSkeleton />;
+    if (accounts.length === 0) return <EmptyState icon={<KeyOutlined />} title="No accounts yet" description="Accounts hold the credentials steps use to reach cloud providers and servers — Azure, AWS, Google Cloud, SSH keys, tokens and more." action={addButton} />;
+    if (groupedAccounts.length === 0) return <NoMatches query={query} onClear={() => setQuery('')} />;
+
+    return groupedAccounts.map((section) => (
+      <ListGroup key={section.title} title={section.title} count={section.items.length}>
+        {section.items.map((account) => (
+          <ResourceRow
+            key={account.id}
+            to={`/${space.slug}/infrastructure/accounts/${account.slug}`}
+            icon={accountTypeIcon(account.accountType)}
+            title={account.name}
+            description={account.description}
+            meta={<span className="max-w-[260px] truncate">{environmentSummary(account.environments)}</span>}
+          />
+        ))}
+      </ListGroup>
+    ));
+  };
+
+  return (
+    <ListPage
+      title="Accounts"
+      description="Credentials that deployment steps use to authenticate with cloud providers, servers and services."
+      actions={addButton}
+      toolbar={accounts.length > 0 ? <ListSearch value={query} onChange={setQuery} placeholder="Filter by name, detail or environment…" /> : undefined}
+    >
+      {renderBody()}
+    </ListPage>
   );
 };
 

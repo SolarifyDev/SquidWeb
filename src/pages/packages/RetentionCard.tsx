@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Button, InputNumber, Modal, Radio, message } from 'antd'
+import { InputNumber, Modal, Radio, message } from 'antd'
 import {
   getPackageRetention,
   MAX_RETENTION_DAYS,
@@ -11,6 +11,7 @@ import {
 } from 'pages/apis/builtInPackages'
 import { apiErrorMessage, isNotFound } from './packageUi'
 import { describeLastRun, describePreview, describeRetention, isValidRetentionDays } from './retentionText'
+import { RepositoryCard } from './RepositoryCard'
 
 const DEFAULT_DAYS = 30
 const PREVIEW_DELAY_MS = 300
@@ -50,7 +51,7 @@ function RetentionModal({ spaceId, retention, onClose, onSaved }: { spaceId: num
     setSaving(true)
     setPackageRetention(spaceId, keepForever, daysValid ? days : retention.days || DEFAULT_DAYS)
       .then((saved) => {
-        message.success('Repository retention saved')
+        message.success('Saved')
         onSaved(saved)
       })
       .catch((error) => {
@@ -126,24 +127,18 @@ export function RetentionCard({ spaceId, canEdit, refreshKey }: { spaceId: numbe
   useEffect(load, [load, refreshKey])
 
   if (!usable(retention)) {
-    return failed ? <div data-testid="retention-error" className="rounded-xl border border-slate-200/70 bg-white p-5 text-sm text-slate-500 shadow-card">Repository retention could not be loaded.</div> : null
+    return failed ? <RepositoryCard testId="retention-error" title="Repository retention"><p className="m-0 text-[13px] text-slate-500">Repository retention could not be loaded.</p></RepositoryCard> : null
   }
 
+  const change = canEdit ? <button type="button" className="sq-btn sq-btn-quiet sq-btn-sm" onClick={() => setEditing(true)}>Change</button> : null
+
   return (
-    <section data-testid="retention-card" className="rounded-xl border border-slate-200/70 bg-white p-5 shadow-card">
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <h2 className="m-0 text-base font-semibold text-slate-900">Repository retention</h2>
-        {canEdit && (
-          <Button className="border border-blue-600 text-blue-600 hover:bg-blue-50 font-medium" onClick={() => setEditing(true)}>
-            Change
-          </Button>
-        )}
-      </div>
-      <p className="m-0 text-sm text-slate-700">{describeRetention(retention)}</p>
-      <p className="mt-2 mb-0 text-xs text-slate-500">
+    <RepositoryCard testId="retention-card" title="Repository retention" action={change}>
+      <p className="m-0 text-[13.5px] text-slate-800">{describeRetention(retention)}</p>
+      <p className="mb-0 mt-2 text-[12.5px] leading-5 text-slate-500">
         Versions used by a release are kept for as long as the release exists, and every package keeps its newest version.
       </p>
-      <p data-testid="retention-last-run" className="mt-2 mb-0 text-xs text-slate-500">{describeLastRun(retention)}</p>
+      <p data-testid="retention-last-run" className="mb-0 mt-2 text-[12.5px] text-slate-500">{describeLastRun(retention)}</p>
       {editing && (
         <RetentionModal
           spaceId={spaceId}
@@ -156,6 +151,6 @@ export function RetentionCard({ spaceId, canEdit, refreshKey }: { spaceId: numbe
           }}
         />
       )}
-    </section>
+    </RepositoryCard>
   )
 }

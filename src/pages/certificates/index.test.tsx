@@ -18,7 +18,7 @@ async function deleteTheCertificate() {
   render(<MemoryRouter><CertificatesPage /></MemoryRouter>)
 
   fireEvent.click(await screen.findByText('cluster-ca'))
-  fireEvent.click(await screen.findByRole('button', { name: 'Overflow Menu Button' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'More actions' }))
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }))
   fireEvent.click(await screen.findByRole('button', { name: 'Delete' }))
 }
