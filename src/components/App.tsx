@@ -6,6 +6,7 @@ import { useHoverIntent, type HoverIntentHandlers } from "./useHoverIntent";
 import "./deployFlyout.css";
 import TopProgressBar from "./TopProgressBar";
 import SpaceSwitcherDropdown from "./SpaceSwitcherDropdown";
+import { AddSpaceModal } from "./spaces/AddSpaceModal";
 import ProjectSearchPalette from "./ProjectSearchPalette";
 import { SpaceContext, SpaceInfo } from "../contexts/SpaceContext";
 import { PermissionProvider } from "../contexts/PermissionContext";
@@ -159,6 +160,7 @@ function App() {
     matchPath("/:spaceId/projects/project-groups/:projectGroupId", location.pathname),
   );
   const [showSpaceSwitcher, setShowSpaceSwitcher] = useState(false);
+  const [showAddSpace, setShowAddSpace] = useState(false);
   const spaceSwitcherRef = useRef<HTMLDivElement>(null);
   const [showUserMenu, setShowUserMenu] = useState(false);
   const userMenuRef = useRef<HTMLDivElement>(null);
@@ -292,42 +294,32 @@ function App() {
       >
         <div className="relative flex-shrink-0" ref={spaceSwitcherRef}>
           <button
+            type="button"
             aria-label="Space switcher"
             aria-haspopup="dialog"
             aria-expanded={showSpaceSwitcher}
             onClick={() => setShowSpaceSwitcher(p => !p)}
-            className={`group relative flex h-9 items-center rounded-xl pl-[50px] pr-3 text-left transition-colors ${showSpaceSwitcher ? 'bg-squid-blue' : 'bg-slate-100 hover:bg-squid-blue'}`}
-            style={{
-              width: 'clamp(200px, 17vw, 248px)',
-              boxShadow: '0 1px 2px rgba(15,23,42,0.07)',
-            }}
+            className="sq-space-trigger"
           >
-            <span
-              className="absolute left-0 top-1/2 -translate-y-1/2 flex items-center justify-center overflow-hidden"
-              style={{
-                width: '42px',
-                height: '42px',
-                borderRadius: '11px',
-                backgroundColor: '#fff',
-                boxShadow: '0 2px 6px rgba(15,23,42,0.14)',
-              }}
-            >
-              <img src="/squid-logo.png" alt="Space Default Logo" className="w-full h-full object-contain p-1" />
-            </span>
-            <span className={`min-w-0 flex-1 truncate text-[15px] font-semibold tracking-[-0.01em] transition-colors ${showSpaceSwitcher ? 'text-white' : 'text-slate-700 group-hover:text-white'}`}>
-              {currentSpace.name}
-            </span>
-            <ChevronDownIcon className={`w-4 h-4 flex-shrink-0 transition-all ${showSpaceSwitcher ? 'text-white rotate-180' : 'text-slate-500 group-hover:text-white'}`} />
+            <span className="sq-space-trigger-logo"><img src="/squid-logo.png" alt="" /></span>
+            <span className="sq-space-trigger-name">{currentSpace.name}</span>
+            <span className="sq-space-trigger-chevron"><ChevronDownIcon className="w-4 h-4" /></span>
           </button>
           {showSpaceSwitcher && (
             <SpaceSwitcherDropdown
               spaces={spaces}
               currentSpaceId={currentSpace.id}
               onSelectSpace={handleSelectSpace}
-              onCreateSpace={handleCreateSpaceFromSwitcher}
+              onAddSpace={() => { setShowSpaceSwitcher(false); setShowAddSpace(true); }}
               onClose={() => setShowSpaceSwitcher(false)}
             />
           )}
+          <AddSpaceModal
+            open={showAddSpace}
+            existingNames={spaces.map((space) => space.name)}
+            onClose={() => setShowAddSpace(false)}
+            onCreated={(space) => { setShowAddSpace(false); handleCreateSpaceFromSwitcher(space); }}
+          />
         </div>
 
         <ProjectSearchPalette />

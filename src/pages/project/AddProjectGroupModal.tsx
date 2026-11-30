@@ -3,6 +3,7 @@ import { Input, Modal, message } from 'antd';
 import type { InputRef } from 'antd';
 import { createProjectGroup, type ProjectGroupDto } from 'pages/apis/projectGroup';
 import { apiErrorMessage } from 'utils/apiErrors';
+import { useFocusWhenOpen } from 'components/useFocusWhenOpen';
 
 interface AddProjectGroupModalProps {
   open: boolean;
@@ -24,10 +25,10 @@ export function AddProjectGroupModal({ open, spaceId, existingNames, onClose, on
   const [description, setDescription] = useState('');
   const [saving, setSaving] = useState(false);
   const nameRef = useRef<InputRef>(null);
+  useFocusWhenOpen(nameRef, open);
 
   useEffect(() => {
     if (open) { setName(''); setDescription(''); }
-    if (open) requestAnimationFrame(() => nameRef.current?.focus());
   }, [open]);
 
   const problem = groupNameProblem(name, existingNames);
