@@ -24,12 +24,6 @@ export interface SettingsTabProps {
   onMachineSaved: (machine: MachineDto) => void
 }
 
-function Pills({ values, empty }: { values: string[]; empty: string }) {
-  if (values.length === 0) return <span className="text-[13px] italic text-slate-400">{empty}</span>
-
-  return <div className="flex flex-wrap gap-1.5">{values.map((value) => <span key={value} className="rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-[12.5px] text-slate-700">{value}</span>)}</div>
-}
-
 function FieldLabel({ children }: { children: React.ReactNode }) {
   return <label className="mb-1.5 block text-[13px] font-medium text-slate-700">{children}</label>
 }
@@ -86,22 +80,17 @@ function KubernetesApiSummary({ endpoint }: { endpoint: KubernetesApiEndpoint })
   return <span>Connecting to cluster at <strong>{endpoint.ClusterUrl}</strong>{endpoint.ClusterCertificatePath ? ' with a custom certificate' : ''}</span>
 }
 
-function ScopeSections({ machine, form, onChange, environments, targetTagOptions, isOpenClaw }: SettingsTabProps & { isOpenClaw: boolean }) {
-  const environmentNames = environmentNamesFor(isOpenClaw ? form.environmentIds : machine.environmentIds ?? [], environments)
-  const tags = isOpenClaw ? form.targetTags : machine.roles ?? []
+function ScopeSections({ form, onChange, environments, targetTagOptions, isOpenClaw }: SettingsTabProps & { isOpenClaw: boolean }) {
+  const environmentNames = environmentNamesFor(form.environmentIds, environments)
 
   return (
     <>
       <CollapsibleSection title="Environments" subtitle={isOpenClaw ? 'Choose at least one environment for this OpenClaw target.' : 'The environments this target is deployed to.'} summary={joinOr(environmentNames, 'No environments')}>
-        {isOpenClaw
-          ? <Select mode="multiple" value={form.environmentIds} onChange={(values) => onChange({ environmentIds: values.map(Number).filter((v) => Number.isFinite(v) && v > 0) })} options={environments.map((env) => ({ value: env.id, label: env.name }))} className="w-full" placeholder="Select environments" optionFilterProp="label" aria-label="Environments" />
-          : <Pills values={environmentNames} empty="No environments assigned" />}
+        <Select mode="multiple" value={form.environmentIds} onChange={(values) => onChange({ environmentIds: values.map(Number).filter((v) => Number.isFinite(v) && v > 0) })} options={environments.map((env) => ({ value: env.id, label: env.name }))} className="w-full" placeholder="Select environments" optionFilterProp="label" aria-label="Environments" />
       </CollapsibleSection>
 
-      <CollapsibleSection title="Target Tags" subtitle={isOpenClaw ? 'At least one target tag is required.' : 'Deployment and runbook steps pick targets by these tags.'} summary={joinOr(tags, 'No target tags')}>
-        {isOpenClaw
-          ? <Select mode="tags" value={form.targetTags} onChange={(values) => onChange({ targetTags: normalizeStringArray(values) })} options={targetTagOptions.map((tag) => ({ value: tag, label: tag }))} className="w-full" placeholder="Add target tags" tokenSeparators={[',']} aria-label="Target tags" />
-          : <Pills values={tags} empty="No target tags" />}
+      <CollapsibleSection title="Target Tags" subtitle={isOpenClaw ? 'At least one target tag is required.' : 'Deployment and runbook steps pick targets by these tags.'} summary={joinOr(form.targetTags, 'No target tags')}>
+        <Select mode="tags" value={form.targetTags} onChange={(values) => onChange({ targetTags: normalizeStringArray(values) })} options={targetTagOptions.map((tag) => ({ value: tag, label: tag }))} className="w-full" placeholder="Add target tags" tokenSeparators={[',']} aria-label="Target tags" />
       </CollapsibleSection>
     </>
   )
