@@ -1,4 +1,3 @@
-import { resolveApiBaseUrl } from "utils/apiBase";
 import React, {
   forwardRef,
   useCallback,
@@ -45,8 +44,10 @@ import type {
   StepEditorProps,
 } from "../shared/StepEditorTypes";
 import "./WindowsServiceEditor.css";
+import { StepFormBody } from "../shared/StepFormBody";
+import { StepIcon } from "../shared/StepIcon";
+import { Val, Default, Empty } from "../shared/Summary";
 
-const API_BASE = resolveApiBaseUrl();
 const ACTION_TYPE = "Squid.DeployWindowsService";
 const DEFAULT_STEP_NAME = "Deploy a Windows Service";
 const FEATURES_PROPERTY = "Squid.Action.EnabledFeatures";
@@ -651,6 +652,122 @@ function buildStepProperties(
   return next;
 }
 
+const SERVICE_ACCOUNT_LABELS: Record<ServiceAccountMode, string> = { LocalSystem: "Local System", LocalService: "Local Service", NetworkService: "Network Service", _CUSTOM: "Custom user" };
+const START_MODE_LABELS: Record<WindowsServiceStartMode, string> = { auto: "Automatic", "delayed-auto": "Automatic (delayed)", demand: "Manual", disabled: "Disabled", unchanged: "Unchanged" };
+const STATE_LABELS: Record<WindowsServiceState, string> = { Default: "Default (based on start mode)", Started: "Started", Stopped: "Stopped", Unchanged: "Unchanged" };
+
+function summarizeList(items: string[]): string {
+  if (items.length <= 3) return items.join(", ");
+  return `${items.slice(0, 3).join(", ")} and ${items.length - 3} more`;
+}
+
+function splitLines(value: string): string[] {
+  return value.split(/[\n,]/).map((item) => item.trim()).filter(Boolean);
+}
+
+function summarizeTargetTags(tags: string[]): React.ReactNode {
+  if (tags.length === 0) return <Empty>No target tags</Empty>;
+  return <Val>{summarizeList(tags)}</Val>;
+}
+
+function summarizePackage(packageId: string, feedName: string, version: string): React.ReactNode {
+  if (!packageId.trim()) return <Empty>No package has been selected</Empty>;
+  return <>Deploy package <Val>{packageId.trim()}</Val>{feedName ? <> from feed <Val>{feedName}</Val></> : null}{version.trim() ? <> version <Val>{version.trim()}</Val></> : null}</>;
+}
+
+function summarizeInstallDirectory(directory: string, purge: boolean): React.ReactNode {
+  if (!directory.trim()) return <Empty>No custom install directory</Empty>;
+  return <>Install into <Val>{directory.trim()}</Val>{purge ? <>, <Val>purged</Val> first</> : null}</>;
+}
+
+function summarizeService(serviceName: string, executablePath: string): React.ReactNode {
+  if (!serviceName.trim()) return <Empty>No service name has been entered</Empty>;
+  return <>Create or update service <Val>{serviceName.trim()}</Val>{executablePath.trim() ? <> running <Val>{executablePath.trim()}</Val></> : null}</>;
+}
+
+function summarizeServiceDetails(serviceName: string, displayName: string): React.ReactNode {
+  if (!serviceName.trim()) return <Empty>No service name has been entered</Empty>;
+  return <>Service <Val>{serviceName.trim()}</Val>{displayName.trim() ? <> displayed as <Val>{displayName.trim()}</Val></> : null}</>;
+}
+
+function summarizeExecutable(executablePath: string, args: string): React.ReactNode {
+  if (!executablePath.trim()) return <Empty>No executable has been entered</Empty>;
+  return <>Run <Val>{executablePath.trim()}</Val>{args.trim() ? <> with arguments <Val>{args.trim()}</Val></> : null}</>;
+}
+
+function summarizeServiceAccount(account: ServiceAccountMode, userName: string, password: string): React.ReactNode {
+  if (account === "LocalSystem") return <>Run as <Val>{SERVICE_ACCOUNT_LABELS[account]}</Val><Default /></>;
+  if (account !== "_CUSTOM") return <>Run as <Val>{SERVICE_ACCOUNT_LABELS[account]}</Val></>;
+  return <>Run as custom account {userName.trim() ? <Val>{userName.trim()}</Val> : <Empty>(no username)</Empty>}, password {password ? <Val>set</Val> : <Empty>not set</Empty>}</>;
+}
+
+function summarizeStartup(account: ServiceAccountMode, userName: string, password: string, startMode: WindowsServiceStartMode, state: WindowsServiceState): React.ReactNode {
+  return <>{summarizeServiceAccount(account, userName, password)}, start mode <Val>{START_MODE_LABELS[startMode]}</Val>{startMode === "auto" ? <Default /> : null}, state <Val>{STATE_LABELS[state]}</Val>{state === "Default" ? <Default /> : null}</>;
+}
+
+function summarizeCustomScripts(preDeploy: string, postDeploy: string): React.ReactNode {
+  const scripts = [preDeploy.trim() ? "Pre-deployment" : "", postDeploy.trim() ? "Post-deployment" : ""].filter(Boolean);
+  if (scripts.length === 0) return <Empty>No custom scripts</Empty>;
+  return <><Val>{scripts.join(" and ")}</Val> {scripts.length === 1 ? "script" : "scripts"}</>;
+}
+
+function summarizeTargetFiles(enabled: boolean, targets: string): React.ReactNode {
+  if (!enabled) return <Empty>Not enabled</Empty>;
+  const files = splitLines(targets);
+  if (files.length === 0) return <><Val>Enabled</Val>, <Empty>no target files</Empty></>;
+  return <><Val>Enabled</Val> for <Val>{summarizeList(files)}</Val></>;
+}
+
+function summarizeConfigTransforms(runDefault: boolean, additional: string): React.ReactNode {
+  const rules = splitLines(additional);
+  const defaults = runDefault ? <><Val>Run default XML transforms</Val><Default /></> : <Empty>No default XML transforms</Empty>;
+  if (rules.length === 0) return defaults;
+  return <>{defaults}, plus <Val>{rules.length}</Val> additional {rules.length === 1 ? "rule" : "rules"}</>;
+}
+
+function summarizeSubstituteTemplates(targetFiles: string, encoding: string): React.ReactNode {
+  const files = splitLines(targetFiles);
+  if (files.length === 0) return <Empty>No target files</Empty>;
+  return <>Substitute in <Val>{summarizeList(files)}</Val>{encoding.trim() ? <> as <Val>{encoding.trim()}</Val></> : null}</>;
+}
+
+function summarizePowerShellEdition(edition: "Desktop" | "Core"): React.ReactNode {
+  if (edition === "Core") return <Val>PowerShell Core</Val>;
+  return <><Val>Windows PowerShell (Desktop)</Val><Default /></>;
+}
+
+function summarizeFeatures(features: ReadonlySet<WindowsServiceFeatureId>): React.ReactNode {
+  const names = WINDOWS_SERVICE_FEATURES.filter((feature) => features.has(feature.id)).map((feature) => feature.name);
+  if (names.length === 0) return <Empty>No features enabled</Empty>;
+  return <>Enabled: <Val>{summarizeList(names)}</Val></>;
+}
+
+function summarizeConditions(conditions: StepConditionsValue): React.ReactNode {
+  const environments = conditions.environmentMode === "all" || conditions.environmentIds.length === 0 ? "all environments" : `${conditions.environmentIds.length} ${conditions.environmentMode === "exclude" ? "excluded" : "selected"} environment(s)`;
+  const runCondition = conditions.runCondition === "Success" ? "when previous steps succeed" : conditions.runCondition === "Failure" ? "only when a previous step fails" : conditions.runCondition === "Always" ? "always" : "when a variable expression is true";
+  return <>Run for <Val>{environments}</Val> <Val>{runCondition}</Val></>;
+}
+
+function summarizeStartTrigger(trigger: StartTriggerMode): React.ReactNode {
+  if (trigger === "StartWithPrevious") return <>Run <Val>in parallel</Val> with the previous step</>;
+  return <><Val>Wait</Val> for all previous steps to complete, then start<Default /></>;
+}
+
+function summarizeRetries(enabled: boolean, count: number): React.ReactNode {
+  if (!enabled) return <>Retries: No<Default /></>;
+  return <>Retry up to <Val>{count}</Val> {count === 1 ? "time" : "times"}</>;
+}
+
+function summarizeRollingDeployment(maxParallelism: number): React.ReactNode {
+  if (maxParallelism <= 0) return <>This step doesn&apos;t use a rolling deployment<Default /></>;
+  return <>Deploy to at most <Val>{maxParallelism}</Val> targets at once</>;
+}
+
+function summarizeTimeout(seconds: number): React.ReactNode {
+  if (seconds <= 0) return <>Never time out<Default /></>;
+  return <>Fail if still running after <Val>{seconds}</Val> seconds</>;
+}
+
 export const WindowsServiceEditor = forwardRef<
   StepEditorHandle,
   StepEditorProps
@@ -1168,35 +1285,24 @@ export const WindowsServiceEditor = forwardRef<
     step,
   ]);
 
-  const logoUrl = `${API_BASE}/${spaceId}/actiontemplates/${ACTION_TYPE}/logo`;
   const displayStepName = stepName.trim() || DEFAULT_STEP_NAME;
 
   return (
     <div className="flex h-full flex-col">
       <div className="flex shrink-0 items-center justify-between border-b border-slate-200 px-6 py-4">
         <div className="flex min-w-0 items-center gap-3">
-          <div className="h-10 w-10 shrink-0 overflow-hidden rounded bg-slate-100">
-            <img
-              src={logoUrl}
-              alt="Logo"
-              className="h-full w-full object-contain"
-              onError={(event) => {
-                (event.currentTarget as HTMLImageElement).style.display =
-                  "none";
-              }}
-            />
-          </div>
+          <StepIcon actionType={ACTION_TYPE} size={44} shape="circle" />
           <div className="min-w-0">
-            <div className="flex items-center gap-2 text-xs leading-tight text-slate-400">
+            <div className="flex items-center gap-2 text-[11px] font-semibold uppercase leading-tight tracking-[0.06em] text-slate-500">
               <span>Deploy a Windows Service</span>
             </div>
             <div className="flex items-center gap-1.5">
               {stepIndex != null ? (
-                <span className="text-sm font-medium text-slate-400">
+                <span className="text-lg font-semibold text-slate-400 tabular-nums">
                   {stepIndex + 1}.
                 </span>
               ) : null}
-              <span className="truncate text-sm font-semibold text-slate-800">
+              <span className="truncate text-lg font-semibold text-slate-900">
                 {displayStepName}
               </span>
             </div>
@@ -1204,17 +1310,18 @@ export const WindowsServiceEditor = forwardRef<
         </div>
 
         <button
-          className="rounded p-1.5 text-slate-500 transition-colors hover:bg-slate-100"
+          className="sq-btn sq-btn-icon"
           aria-label="More Step Actions"
         >
           <MoreOutlined style={{ fontSize: 18 }} />
         </button>
       </div>
 
-      <div className="flex-1 space-y-4 overflow-y-auto px-6 py-5">
+      <StepFormBody>
         <CollapsibleSection
           title="Step Name"
           subtitle="A short, memorable, unique name for this step."
+          summary={<Val>{displayStepName}</Val>}
           defaultOpen
         >
           <label className="mb-1 block text-xs font-medium text-slate-600">
@@ -1231,6 +1338,7 @@ export const WindowsServiceEditor = forwardRef<
         <CollapsibleSection
           title="Target Tags"
           subtitle="This step will deploy to deployment targets with any of these matching tags."
+          summary={summarizeTargetTags(targetTags)}
           defaultOpen
         >
           <TargetTagSelect
@@ -1243,12 +1351,14 @@ export const WindowsServiceEditor = forwardRef<
         <CollapsibleSection
           title="Package Details"
           subtitle="Configure package source and version for Windows Service deployment."
+          summary={summarizePackage(packageId, selectedFeedName || (packageFeedId ? `Feed #${packageFeedId}` : ""), packageVersion)}
           defaultOpen
           fullWidth
         >
           <CollapsibleSection
             title="Package"
             subtitle="Select the package containing your application."
+            summary={summarizePackage(packageId, selectedFeedName || (packageFeedId ? `Feed #${packageFeedId}` : ""), packageVersion)}
             defaultOpen
             fullWidth
           >
@@ -1283,7 +1393,7 @@ export const WindowsServiceEditor = forwardRef<
                 </div>
                 <button
                   type="button"
-                  className="inline-flex h-[31px] w-[31px] items-center justify-center rounded border border-slate-200 text-slate-500 transition-colors hover:bg-slate-50"
+                  className="sq-btn sq-btn-square"
                   aria-label="Refresh feeds"
                   onClick={() => void loadFeeds()}
                 >
@@ -1352,12 +1462,14 @@ export const WindowsServiceEditor = forwardRef<
         {enabledFeatures.has("Squid.Features.CustomDirectory") ? (
           <CollapsibleSection
             title="Custom Installation Directory"
+            summary={summarizeInstallDirectory(customInstallationDirectory, packagePurgeBeforeExtract)}
             defaultOpen
             fullWidth
           >
             <CollapsibleSection
               title="Custom Install Directory"
               subtitle="Enter a custom installation directory."
+              summary={summarizeInstallDirectory(customInstallationDirectory, packagePurgeBeforeExtract)}
               defaultOpen
               fullWidth
             >
@@ -1425,6 +1537,7 @@ export const WindowsServiceEditor = forwardRef<
         <CollapsibleSection
           title="Windows Service"
           subtitle="Configure a windows service deployment."
+          summary={summarizeService(serviceName, executablePath)}
           defaultOpen
           fullWidth
         >
@@ -1432,6 +1545,7 @@ export const WindowsServiceEditor = forwardRef<
             <CollapsibleSection
               title="Windows Service"
               subtitle="Configure the Windows Service that will be created or updated."
+              summary={summarizeServiceDetails(serviceName, displayName)}
               defaultOpen
               fullWidth
             >
@@ -1487,6 +1601,7 @@ export const WindowsServiceEditor = forwardRef<
             <CollapsibleSection
               title="Windows Service: Executable"
               subtitle="Configure the executable of the service."
+              summary={summarizeExecutable(executablePath, argumentsValue)}
               defaultOpen
               fullWidth
             >
@@ -1536,6 +1651,7 @@ export const WindowsServiceEditor = forwardRef<
             <CollapsibleSection
               title="Windows Service: Startup"
               subtitle="Configure the startup options of the service."
+              summary={summarizeStartup(serviceAccount, customAccountName, customAccountPassword, startMode, state)}
               defaultOpen
               fullWidth
             >
@@ -1721,6 +1837,7 @@ export const WindowsServiceEditor = forwardRef<
           <CollapsibleSection
             title="Custom Deployment Scripts"
             subtitle="Configure scripts to run as part of this step."
+            summary={summarizeCustomScripts(customScriptsPreDeploy, customScriptsPostDeploy)}
             defaultOpen
             fullWidth
           >
@@ -1764,6 +1881,7 @@ export const WindowsServiceEditor = forwardRef<
           <CollapsibleSection
             title="Structured Configuration Variables"
             subtitle="Replace settings in JSON, YAML, XML, and Java Properties files with variables defined in Squid."
+            summary={summarizeTargetFiles(structuredConfigEnabled, structuredConfigTargets)}
             defaultOpen
             fullWidth
           >
@@ -1810,6 +1928,7 @@ export const WindowsServiceEditor = forwardRef<
           <CollapsibleSection
             title=".NET Configuration Variables"
             subtitle="If set, replace appSettings and connectionString entries in any .config files."
+            summary={replaceConfigVariables ? <><Val>Enabled</Val><Default /></> : <Empty>Not enabled</Empty>}
             defaultOpen
           >
             <Checkbox
@@ -1831,6 +1950,7 @@ export const WindowsServiceEditor = forwardRef<
           <CollapsibleSection
             title=".NET Configuration Transforms"
             subtitle="Configure .NET XML configuration transforms."
+            summary={summarizeConfigTransforms(runConfigTransforms, additionalTransforms)}
             defaultOpen
             fullWidth
           >
@@ -1915,6 +2035,7 @@ export const WindowsServiceEditor = forwardRef<
           <CollapsibleSection
             title="Substitute Variables in Templates"
             subtitle="Configure files to perform variable substitution on."
+            summary={summarizeSubstituteTemplates(substituteTemplatesTargetFiles, substituteTemplatesOutputEncoding)}
             defaultOpen
             fullWidth
           >
@@ -1994,6 +2115,7 @@ export const WindowsServiceEditor = forwardRef<
           <CollapsibleSection
             title="PowerShell Edition"
             subtitle="Please select the PowerShell edition used during Windows deployments"
+            summary={summarizePowerShellEdition(powerShellEdition)}
             defaultOpen
           >
             <Radio.Group
@@ -2019,6 +2141,7 @@ export const WindowsServiceEditor = forwardRef<
         <CollapsibleSection
           title="Features"
           subtitle="Toggle Octopus-style feature surfaces on or off for this step."
+          summary={summarizeFeatures(enabledFeatures)}
           defaultOpen
           fullWidth
         >
@@ -2082,6 +2205,7 @@ export const WindowsServiceEditor = forwardRef<
         <CollapsibleSection
           title="Conditions"
           subtitle="Configure when and where this step should run."
+          summary={summarizeConditions(conditions)}
           defaultOpen
           fullWidth
         >
@@ -2097,6 +2221,7 @@ export const WindowsServiceEditor = forwardRef<
               <CollapsibleSection
                 title="Rolling Deployment"
                 subtitle="Configure a rolling deployment to control the number of deployment targets this step can deploy to at once."
+                summary={summarizeRollingDeployment(maxParallelism)}
                 defaultOpen
               >
                 <Checkbox
@@ -2138,6 +2263,7 @@ export const WindowsServiceEditor = forwardRef<
               <CollapsibleSection
                 title="Start Trigger"
                 subtitle="Control whether this step waits for the previous step to complete, or runs in parallel with it."
+                summary={summarizeStartTrigger(startTrigger)}
                 defaultOpen
               >
                 <Radio.Group
@@ -2165,6 +2291,7 @@ export const WindowsServiceEditor = forwardRef<
           <CollapsibleSection
             title="Retries"
             subtitle="Upon failure, this step will automatically retry."
+            summary={summarizeRetries(retriesEnabled, retryCount)}
             defaultOpen
           >
             <Checkbox
@@ -2200,6 +2327,7 @@ export const WindowsServiceEditor = forwardRef<
           <CollapsibleSection
             title="Time out"
             subtitle="If this step is still running after the set time has lapsed, the task will fail.We recommend using this option in conjunction with retries where appropriate."
+            summary={summarizeTimeout(stepTimeoutSeconds)}
             defaultOpen
           >
             <label className="mb-1 block text-xs font-medium text-slate-600">
@@ -2227,7 +2355,7 @@ export const WindowsServiceEditor = forwardRef<
             </p>
           </CollapsibleSection>
         </CollapsibleSection>
-      </div>
+      </StepFormBody>
     </div>
   );
 });

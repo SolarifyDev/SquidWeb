@@ -1,4 +1,3 @@
-import { resolveApiBaseUrl } from 'utils/apiBase'
 import React, { forwardRef, useEffect, useImperativeHandle, useState } from 'react'
 import { Input, Radio, Select, message } from 'antd'
 import { MoreOutlined } from '@ant-design/icons'
@@ -13,8 +12,10 @@ import { CollapsibleSection } from '../shared/CollapsibleSection'
 import { StepConditionsSection, type StepEnvironmentMode } from '../shared/StepConditionsSection'
 import type { StepEditorHandle, StepEditorProps } from '../shared/StepEditorTypes'
 import { getTeams, type TeamDto } from 'pages/apis/team'
+import { StepFormBody } from '../shared/StepFormBody'
+import { StepIcon } from '../shared/StepIcon'
+import { Val, Default, Empty } from '../shared/Summary'
 
-const API_BASE = resolveApiBaseUrl()
 const ACTION_TYPE = 'Squid.Manual'
 const EVERYONE_VALUE = '__EVERYONE__'
 const STEP_CONDITION_EXPRESSION_PROPERTY = 'Squid.Step.ConditionExpression'
@@ -138,6 +139,24 @@ function buildStepProperties(
   }
 
   return preserved
+}
+
+function summarizeInstructions(instructions: string): React.ReactNode {
+  if (!instructions.trim()) return <Empty>No instructions</Empty>
+  const lines = instructions.trim().split('\n').length
+  return <><Val>{lines}</Val> {lines === 1 ? 'line' : 'lines'} of instructions</>
+}
+
+function summarizeResponsibleTeams(teamIds: string[], teams: TeamDto[]): React.ReactNode {
+  if (teamIds.length === 0) return <Empty>Any team can respond</Empty>
+  const names = teamIds.map((id) => teams.find((team) => String(team.id) === id)?.name ?? `Team #${id}`)
+  const shown = names.slice(0, 3).join(', ')
+  return <><Val>{shown}</Val>{names.length > 3 ? ` and ${names.length - 3} more` : null}</>
+}
+
+function summarizeBlockDeployments(blockDeployments: 'True' | 'False'): React.ReactNode {
+  if (blockDeployments === 'True') return <><Val>Block</Val> other deployments while waiting</>
+  return <>Allow other deployments<Default /></>
 }
 
 export const ManualInterventionEditor = forwardRef<StepEditorHandle, StepEditorProps>(
@@ -291,7 +310,6 @@ export const ManualInterventionEditor = forwardRef<StepEditorHandle, StepEditorP
       processId,
     ])
 
-    const logoUrl = `${API_BASE}/${spaceId}/actiontemplates/${ACTION_TYPE}/logo`
     const displayName = stepName.trim() || 'Manual Intervention Required'
     const filteredTeamOptions = teamOptions.filter((team) => !isEveryoneTeamName(team.name))
     const teamSelectValue = responsibleTeams
@@ -309,36 +327,27 @@ export const ManualInterventionEditor = forwardRef<StepEditorHandle, StepEditorP
       <div className="flex flex-col h-full">
         <div className="flex-shrink-0 flex items-center justify-between px-6 py-4 border-b border-slate-200">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="flex-shrink-0 rounded overflow-hidden bg-slate-100" style={{ width: 40, height: 40 }}>
-              <img
-                src={logoUrl}
-                alt="Logo"
-                className="w-full h-full object-contain"
-                onError={(e) => {
-                  ;(e.currentTarget as HTMLImageElement).style.display = 'none'
-                }}
-              />
-            </div>
+            <StepIcon actionType={ACTION_TYPE} size={44} shape="circle" />
             <div className="min-w-0">
-              <div className="text-xs text-slate-400 leading-tight">Pause deployment and require human intervention</div>
+              <div className="text-[11px] font-semibold uppercase leading-tight tracking-[0.06em] text-slate-500">Pause deployment and require human intervention</div>
               <div className="flex items-center gap-1.5">
-                {stepIndex != null && <span className="text-sm text-slate-400 font-medium">{stepIndex + 1}.</span>}
-                <span className="text-sm font-semibold text-slate-800 truncate">{displayName}</span>
+                {stepIndex != null && <span className="text-lg font-semibold text-slate-400 tabular-nums">{stepIndex + 1}.</span>}
+                <span className="text-lg font-semibold text-slate-900 truncate">{displayName}</span>
               </div>
             </div>
           </div>
           <div className="flex items-center gap-2 flex-shrink-0">
-            <button className="inline-flex items-center px-3 py-[5px] text-[13px] font-medium rounded border border-slate-300 text-slate-700 hover:bg-slate-50 transition-colors">
+            <button className="sq-btn sq-btn-secondary">
               Configure features
             </button>
-            <button className="p-1.5 rounded hover:bg-slate-100 text-slate-500 transition-colors" aria-label="More Step Actions">
+            <button className="sq-btn sq-btn-icon" aria-label="More Step Actions">
               <MoreOutlined style={{ fontSize: 18 }} />
             </button>
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-6 py-5 space-y-4">
-          <CollapsibleSection title="Name" subtitle="Enter a short name for this manual step." defaultOpen>
+        <StepFormBody>
+          <CollapsibleSection title="Name" subtitle="Enter a short name for this manual step." summary={<Val>{displayName}</Val>} defaultOpen>
             <div>
               <label className="block text-xs font-medium text-slate-600 mb-1">Step name</label>
               <Input
@@ -353,6 +362,7 @@ export const ManualInterventionEditor = forwardRef<StepEditorHandle, StepEditorP
           <CollapsibleSection
             title="Instructions"
             subtitle="These instructions will be presented to the user to follow."
+            summary={summarizeInstructions(instructions)}
             defaultOpen
           >
             <div>
@@ -374,7 +384,7 @@ export const ManualInterventionEditor = forwardRef<StepEditorHandle, StepEditorP
               </button>
               <button
                 type="button"
-                className="inline-flex items-center justify-center w-7 h-7 rounded hover:bg-slate-100 text-slate-500 border border-slate-200"
+                className="sq-btn sq-btn-square"
                 aria-label="Insert Variable"
                 onClick={() => message.info('Insert Variable is not available yet')}
               >
@@ -386,6 +396,7 @@ export const ManualInterventionEditor = forwardRef<StepEditorHandle, StepEditorP
           <CollapsibleSection
             title="Responsible Teams"
             subtitle="Select the teams responsible for this manual step."
+            summary={summarizeResponsibleTeams(responsibleTeams, teamOptions)}
             defaultOpen
           >
             <div>
@@ -420,6 +431,7 @@ export const ManualInterventionEditor = forwardRef<StepEditorHandle, StepEditorP
           <CollapsibleSection
             title="Block Deployments"
             subtitle="Should other deployments be blocked while this manual intervention is awaiting action."
+            summary={summarizeBlockDeployments(blockDeployments)}
             defaultOpen
           >
             <p className="text-xs text-slate-500 m-0">
@@ -467,7 +479,7 @@ export const ManualInterventionEditor = forwardRef<StepEditorHandle, StepEditorP
               setIsDisabled(next.disabled)
             }}
           />
-        </div>
+        </StepFormBody>
       </div>
     )
   },

@@ -2,6 +2,7 @@ import React from 'react'
 import { Checkbox, Input } from 'antd'
 import { CollapsibleSection } from '../../shared/CollapsibleSection'
 import { DEFAULT_CONFIGURATION_TRANSFORMS_ENVIRONMENT_NAME } from '../deploy-package-model'
+import { Val, Empty } from '../../shared/Summary'
 
 interface ConfigurationRewriteSectionsProps {
   showConfigurationVariables: boolean
@@ -26,6 +27,28 @@ interface ConfigurationRewriteSectionsProps {
   onSubstituteFailOnUnresolvedChange: (value: boolean) => void
   onStructuredConfigEnabledChange: (value: boolean) => void
   onStructuredConfigTargetsChange: (value: string) => void
+}
+
+function countEntries(text: string): number {
+  return text.split(/[\n,]/).filter((entry) => entry.trim()).length
+}
+
+function summarizeEnabled(enabled: boolean): React.ReactNode {
+  return enabled ? <Val>Enabled</Val> : <Empty>Not enabled</Empty>
+}
+
+function summarizeEnabledForFiles(enabled: boolean, targetFiles: string): React.ReactNode {
+  if (!enabled) return <Empty>Not enabled</Empty>
+  const count = countEntries(targetFiles)
+  return <><Val>Enabled</Val> for <Val>{count}</Val> {count === 1 ? 'file' : 'files'}</>
+}
+
+function summarizeTransforms(defaultTransformsEnabled: boolean, additionalTransforms: string): React.ReactNode {
+  const additional = countEntries(additionalTransforms)
+  if (!defaultTransformsEnabled && additional === 0) return <Empty>Not enabled</Empty>
+  const defaults = defaultTransformsEnabled ? <>Run <Val>default XML transforms</Val></> : null
+  const extra = additional > 0 ? <><Val>{additional}</Val> additional {additional === 1 ? 'transform' : 'transforms'}</> : null
+  return <>{defaults}{defaults && extra ? ' and ' : null}{extra}</>
 }
 
 export function ConfigurationRewriteSections({
@@ -58,6 +81,7 @@ export function ConfigurationRewriteSections({
         <CollapsibleSection
           title='.NET Configuration Variables'
           subtitle='If set, replace appSettings and connectionString entries in any .config files.'
+          summary={summarizeEnabled(configurationVariablesEnabled)}
           defaultOpen
         >
           <Checkbox
@@ -78,6 +102,7 @@ export function ConfigurationRewriteSections({
         <CollapsibleSection
           title='.NET Configuration Transforms'
           subtitle='Configure .NET XML configuration transforms.'
+          summary={summarizeTransforms(configurationTransformsEnabled, additionalTransforms)}
           defaultOpen
           fullWidth
         >
@@ -142,6 +167,7 @@ export function ConfigurationRewriteSections({
         <CollapsibleSection
           title='Substitute Variables in Files'
           subtitle='Replace #{Variable} tokens in selected files using Squid variable substitution.'
+          summary={summarizeEnabledForFiles(substituteInFilesEnabled, substituteInFilesTargetFiles)}
           defaultOpen
           fullWidth
         >
@@ -184,6 +210,7 @@ export function ConfigurationRewriteSections({
         <CollapsibleSection
           title='Structured Configuration Variables'
           subtitle='Replace settings in JSON, YAML, XML, and Java Properties files with variables defined in Squid.'
+          summary={summarizeEnabledForFiles(structuredConfigEnabled, structuredConfigTargets)}
           defaultOpen
           fullWidth
         >

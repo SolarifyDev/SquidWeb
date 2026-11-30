@@ -1,4 +1,3 @@
-import { resolveApiBaseUrl } from 'utils/apiBase'
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useState } from 'react'
 import { Button, Checkbox, Input, Radio, Select, message } from 'antd'
 import { MoreOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons'
@@ -13,11 +12,14 @@ import {
 } from 'pages/apis/deploymentProcess'
 import { getDeploymentAccounts, type DeploymentAccountDto } from 'pages/apis/deploymentAccount'
 import { CollapsibleSection } from '../shared/CollapsibleSection'
+import { Default, Empty, Val } from '../shared/Summary'
 import { StepConditionsSection, type StepConditionsValue, type StepEnvironmentMode } from '../shared/StepConditionsSection'
 import { TargetTagSelect } from '../shared/TargetTagSelect'
 import type { StepEditorHandle, StepEditorProps } from '../shared/StepEditorTypes'
+import { StepFormBody } from '../shared/StepFormBody'
+import { SectionGroup } from '../shared/SectionGroup'
+import { StepIcon } from '../shared/StepIcon'
 
-const API_BASE = resolveApiBaseUrl()
 const ACTION_TYPE = 'Squid.KubernetesKustomize'
 const DEFAULT_STEP_NAME = 'Deploy with Kustomize'
 const DEFAULT_BRANCH = 'main'
@@ -206,6 +208,63 @@ function buildStepProperties(
   return next
 }
 
+function pluralize(count: number, noun: string): string {
+  return count === 1 ? noun : `${noun}s`
+}
+
+function joinTruncated(items: string[], max = 3): string {
+  return items.length > max ? `${items.slice(0, max).join(', ')} +${items.length - max} more` : items.join(', ')
+}
+
+function splitNonEmptyLines(text: string): string[] {
+  return text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
+}
+
+function summarizeTargetTags(tags: string[]): React.ReactNode {
+  return tags.length > 0 ? <Val>{joinTruncated(tags)}</Val> : <Empty>No target tags</Empty>
+}
+
+function summarizeKustomizeSource(repositoryUrl: string, overlayPath: string): React.ReactNode {
+  if (!repositoryUrl.trim()) return <Empty>No Git repository has been specified</Empty>
+  return <>Apply <Val>{overlayPath.trim() || '.'}</Val> from <Val>{repositoryUrl}</Val></>
+}
+
+function summarizeRepositoryUrl(repositoryUrl: string): React.ReactNode {
+  return repositoryUrl.trim() ? <Val>{repositoryUrl}</Val> : <Empty>No repository URL has been provided</Empty>
+}
+
+function summarizeGitAuthentication(mode: GitAuthenticationMode, credentialName: string): React.ReactNode {
+  if (mode === 'Anonymous') return <Val>Anonymous</Val>
+  return credentialName ? <>Use Git credential <Val>{credentialName}</Val></> : <Empty>No Git credential has been selected</Empty>
+}
+
+function summarizeDefaultBranch(branch: string): React.ReactNode {
+  if (!branch.trim()) return <Empty>No default branch has been specified</Empty>
+  return <>Default branch <Val>{branch}</Val>{branch.trim() === DEFAULT_BRANCH ? <Default /> : null}</>
+}
+
+function summarizeOverlayPath(overlayPath: string): React.ReactNode {
+  return overlayPath.trim() ? <>Apply overlay <Val>{overlayPath}</Val></> : <Empty>No kustomization directory has been provided</Empty>
+}
+
+function summarizeSubstituteTargetFiles(targetFiles: string): React.ReactNode {
+  const files = splitNonEmptyLines(targetFiles)
+  return files.length > 0 ? <>Substitute variables in <Val>{joinTruncated(files)}</Val></> : <Empty>No target files</Empty>
+}
+
+function summarizeObjectStatusCheck(mode: ObjectStatusCheckMode, timeoutEnabled: boolean, timeoutSeconds: string, waitForJobs: boolean): React.ReactNode {
+  if (mode === 'disabled') return <Val>Don&apos;t do any verification checks</Val>
+  return <>Check that objects are running successfully{timeoutEnabled ? <>, time out after <Val>{timeoutSeconds.trim() || DEFAULT_TIMEOUT_SECONDS}s</Val></> : null}{waitForJobs ? <>, wait for <Val>Jobs</Val></> : null}</>
+}
+
+function summarizeStartTrigger(mode: StartTriggerMode): React.ReactNode {
+  return mode === 'StartWithPrevious' ? <><Val>Run in parallel</Val> with the previous step</> : <>Wait for all previous steps to complete<Default /></>
+}
+
+function summarizeRetries(enabled: boolean, count: number): React.ReactNode {
+  return enabled ? <>Retry up to <Val>{count}</Val> {pluralize(count, 'time')}</> : <>No<Default /></>
+}
+
 export const KustomizeEditor = forwardRef<StepEditorHandle, StepEditorProps>(
   function KustomizeEditor({ step, processId, projectId, spaceId, stepIndex, onSave, onStepNameChange }, ref) {
     const action = step?.actions[0]
@@ -292,6 +351,7 @@ export const KustomizeEditor = forwardRef<StepEditorHandle, StepEditorProps>(
       () => gitCredentials.map((account) => ({ label: account.name, value: String(account.id) })),
       [gitCredentials],
     )
+    const selectedGitCredentialName = gitCredentialOptions.find((option) => option.value === gitCredentialId)?.label ?? gitCredentialId
 
     const handleSave = async () => {
       const normalizedStepName = stepName.trim()
@@ -423,39 +483,29 @@ export const KustomizeEditor = forwardRef<StepEditorHandle, StepEditorProps>(
       processId,
     ])
 
-    const logoUrl = `${API_BASE}/${spaceId}/actiontemplates/${ACTION_TYPE}/logo`
     const displayName = stepName.trim() || DEFAULT_STEP_NAME
 
     return (
       <div className="flex h-full flex-col">
         <div className="flex shrink-0 items-center justify-between border-b border-slate-200 px-6 py-4">
           <div className="flex min-w-0 items-center gap-3">
-            <div className="h-10 w-10 shrink-0 overflow-hidden rounded bg-slate-100">
-              <img
-                src={logoUrl}
-                alt="Logo"
-                className="h-full w-full object-contain"
-                onError={(event) => {
-                  ;(event.currentTarget as HTMLImageElement).style.display = 'none'
-                }}
-              />
-            </div>
+            <StepIcon actionType={ACTION_TYPE} size={44} shape="circle" />
             <div className="min-w-0">
-              <div className="text-xs leading-tight text-slate-400">Deploy with Kustomize</div>
+              <div className="text-[11px] font-semibold uppercase leading-tight tracking-[0.06em] text-slate-500">Deploy with Kustomize</div>
               <div className="flex items-center gap-1.5">
-                {stepIndex != null ? <span className="text-sm font-medium text-slate-400">{stepIndex + 1}.</span> : null}
-                <span className="truncate text-sm font-semibold text-slate-800">{displayName}</span>
+                {stepIndex != null ? <span className="text-lg font-semibold text-slate-400 tabular-nums">{stepIndex + 1}.</span> : null}
+                <span className="truncate text-lg font-semibold text-slate-900">{displayName}</span>
               </div>
             </div>
           </div>
 
-          <button className="rounded p-1.5 text-slate-500 transition-colors hover:bg-slate-100" aria-label="More Step Actions">
+          <button className="sq-btn sq-btn-icon" aria-label="More Step Actions">
             <MoreOutlined style={{ fontSize: 18 }} />
           </button>
         </div>
 
-        <div className="flex-1 space-y-4 overflow-y-auto px-6 py-5">
-          <CollapsibleSection title="Step Name" subtitle="A short, memorable, unique name for this step." defaultOpen>
+        <StepFormBody>
+          <CollapsibleSection title="Step Name" subtitle="A short, memorable, unique name for this step." summary={<Val>{displayName}</Val>} defaultOpen>
             <label className="mb-1 block text-xs font-medium text-slate-600">Step name</label>
             <Input
               size="small"
@@ -466,7 +516,7 @@ export const KustomizeEditor = forwardRef<StepEditorHandle, StepEditorProps>(
             <Button type="link" className="!h-auto !px-0 !text-xs">Add notes</Button>
           </CollapsibleSection>
 
-          <CollapsibleSection title="Target Tags" subtitle="This step will deploy to Kubernetes clusters with any of these matching tags." defaultOpen>
+          <CollapsibleSection title="Target Tags" subtitle="This step will deploy to Kubernetes clusters with any of these matching tags." summary={summarizeTargetTags(targetTags)} defaultOpen>
             <TargetTagSelect
               value={targetTags}
               onChange={setTargetTags}
@@ -475,8 +525,8 @@ export const KustomizeEditor = forwardRef<StepEditorHandle, StepEditorProps>(
             <div className="text-xs text-slate-500">You need at least one tag to select matching targets.</div>
           </CollapsibleSection>
 
-          <CollapsibleSection title="Configuration" defaultOpen fullWidth>
-            <CollapsibleSection title="Repository URL" subtitle="Specify the URL of the Git repository" defaultOpen fullWidth>
+          <CollapsibleSection title="Configuration" summary={summarizeKustomizeSource(repositoryUrl, overlayPath)} defaultOpen fullWidth>
+            <CollapsibleSection title="Repository URL" subtitle="Specify the URL of the Git repository" summary={summarizeRepositoryUrl(repositoryUrl)} defaultOpen fullWidth>
               <div className="ml-[216px] space-y-2">
                 <div className="flex items-end gap-2">
                   <div className="flex-1">
@@ -490,7 +540,7 @@ export const KustomizeEditor = forwardRef<StepEditorHandle, StepEditorProps>(
                   </div>
                   <button
                     type="button"
-                    className="inline-flex h-7 w-7 items-center justify-center rounded border border-slate-200 text-slate-500 transition-colors hover:bg-slate-50"
+                    className="sq-btn sq-btn-square"
                     aria-label="Insert variable"
                     onClick={() => message.info('Insert variable is not available yet')}
                   >
@@ -503,7 +553,7 @@ export const KustomizeEditor = forwardRef<StepEditorHandle, StepEditorProps>(
               </div>
             </CollapsibleSection>
 
-            <CollapsibleSection title="Authentication" subtitle="Specify how to authenticate to the Git repository" defaultOpen>
+            <CollapsibleSection title="Authentication" subtitle="Specify how to authenticate to the Git repository" summary={summarizeGitAuthentication(gitAuthenticationMode, selectedGitCredentialName)} defaultOpen>
               <div className="flex flex-col gap-2">
                 <Radio
                   checked={gitAuthenticationMode === 'Library'}
@@ -534,7 +584,7 @@ export const KustomizeEditor = forwardRef<StepEditorHandle, StepEditorProps>(
                       <div className="flex items-center gap-1">
                         <button
                           type="button"
-                          className="inline-flex h-7 w-7 items-center justify-center rounded border border-slate-200 text-slate-500 transition-colors hover:bg-slate-50"
+                          className="sq-btn sq-btn-square"
                           aria-label="Refresh"
                           onClick={() => void loadGitCredentials()}
                         >
@@ -542,7 +592,7 @@ export const KustomizeEditor = forwardRef<StepEditorHandle, StepEditorProps>(
                         </button>
                         <button
                           type="button"
-                          className="inline-flex h-7 w-7 items-center justify-center rounded border border-slate-200 text-slate-500 transition-colors hover:bg-slate-50"
+                          className="sq-btn sq-btn-square"
                           aria-label="Add"
                           onClick={() => message.info('Create Git credential is not available here yet')}
                         >
@@ -563,7 +613,7 @@ export const KustomizeEditor = forwardRef<StepEditorHandle, StepEditorProps>(
               </div>
             </CollapsibleSection>
 
-            <CollapsibleSection title="Branch Settings" subtitle="Specify the default branch you want to use" defaultOpen fullWidth>
+            <CollapsibleSection title="Branch Settings" subtitle="Specify the default branch you want to use" summary={summarizeDefaultBranch(defaultBranch)} defaultOpen fullWidth>
               <div className="ml-[216px] space-y-2">
                 <div className="flex items-end gap-2">
                   <div className="flex-1">
@@ -577,7 +627,7 @@ export const KustomizeEditor = forwardRef<StepEditorHandle, StepEditorProps>(
                   </div>
                   <button
                     type="button"
-                    className="inline-flex h-7 w-7 items-center justify-center rounded border border-slate-200 text-slate-500 transition-colors hover:bg-slate-50"
+                    className="sq-btn sq-btn-square"
                     aria-label="Insert variable"
                     onClick={() => message.info('Insert variable is not available yet')}
                   >
@@ -590,6 +640,7 @@ export const KustomizeEditor = forwardRef<StepEditorHandle, StepEditorProps>(
             <CollapsibleSection
               title="Kustomization file directory"
               subtitle="Provide the path to the directory where your kustomization.yaml file is located"
+              summary={summarizeOverlayPath(overlayPath)}
               defaultOpen
               fullWidth
             >
@@ -606,7 +657,7 @@ export const KustomizeEditor = forwardRef<StepEditorHandle, StepEditorProps>(
                   </div>
                   <button
                     type="button"
-                    className="inline-flex h-7 w-7 items-center justify-center rounded border border-slate-200 text-slate-500 transition-colors hover:bg-slate-50"
+                    className="sq-btn sq-btn-square"
                     aria-label="Insert variable"
                     onClick={() => message.info('Insert variable is not available yet')}
                   >
@@ -619,7 +670,7 @@ export const KustomizeEditor = forwardRef<StepEditorHandle, StepEditorProps>(
               </div>
             </CollapsibleSection>
 
-            <CollapsibleSection title="Substitute Variables in Files" subtitle="Configure files to perform variable substitution on." defaultOpen fullWidth>
+            <CollapsibleSection title="Substitute Variables in Files" subtitle="Configure files to perform variable substitution on." summary={summarizeSubstituteTargetFiles(substituteTargetFiles)} defaultOpen fullWidth>
               <div className="ml-[216px] space-y-2">
                 <div className="flex items-end gap-2">
                   <div className="flex-1">
@@ -633,7 +684,7 @@ export const KustomizeEditor = forwardRef<StepEditorHandle, StepEditorProps>(
                   </div>
                   <button
                     type="button"
-                    className="inline-flex h-7 w-7 items-center justify-center rounded border border-slate-200 text-slate-500 transition-colors hover:bg-slate-50"
+                    className="sq-btn sq-btn-square"
                     aria-label="Insert variable"
                     onClick={() => message.info('Insert variable is not available yet')}
                   >
@@ -651,10 +702,8 @@ export const KustomizeEditor = forwardRef<StepEditorHandle, StepEditorProps>(
             </CollapsibleSection>
           </CollapsibleSection>
 
-          <div className="rounded-lg border border-slate-200 p-3 space-y-4">
-            <div className="px-1 pt-1 text-sm font-semibold text-slate-700">Additional Configuration Options</div>
-
-            <CollapsibleSection title="Kubernetes Object Status Check" subtitle="Configure how to validate the status of your Kubernetes objects" defaultOpen>
+          <SectionGroup title="Additional Configuration Options">
+            <CollapsibleSection title="Kubernetes Object Status Check" subtitle="Configure how to validate the status of your Kubernetes objects" summary={summarizeObjectStatusCheck(objectStatusCheck, stepTimeoutEnabled, stepTimeoutSeconds, waitForJobs)} defaultOpen>
               <Radio.Group
                 value={objectStatusCheck}
                 onChange={(event) => setObjectStatusCheck(event.target.value as ObjectStatusCheckMode)}
@@ -707,7 +756,7 @@ export const KustomizeEditor = forwardRef<StepEditorHandle, StepEditorProps>(
               ) : null}
             </CollapsibleSection>
 
-            <CollapsibleSection title="Referenced Packages" subtitle="Add packages to be referenced by your scripts at execution-time" defaultOpen>
+            <CollapsibleSection title="Referenced Packages" subtitle="Add packages to be referenced by your scripts at execution-time" summary={<Empty>No package references</Empty>} defaultOpen>
               <p className="m-0 text-xs text-slate-500">
                 Learn more about{' '}
                 <a href="https://oc.to/ScriptStepPackageReferences" target="_blank" rel="noopener noreferrer" className="text-squid-blue hover:underline">
@@ -717,7 +766,7 @@ export const KustomizeEditor = forwardRef<StepEditorHandle, StepEditorProps>(
               <div className="flex justify-end">
                 <button
                   type="button"
-                  className="inline-flex items-center justify-center rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 shadow-sm transition-colors hover:bg-slate-50"
+                  className="sq-btn sq-btn-secondary sq-btn-sm"
                 >
                   Add
                 </button>
@@ -725,7 +774,7 @@ export const KustomizeEditor = forwardRef<StepEditorHandle, StepEditorProps>(
               <div className="h-12 rounded border border-dashed border-slate-200 bg-slate-50" />
             </CollapsibleSection>
 
-          </div>
+          </SectionGroup>
 
           <CollapsibleSection title="Conditions" subtitle="Configure when and where this step should run." defaultOpen fullWidth>
             <StepConditionsSection
@@ -736,7 +785,7 @@ export const KustomizeEditor = forwardRef<StepEditorHandle, StepEditorProps>(
               hidePackageRequirement
               hideDisabled
               afterRunCondition={(
-                <CollapsibleSection title="Start Trigger" subtitle="Control whether this step waits for the previous step to complete, or runs in parallel with it." defaultOpen>
+                <CollapsibleSection title="Start Trigger" subtitle="Control whether this step waits for the previous step to complete, or runs in parallel with it." summary={summarizeStartTrigger(startTrigger)} defaultOpen>
                   <Radio.Group
                     value={startTrigger}
                     onChange={(event) => setStartTrigger(event.target.value as StartTriggerMode)}
@@ -756,6 +805,7 @@ export const KustomizeEditor = forwardRef<StepEditorHandle, StepEditorProps>(
             <CollapsibleSection
               title="Rolling Deployment"
               subtitle="Configure a rolling deployment to control the number of deployment targets this step can deploy to at once."
+              summary="This step doesn't use a rolling deployment"
               defaultOpen
             >
               <Checkbox checked={false} disabled>
@@ -763,7 +813,7 @@ export const KustomizeEditor = forwardRef<StepEditorHandle, StepEditorProps>(
               </Checkbox>
             </CollapsibleSection>
 
-            <CollapsibleSection title="Retries" subtitle="Upon failure, this step will automatically retry" defaultOpen>
+            <CollapsibleSection title="Retries" subtitle="Upon failure, this step will automatically retry" summary={summarizeRetries(retriesEnabled, retryCount)} defaultOpen>
               <Checkbox checked={retriesEnabled} onChange={(event) => setRetriesEnabled(event.target.checked)}>
                 <span className="text-sm">Allow retries (max. 3)</span>
               </Checkbox>
@@ -789,7 +839,7 @@ export const KustomizeEditor = forwardRef<StepEditorHandle, StepEditorProps>(
               ) : null}
             </CollapsibleSection>
           </CollapsibleSection>
-        </div>
+        </StepFormBody>
 
         <style>{`
           .kustomize-auth-credential-select.ant-select .ant-select-selector {

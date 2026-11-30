@@ -1,4 +1,5 @@
 import { get, post, type RequestConfig } from 'utils/request'
+import { CONNECTION_TEST_TIMEOUT_MS, type ConnectionTestResult } from 'pages/apis/connectionTest'
 
 export type MachineHealthStatus = 'Unknown' | 'Healthy' | 'HasWarnings' | 'Unhealthy' | 'Unavailable'
 
@@ -82,6 +83,9 @@ export interface UpdateMachineCommand {
   inlineGatewayToken?: string | null
   inlineHooksToken?: string | null
   resourceReferences?: EndpointResourceReference[] | null
+  /** Null fields keep the stored proxy, an empty password keeps the stored one, an empty host removes the proxy. */
+  proxy?: KubernetesApiProxy | null
+  usePodServiceAccount?: boolean | null
 }
 
 export function updateMachine(command: UpdateMachineCommand) {
@@ -157,12 +161,31 @@ export interface RegisterKubernetesApiCommand {
   spaceId: number
   roles: string[]
   environmentIds: number[]
+  /** Not needed for AKS and GKE: the cloud CLI supplies the cluster address. */
   clusterUrl?: string
   namespace: string
   skipTlsVerification: boolean
   providerType?: number
   providerConfig?: string
   resourceReferences: EndpointResourceReference[]
+  proxy?: KubernetesApiProxy
+  /** Authenticate with the service account of the pod Squid runs in, instead of an account. */
+  usePodServiceAccount?: boolean
+}
+
+export interface KubernetesApiProxy {
+  host?: string | null
+  /** Sent as text; the server reads a number from it. */
+  port?: string | null
+  username?: string | null
+  password?: string | null
+}
+
+export enum KubernetesApiProviderType {
+  None = 0,
+  AwsEks = 1,
+  AzureAks = 2,
+  GcpGke = 3,
 }
 
 export interface EndpointResourceReference {
@@ -184,6 +207,27 @@ export interface RegisterMachineResponseData {
 
 export function registerKubernetesApi(command: RegisterKubernetesApiCommand) {
   return post<RegisterMachineResponseData>('/machines/register/kubernetes-api', command)
+}
+
+/** For a brand-new target only: validates it like a register would, then runs the real health check without saving anything. */
+export function testKubernetesApiConnection(command: RegisterKubernetesApiCommand) {
+  return post<ConnectionTestResult>('/machines/test-connection/kubernetes-api', command, { timeout: CONNECTION_TEST_TIMEOUT_MS })
+}
+
+/** The connection fields of an edit to test before saving; whatever is left out comes from the stored target. */
+export type KubernetesApiDraftTestCommand = Pick<RegisterKubernetesApiCommand, 'clusterUrl' | 'namespace' | 'skipTlsVerification' | 'providerType' | 'providerConfig' | 'resourceReferences' | 'proxy' | 'usePodServiceAccount' | 'environmentIds'>
+
+/**
+ * Runs the real health check against an existing target with unsaved edits applied, without saving them. Fields left out,
+ * such as a proxy password left blank, come from the stored target.
+ */
+export function testEditedMachineConnection(machineId: number, command: Partial<KubernetesApiDraftTestCommand>) {
+  return post<ConnectionTestResult>(`/machines/${machineId}/test-connection/draft`, command, { timeout: CONNECTION_TEST_TIMEOUT_MS })
+}
+
+/** Runs the real health check against a saved target and records its health, like a manual health check. */
+export function testMachineConnection(machineId: number) {
+  return post<ConnectionTestResult>(`/machines/${machineId}/test-connection`, {}, { timeout: CONNECTION_TEST_TIMEOUT_MS })
 }
 
 export interface RegisterKubernetesAgentCommand {
@@ -477,6 +521,9 @@ export function getConnectionStatus(subscriptionId: string, config?: RequestConf
 // --- Machine Health Check ---
 
 export interface MachineHealthCheckData {
+  /** One plain sentence saying why the check failed, next to the full detail. */
+  cause?: string | null
+  Cause?: string | null
   HealthStatus?: string | null
   HealthDetail?: string | null
   HealthLastChecked?: string | null

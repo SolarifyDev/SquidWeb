@@ -111,7 +111,7 @@ export function KeyValueListEditor({
         <button
           type="button"
           onClick={addItem}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 shadow-sm transition-colors"
+          className="sq-btn sq-btn-secondary sq-btn-sm"
         >
           <PlusOutlined style={{ fontSize: 11 }} />
           {addLabel}

@@ -2,10 +2,25 @@ import React, { useMemo, useState } from 'react'
 import { Button, Input, Modal, message } from 'antd'
 import { CopyOutlined } from '@ant-design/icons'
 import { CollapsibleSection } from '../../shared/CollapsibleSection'
-import { KeyValueListEditor } from '../../shared/KeyValueListEditor'
+import { KeyValueListEditor, type KeyValueItem } from '../../shared/KeyValueListEditor'
+import { Default, Empty, Val } from '../../shared/Summary'
 import { generateSecretYaml } from '../generateYaml'
 import { parseYamlToState } from '../parseYamlToState'
 import type { ContainersEditorState } from '../types'
+
+function summarizeNamespace(namespace: string): React.ReactNode {
+  return <>The Kubernetes context will be set with the namespace <Val>{namespace || '#{K8SNameSpace}'}</Val>{!namespace && <Default />}</>
+}
+
+function summarizeSecretName(name: string): React.ReactNode {
+  return name ? <>Create a secret called <Val>{name}</Val></> : <Empty>Define the secret name</Empty>
+}
+
+function summarizeSecretItems(items: KeyValueItem[]): React.ReactNode {
+  const keys = items.map((item) => item.key.trim()).filter(Boolean)
+  if (keys.length === 0) return <Empty>Define the secret values</Empty>
+  return <>Create a secret with the keys <Val>{keys.slice(0, 3).join(', ')}</Val>{keys.length > 3 && ` and ${keys.length - 3} more`}</>
+}
 
 interface SecretSectionProps {
   state: ContainersEditorState
@@ -59,7 +74,7 @@ function EditSecretYamlSubSection({
   const lineCount = yamlText.split('\n').length
 
   return (
-    <CollapsibleSection title="Edit YAML" subtitle="Edit the resource YAML." defaultOpen>
+    <CollapsibleSection title="Edit YAML" subtitle="Edit the resource YAML." summary="Edit the resource YAML" defaultOpen>
       <p className="text-xs text-slate-500 leading-relaxed mb-0">
         Directly edit the raw Kubernetes resource in YAML. This is intended to populated the step from existing YAML, or for the resource created by this step to be exported.
       </p>
@@ -144,10 +159,10 @@ export function SecretSection({ state, updateField, showNamespaceSection = false
   }
 
   return (
-    <CollapsibleSection title="Secret" subtitle="Configure a Kubernetes Secret resource." fullWidth>
+    <CollapsibleSection title="Secret" subtitle="Configure a Kubernetes Secret resource." summary={summarizeSecretName(state.secretName)} fullWidth>
       <EditSecretYamlSubSection state={state} onApply={handleYamlApply} />
 
-      <CollapsibleSection title="Secret Name" subtitle="The name of the secret resource" defaultOpen>
+      <CollapsibleSection title="Secret Name" subtitle="The name of the secret resource" summary={summarizeSecretName(state.secretName)} defaultOpen>
         <div>
           <label className="block text-xs font-medium text-slate-600 mb-1">Secret name</label>
           <Input
@@ -158,7 +173,7 @@ export function SecretSection({ state, updateField, showNamespaceSection = false
         </div>
       </CollapsibleSection>
 
-      <CollapsibleSection title="Secret Items" subtitle="The secret resource values" defaultOpen>
+      <CollapsibleSection title="Secret Items" subtitle="The secret resource values" summary={summarizeSecretItems(state.secretValues)} defaultOpen>
         <KeyValueListEditor
           items={state.secretValues}
           onChange={(v) => updateField('secretValues', v)}
@@ -173,6 +188,7 @@ export function SecretSection({ state, updateField, showNamespaceSection = false
         <CollapsibleSection
           title="Namespace"
           subtitle={<span>The Kubernetes context with be set with the namespace <strong>{state.namespace || '#{K8SNameSpace}'}</strong></span>}
+          summary={summarizeNamespace(state.namespace)}
           defaultOpen={false}
         >
           <div>

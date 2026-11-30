@@ -21,6 +21,8 @@ export interface ReleaseSelectedPackageDto {
   packageReferenceName: string
   feedId?: number
   packageId?: string
+  /** A built-in package uploaded with "Delete after deployment" whose file is gone: upload the same file again to deploy this release. Absent from an older server. */
+  packageNoLongerStored?: boolean | null
 }
 
 export interface GetReleasesRequest {

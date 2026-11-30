@@ -1,5 +1,5 @@
 import React from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { useSpace } from 'contexts/SpaceContext';
 
 type MenuItem =
@@ -34,6 +34,7 @@ function buildMenu(spaceSlug: string): MenuItem[] {
     { type: 'link', label: 'Certificates', path: `/${spaceSlug}/library/certificates` },
     { type: 'link', label: 'External Feeds', path: `/${spaceSlug}/external/feeds` },
     { type: 'link', label: 'Lifecycles', path: `/${spaceSlug}/lifecycles` },
+    { type: 'link', label: 'Packages', path: `/${spaceSlug}/library/packages` },
 
     { type: 'divider' },
 
@@ -44,7 +45,6 @@ function buildMenu(spaceSlug: string): MenuItem[] {
 
 const DeploySidebar: React.FC = () => {
   const location = useLocation();
-  const navigate = useNavigate();
   const { space } = useSpace();
   const menu = buildMenu(space.slug);
 
@@ -75,27 +75,23 @@ const DeploySidebar: React.FC = () => {
             );
           }
 
-          // Keep Projects active for project-level flows without highlighting every project detail page.
-          const isActive = location.pathname === item.path ||
-            (item.label === 'Projects' && (
-              location.pathname.startsWith(`${item.path}/import`) ||
-              location.pathname.startsWith(`${item.path}/project-groups/`)
-            )) ||
-            (item.label !== 'Projects' && location.pathname.startsWith(item.path));
+          // Projects stays active everywhere under /projects, project pages included (as in Octopus).
+          const isActive = location.pathname === item.path || location.pathname.startsWith(`${item.path}/`);
 
           return (
-            <div
+            <Link
               key={idx}
-              onClick={() => navigate(item.path)}
+              to={item.path}
+              aria-current={isActive ? 'page' : undefined}
               className={[
-                'my-0.5 flex items-center rounded-lg px-3 py-2 text-[14px] cursor-pointer transition-colors select-none',
+                'my-0.5 flex items-center rounded-lg px-3 py-2 text-[14px] no-underline transition-colors select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-squid-blue/30',
                 isActive
-                  ? 'bg-blue-50 text-squid-blue font-medium'
+                  ? 'bg-blue-50 text-squid-blue font-medium hover:text-squid-blue'
                   : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
               ].join(' ')}
             >
               {item.label}
-            </div>
+            </Link>
           );
         })}
       </nav>

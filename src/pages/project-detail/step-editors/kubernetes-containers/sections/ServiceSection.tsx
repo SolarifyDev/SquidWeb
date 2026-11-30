@@ -2,10 +2,45 @@ import React, { useMemo, useState } from 'react'
 import { Button, Input, Modal, Radio, Select, message } from 'antd'
 import { CloseOutlined, CopyOutlined, PlusOutlined } from '@ant-design/icons'
 import { CollapsibleSection } from '../../shared/CollapsibleSection'
-import { KeyValueListEditor } from '../../shared/KeyValueListEditor'
+import { KeyValueListEditor, type KeyValueItem } from '../../shared/KeyValueListEditor'
+import { Default, Empty, Val } from '../../shared/Summary'
 import { generateServiceYaml } from '../generateYaml'
 import { parseYamlToState } from '../parseYamlToState'
 import type { ContainersEditorState, ServicePort } from '../types'
+
+function summarizeNamespace(namespace: string): React.ReactNode {
+  return <>The Kubernetes context will be set with the namespace <Val>{namespace || '#{K8SNameSpace}'}</Val>{!namespace && <Default />}</>
+}
+
+function summarizeServiceName(name: string): React.ReactNode {
+  return name ? <>Create a service resource called <Val>{name}</Val></> : <Empty>No service name has been provided</Empty>
+}
+
+const SERVICE_TYPE_EXPOSURE: Record<string, string> = {
+  NodePort: 'exposed on a port of every node',
+  LoadBalancer: 'exposed through a cloud load balancer',
+}
+
+function summarizeServiceType(type: string, clusterIp: string): React.ReactNode {
+  const exposure = SERVICE_TYPE_EXPOSURE[type]
+  const address = exposure ?? (clusterIp ? <>with cluster IP <Val>{clusterIp}</Val></> : 'with an automatically assigned cluster IP address')
+  return <>Create a <Val>{type || 'ClusterIP'}</Val>{(!type || type === 'ClusterIP') && <Default />} service {address}</>
+}
+
+function summarizeServiceAnnotations(items: KeyValueItem[]): React.ReactNode {
+  const filled = items.filter((item) => item.key.trim())
+  if (filled.length === 0) return <Empty>No annotations have been included</Empty>
+  return <>Include annotations <Val>{filled.slice(0, 2).map((item) => item.key).join(', ')}</Val>{filled.length > 2 && ` and ${filled.length - 2} more`}</>
+}
+
+function formatServicePort(port: ServicePort): string {
+  return `${port.name ? `${port.name}: ` : ''}${port.port} → ${port.targetPort || port.port}`
+}
+
+function summarizeServicePorts(ports: ServicePort[]): React.ReactNode {
+  if (ports.length === 0) return <Empty>No ports have been configured</Empty>
+  return <>Exposing {ports.length === 1 ? 'port' : 'ports'} <Val>{ports.slice(0, 2).map(formatServicePort).join(', ')}</Val>{ports.length > 2 && ` and ${ports.length - 2} more`}</>
+}
 
 interface ServiceSectionProps {
   state: ContainersEditorState
@@ -59,7 +94,7 @@ function EditServiceYamlSubSection({
   const lineCount = yamlText.split('\n').length
 
   return (
-    <CollapsibleSection title="Edit YAML" subtitle="Edit the resource YAML." defaultOpen>
+    <CollapsibleSection title="Edit YAML" subtitle="Edit the resource YAML." summary="Edit the resource YAML" defaultOpen>
       <p className="text-xs text-slate-500 leading-relaxed mb-0">
         Directly edit the raw Kubernetes resource in YAML. This is intended to populated the step from existing YAML, or for the resource created by this step to be exported.
       </p>
@@ -179,10 +214,10 @@ export function ServiceSection({ state, updateField, showNamespaceSection = fals
   }
 
   return (
-    <CollapsibleSection title="Service" subtitle="Configure the Kubernetes Service resource." fullWidth>
+    <CollapsibleSection title="Service" subtitle="Configure the Kubernetes Service resource." summary={summarizeServiceName(state.serviceName)} fullWidth>
       <EditServiceYamlSubSection state={state} onApply={handleYamlApply} />
 
-      <CollapsibleSection title="Service Name" subtitle="Enter the service exposing the deployment." defaultOpen>
+      <CollapsibleSection title="Service Name" subtitle="Enter the service exposing the deployment." summary={summarizeServiceName(state.serviceName)} defaultOpen>
         <p className="text-xs text-slate-500 leading-relaxed mb-0">
           The unique name of the Kubernetes service resource.
         </p>
@@ -208,7 +243,7 @@ export function ServiceSection({ state, updateField, showNamespaceSection = fals
         </div>
       </CollapsibleSection>
 
-      <CollapsibleSection title="Service Type" subtitle="Select the service type." defaultOpen>
+      <CollapsibleSection title="Service Type" subtitle="Select the service type." summary={summarizeServiceType(state.serviceType, state.serviceClusterIp)} defaultOpen>
         <div>
           <Radio.Group
             value={state.serviceType}
@@ -281,7 +316,7 @@ export function ServiceSection({ state, updateField, showNamespaceSection = fals
         </div>
       </CollapsibleSection>
 
-      <CollapsibleSection title="Service Annotations" subtitle="Add annotations to configure the service resource." defaultOpen>
+      <CollapsibleSection title="Service Annotations" subtitle="Add annotations to configure the service resource." summary={summarizeServiceAnnotations(state.serviceAnnotations)} defaultOpen>
         <KeyValueListEditor
           items={state.serviceAnnotations}
           onChange={(v) => updateField('serviceAnnotations', v)}
@@ -290,7 +325,7 @@ export function ServiceSection({ state, updateField, showNamespaceSection = fals
         />
       </CollapsibleSection>
 
-      <CollapsibleSection title="Service Ports" subtitle="Add service ports that are exposed by the service." defaultOpen>
+      <CollapsibleSection title="Service Ports" subtitle="Add service ports that are exposed by the service." summary={summarizeServicePorts(state.servicePorts)} defaultOpen>
         <p className="text-xs text-slate-500 leading-relaxed mb-0">
           Ports must be configured with the ports that the service exposes, and the port that the service directs traffic to.
         </p>
@@ -311,7 +346,7 @@ export function ServiceSection({ state, updateField, showNamespaceSection = fals
           <button
             type="button"
             onClick={openAddPortModal}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 shadow-sm transition-colors"
+            className="sq-btn sq-btn-secondary sq-btn-sm"
           >
             <PlusOutlined style={{ fontSize: 11 }} />
             Add Port
@@ -416,6 +451,7 @@ export function ServiceSection({ state, updateField, showNamespaceSection = fals
         <CollapsibleSection
           title="Namespace"
           subtitle={<span>The Kubernetes context with be set with the namespace <strong>{state.namespace || '#{K8SNameSpace}'}</strong></span>}
+          summary={summarizeNamespace(state.namespace)}
           defaultOpen={false}
         >
           <div>

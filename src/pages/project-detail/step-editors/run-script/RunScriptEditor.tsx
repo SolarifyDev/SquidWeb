@@ -1,4 +1,3 @@
-import { resolveApiBaseUrl } from 'utils/apiBase'
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import { AutoComplete, Button, Checkbox, Input, Radio, Select, message } from 'antd'
 import { CopyOutlined, MoreOutlined, ReloadOutlined, SettingOutlined } from '@ant-design/icons'
@@ -17,8 +16,11 @@ import { CollapsibleSection } from '../shared/CollapsibleSection'
 import { StepConditionsSection, type StepConditionsValue, type StepEnvironmentMode } from '../shared/StepConditionsSection'
 import { TargetTagSelect } from '../shared/TargetTagSelect'
 import type { StepEditorHandle, StepEditorProps } from '../shared/StepEditorTypes'
+import { StepFormBody } from '../shared/StepFormBody'
+import { SectionGroup } from '../shared/SectionGroup'
+import { StepIcon } from '../shared/StepIcon'
+import { Val, Default, Empty } from '../shared/Summary'
 
-const API_BASE = resolveApiBaseUrl()
 const ACTION_TYPE = 'Squid.Script'
 const DEFAULT_STEP_NAME = 'Run a Script'
 const STEP_CONDITION_EXPRESSION_PROPERTY = 'Squid.Step.ConditionExpression'
@@ -107,6 +109,67 @@ function normalizeBoolean(value: string | undefined): boolean {
   if (!value?.trim()) return false
   const normalized = value.trim().toLowerCase()
   return normalized === 'true' || normalized === '1' || normalized === 'yes'
+}
+
+const SCRIPT_SYNTAX_LABELS: Record<ScriptSyntax, string> = { PowerShell: 'PowerShell', Bash: 'Bash', CSharp: 'C#', FSharp: 'F#', Python: 'Python' }
+const RUN_CONDITION_PHRASES: Record<string, string> = { Success: 'when previous steps succeed', Failure: 'only when a previous step fails', Always: 'always', Variable: 'when a variable expression is true' }
+
+function summarizeTargetTags(tags: string[]): React.ReactNode {
+  if (tags.length === 0) return <Empty>No target tags</Empty>
+  return <Val>{tags.join(', ')}</Val>
+}
+
+function summarizeScriptSource(source: ScriptSource, packageId: string): React.ReactNode {
+  if (source === 'GitRepository') return <>Script from <Val>Git repository</Val></>
+  if (source === 'Package') return packageId.trim() ? <>Script from package <Val>{packageId.trim()}</Val></> : <Empty>No package has been selected</Empty>
+  return <><Val>Inline script</Val><Default /></>
+}
+
+function summarizeInlineScript(syntax: ScriptSyntax, body: string): React.ReactNode {
+  if (!body.trim()) return <Empty>No script has been entered</Empty>
+  const lines = body.split('\n').length
+  return <><Val>{SCRIPT_SYNTAX_LABELS[syntax]}</Val> script, <Val>{lines}</Val> {lines === 1 ? 'line' : 'lines'}</>
+}
+
+function summarizeGitRepository(url: string, reference: string, path: string): React.ReactNode {
+  if (!url.trim()) return <Empty>No repository has been configured</Empty>
+  return <><Val>{path.trim() || '(no script path)'}</Val> from <Val>{url.trim()}</Val> at <Val>{reference.trim() || 'main'}</Val></>
+}
+
+function summarizeScriptPackage(feedName: string | undefined, packageId: string, scriptFile: string): React.ReactNode {
+  if (!packageId.trim()) return <Empty>No package has been selected</Empty>
+  return <><Val>{scriptFile.trim() || '(no script file)'}</Val> from package <Val>{packageId.trim()}</Val>{feedName ? <> in <Val>{feedName}</Val></> : null}</>
+}
+
+function summarizeExecutionLocation(location: ExecutionLocationMode): React.ReactNode {
+  if (location === 'WorkerPool') return <>This step will run <Val>once on a worker</Val></>
+  if (location === 'WorkerPoolForRoles') return <>This step will run <Val>on a worker on behalf of each deployment target</Val></>
+  return <>This step will run <Val>on each deployment target</Val><Default /></>
+}
+
+function summarizeConditions(conditions: StepConditionsValue): React.ReactNode {
+  const environments = conditions.environmentMode === 'all' || conditions.environmentIds.length === 0 ? 'all environments' : `${conditions.environmentIds.length} ${conditions.environmentMode === 'exclude' ? 'excluded' : 'selected'} environment(s)`
+  return <>Run for <Val>{environments}</Val> <Val>{RUN_CONDITION_PHRASES[conditions.runCondition] ?? conditions.runCondition}</Val>{conditions.disabled ? <> (<Val>disabled</Val>)</> : null}</>
+}
+
+function summarizeStartTrigger(trigger: StartTriggerMode): React.ReactNode {
+  if (trigger === 'StartWithPrevious') return <>Run <Val>in parallel</Val> with the previous step</>
+  return <><Val>Wait</Val> for all previous steps to complete, then start<Default /></>
+}
+
+function summarizeRetries(enabled: boolean, count: number): React.ReactNode {
+  if (!enabled) return <>No<Default /></>
+  return <>Retry up to <Val>{count}</Val> {count === 1 ? 'time' : 'times'}</>
+}
+
+function summarizeRollingDeployment(maxParallelism: number): React.ReactNode {
+  if (maxParallelism <= 0) return <>This step doesn&apos;t use a rolling deployment<Default /></>
+  return <>Deploy to at most <Val>{maxParallelism}</Val> targets at once</>
+}
+
+function summarizeTimeout(seconds: number): React.ReactNode {
+  if (seconds <= 0) return <>Never time out<Default /></>
+  return <>Fail if still running after <Val>{seconds}</Val> seconds</>
 }
 
 function buildActionProperties(
@@ -498,7 +561,6 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
       processId,
     ])
 
-    const logoUrl = `${API_BASE}/${spaceId}/actiontemplates/${ACTION_TYPE}/logo`
     const displayName = stepName.trim() || DEFAULT_STEP_NAME
 
     const executionLocationDescription = executionLocation === 'DeploymentTarget'
@@ -511,34 +573,25 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
       <div className="flex h-full flex-col">
         <div className="flex shrink-0 items-center justify-between border-b border-slate-200 px-6 py-4">
           <div className="flex min-w-0 items-center gap-3">
-            <div className="h-10 w-10 shrink-0 overflow-hidden rounded bg-slate-100">
-              <img
-                src={logoUrl}
-                alt="Logo"
-                className="h-full w-full object-contain"
-                onError={(event) => {
-                  ;(event.currentTarget as HTMLImageElement).style.display = 'none'
-                }}
-              />
-            </div>
+            <StepIcon actionType={ACTION_TYPE} size={44} shape="circle" />
             <div className="min-w-0">
-              <div className="text-xs leading-tight text-slate-400">Run a Script</div>
+              <div className="text-[11px] font-semibold uppercase leading-tight tracking-[0.06em] text-slate-500">Run a Script</div>
               <div className="flex items-center gap-1.5">
-                {stepIndex != null ? <span className="text-sm font-medium text-slate-400">{stepIndex + 1}.</span> : null}
-                <span className="truncate text-sm font-semibold text-slate-800">{displayName}</span>
+                {stepIndex != null ? <span className="text-lg font-semibold text-slate-400 tabular-nums">{stepIndex + 1}.</span> : null}
+                <span className="truncate text-lg font-semibold text-slate-900">{displayName}</span>
               </div>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
-            <button className="rounded p-1.5 text-slate-500 transition-colors hover:bg-slate-100" aria-label="More Step Actions">
+            <button className="sq-btn sq-btn-icon" aria-label="More Step Actions">
               <MoreOutlined style={{ fontSize: 18 }} />
             </button>
           </div>
         </div>
 
-        <div className="flex-1 space-y-4 overflow-y-auto px-6 py-5">
-          <CollapsibleSection title="Step Name" subtitle="A short, memorable, unique name for this step." defaultOpen>
+        <StepFormBody>
+          <CollapsibleSection title="Step Name" subtitle="A short, memorable, unique name for this step." summary={<Val>{stepName.trim() || DEFAULT_STEP_NAME}</Val>} defaultOpen>
             <label className="mb-1 block text-xs font-medium text-slate-600">Step name</label>
             <Input
               size="small"
@@ -549,7 +602,7 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
           </CollapsibleSection>
 
           {executionLocation !== 'WorkerPool' ? (
-            <CollapsibleSection title="Target Tags" subtitle="This step will deploy to deployment targets with any of these matching tags." defaultOpen>
+            <CollapsibleSection title="Target Tags" subtitle="This step will deploy to deployment targets with any of these matching tags." summary={summarizeTargetTags(targetTags)} defaultOpen>
               <TargetTagSelect
                 value={targetTags}
                 onChange={setTargetTags}
@@ -559,10 +612,8 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
             </CollapsibleSection>
           ) : null}
 
-          <div className="rounded-lg border border-slate-200 p-3 space-y-4">
-            <div className="px-1 text-sm font-semibold text-slate-700">Script</div>
-
-            <CollapsibleSection title="Script Source" subtitle="Select where the script is defined." defaultOpen>
+          <SectionGroup title="Script">
+            <CollapsibleSection title="Script Source" subtitle="Select where the script is defined." summary={summarizeScriptSource(scriptSource, packageId)} defaultOpen>
               <Radio.Group
                 value={scriptSource}
                 onChange={(event) => setScriptSource(event.target.value as ScriptSource)}
@@ -584,12 +635,13 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
               <CollapsibleSection
                 title="Inline Source Code"
                 subtitle="Select the script language and enter the body of the script that will be executed."
+                summary={summarizeInlineScript(scriptSyntax, inlineScript)}
                 defaultOpen
                 fullWidth
               >
                 <div className="ml-[216px] space-y-3">
                   <div className="rounded-md border border-slate-300 bg-white overflow-hidden">
-                    <div className="flex items-center justify-between gap-3 bg-slate-100 px-3 py-2.5 min-h-[56px] border-b border-slate-300">
+                    <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-100 px-3 py-2.5 min-h-[56px] border-b border-slate-300">
                       <div className="h-10 flex items-center">
                         <Select
                           value={scriptSyntax}
@@ -645,6 +697,7 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
               <CollapsibleSection
                 title="Git Repository"
                 subtitle="Configure the repository that contains your script."
+                summary={summarizeGitRepository(gitRepositoryUrl, gitReference, gitScriptPath)}
                 defaultOpen
                 fullWidth
               >
@@ -683,7 +736,7 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
             ) : null}
 
             {scriptSource === 'Package' ? (
-              <CollapsibleSection title="Script Package" subtitle="Choose the package containing the script to execute." defaultOpen fullWidth>
+              <CollapsibleSection title="Script Package" subtitle="Choose the package containing the script to execute." summary={summarizeScriptPackage(selectedFeedName, packageId, packageScriptFile)} defaultOpen fullWidth>
                 <div className="ml-[216px] space-y-4">
                   <div className="flex items-end gap-2">
                     <div className="flex-1">
@@ -713,7 +766,7 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
                     </div>
                     <button
                       type="button"
-                      className="inline-flex h-7 w-7 items-center justify-center rounded border border-slate-200 text-slate-500 transition-colors hover:bg-slate-50"
+                      className="sq-btn sq-btn-square"
                       aria-label="Refresh feeds"
                       onClick={() => void loadFeeds()}
                     >
@@ -771,9 +824,9 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
                 </div>
               </CollapsibleSection>
             ) : null}
-          </div>
+          </SectionGroup>
 
-          <CollapsibleSection title="Referenced Packages" subtitle="Add packages to be referenced by your scripts at execution-time." defaultOpen>
+          <CollapsibleSection title="Referenced Packages" subtitle="Add packages to be referenced by your scripts at execution-time." summary={<Empty>No packages have been referenced</Empty>} defaultOpen>
             <p className="m-0 text-xs text-slate-500">
               Learn more about{' '}
               <a href="https://oc.to/ScriptStepPackageReferences" target="_blank" rel="noopener noreferrer" className="text-squid-blue hover:underline">
@@ -783,7 +836,7 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
             <div className="flex justify-end">
               <button
                 type="button"
-                className="inline-flex items-center justify-center rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 shadow-sm transition-colors hover:bg-slate-50"
+                className="sq-btn sq-btn-secondary sq-btn-sm"
               >
                 Add
               </button>
@@ -791,7 +844,7 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
             <div className="h-12 rounded border border-dashed border-slate-200 bg-slate-50" />
           </CollapsibleSection>
 
-          <CollapsibleSection title="Execution Location" subtitle="Where will Squid run this step?" defaultOpen fullWidth>
+          <CollapsibleSection title="Execution Location" subtitle="Where will Squid run this step?" summary={summarizeExecutionLocation(executionLocation)} defaultOpen fullWidth>
             <div className="ml-[216px] space-y-3">
               <Radio.Group
                 value={executionLocation}
@@ -812,14 +865,14 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
             </div>
           </CollapsibleSection>
 
-          <CollapsibleSection title="Conditions" subtitle="Configure when and where this step should run." defaultOpen fullWidth>
+          <CollapsibleSection title="Conditions" subtitle="Configure when and where this step should run." summary={summarizeConditions(conditions)} defaultOpen fullWidth>
             <StepConditionsSection
               value={conditions}
               onChange={setConditions}
               projectId={projectId}
               hideRootSection
               afterRunCondition={(
-                <CollapsibleSection title="Start Trigger" subtitle="Control whether this step waits for the previous step to complete, or runs in parallel with it." defaultOpen>
+                <CollapsibleSection title="Start Trigger" subtitle="Control whether this step waits for the previous step to complete, or runs in parallel with it." summary={summarizeStartTrigger(startTrigger)} defaultOpen>
                   <Radio.Group
                     value={startTrigger}
                     onChange={(event) => setStartTrigger(event.target.value as StartTriggerMode)}
@@ -836,7 +889,7 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
               )}
             />
 
-            <CollapsibleSection title="Retries" subtitle="Upon failure, this step will automatically retry." defaultOpen>
+            <CollapsibleSection title="Retries" subtitle="Upon failure, this step will automatically retry." summary={summarizeRetries(retriesEnabled, retryCount)} defaultOpen>
               <Checkbox checked={retriesEnabled} onChange={(event) => setRetriesEnabled(event.target.checked)}>
                 <span className="text-sm">Allow retries (max. 3)</span>
               </Checkbox>
@@ -865,6 +918,7 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
             <CollapsibleSection
               title="Rolling Deployment"
               subtitle="Configure a rolling deployment to control the number of deployment targets this step can deploy to at once."
+              summary={summarizeRollingDeployment(maxParallelism)}
               defaultOpen
             >
               <Checkbox
@@ -897,6 +951,7 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
             <CollapsibleSection
               title="Time out"
               subtitle="If this step is still running after the set time has lapsed, the task will fail."
+              summary={summarizeTimeout(stepTimeoutSeconds)}
               defaultOpen
             >
               <label className="mb-1 block text-xs font-medium text-slate-600">Time out after seconds (0 means never time out)</label>
@@ -916,7 +971,7 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
               />
             </CollapsibleSection>
           </CollapsibleSection>
-        </div>
+        </StepFormBody>
         <style>{`
           .script-syntax-select.ant-select-single {
             height: 40px !important;

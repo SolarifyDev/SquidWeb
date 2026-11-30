@@ -55,9 +55,15 @@ export function describePushResult(data: PushBuiltInPackageData): UploadOutcome 
   if (data.deduplicated)
     return { tone: 'info', title: `Unchanged — same content as version ${version}`, detail: `Nothing was stored for ${packageId}: the latest version already holds these exact bytes, so no version number was used.` }
 
-  if (data.replaced) return { tone: 'success', title: `Replaced version ${version}`, detail: `${packageId} ${version} was overwritten with the new content.` }
+  if (data.replaced) return { tone: 'success', title: `Replaced version ${version}`, detail: `${packageId} ${version} was overwritten with the new content.${ephemeralNote(data)}` }
 
-  return { tone: 'success', title: `Published version ${version}`, detail: `${packageId} ${version} is now in the Squid packages feed.` }
+  if (data.restored) return { tone: 'success', title: `Restored version ${version}`, detail: `${packageId} ${version} is stored again, so its releases can be deployed again.${ephemeralNote(data)}` }
+
+  return { tone: 'success', title: `Published version ${version}`, detail: `${packageId} ${version} is now in the Squid packages feed.${ephemeralNote(data)}` }
+}
+
+function ephemeralNote(data: PushBuiltInPackageData) {
+  return data.package.deleteAfterDeploy ? ' Its stored file will be removed once the deployments that use it finish.' : ''
 }
 
 export interface UploadFailure {
@@ -96,6 +102,11 @@ export function describePushFailure(error: unknown): UploadFailure {
   }
 }
 
+/** True when the server has no such endpoint (an older backend): the card that needs it is hidden rather than broken. */
+export function isNotFound(error: unknown) {
+  return failureStatus(error) === 404
+}
+
 export function apiErrorMessage(error: unknown, fallback: string) {
   const failure = error as { response?: { data?: { msg?: string | null } }; message?: string } | null
 
@@ -104,7 +115,7 @@ export function apiErrorMessage(error: unknown, fallback: string) {
 
 export const VERSION_PRESETS = [
   { key: 'counter', label: 'Auto-increment', template: '1.0.{counter}', hint: 'Next number each upload: 1.0.1, 1.0.2, ...' },
-  { key: 'date', label: 'Date + daily counter', template: '{date:yyyy.MM.dd}.{counter:daily}', hint: 'Today\'s date, with a counter that restarts each day' },
+  { key: 'date', label: 'Date + daily counter', template: '{date:yyyy.MM.dd}.{counter}', hint: 'Today\'s date, with a counter that restarts each day' },
   { key: 'source', label: 'From project file', template: '{source.version}', hint: 'Read from the package.json or project file inside the package' },
   { key: 'input', label: 'Typed each time', template: '{input}', hint: 'You enter the version on every upload' },
 ] as const

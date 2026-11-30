@@ -1,4 +1,4 @@
-import { get, post } from 'utils/request'
+import { get, post, type RequestConfig } from 'utils/request'
 
 export type ExternalFeedProperties = Record<string, string> | null
 
@@ -26,13 +26,13 @@ export interface GetExternalFeedsResponseData {
   externalFeeds: ExternalFeedDto[]
 }
 
-export function getExternalFeeds(params?: GetExternalFeedsRequest) {
+export function getExternalFeeds(params?: GetExternalFeedsRequest, config?: RequestConfig) {
   const query = {
     pageIndex: params?.pageIndex ?? 1,
     pageSize: params?.pageSize ?? 1000,
   }
 
-  return get<GetExternalFeedsResponseData>('/external-feeds/list', { params: query })
+  return get<GetExternalFeedsResponseData>('/external-feeds/list', { params: query, ...config })
 }
 
 export interface CreateExternalFeedCommand {

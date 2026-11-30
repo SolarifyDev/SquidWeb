@@ -1,253 +1,274 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { CloseOutlined, SearchOutlined } from '@ant-design/icons';
 import { useSpace } from 'contexts/SpaceContext';
 import { getProjects, type ProjectDto } from 'pages/apis/project';
 import { getProjectGroups } from 'pages/apis/projectGroup';
 import { addRecentProject, getRecentProjects, type RecentProject } from 'utils/recentProjects';
+import { fuzzyMatch, pageEntries, rankEntries, type MatchRange, type SearchEntry } from './search/searchModel';
+import { loadResourceEntries } from './search/searchSources';
+import { SearchRow, SectionTitle } from './search/SearchRows';
+import './search/search.css';
 
-const SearchIcon: React.FC<{ className?: string }> = ({ className }) => (
-  <svg className={className} viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-    <circle cx="9" cy="9" r="6" />
-    <path d="m17 17-3.6-3.6" />
-  </svg>
-);
+type SearchTab = 'everything' | 'projects';
 
-const ProjectGlyph: React.FC = () => (
-  <svg viewBox="0 0 24 24" width="18" height="18" fill="none">
-    <rect x="3" y="4" width="18" height="16" rx="2.5" fill="#0a151e" />
-    <path d="M3 6.5A2.5 2.5 0 0 1 5.5 4h13A2.5 2.5 0 0 1 21 6.5V9H3V6.5Z" fill="#1f2d3a" />
-    <circle cx="6.2" cy="6.4" r="0.7" fill="#64748b" />
-    <circle cx="8.5" cy="6.4" r="0.7" fill="#64748b" />
-    <rect x="6" y="11.5" width="9" height="1.6" rx="0.8" fill="#cbd5e1" />
-    <rect x="6" y="15" width="6" height="1.6" rx="0.8" fill="#64748b" />
-  </svg>
-);
+const PROJECT_PAGE_SIZE = 50;
+const SEARCH_DEBOUNCE_MS = 160;
 
-const ProjectSearchPalette: React.FC = () => {
-  const navigate = useNavigate();
-  const { space } = useSpace();
+interface Row {
+  key: string;
+  entry: SearchEntry;
+  ranges: MatchRange[];
+}
 
-  const containerRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const activeRowRef = useRef<HTMLButtonElement>(null);
-  const groupsLoadedRef = useRef<number | null>(null);
+// ── Data ─────────────────────────────────────────────────────────────────────
 
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState('');
+// Server-side project search (scales to hundreds of projects), debounced while typing.
+function useProjectResults(open: boolean, query: string, spaceId: number) {
   const [projects, setProjects] = useState<ProjectDto[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
-  const [groupNames, setGroupNames] = useState<Record<number, string>>({});
-  const [recent, setRecent] = useState<RecentProject[]>([]);
-  const [activeIndex, setActiveIndex] = useState(-1);
 
-  const trimmed = query.trim();
-  const searching = trimmed.length > 0;
-
-  // Load recent list + project-group names (once per space) when the palette opens.
-  useEffect(() => {
-    if (!open) return;
-
-    setRecent(getRecentProjects(space.slug));
-
-    if (groupsLoadedRef.current === space.id) return;
-
-    getProjectGroups({ spaceId: space.id, pageSize: 1000 }, { silentLoading: true })
-      .then((res) => {
-        const map: Record<number, string> = {};
-        (res.projectGroups ?? []).forEach((group) => { map[group.id] = group.name; });
-        setGroupNames(map);
-        groupsLoadedRef.current = space.id;
-      })
-      .catch(() => {});
-  }, [open, space.slug, space.id]);
-
-  // Debounced project fetch (server-side keyword search).
   useEffect(() => {
     if (!open) return;
 
     let cancelled = false;
-    const handle = setTimeout(() => {
+    const handle = window.setTimeout(() => {
       setLoading(true);
-      getProjects({ keyword: trimmed || undefined, spaceId: space.id, pageSize: 50 }, { silentLoading: true })
-        .then((res) => {
-          if (cancelled) return;
-          setProjects(res.projects ?? []);
-          setTotal(res.count ?? 0);
-          setActiveIndex(-1);
-        })
+      getProjects({ keyword: query || undefined, spaceId, pageSize: PROJECT_PAGE_SIZE }, { silentLoading: true })
+        .then((res) => { if (!cancelled) { setProjects(res.projects ?? []); setTotal(res.count ?? 0); } })
         .catch(() => { if (!cancelled) { setProjects([]); setTotal(0); } })
         .finally(() => { if (!cancelled) setLoading(false); });
-    }, 180);
+    }, query ? SEARCH_DEBOUNCE_MS : 0);
 
-    return () => { cancelled = true; clearTimeout(handle); };
-  }, [open, trimmed, space.id]);
+    return () => { cancelled = true; window.clearTimeout(handle); };
+  }, [open, query, spaceId]);
 
-  // Close on outside click.
+  return { projects, total, loading };
+}
+
+// Group names and every searchable resource, refreshed quietly each time the search opens.
+function useSearchContext(open: boolean, spaceId: number, spaceSlug: string) {
+  const [groupNames, setGroupNames] = useState<Record<number, string>>({});
+  const [resources, setResources] = useState<SearchEntry[]>([]);
+  const [recent, setRecent] = useState<RecentProject[]>([]);
+
   useEffect(() => {
     if (!open) return;
 
-    const onPointerDown = (event: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(event.target as Node)) setOpen(false);
-    };
-    document.addEventListener('mousedown', onPointerDown);
-    return () => document.removeEventListener('mousedown', onPointerDown);
-  }, [open]);
+    let cancelled = false;
+    setRecent(getRecentProjects(spaceSlug));
+    getProjectGroups({ spaceId, pageSize: 1000 }, { silentLoading: true }).then((res) => { if (!cancelled) setGroupNames(Object.fromEntries((res.projectGroups ?? []).map((group) => [group.id, group.name]))); }).catch(() => {});
+    loadResourceEntries(spaceId, spaceSlug).then((entries) => { if (!cancelled) setResources(entries); });
 
-  // Global Ctrl+Space focuses the palette.
+    return () => { cancelled = true; };
+  }, [open, spaceId, spaceSlug]);
+
+  return { groupNames, resources, recent };
+}
+
+function useCtrlSpaceToFocus(focus: () => void) {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null
-      const isEditing = target?.tagName === 'INPUT'
-        || target?.tagName === 'TEXTAREA'
-        || target?.isContentEditable === true
+      const target = event.target as HTMLElement | null;
+      const isEditing = target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA' || target?.isContentEditable === true;
 
-      if (event.ctrlKey && event.code === 'Space' && !isEditing && !event.isComposing) {
-        event.preventDefault();
-        inputRef.current?.focus();
-        setOpen(true);
-      }
+      if (!event.ctrlKey || event.code !== 'Space' || isEditing || event.isComposing) return;
+
+      event.preventDefault();
+      focus();
     };
+
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [focus]);
+}
 
-  // Keep the keyboard-highlighted row in view.
+function useCloseOnOutsideClick(ref: React.RefObject<HTMLElement>, open: boolean, close: () => void) {
   useEffect(() => {
-    activeRowRef.current?.scrollIntoView({ block: 'nearest' });
-  }, [activeIndex]);
+    if (!open) return;
 
-  const goToProject = useCallback((name: string, group?: string) => {
-    addRecentProject(space.slug, { name, group });
+    const onPointerDown = (event: MouseEvent) => { if (ref.current && !ref.current.contains(event.target as Node)) close(); };
+    document.addEventListener('mousedown', onPointerDown);
+    return () => document.removeEventListener('mousedown', onPointerDown);
+  }, [ref, open, close]);
+}
+
+// ── Rows ─────────────────────────────────────────────────────────────────────
+
+function projectEntry(spaceSlug: string, name: string, slug: string | undefined, group: string | undefined, keyPrefix: string): SearchEntry {
+  return { key: `${keyPrefix}:${slug || name}`, kind: 'project', title: name, subtitle: group ?? '', path: `/${spaceSlug}/projects/${encodeURIComponent(slug || name)}` };
+}
+
+// Once every project is loaded, drop recents that were renamed, deleted or belong to another server.
+function existingRecent(recent: RecentProject[], projects: ProjectDto[], total: number): RecentProject[] {
+  if (projects.length === 0 || projects.length < total) return recent;
+
+  const names = new Set(projects.map((project) => project.name));
+  return recent.filter((item) => names.has(item.name));
+}
+
+function rowsFor(entries: SearchEntry[], query: string): Row[] {
+  return entries.map((entry) => ({ key: entry.key, entry, ranges: fuzzyMatch(query, entry.title)?.ranges ?? [] }));
+}
+
+// ── Component ────────────────────────────────────────────────────────────────
+
+const ProjectSearchPalette: React.FC = () => {
+  const navigate = useNavigate();
+  const { space } = useSpace();
+  const containerRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const activeRowRef = useRef<HTMLButtonElement>(null);
+
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [tab, setTab] = useState<SearchTab>('projects');
+  const [activeIndex, setActiveIndex] = useState(-1);
+
+  const trimmed = query.trim();
+  const searching = trimmed.length > 0;
+  const { projects, total, loading } = useProjectResults(open, trimmed, space.id);
+  const { groupNames, resources, recent } = useSearchContext(open, space.id, space.slug);
+
+  const projectRows = useMemo(() => rowsFor(projects.map((project) => projectEntry(space.slug, project.name, project.slug, groupNames[project.projectGroupId], 'project')), trimmed), [projects, groupNames, space.slug, trimmed]);
+  const recentRows = useMemo(() => (searching ? [] : rowsFor(existingRecent(recent, projects, total).map((item) => projectEntry(space.slug, item.name, undefined, item.group, 'recent')), '')), [recent, searching, space.slug, projects, total]);
+
+  const everything = useMemo(() => (searching ? rankEntries([...pageEntries(space.slug), ...resources, ...projectRows.map((row) => row.entry)], trimmed, Number.MAX_SAFE_INTEGER) : []), [searching, space.slug, resources, projectRows, trimmed]);
+  const everythingRows = useMemo<Row[]>(() => everything.slice(0, PROJECT_PAGE_SIZE).map((entry) => ({ key: entry.key, entry, ranges: entry.match.ranges })), [everything]);
+
+  const rows = tab === 'projects' ? [...recentRows, ...projectRows] : everythingRows;
+
+  useEffect(() => { setActiveIndex(searching ? 0 : -1); }, [trimmed, tab]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Braces matter: scrollIntoView returns a Promise in newer browsers, and an effect may only return a cleanup function.
+  useEffect(() => { activeRowRef.current?.scrollIntoView({ block: 'nearest' }); }, [activeIndex]);
+
+  const close = useCallback(() => setOpen(false), []);
+  const focusSearch = useCallback(() => { inputRef.current?.focus(); setOpen(true); }, []);
+  useCtrlSpaceToFocus(focusSearch);
+  useCloseOnOutsideClick(containerRef, open, close);
+
+  const select = (entry: SearchEntry) => {
+    if (entry.kind === 'project') addRecentProject(space.slug, { name: entry.title, group: entry.subtitle || undefined });
     setOpen(false);
     setQuery('');
-    navigate(`/${space.slug}/projects/${encodeURIComponent(name)}`);
-  }, [navigate, space.slug]);
-
-  const onInputKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === 'Escape') { setOpen(false); inputRef.current?.blur(); return; }
-    if (!projects.length) return;
-
-    if (event.key === 'ArrowDown') {
-      event.preventDefault();
-      setActiveIndex((index) => Math.min(index + 1, projects.length - 1));
-    } else if (event.key === 'ArrowUp') {
-      event.preventDefault();
-      setActiveIndex((index) => Math.max(index - 1, 0));
-    } else if (event.key === 'Enter') {
-      const picked = projects[activeIndex];
-      if (picked) goToProject(picked.name, groupNames[picked.projectGroupId]);
-    }
+    inputRef.current?.blur();
+    navigate(entry.path);
   };
 
-  const renderRow = (key: string, name: string, group: string | undefined, isActive: boolean, onSelect: () => void) => (
-    <button
-      key={key}
-      ref={isActive ? activeRowRef : undefined}
-      type="button"
-      onMouseDown={(event) => event.preventDefault()}
-      onClick={onSelect}
-      className={[
-        'flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left transition-colors',
-        isActive ? 'bg-blue-50' : 'hover:bg-slate-50',
-      ].join(' ')}
-    >
-      <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg bg-slate-100">
-        <ProjectGlyph />
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-medium text-slate-800">{name}</span>
-        {group && <span className="block truncate text-xs text-slate-400">{group}</span>}
-      </span>
-    </button>
-  );
+  const onKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Escape') { setOpen(false); inputRef.current?.blur(); return; }
+    if (event.key === 'Tab' && open) { event.preventDefault(); setTab((current) => (current === 'projects' ? 'everything' : 'projects')); return; }
+    if (!open) setOpen(true);
+    if (rows.length === 0) return;
+
+    if (event.key === 'ArrowDown') { event.preventDefault(); setActiveIndex((index) => Math.min(index + 1, rows.length - 1)); }
+    if (event.key === 'ArrowUp') { event.preventDefault(); setActiveIndex((index) => Math.max(index - 1, 0)); }
+    if (event.key === 'Enter' && rows[Math.max(activeIndex, 0)]) select(rows[Math.max(activeIndex, 0)].entry);
+  };
+
+  const renderRows = (list: Row[], offset: number) => list.map((row, index) => (
+    <SearchRow key={row.key} id={`sq-search-${offset + index}`} ref={offset + index === activeIndex ? activeRowRef : undefined} kind={row.entry.kind} title={row.entry.title} subtitle={row.entry.subtitle} ranges={row.ranges} active={offset + index === activeIndex} onHover={() => setActiveIndex(offset + index)} onSelect={() => select(row.entry)} />
+  ));
 
   return (
     <div ref={containerRef} className="relative flex-shrink-0">
-      <div
-        className={[
-          'flex h-9 w-[440px] max-w-[46vw] items-center rounded-lg border bg-white/90 px-3 shadow-sm transition-colors',
-          open ? 'border-squid-blue ring-2 ring-blue-100' : 'border-slate-300/80',
-        ].join(' ')}
-      >
-        <SearchIcon className="mr-2 h-4 w-4 flex-shrink-0 text-slate-400" />
+      <div className="sq-search-box" data-open={open}>
+        <SearchOutlined className="flex-shrink-0 text-slate-400" />
         <input
           ref={inputRef}
           type="text"
-          value={query}
-          aria-label="Search projects"
+          role="combobox"
+          aria-expanded={open}
+          aria-controls="sq-search-results"
+          aria-activedescendant={activeIndex >= 0 ? `sq-search-${activeIndex}` : undefined}
+          aria-label="Search"
           autoComplete="off"
-          placeholder="Type Ctrl+Space to search or switch projects..."
-          onChange={(event) => setQuery(event.target.value)}
+          spellCheck={false}
+          value={query}
+          placeholder="Search or switch projects…"
+          onChange={(event) => { setQuery(event.target.value); setOpen(true); }}
           onFocus={() => setOpen(true)}
-          onClick={() => setOpen(true)}
-          onKeyDown={onInputKeyDown}
-          className="min-w-0 flex-1 border-0 bg-transparent text-sm text-slate-700 outline-none placeholder-slate-400"
+          onKeyDown={onKeyDown}
         />
+        {query ? <button type="button" className="sq-btn sq-btn-icon !h-7 !w-7" aria-label="Clear search" onClick={() => { setQuery(''); inputRef.current?.focus(); }}><CloseOutlined style={{ fontSize: 11 }} /></button> : open ? null : <kbd className="sq-search-hint">Ctrl Space</kbd>}
       </div>
 
-      {open && (
-        <div
-          role="dialog"
-          aria-label="Project search"
-          className="absolute z-50 overflow-hidden rounded-lg bg-white"
-          style={{
-            top: 'calc(100% + 4px)',
-            left: 0,
-            width: 'clamp(360px, 46vw, 600px)',
-            boxShadow: '0 20px 40px rgba(15,23,42,0.16), 0 6px 14px rgba(15,23,42,0.09)',
-            border: '1px solid rgba(148,163,184,0.24)',
-          }}
-        >
-          <div className="max-h-[min(70vh,520px)] overflow-y-auto p-2">
-            {!searching && recent.length > 0 && (
-              <div className="mb-1">
-                <div className="px-3 pb-1.5 pt-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-400">
-                  Recently viewed
-                </div>
-                {recent.map((item, index) => renderRow(`recent-${index}`, item.name, item.group, false, () => goToProject(item.name, item.group)))}
-                <div className="mx-3 my-2 h-px bg-slate-100" />
-              </div>
-            )}
-
-            <div className="flex items-center justify-between px-3 pb-1.5 pt-1">
-              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-400">
-                {searching ? 'Projects' : 'All projects'}
-              </span>
-              {total > 0 && (
-                <span className="text-[11px] text-slate-400">
-                  {searching ? `${total} match${total === 1 ? '' : 'es'}` : `Showing ${projects.length} of ${total}`}
-                </span>
-              )}
-            </div>
-
-            {projects.length > 0 ? (
-              projects.map((project, index) =>
-                renderRow(
-                  `project-${project.id}`,
-                  project.name,
-                  groupNames[project.projectGroupId],
-                  index === activeIndex,
-                  () => goToProject(project.name, groupNames[project.projectGroupId]),
-                ),
-              )
-            ) : loading ? (
-              <div className="py-6" />
-            ) : (
-              <div className="px-3 py-8 text-center text-sm text-slate-400">
-                {searching ? `No projects match "${trimmed}"` : 'No projects'}
-              </div>
-            )}
+      {open ? (
+        <div className="sq-search-panel" role="dialog" aria-label="Search">
+          <div className="sq-search-tabs" role="tablist">
+            <TabButton label="Everything" count={everything.length} selected={tab === 'everything'} onClick={() => setTab('everything')} />
+            <TabButton label="Projects" count={total} selected={tab === 'projects'} onClick={() => setTab('projects')} />
           </div>
-          {loading && (
-            <div className="absolute bottom-0 left-0 right-0 h-[3px] overflow-hidden bg-blue-100/70">
-              <div className="absolute top-0 bottom-0 w-[45%] rounded-full bg-squid-blue animate-indeterminate" />
-            </div>
-          )}
+
+          <div id="sq-search-results" role="listbox" className="max-h-[min(64vh,520px)] overflow-y-auto p-1.5">
+            {tab === 'projects' ? <ProjectsTab searching={searching} query={trimmed} recentRows={recentRows} projectRows={projectRows} total={total} loading={loading} renderRows={renderRows} /> : <EverythingTab searching={searching} query={trimmed} rows={everythingRows} total={everything.length} renderRows={renderRows} />}
+          </div>
+
+          <div className="sq-search-footer" aria-hidden>
+            <span><kbd>↑</kbd><kbd>↓</kbd>move</span>
+            <span><kbd>↵</kbd>open</span>
+            <span><kbd>Tab</kbd>switch tab</span>
+            <span><kbd>Esc</kbd>close</span>
+          </div>
+
+          {loading ? <div className="absolute inset-x-0 top-0 h-[2px] overflow-hidden bg-blue-100/70"><div className="absolute inset-y-0 w-[45%] rounded-full bg-squid-blue animate-indeterminate" /></div> : null}
         </div>
-      )}
+      ) : null}
     </div>
   );
 };
+
+function TabButton({ label, count, selected, onClick }: { label: string; count: number; selected: boolean; onClick: () => void }) {
+  return (
+    <button type="button" role="tab" aria-selected={selected} className="sq-search-tab" onMouseDown={(event) => event.preventDefault()} onClick={onClick}>
+      {label}
+      <span className="sq-search-count">{count}</span>
+    </button>
+  );
+}
+
+interface ProjectsTabProps {
+  searching: boolean;
+  query: string;
+  recentRows: Row[];
+  projectRows: Row[];
+  total: number;
+  loading: boolean;
+  renderRows: (rows: Row[], offset: number) => React.ReactNode;
+}
+
+function ProjectsTab({ searching, query, recentRows, projectRows, total, loading, renderRows }: ProjectsTabProps) {
+  if (searching && projectRows.length === 0) return loading ? <div className="py-10" /> : <NoResults query={query} hint="Try the Everything tab to search environments, targets, accounts and pages." />;
+
+  return (
+    <>
+      {recentRows.length > 0 ? <><SectionTitle title="Recently viewed" />{renderRows(recentRows, 0)}</> : null}
+      <SectionTitle title={searching ? `${total} ${total === 1 ? 'result' : 'results'} for “${query}”` : 'All projects'} note={!searching && total > projectRows.length ? `Showing ${projectRows.length} of ${total}` : undefined} />
+      {projectRows.length > 0 ? renderRows(projectRows, recentRows.length) : loading ? <div className="py-6" /> : <div className="px-3 py-6 text-[13px] text-slate-400">No projects yet.</div>}
+    </>
+  );
+}
+
+function EverythingTab({ searching, query, rows, total, renderRows }: { searching: boolean; query: string; rows: Row[]; total: number; renderRows: (rows: Row[], offset: number) => React.ReactNode }) {
+  if (!searching) return <div className="px-4 py-8 text-center text-[13px] leading-5 text-slate-400">Type to search pages, projects, environments, deployment targets, accounts, certificates, feeds, lifecycles and variable sets.</div>;
+  if (rows.length === 0) return <NoResults query={query} />;
+
+  return (
+    <>
+      <SectionTitle title={`${total} ${total === 1 ? 'result' : 'results'} for “${query}”`} note={total > rows.length ? `Showing the best ${rows.length}` : undefined} />
+      {renderRows(rows, 0)}
+    </>
+  );
+}
+
+function NoResults({ query, hint }: { query: string; hint?: string }) {
+  return (
+    <div className="px-4 py-8 text-center">
+      <div className="text-[14px] font-medium text-slate-700">Nothing matches “{query}”</div>
+      <div className="mt-1 text-[12.5px] text-slate-400">{hint ?? 'Check the spelling or try fewer letters.'}</div>
+    </div>
+  );
+}
 
 export default ProjectSearchPalette;

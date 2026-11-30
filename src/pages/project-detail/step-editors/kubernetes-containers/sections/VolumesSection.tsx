@@ -2,6 +2,7 @@ import React, { useState } from 'react'
 import { Input, Select, Modal, Radio, message } from 'antd'
 import { PlusOutlined, CloseOutlined } from '@ant-design/icons'
 import { CollapsibleSection } from '../../shared/CollapsibleSection'
+import { Empty, Val } from '../../shared/Summary'
 import type { VolumeSpec } from '../types'
 
 interface VolumesSectionProps {
@@ -17,6 +18,13 @@ const VOLUME_TYPES = [
   { label: 'PersistentVolumeClaim', value: 'PVC' },
   { label: 'HostPath', value: 'HostPath' },
 ]
+
+function summarizeVolumes(volumes: VolumeSpec[]): React.ReactNode {
+  if (volumes.length === 0) return <Empty>No volumes have been included</Empty>
+  const names = volumes.slice(0, 3).map((volume) => `${volume.Name || '(unnamed)'} (${volume.Type || 'ConfigMap'})`).join(', ')
+  const more = volumes.length - 3
+  return <>Include the volumes <Val>{names}</Val>{more > 0 ? ` and ${more} more` : ''}</>
+}
 
 export function VolumesSection({ volumes, onChange, configMapName }: VolumesSectionProps) {
   const emptyVolume: VolumeSpec = {
@@ -111,7 +119,7 @@ export function VolumesSection({ volumes, onChange, configMapName }: VolumesSect
   }
 
   return (
-    <CollapsibleSection title="Volumes" subtitle="Add volumes to be exposed to the containers in this step." defaultOpen>
+    <CollapsibleSection title="Volumes" subtitle="Add volumes to be exposed to the containers in this step." summary={summarizeVolumes(volumes)} defaultOpen>
       <p className="text-xs text-slate-400 leading-relaxed mb-0">
         Volumes can reference externally managed storage devices, or can reference config map and secret resources managed by this step through the <strong>ConfigMap</strong> and <strong>Secret</strong> features.
       </p>
@@ -119,7 +127,7 @@ export function VolumesSection({ volumes, onChange, configMapName }: VolumesSect
         <button
           type="button"
           onClick={openAddModal}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 shadow-sm transition-colors"
+          className="sq-btn sq-btn-secondary sq-btn-sm"
         >
           <PlusOutlined style={{ fontSize: 11 }} />
           Add Volume
@@ -271,7 +279,7 @@ export function VolumesSection({ volumes, onChange, configMapName }: VolumesSect
                               />
                               <button
                                 type="button"
-                                className="inline-flex items-center justify-center w-7 h-7 rounded border border-slate-200 text-slate-500 hover:bg-slate-50 transition-colors"
+                                className="sq-btn sq-btn-square"
                                 aria-label="Insert Variable"
                                 onClick={insertVariable}
                               >
@@ -294,7 +302,7 @@ export function VolumesSection({ volumes, onChange, configMapName }: VolumesSect
                               />
                               <button
                                 type="button"
-                                className="inline-flex items-center justify-center w-7 h-7 rounded border border-slate-200 text-slate-500 hover:bg-slate-50 transition-colors"
+                                className="sq-btn sq-btn-square"
                                 aria-label="Insert Variable"
                                 onClick={insertVariable}
                               >

@@ -1,4 +1,3 @@
-import { resolveApiBaseUrl } from 'utils/apiBase'
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import { AutoComplete, Button, Checkbox, Input, Radio, Select, message } from 'antd'
 import { CopyOutlined, MoreOutlined, ReloadOutlined, SettingOutlined } from '@ant-design/icons'
@@ -15,11 +14,14 @@ import {
 } from 'pages/apis/deploymentProcess'
 import { getExternalFeeds, searchExternalFeedPackages, type ExternalFeedDto } from 'pages/apis/externalFeed'
 import { CollapsibleSection } from '../shared/CollapsibleSection'
+import { Default, Empty, Val } from '../shared/Summary'
 import { StepConditionsSection, type StepConditionsValue, type StepEnvironmentMode } from '../shared/StepConditionsSection'
 import { TargetTagSelect } from '../shared/TargetTagSelect'
 import type { StepEditorHandle, StepEditorProps } from '../shared/StepEditorTypes'
+import { StepFormBody } from '../shared/StepFormBody'
+import { SectionGroup } from '../shared/SectionGroup'
+import { StepIcon } from '../shared/StepIcon'
 
-const API_BASE = resolveApiBaseUrl()
 const ACTION_TYPE = 'Squid.KubernetesDeployRawYaml'
 const DEFAULT_STEP_NAME = 'Deploy Kubernetes YAML'
 const DEFAULT_TIMEOUT_SECONDS = '180'
@@ -215,6 +217,50 @@ function buildStepProperties(
   }
 
   return next
+}
+
+function pluralize(count: number, noun: string): string {
+  return count === 1 ? noun : `${noun}s`
+}
+
+function joinTruncated(items: string[], max = 3): string {
+  return items.length > max ? `${items.slice(0, max).join(', ')} +${items.length - max} more` : items.join(', ')
+}
+
+function countNonEmptyLines(text: string): number {
+  return text.split(/\r?\n/).filter((line) => line.trim()).length
+}
+
+function summarizeTargetTags(tags: string[]): React.ReactNode {
+  return tags.length > 0 ? <Val>{joinTruncated(tags)}</Val> : <Empty>No target tags</Empty>
+}
+
+function summarizeInlineYaml(yaml: string): React.ReactNode {
+  const lines = countNonEmptyLines(yaml)
+  return lines > 0 ? <>Inline YAML, <Val>{lines}</Val> {pluralize(lines, 'line')}</> : <Empty>No YAML has been provided</Empty>
+}
+
+function summarizeYamlPackage(packageId: string, feedName: string): React.ReactNode {
+  if (!packageId.trim()) return <Empty>No package has been selected</Empty>
+  return <>Deploy package <Val>{packageId}</Val>{feedName ? <> from feed <Val>{feedName}</Val></> : null}</>
+}
+
+function summarizeObjectStatusCheck(mode: ObjectStatusCheckMode, timeoutEnabled: boolean, timeoutSeconds: string): React.ReactNode {
+  if (mode === 'disabled') return <Val>Don&apos;t do any verification checks</Val>
+  return <>Check that objects are running successfully{timeoutEnabled ? <>, time out after <Val>{timeoutSeconds.trim() || DEFAULT_TIMEOUT_SECONDS}s</Val></> : null}</>
+}
+
+function summarizeStructuredConfigurationVariables(enabled: boolean): React.ReactNode {
+  return enabled ? <>Structured configuration variables are <Val>enabled</Val></> : <>Structured configuration variables are not enabled<Default /></>
+}
+
+function summarizeNamespace(namespace: string): React.ReactNode {
+  if (!namespace.trim()) return <Empty>Use the deployment target namespace</Empty>
+  return <>The Kubernetes context will be set with the namespace <Val>{namespace}</Val>{namespace.trim() === 'default' ? <Default /> : null}</>
+}
+
+function summarizeStartTrigger(mode: StartTriggerMode): React.ReactNode {
+  return mode === 'StartWithPrevious' ? <><Val>Run in parallel</Val> with the previous step</> : <>Wait for all previous steps to complete<Default /></>
 }
 
 export const KubernetesRawYamlEditor = forwardRef<StepEditorHandle, StepEditorProps>(
@@ -494,7 +540,6 @@ export const KubernetesRawYamlEditor = forwardRef<StepEditorHandle, StepEditorPr
       processId,
     ])
 
-    const logoUrl = `${API_BASE}/${spaceId}/actiontemplates/${ACTION_TYPE}/logo`
     const displayName = stepName.trim() || DEFAULT_STEP_NAME
     const showInlineYamlEditor = yamlSource === 'Inline'
     const showPackageEditor = yamlSource === 'Package'
@@ -503,21 +548,12 @@ export const KubernetesRawYamlEditor = forwardRef<StepEditorHandle, StepEditorPr
       <div className="flex h-full flex-col">
         <div className="flex shrink-0 items-center justify-between border-b border-slate-200 px-6 py-4">
           <div className="flex min-w-0 items-center gap-3">
-            <div className="h-10 w-10 shrink-0 overflow-hidden rounded bg-slate-100">
-              <img
-                src={logoUrl}
-                alt="Logo"
-                className="h-full w-full object-contain"
-                onError={(event) => {
-                  ;(event.currentTarget as HTMLImageElement).style.display = 'none'
-                }}
-              />
-            </div>
+            <StepIcon actionType={ACTION_TYPE} size={44} shape="circle" />
             <div className="min-w-0">
-              <div className="text-xs leading-tight text-slate-400">Deploy Kubernetes YAML</div>
+              <div className="text-[11px] font-semibold uppercase leading-tight tracking-[0.06em] text-slate-500">Deploy Kubernetes YAML</div>
               <div className="flex items-center gap-1.5">
-                {stepIndex != null ? <span className="text-sm font-medium text-slate-400">{stepIndex + 1}.</span> : null}
-                <span className="truncate text-sm font-semibold text-slate-800">{displayName}</span>
+                {stepIndex != null ? <span className="text-lg font-semibold text-slate-400 tabular-nums">{stepIndex + 1}.</span> : null}
+                <span className="truncate text-lg font-semibold text-slate-900">{displayName}</span>
               </div>
               <a href="https://oc.to/deployKubernetesYAML" target="_blank" rel="noopener noreferrer" className="text-xs text-squid-blue hover:underline">
                 Docs
@@ -526,17 +562,17 @@ export const KubernetesRawYamlEditor = forwardRef<StepEditorHandle, StepEditorPr
           </div>
 
           <div className="flex items-center gap-2">
-            <button className="inline-flex items-center rounded border border-slate-300 px-3 py-[5px] text-[13px] font-medium text-slate-700 transition-colors hover:bg-slate-50">
+            <button className="sq-btn sq-btn-secondary">
               Configure features
             </button>
-            <button className="rounded p-1.5 text-slate-500 transition-colors hover:bg-slate-100" aria-label="More Step Actions">
+            <button className="sq-btn sq-btn-icon" aria-label="More Step Actions">
               <MoreOutlined style={{ fontSize: 18 }} />
             </button>
           </div>
         </div>
 
-        <div className="flex-1 space-y-4 overflow-y-auto px-6 py-5">
-          <CollapsibleSection title="Step Name" subtitle="A short, memorable, unique name for this step." defaultOpen>
+        <StepFormBody>
+          <CollapsibleSection title="Step Name" subtitle="A short, memorable, unique name for this step." summary={<Val>{displayName}</Val>} defaultOpen>
             <label className="mb-1 block text-xs font-medium text-slate-600">Step name</label>
             <Input
               size="small"
@@ -547,7 +583,7 @@ export const KubernetesRawYamlEditor = forwardRef<StepEditorHandle, StepEditorPr
             <Button type="link" className="!h-auto !px-0 !text-xs">Add notes</Button>
           </CollapsibleSection>
 
-          <CollapsibleSection title="Target Tags" subtitle="This step will deploy to Kubernetes clusters with any of these matching tags." defaultOpen>
+          <CollapsibleSection title="Target Tags" subtitle="This step will deploy to Kubernetes clusters with any of these matching tags." summary={summarizeTargetTags(targetTags)} defaultOpen>
             <TargetTagSelect
               value={targetTags}
               onChange={setTargetTags}
@@ -556,7 +592,7 @@ export const KubernetesRawYamlEditor = forwardRef<StepEditorHandle, StepEditorPr
             <div className="text-xs text-slate-500">You need at least one tag to select matching targets.</div>
           </CollapsibleSection>
 
-          <CollapsibleSection title="YAML Source" subtitle="Select the source of the Kubernetes resources." defaultOpen fullWidth>
+          <CollapsibleSection title="YAML Source" subtitle="Select the source of the Kubernetes resources." summary={yamlSource === 'Package' ? summarizeYamlPackage(packageId, selectedFeedName) : summarizeInlineYaml(inlineYaml)} defaultOpen fullWidth>
             <div className="ml-[216px] space-y-4">
               <Radio.Group
                 value={yamlSource}
@@ -601,7 +637,7 @@ export const KubernetesRawYamlEditor = forwardRef<StepEditorHandle, StepEditorPr
                     </div>
                     <button
                       type="button"
-                      className="inline-flex h-7 w-7 items-center justify-center rounded border border-slate-200 text-slate-500 transition-colors hover:bg-slate-50"
+                      className="sq-btn sq-btn-square"
                       aria-label="Refresh feeds"
                       onClick={() => void loadFeeds()}
                     >
@@ -648,7 +684,7 @@ export const KubernetesRawYamlEditor = forwardRef<StepEditorHandle, StepEditorPr
 
               {showInlineYamlEditor ? (
                 <div className="rounded-md border border-slate-300 bg-white overflow-hidden">
-                  <div className="flex items-center justify-between gap-3 bg-slate-100 px-3 py-2.5 min-h-[56px] border-b border-slate-300">
+                  <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-100 px-3 py-2.5 min-h-[56px] border-b border-slate-300">
                     <div className="h-10 flex items-center">
                       <Select
                         value={scriptSyntax}
@@ -694,10 +730,8 @@ export const KubernetesRawYamlEditor = forwardRef<StepEditorHandle, StepEditorPr
             </div>
           </CollapsibleSection>
 
-          <div className="rounded-lg border border-slate-200 p-3 space-y-4">
-            <div className="px-1 pt-1 text-sm font-semibold text-slate-700">Additional Configuration Options</div>
-
-            <CollapsibleSection title="Kubernetes Object Status Check" subtitle="Configure how to validate the status of your Kubernetes objects" defaultOpen>
+          <SectionGroup title="Additional Configuration Options">
+            <CollapsibleSection title="Kubernetes Object Status Check" subtitle="Configure how to validate the status of your Kubernetes objects" summary={summarizeObjectStatusCheck(objectStatusCheck, stepTimeoutEnabled, stepTimeoutSeconds)} defaultOpen>
               <Radio.Group
                 value={objectStatusCheck}
                 onChange={(event) => setObjectStatusCheck(event.target.value as ObjectStatusCheckMode)}
@@ -746,6 +780,7 @@ export const KubernetesRawYamlEditor = forwardRef<StepEditorHandle, StepEditorPr
             <CollapsibleSection
               title="Structured Configuration Variables"
               subtitle="Uses variables to replace values in your YAML sources"
+              summary={summarizeStructuredConfigurationVariables(structuredConfigurationVariablesEnabled)}
               defaultOpen
             >
               <Checkbox
@@ -766,7 +801,7 @@ export const KubernetesRawYamlEditor = forwardRef<StepEditorHandle, StepEditorPr
               </p>
             </CollapsibleSection>
 
-            <CollapsibleSection title="Namespace" subtitle="Specify the namespace of the Kubernetes context" defaultOpen>
+            <CollapsibleSection title="Namespace" subtitle="Specify the namespace of the Kubernetes context" summary={summarizeNamespace(namespace)} defaultOpen>
               <label className="mb-1 block text-xs font-medium text-slate-600">Namespace</label>
               <Input
                 size="small"
@@ -775,7 +810,7 @@ export const KubernetesRawYamlEditor = forwardRef<StepEditorHandle, StepEditorPr
                 placeholder="Deployment Target Namespace"
               />
             </CollapsibleSection>
-          </div>
+          </SectionGroup>
 
           <StepConditionsSection
             projectId={projectId}
@@ -785,6 +820,7 @@ export const KubernetesRawYamlEditor = forwardRef<StepEditorHandle, StepEditorPr
               <CollapsibleSection
                 title="Start Trigger"
                 subtitle="Control whether this step waits for the previous step to complete, or runs in parallel with it."
+                summary={summarizeStartTrigger(startTrigger)}
                 defaultOpen
               >
                 <Radio.Group
@@ -802,7 +838,7 @@ export const KubernetesRawYamlEditor = forwardRef<StepEditorHandle, StepEditorPr
               </CollapsibleSection>
             )}
           />
-        </div>
+        </StepFormBody>
         <style>{`
           .yaml-value-format-select.ant-select-single {
             height: 40px !important;
