@@ -5,8 +5,6 @@ import { DownOutlined, SearchOutlined } from '@ant-design/icons'
 import { getProjects, type ProjectDto } from 'pages/apis/project'
 import { getChannels, type ChannelDto } from 'pages/apis/channel'
 import { getReleases, type ReleaseDto } from 'pages/apis/release'
-import { usePermissions } from 'contexts/PermissionContext'
-import DeleteReleaseButton from './DeleteReleaseButton'
 
 const PRIMARY_BTN =
   'inline-flex items-center px-3 py-[5px] text-[13px] font-medium rounded border border-squid-blue bg-squid-blue text-white hover:bg-blue-700 hover:border-blue-700 transition-colors'
@@ -37,8 +35,6 @@ const formatAssembled = (value: string) => {
 
 const Releases: React.FC = () => {
   const navigate = useNavigate()
-  const { hasPermission } = usePermissions()
-  const canDelete = hasPermission('ReleaseDelete')
   const { spaceId, projectName } = useParams<{ spaceId: string; projectName: string }>()
 
   const [loading, setLoading] = useState(false)
@@ -52,7 +48,6 @@ const Releases: React.FC = () => {
   const [searchVersion, setSearchVersion] = useState('')
   const [pageSize, setPageSize] = useState(30)
   const [pageIndex, setPageIndex] = useState(1)
-  const [refreshKey, setRefreshKey] = useState(0)
 
   useEffect(() => {
     if (!projectName) return
@@ -197,7 +192,7 @@ const Releases: React.FC = () => {
       }
     })()
     return () => { cancelled = true }
-  }, [project?.id, selectedChannelId, pageSize, pageIndex, channels, refreshKey])
+  }, [project?.id, selectedChannelId, pageSize, pageIndex, channels])
 
   const channelNameById = useMemo(
     () => new Map(channels.map((channel) => [channel.id, channel.name])),
@@ -296,21 +291,19 @@ const Releases: React.FC = () => {
               <colgroup>
                 <col style={{ width: '38%' }} />
                 <col style={{ width: '18%' }} />
-                <col style={{ width: canDelete ? '34%' : '44%' }} />
-                {canDelete && <col style={{ width: '10%' }} />}
+                <col style={{ width: '44%' }} />
               </colgroup>
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/60">
                   <th className="text-left text-xs font-semibold text-slate-600 pl-5 pr-2 py-3">Release</th>
                   <th className="text-left text-xs font-semibold text-slate-600 px-3 py-3">Channel</th>
                   <th className="text-left text-xs font-semibold text-slate-600 px-5 py-3">Release Notes</th>
-                  {canDelete && <th className="text-right text-xs font-semibold text-slate-600 px-5 py-3">Actions</th>}
                 </tr>
               </thead>
               <tbody>
                 {filteredReleases.length === 0 ? (
                   <tr>
-                    <td colSpan={canDelete ? 4 : 3} className="px-5 py-14 text-center text-sm text-slate-400">
+                    <td colSpan={3} className="px-5 py-14 text-center text-sm text-slate-400">
                       {project ? 'No releases found.' : 'Project not found.'}
                     </td>
                   </tr>
@@ -343,15 +336,6 @@ const Releases: React.FC = () => {
                             {releaseNote || <span className="text-slate-300">-</span>}
                           </div>
                         </td>
-                        {canDelete && (
-                          <td className="align-top px-5 py-4 text-right">
-                            <DeleteReleaseButton release={release} onDeleted={() => {
-                              setReleases((prev) => prev.filter((item) => item.id !== release.id))
-                              setPageIndex(1)
-                              setRefreshKey((prev) => prev + 1)
-                            }} />
-                          </td>
-                        )}
                       </tr>
                     )
                   })

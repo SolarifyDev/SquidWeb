@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { Alert, Button, Modal, message, type GetRef } from 'antd'
-import { DeleteOutlined } from '@ant-design/icons'
+import { Alert, Button, Dropdown, Modal, message, type GetRef } from 'antd'
+import { DeleteOutlined, MoreOutlined } from '@ant-design/icons'
 import { usePermissions } from 'contexts/PermissionContext'
 import { deleteRelease, type ReleaseDto } from 'pages/apis/release'
 import { ApiError } from 'utils/request'
@@ -50,9 +50,18 @@ export default function DeleteReleaseButton({ release, onDeleted }: DeleteReleas
 
   return (
     <>
-      <Button danger icon={<DeleteOutlined />} aria-label={`Delete release ${release.version}`} onClick={() => { setError(null); setOpen(true) }}>
-        Delete
-      </Button>
+      <Dropdown
+        trigger={['click']}
+        placement="bottomRight"
+        menu={{
+          items: [{ key: 'delete', label: 'Delete', icon: <DeleteOutlined />, danger: true }],
+          onClick: ({ key }) => { if (key === 'delete') { setError(null); setOpen(true) } },
+        }}
+      >
+        <button type="button" className="sq-btn sq-btn-secondary" aria-label={`Actions for release ${release.version}`}>
+          <MoreOutlined />
+        </button>
+      </Dropdown>
       <Modal
         title={`Delete release ${release.version}?`}
         open={open}

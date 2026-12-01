@@ -63,9 +63,9 @@ function ReleaseHeader({ release, releasesPath, channelName, deployTargets, envi
         </div>
 
         <div className="flex items-center gap-2">
-          <DeleteReleaseButton release={release} onDeleted={onDeleted} />
           <button type="button" className="sq-btn sq-btn-secondary" disabled={firstTarget == null || blockedReason != null} title={quickDeployTitle} onClick={() => onDeploy([firstTarget])}>Deploy</button>
           <DeployMenu environmentIds={deployTargets} environmentName={environmentName} disabledReason={blockedReason} onDeploy={onDeploy} />
+          <DeleteReleaseButton release={release} onDeleted={onDeleted} />
         </div>
       </div>
     </header>

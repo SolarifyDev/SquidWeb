@@ -12,7 +12,10 @@ const release: ReleaseDto = { id: 12, version: '1.2.3', channelId: 2, projectId:
 
 function openDialog(onDeleted = vi.fn()) {
   render(<DeleteReleaseButton release={release} onDeleted={onDeleted} />)
-  fireEvent.click(screen.getByRole('button', { name: 'Delete release 1.2.3' }))
+  expect(screen.queryByRole('menuitem', { name: /Delete/ })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Actions for release 1.2.3' }))
+  expect(screen.queryByRole('dialog')).toBeNull()
+  fireEvent.click(screen.getByRole('menuitem', { name: /Delete/ }))
   return within(screen.getByRole('dialog'))
 }
 
