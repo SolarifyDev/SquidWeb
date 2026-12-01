@@ -91,8 +91,10 @@ const Releases: React.FC = () => {
   useEffect(() => {
     if (!project?.id) return
     const isFirstPage = pageIndex === 1
+    let cancelled = false
 
     if (isFirstPage) {
+      setLoadingMore(false)
       setLoading(true)
     } else {
       setLoadingMore(true)
@@ -156,6 +158,7 @@ const Releases: React.FC = () => {
 
         fetched.sort((a, b) => new Date(b.assembled).getTime() - new Date(a.assembled).getTime())
 
+        if (cancelled) return
         setTotalCount(response.count ?? fetched.length)
         setCurrentDeployedReleaseIds((prev) =>
           isFirstPage
@@ -173,12 +176,14 @@ const Releases: React.FC = () => {
           )
         })
       } catch {
+        if (cancelled) return
         if (isFirstPage) {
           setReleases([])
           setCurrentDeployedReleaseIds([])
           setTotalCount(0)
         }
       } finally {
+        if (cancelled) return
         if (isFirstPage) {
           setLoading(false)
         } else {
@@ -186,6 +191,7 @@ const Releases: React.FC = () => {
         }
       }
     })()
+    return () => { cancelled = true }
   }, [project?.id, selectedChannelId, pageSize, pageIndex, channels])
 
   const channelNameById = useMemo(

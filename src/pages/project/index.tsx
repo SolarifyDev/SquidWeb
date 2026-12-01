@@ -117,20 +117,28 @@ const Projects: React.FC = () => {
   const [collapsed, toggleGroup] = useCollapsedGroups(space.slug);
   const [addProjectGroupId, setAddProjectGroupId] = useState<number | null>(null);
   const [showAddGroup, setShowAddGroup] = useState(false);
+  const [createdGroups, setCreatedGroups] = useState<ProjectGroupDto[]>([]);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const filter: ProjectsFilter = { query, ...savedFilter };
   const allGroups = useMemo(() => buildProjectGroups(data, filter), [data, query, savedFilter]); // eslint-disable-line react-hooks/exhaustive-deps
   const total = projectCount(allGroups);
   const visibleGroups = useMemo(() => pageGroups(allGroups, page, PROJECTS_PAGE_SIZE), [allGroups, page]);
-  const groupOptions = useMemo<ProjectGroupDto[]>(() => (data.groups ?? []).map((group) => ({ id: group.id, name: group.name, description: group.description, slug: group.slug, spaceId: space.id })), [data.groups, space.id]);
+  const groupOptions = useMemo<ProjectGroupDto[]>(() => {
+    const summaryGroups = (data.groups ?? []).map((group) => ({ id: group.id, name: group.name, description: group.description, slug: group.slug, spaceId: space.id }));
+    return [...summaryGroups, ...createdGroups.filter((group) => group.spaceId === space.id && !summaryGroups.some((item) => item.id === group.id))];
+  }, [data.groups, createdGroups, space.id]);
   const projectNames = useMemo(() => (data.groups ?? []).flatMap((group) => (group.projects ?? []).map((project) => project.name)), [data.groups]);
   const hasAnyProject = projectNames.length > 0 || (data.groups ?? []).length > 0;
 
   const changePage = (next: number) => { setPage(next); scrollRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }); };
   const openAddProject = (groupId?: number) => setAddProjectGroupId(groupId ?? groupOptions[0]?.id ?? 0);
   const onProjectCreated = (project: ProjectDto) => navigate(`/${space.slug}/projects/${encodeURIComponent(project.slug || project.name)}`);
-  const onGroupCreated = () => { setShowAddGroup(false); void reload(); };
+  const onGroupCreated = (group: ProjectGroupDto) => {
+    setCreatedGroups((current) => [...current.filter((item) => item.id !== group.id), group]);
+    setShowAddGroup(false);
+    void reload();
+  };
 
   const actions = (
     <>
