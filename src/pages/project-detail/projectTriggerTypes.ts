@@ -1,4 +1,10 @@
 import type { ComponentType } from 'react'
+import DeploymentTargetTriggerEditor, {
+  deploymentTargetAutoDeploy,
+  deploymentTargetAutoDeployLabel,
+  DeploymentTargetTriggerActionSummary,
+  DeploymentTargetTriggerSummary,
+} from './DeploymentTargetTriggerEditor'
 import type {
   ProjectTriggerChange,
   ProjectTriggerDetail,
@@ -19,10 +25,21 @@ interface ProjectTriggerRegistration extends ProjectTriggerType {
   label: string
   description: string
   Editor: ComponentType<ProjectTriggerEditorProps>
+  Summary?: ComponentType<{ configuration: Record<string, unknown> }>
   ActionSummary?: ComponentType<{ trigger: ProjectTriggerSummary }>
 }
 
-export const projectTriggerTypes: ProjectTriggerRegistration[] = []
+export const projectTriggerTypes: ProjectTriggerRegistration[] = [
+  {
+    ...deploymentTargetAutoDeploy,
+    id: 'deployment-target-auto-deploy',
+    label: deploymentTargetAutoDeployLabel,
+    description: 'Deploy the latest successful full deployment in each matching environment when a target becomes available.',
+    Editor: DeploymentTargetTriggerEditor,
+    Summary: DeploymentTargetTriggerSummary,
+    ActionSummary: DeploymentTargetTriggerActionSummary,
+  },
+]
 
 export function findProjectTriggerType(type: ProjectTriggerType) {
   return projectTriggerTypes.find(

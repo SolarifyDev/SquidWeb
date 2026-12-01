@@ -215,16 +215,7 @@ function TriggerList({ scope, basePath }: TriggerPageProps) {
       dataIndex: 'actionType',
       render: (actionType: string, trigger) => {
         const ActionSummary = findProjectTriggerType(trigger)?.ActionSummary
-        return (
-          <>
-            <span>{formatTriggerLabel(actionType)}</span>
-            {ActionSummary && (
-              <div className="mt-1 text-sm text-slate-600">
-                <ActionSummary trigger={trigger} />
-              </div>
-            )}
-          </>
-        )
+        return ActionSummary ? <ActionSummary trigger={trigger} /> : formatTriggerLabel(actionType)
       },
     },
     { title: 'Status', render: (_, trigger) => <TriggerStatus trigger={trigger} /> },
@@ -447,7 +438,13 @@ function TriggerDetail({ scope, basePath, triggerId, edit }: TriggerPageProps & 
                 <TriggerActions
                   scope={scope}
                   trigger={trigger}
-                  onChanged={(change) => setTrigger((current) => current && !change.isDeleted ? { ...current, ...change } : null)}
+                  onChanged={(change) => {
+                    if (change.isDeleted) {
+                      navigate(basePath, { replace: true })
+                      return
+                    }
+                    setTrigger((current) => current ? { ...current, ...change } : null)
+                  }}
                   onLatest={setTrigger}
                 />
               </Space>
@@ -462,6 +459,11 @@ function TriggerDetail({ scope, basePath, triggerId, edit }: TriggerPageProps & 
             {trigger.nextDueAt && <Descriptions.Item label="Next due">{formatTriggerDate(trigger.nextDueAt)}</Descriptions.Item>}
             {trigger.description && <Descriptions.Item label="Description" span="filled">{trigger.description}</Descriptions.Item>}
           </Descriptions>
+          {registration?.Summary && trigger.configuration && (
+            <div className="mt-4 border-t border-slate-200 pt-4">
+              <registration.Summary configuration={trigger.configuration} />
+            </div>
+          )}
         </section>
       ) : null}
       <ProjectTriggerHistory {...scope} triggerId={triggerId} />
