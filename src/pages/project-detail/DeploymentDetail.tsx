@@ -7,7 +7,7 @@ import { getChannels } from 'pages/apis/channel'
 import { getEnvironments, type EnvironmentDto } from 'pages/apis/environment'
 import { getLifecycles, type LifecycleDto } from 'pages/apis/lifecycle'
 import { getProjects, type ProjectDto } from 'pages/apis/project'
-import { getRelease, getReleases, type ReleaseDto } from 'pages/apis/release'
+import { getReleases, type ReleaseDto } from 'pages/apis/release'
 import { getTeams } from 'pages/apis/team'
 import {
   cancelServerTask,
@@ -418,6 +418,7 @@ const DeploymentDetail: React.FC = () => {
   const decodedVersion = decodeURIComponent(version ?? '')
   const deploymentId = parseDeploymentId(deploymentIdParam)
   const encodedProjectName = encodeURIComponent(projectName ?? '')
+  const encodedVersion = encodeURIComponent(decodedVersion)
   const baseProjectPath = `/${spaceId}/projects/${encodedProjectName}`
 
   const [loading, setLoading] = useState(true)
@@ -516,9 +517,7 @@ const DeploymentDetail: React.FC = () => {
   const cancelInProgress = cancellingTask || taskState === 'Cancelling'
 
   const environmentName = environmentId != null ? envMap.get(environmentId)?.name ?? `Environment ${environmentId}` : '—'
-  const resolvedVersion = release?.version ?? decodedVersion
-  const encodedVersion = encodeURIComponent(resolvedVersion)
-  const releaseVersion = resolvedVersion || `#${deployment?.releaseId ?? ''}`
+  const releaseVersion = release?.version ?? decodedVersion
   const deploymentTitle = `Deploy ${project?.name ?? projectName ?? ''} release ${releaseVersion} to ${environmentName}`
 
   const getNodeDisplayName = (node: ServerTaskActivityNodeDto): string => {
@@ -568,13 +567,12 @@ const DeploymentDetail: React.FC = () => {
   }, [nextLifecycleEnvironmentNames])
 
   const nextLifecycleDeployHref = useMemo(() => {
-    if (!encodedVersion || nextLifecycleEnvironmentIds.length === 0) return null
+    if (nextLifecycleEnvironmentIds.length === 0) return null
     const query = buildEnvironmentIdsQuery(nextLifecycleEnvironmentIds)
     return `${baseProjectPath}/releases/${encodedVersion}/deployments/create?${query}`
   }, [baseProjectPath, encodedVersion, nextLifecycleEnvironmentIds])
 
   const redeployHref = useMemo(() => {
-    if (!encodedVersion) return null
     const params = new URLSearchParams()
     if (environmentId != null) params.append('environmentIds', toEnvironmentToken(environmentId))
     if (deploymentId != null) params.append('previousDeploymentId', `Deployments-${deploymentId}`)
@@ -590,15 +588,13 @@ const DeploymentDetail: React.FC = () => {
   }, [rootNodes])
 
   useEffect(() => {
-    if (!projectName || deploymentId == null) {
+    if (!projectName || !decodedVersion || deploymentId == null) {
       setLoading(false)
       return
     }
 
     let cancelled = false
     setLoading(true)
-    setDeployment(null)
-    setTaskDetails(null)
 
     ;(async () => {
       try {
@@ -631,9 +627,7 @@ const DeploymentDetail: React.FC = () => {
 
         if (foundProject) {
           const [releaseRes, channelRes, lifecycleRes] = await Promise.all([
-            decodedVersion
-              ? getReleases({ projectId: foundProject.id, pageSize: 500 }).catch(() => null)
-              : getRelease(deploymentResult.deployment.releaseId).then((item) => ({ releases: [item] })).catch(() => null),
+            getReleases({ projectId: foundProject.id, pageSize: 500 }).catch(() => null),
             getChannels({ projectId: foundProject.id, pageSize: 1000 }).catch(() => null),
             getLifecycles({ pageSize: 100 }).catch(() => null),
           ])
@@ -793,8 +787,8 @@ const DeploymentDetail: React.FC = () => {
 
   const overflowMenuItems: MenuProps['items'] = [
     { key: 'editState', label: 'Edit state' },
-    { key: 'redeploy', label: 'Re-deploy...', disabled: !redeployHref },
-    { key: 'deployTo', label: 'Deploy to...', disabled: !encodedVersion },
+    { key: 'redeploy', label: 'Re-deploy...' },
+    { key: 'deployTo', label: 'Deploy to...' },
     { key: 'deleteDeployment', label: 'Delete deployment...' },
     { key: 'viewPrevious', label: 'View previous deployments' },
   ]
@@ -811,7 +805,7 @@ const DeploymentDetail: React.FC = () => {
     }
 
     if (key === 'redeploy') {
-      if (redeployHref) navigate(redeployHref)
+      navigate(redeployHref)
       return
     }
 
@@ -1005,9 +999,6 @@ const DeploymentDetail: React.FC = () => {
     : activeInterruptionClaimedByOtherUser ? `Being handled by ${activeInterruptionAssignedUserId}.` : null
 
   const steps = summaryNodes.map((node) => ({ node, status: statusOf(node), name: getNodeDisplayName(node) }))
-  const releaseHref = encodedVersion
-    ? `${baseProjectPath}/releases/${encodedVersion}${release?.id ? `?releaseId=${release.id}` : ''}`
-    : `${baseProjectPath}/releases/by-id/${deployment.releaseId}`
 
   return (
     <div className="min-h-full overflow-hidden rounded-xl border border-slate-200/70 bg-white shadow-card">
@@ -1018,7 +1009,7 @@ const DeploymentDetail: React.FC = () => {
           <ol className="m-0 flex list-none items-center gap-1 p-0 text-sm">
             <li><Link to={`${baseProjectPath}/releases`} className="text-squid-blue hover:underline">Releases</Link></li>
             <li className="mx-1 text-slate-300">/</li>
-            <li><Link to={releaseHref} className="text-squid-blue hover:underline">{releaseVersion}</Link></li>
+            <li><Link to={`${baseProjectPath}/releases/${encodedVersion}${release?.id ? `?releaseId=${release.id}` : ''}`} className="text-squid-blue hover:underline">{releaseVersion}</Link></li>
           </ol>
         </nav>
 
@@ -1038,9 +1029,9 @@ const DeploymentDetail: React.FC = () => {
               </button>
             ) : nextLifecycleDeployHref ? (
               <Link to={nextLifecycleDeployHref} className="sq-btn sq-btn-primary no-underline hover:no-underline">{nextLifecycleDeployLabel}</Link>
-            ) : redeployHref ? (
+            ) : (
               <Link to={redeployHref} className="sq-btn sq-btn-secondary no-underline hover:no-underline">Re-deploy…</Link>
-            ) : null}
+            )}
             <Dropdown menu={{ items: overflowMenuItems, onClick: handleOverflowMenuClick }} trigger={['click']} placement="bottomRight">
               <button type="button" className="sq-btn sq-btn-icon" aria-label="Overflow Menu Button"><MoreOutlined /></button>
             </Dropdown>

@@ -1,9 +1,11 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { AxiosError, AxiosHeaders } from 'axios'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { beforeEach, expect, it, vi } from 'vitest'
+import { getDeployment, type DeploymentDto } from 'pages/apis/deployment'
 import { getEnvironments, type EnvironmentDto } from 'pages/apis/environment'
 import { getMachines } from 'pages/apis/machine'
+import { getRelease, type ReleaseDto } from 'pages/apis/release'
 import { getServerTaskDetails, type ServerTaskDetailsDto } from 'pages/apis/serverTask'
 import {
   changeProjectTrigger,
@@ -17,6 +19,7 @@ import {
 } from 'pages/apis/projectTrigger'
 import ProjectTriggers from './ProjectTriggers'
 import ProjectTaskDetail from './ProjectTaskDetail'
+import ProjectTriggerRecord from './ProjectTriggerRecord'
 
 vi.mock('contexts/PermissionContext', () => ({
   usePermissions: () => ({ hasPermission: (permission: string) => permission === 'ProjectEdit', loading: false }),
@@ -24,10 +27,12 @@ vi.mock('contexts/PermissionContext', () => ({
 vi.mock('pages/apis/project', () => ({
   getProjects: vi.fn().mockResolvedValue({ projects: [{ id: 17, spaceId: 1, slug: 'web' }] }),
 }))
+vi.mock('pages/apis/deployment', () => ({ getDeployment: vi.fn() }))
 vi.mock('pages/apis/environment', () => ({
   getEnvironments: vi.fn().mockResolvedValue({ count: 0, environments: [] }),
 }))
 vi.mock('pages/apis/machine', () => ({ getMachines: vi.fn() }))
+vi.mock('pages/apis/release', () => ({ getRelease: vi.fn() }))
 vi.mock('pages/apis/serverTask', () => ({ getServerTaskDetails: vi.fn() }))
 vi.mock('pages/apis/projectTrigger', () => ({
   changeProjectTrigger: vi.fn(),
@@ -325,4 +330,33 @@ it('paginates history for a deleted trigger and only links records with IDs', as
   expect(await screen.findByRole('heading', { name: 'Deploy to target' })).toBeInTheDocument()
   expect(screen.getByText('Success')).toBeInTheDocument()
   expect(getServerTaskDetails).toHaveBeenCalledWith(183, expect.anything(), expect.anything())
+})
+
+it.each([
+  ['releases/by-id/21', 'releases/1.0.0?releaseId=21'],
+  ['deployments/138', 'releases/1.0.0/deployments/138'],
+])('opens %s from trigger history using the existing detail route', async (path, destination) => {
+  vi.mocked(getDeployment).mockResolvedValue({ deployment: { releaseId: 21 } as DeploymentDto, taskDetails: null })
+  vi.mocked(getRelease).mockResolvedValue({ id: 21, version: '1.0.0' } as ReleaseDto)
+  const projectPath = '/Spaces-1/projects/web'
+  const projectRoute = '/:spaceId/projects/:projectName'
+
+  function Destination() {
+    const { pathname, search } = useLocation()
+    return <h1>{pathname}{search}</h1>
+  }
+
+  render(
+    <MemoryRouter initialEntries={[`${projectPath}/${path}`]}>
+      <Routes>
+        <Route path={`${projectRoute}/releases/by-id/:releaseId`} element={<ProjectTriggerRecord />} />
+        <Route path={`${projectRoute}/deployments/:deploymentId`} element={<ProjectTriggerRecord />} />
+        <Route path={`${projectRoute}/releases/:version`} element={<Destination />} />
+        <Route path={`${projectRoute}/releases/:version/deployments/:deploymentId`} element={<Destination />} />
+      </Routes>
+    </MemoryRouter>,
+  )
+
+  expect(await screen.findByRole('heading', { name: `${projectPath}/${destination}` })).toBeInTheDocument()
+  expect(getRelease).toHaveBeenCalledWith(21)
 })

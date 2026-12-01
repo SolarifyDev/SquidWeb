@@ -72,8 +72,7 @@ async function findProject(projectName: string): Promise<ProjectDto | null> {
   return response.projects.find((project) => project.slug === projectName || project.name === projectName) ?? null
 }
 
-async function loadProjectContext(project: ProjectDto, requestedReleaseId: number | null, allowVersionFallback: boolean) {
-  const releaseRequest = requestedReleaseId ? getRelease(requestedReleaseId) : Promise.resolve(null)
+async function loadProjectContext(project: ProjectDto, releaseIdFromQuery: number | null) {
   const [channelRes, lifecycleRes, environmentRes, machineRes, tagRes, stepRes, releaseFromId] = await Promise.all([
     getChannels({ projectId: project.id, pageSize: 1000 }).catch(() => null),
     getLifecycles({ pageSize: 100 }).catch(() => null),
@@ -81,7 +80,7 @@ async function loadProjectContext(project: ProjectDto, requestedReleaseId: numbe
     getMachines({ pageIndex: 1, pageSize: 1000, spaceId: project.spaceId }).catch(() => null),
     getTargetTags().catch(() => null),
     getDeploymentSteps({ processId: project.deploymentProcessId, pageIndex: 1, pageSize: 1000 }).catch(() => null),
-    allowVersionFallback ? releaseRequest.catch(() => null) : releaseRequest,
+    releaseIdFromQuery ? getRelease(releaseIdFromQuery).catch(() => null) : Promise.resolve(null),
   ])
 
   return {
@@ -106,44 +105,36 @@ async function loadReleaseLifecycle(release: ReleaseDto | null, project: Project
   return { progression, channel, lifecycle: lifecycles.find((item) => item.id === lifecycleId) ?? null }
 }
 
-async function loadReleasePage(projectName: string, version: string | undefined, requestedReleaseId: number | null): Promise<ReleasePageData> {
+async function loadReleasePage(projectName: string, version: string, releaseIdFromQuery: number | null): Promise<ReleasePageData> {
   const project = await findProject(projectName)
 
   if (!project) return EMPTY_PAGE
 
-  const context = await loadProjectContext(project, requestedReleaseId, Boolean(version))
-  const release = context.releaseFromId ?? (version ? await findRelease(project.id, decodeURIComponent(version), context.channels) : null)
+  const context = await loadProjectContext(project, releaseIdFromQuery)
+  const release = context.releaseFromId ?? await findRelease(project.id, decodeURIComponent(version), context.channels)
   const [references, lifecycle] = await Promise.all([getPackageReferences(project.id, release ? { channelId: release.channelId } : undefined).catch(() => null), loadReleaseLifecycle(release, project, context.channels, context.lifecycles)])
 
   return { ...context, ...lifecycle, project, release, packageReferences: references?.packageReferences ?? [] }
 }
 
-export function useReleasePage(projectName: string | undefined, version: string | undefined, requestedReleaseId: number | null) {
+export function useReleasePage(projectName: string | undefined, version: string | undefined, releaseIdFromQuery: number | null) {
   const [loading, setLoading] = useState(true)
   const [data, setData] = useState<ReleasePageData>(EMPTY_PAGE)
 
   useEffect(() => {
-    if (!projectName || (!version && !requestedReleaseId)) {
-      setData(EMPTY_PAGE)
-      setLoading(false)
-      return
-    }
+    if (!projectName || !version) return setLoading(false)
 
     let cancelled = false
 
     setLoading(true)
 
-    loadReleasePage(projectName, version, requestedReleaseId)
+    loadReleasePage(projectName, version, releaseIdFromQuery)
       .then((page) => { if (!cancelled) setData(page) })
-      .catch((error: unknown) => {
-        if (cancelled) return
-        setData(EMPTY_PAGE)
-        message.error(!version && error instanceof Error ? error.message : 'Failed to load release details.')
-      })
+      .catch(() => message.error('Failed to load release details.'))
       .finally(() => { if (!cancelled) setLoading(false) })
 
     return () => { cancelled = true }
-  }, [projectName, requestedReleaseId, version])
+  }, [projectName, releaseIdFromQuery, version])
 
   return { loading, data }
 }

@@ -33,6 +33,7 @@ import ProjectVariablePreview from "pages/project-detail/ProjectVariablePreview"
 import ProjectTasks from "pages/project-detail/ProjectTasks";
 import ProjectTriggers from "pages/project-detail/ProjectTriggers";
 import ProjectTaskDetail from "pages/project-detail/ProjectTaskDetail";
+import ProjectTriggerRecord from "pages/project-detail/ProjectTriggerRecord";
 import Channels from "pages/project-detail/Channels";
 import ChannelDetail from "pages/project-detail/ChannelDetail";
 import Releases from "pages/project-detail/Releases";
@@ -263,7 +264,7 @@ const routes = [
               },
               {
                 path: "deployments/:deploymentId",
-                component: DeploymentDetail,
+                component: ProjectTriggerRecord,
                 name: "DeploymentDetailById",
               },
               {
@@ -299,7 +300,7 @@ const routes = [
               },
               {
                 path: "releases/by-id/:releaseId",
-                component: ReleaseDetail,
+                component: ProjectTriggerRecord,
                 name: "ReleaseDetailById",
               },
               {
