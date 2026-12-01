@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { projectInitials, projectTone } from 'pages/project/projectsModel';
 import { Outlet, useLocation, useParams, Link } from "react-router-dom";
 import { getProjects, subscribeProjectUpdated, ProjectDto } from "pages/apis/project";
 import { getProjectGroups, ProjectGroupDto } from "pages/apis/projectGroup";
@@ -136,7 +137,8 @@ const ProjectDetail: React.FC = () => {
   };
 
   const displayName = project?.name || projectName || "";
-  const initials = displayName.slice(0, 2).toUpperCase();
+  const initials = projectInitials(displayName);
+  const avatarTone = projectTone(displayName);
 
   return (
     <div className="flex h-full min-w-0 flex-col overflow-x-hidden">
@@ -181,9 +183,7 @@ const ProjectDetail: React.FC = () => {
             <Link to={`${base}/settings`} className="block">
               <div
                 className="w-14 h-14 rounded-lg flex items-center justify-center text-white text-xl font-bold shadow-sm select-none"
-                style={{
-                  background: "linear-gradient(135deg, #2563eb 0%, #1e40af 100%)",
-                }}
+                style={{ background: avatarTone }}
               >
                 {initials}
               </div>

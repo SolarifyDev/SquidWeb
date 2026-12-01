@@ -37,6 +37,8 @@ export interface EventDto {
   environmentId: number | null
   machineId: number | null
   serverTaskId: number | null
+  /** The audited document's id on document Created/Modified/Deleted events; null on events recorded before it was stored. */
+  documentId?: number | null
   userId: number | null
   username: string
   establishedWith: number
@@ -44,6 +46,8 @@ export interface EventDto {
   userAgent: string | null
   occurred: string
 }
+
+export type AuditDocumentType = 'DeploymentAccount' | 'Certificate' | 'Machine'
 
 export interface EventsPageDto {
   events: EventDto[]
@@ -58,6 +62,10 @@ export interface GetEventsParams {
   deploymentId?: number
   environmentId?: number
   machineId?: number
+  /** Only document events of this type: "DeploymentAccount", "Certificate", "Machine", … */
+  documentType?: AuditDocumentType
+  /** Only document events of the document with this id (events recorded before ids were stored do not match). */
+  documentId?: number
   /** Keyset cursor — return events older than this id. Omit for the newest page. */
   beforeId?: number
   take?: number

@@ -2,16 +2,24 @@ import React from 'react'
 import { Input, Button } from 'antd'
 import { PlusOutlined, DeleteOutlined } from '@ant-design/icons'
 import { CollapsibleSection } from '../../shared/CollapsibleSection'
-import type { ContainersEditorState } from '../types'
+import { Empty, Val } from '../../shared/Summary'
+import type { ContainersEditorState, ImagePullSecret } from '../types'
 
 interface PodSchedulingSectionProps {
   state: ContainersEditorState
   updateField: <K extends keyof ContainersEditorState>(field: K, value: ContainersEditorState[K]) => void
 }
 
+function summarizeImagePullSecrets(secrets: ImagePullSecret[]): React.ReactNode {
+  const names = secrets.map((secret) => secret.name.trim()).filter(Boolean)
+  if (names.length === 0) return <Empty>No image pull secrets defined</Empty>
+  const more = names.length - 3
+  return <>Pull images using the secrets <Val>{names.slice(0, 3).join(', ')}</Val>{more > 0 ? ` and ${more} more` : ''}</>
+}
+
 export function PodSchedulingSection({ state, updateField }: PodSchedulingSectionProps) {
   return (
-    <CollapsibleSection title="Pod Scheduling" subtitle="Image pull secret settings.">
+    <CollapsibleSection title="Pod Scheduling" subtitle="Image pull secret settings." summary={summarizeImagePullSecrets(state.imagePullSecrets)}>
       <div>
         <label className="block text-xs font-medium text-slate-600 mb-1">Image pull secrets</label>
         <div className="space-y-1">

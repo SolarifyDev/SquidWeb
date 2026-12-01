@@ -3,6 +3,7 @@ import { AutoComplete, Input, Select } from 'antd'
 import type { ExternalFeedDto } from 'pages/apis/externalFeed'
 import { CollapsibleSection } from '../../shared/CollapsibleSection'
 import { isUnsupportedDeployPackageFeedType } from '../deploy-package-model'
+import { Val, Empty } from '../../shared/Summary'
 
 interface PackageSectionProps {
   feeds: ExternalFeedDto[]
@@ -17,6 +18,12 @@ interface PackageSectionProps {
   onPackageQueryChange: (value: string) => void
   onPackageIdChange: (value: string) => void
   onPackageVersionChange: (value: string) => void
+}
+
+function summarizePackage(feeds: ExternalFeedDto[], feedId: number | null, packageId: string, packageVersion: string): React.ReactNode {
+  if (!packageId.trim()) return <Empty>No package has been selected</Empty>
+  const feedName = feeds.find((f) => f.id === feedId)?.name
+  return <>Deploy package <Val>{packageId.trim()}</Val>{packageVersion.trim() ? <> version <Val>{packageVersion.trim()}</Val></> : null}{feedName ? <> from feed <Val>{feedName}</Val></> : null}</>
 }
 
 export function PackageSection({
@@ -34,7 +41,7 @@ export function PackageSection({
   onPackageVersionChange,
 }: PackageSectionProps) {
   return (
-    <CollapsibleSection title='Package' subtitle='Select the package containing your application.' defaultOpen>
+    <CollapsibleSection title='Package' subtitle='Select the package containing your application.' summary={summarizePackage(feeds, feedId, packageId, packageVersion)} defaultOpen>
       <div className='space-y-4'>
         <div>
           <div className='mb-1 text-sm text-slate-700'>Package feed</div>

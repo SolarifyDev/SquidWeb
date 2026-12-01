@@ -1,4 +1,4 @@
-import { get, post } from 'utils/request'
+import { get, post, type RequestConfig } from 'utils/request'
 
 // 对应后端 VariableSetOwnerType 枚举
 export enum VariableSetOwnerType {
@@ -143,7 +143,7 @@ export interface VariableSetItem {
   description?: string
 }
 
-export function GetVariableSets(params?: GetVariableSetsRequest) {
+export function GetVariableSets(params?: GetVariableSetsRequest, config?: RequestConfig) {
   const query = {
     pageIndex: params?.pageIndex ?? 1,
     pageSize: params?.pageSize ?? 1000,
@@ -153,7 +153,7 @@ export function GetVariableSets(params?: GetVariableSetsRequest) {
     ...(params?.keyword ? { keyword: params.keyword } : {}),
   }
 
-  return get<GetVariableSetsResponseData>('/variable-sets/list', { params: query })
+  return get<GetVariableSetsResponseData>('/variable-sets/list', { params: query, ...config })
 }
 
 export function GetVariableSet(id: number) {

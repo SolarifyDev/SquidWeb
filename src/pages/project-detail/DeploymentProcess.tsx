@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react'
 import { useParams, useBeforeUnload, useLocation, useNavigate, useOutletContext } from 'react-router-dom'
 import { Dropdown, Modal, Select, Spin, message, type MenuProps } from 'antd'
-import { FilterOutlined, MoreOutlined } from '@ant-design/icons'
-import { updateProject, type ProjectDto } from 'pages/apis/project'
+import { FilterOutlined, MoreOutlined, RightOutlined } from '@ant-design/icons'
+import { getProjects, updateProject, type ProjectDto } from 'pages/apis/project'
 import { resolveProjectByRouteName } from 'pages/runbooks/shared'
 import { getLifecycles, LifecycleDto } from 'pages/apis/lifecycle'
 import { getProjectProgression } from 'pages/apis/projectProgression'
@@ -37,6 +37,8 @@ import {
   OpenClawFetchResultEditor,
 } from './step-editors/openclaw/OpenClawActionEditor'
 import type { StepEditorHandle, StepEditorProps } from './step-editors/shared/StepEditorTypes'
+import { StepIcon } from './step-editors/shared/StepIcon'
+import { CollapseByDefaultContext } from './step-editors/shared/CollapsibleSection'
 import type { RunbookProcessContextValue } from './step-editors/shared/RunbookProcessContext'
 import type { RunbookDetailOutletContext } from 'pages/runbooks/RunbookDetailLayout'
 
@@ -72,14 +74,6 @@ const STEP_EDITOR_MAP: Record<string, StepEditorComponent> = {
   'Squid.OpenClaw.FetchResult':       OpenClawFetchResultEditor,
 }
 
-// ── API base for image URLs ────────────────────────────────────────────────────
-
-const API_BASE = import.meta.env.VITE_API_BASE_URL as string
-
-function stepLogoUrl(spaceId: string, actionType: string) {
-  return `${API_BASE}/${spaceId}/actiontemplates/${actionType}/logo`
-}
-
 // ── Action type → summary ─────────────────────────────────────────────────────
 
 function actionSummary(actionType: string): string {
@@ -89,6 +83,10 @@ function actionSummary(actionType: string): string {
     'Squid.Script': 'Run a script',
     'Squid.KubernetesDeployContainers': 'Deploy containers to Kubernetes, optionally exposed by a service and an ingress rule.',
     'Squid.KubernetesDeployRawYaml': 'Deploy Kubernetes YAML',
+    'Squid.KubernetesDeployIngress': 'Deploy an ingress resource to Kubernetes',
+    'Squid.KubernetesDeployService': 'Deploy a service resource to Kubernetes',
+    'Squid.KubernetesDeployConfigMap': 'Deploy a config map resource to Kubernetes',
+    'Squid.KubernetesDeploySecret': 'Deploy a secret resource to Kubernetes',
     'Squid.HelmChartUpgrade': 'Deploy a Helm Chart',
     'Squid.KubernetesKustomize': 'Deploy with Kustomize',
     'Squid.Kubernetes.Kustomize': 'Deploy with Kustomize',
@@ -680,14 +678,7 @@ function AddStepPanel({ spaceId, onTemplateSelected }: { spaceId: string; onTemp
                   <div className="flex-1 px-4 pt-5 pb-3">
                     {/* Logo — centred */}
                     <div className="flex items-center justify-center mb-3">
-                      <div className="rounded overflow-hidden bg-slate-100" style={{ width: 48, height: 48 }}>
-                        <img
-                          src={stepLogoUrl(spaceId, tpl.actionType)}
-                          alt={tpl.title}
-                          className="w-full h-full object-contain"
-                          onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none' }}
-                        />
-                      </div>
+                      <StepIcon actionType={tpl.actionType} size={48} />
                     </div>
                     {/* Title + author */}
                     <div className="text-sm font-semibold text-slate-800 text-center leading-snug mb-2.5">{tpl.title}</div>
@@ -731,16 +722,7 @@ function StepDetailPanel({ step, spaceId }: { step: DeploymentStepDto; spaceId: 
   return (
     <div className="flex flex-col h-full overflow-y-auto p-6">
       <div className="flex items-center gap-3 mb-6">
-        <div className="flex-shrink-0 rounded overflow-hidden bg-slate-100" style={{ width: 40, height: 40 }}>
-          {firstAction && (
-            <img
-              src={stepLogoUrl(spaceId, firstAction.actionType)}
-              alt={step.name}
-              className="w-full h-full object-contain"
-              onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none' }}
-            />
-          )}
-        </div>
+        {firstAction && <StepIcon actionType={firstAction.actionType} size={40} shape="circle" />}
         <h2 className="text-xl font-semibold text-slate-800 m-0">{step.name}</h2>
         {step.isDisabled && (
           <span className="text-xs bg-slate-200 text-slate-500 px-2 py-0.5 rounded-full">Disabled</span>
@@ -786,249 +768,123 @@ function StepDetailPanel({ step, spaceId }: { step: DeploymentStepDto; spaceId: 
 
 // ── Step logo with fallback ────────────────────────────────────────────────────
 
-function StepLogoImg({
-  actionType,
-  spaceId,
-  name,
-  className,
-}: {
-  actionType: string
-  spaceId: string
-  name: string
-  className?: string
-}) {
-  const [failed, setFailed] = React.useState(false)
+// ── Editor sidebar step item ───────────────────────────────────────────────────
 
-  if (failed) {
-    return (
-      <div className={`w-full h-full flex items-center justify-center text-slate-400 ${className ?? ''}`}>
-        <KubernetesSvg />
-      </div>
-    )
-  }
+function StepListRow({ index, actionType, name, selected, dimmed = false, draft = false, onClick, onMoreClick }: { index: number; actionType?: string; name: string; selected: boolean; dimmed?: boolean; draft?: boolean; onClick: () => void; onMoreClick: (trigger: HTMLButtonElement) => void }) {
+  const boxState = selected
+    ? 'border-[#0d80d8]/40 bg-[#eef5fc] shadow-[0_1px_2px_rgba(13,128,216,0.08)]'
+    : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-[#fbfaf8]'
+  const boxStyle = draft && !selected ? 'border-dashed' : ''
 
   return (
-    <img
-      src={stepLogoUrl(spaceId, actionType)}
-      alt={name}
-      className={className ?? 'w-full h-full object-contain'}
-      onError={() => setFailed(true)}
-    />
+    <div className="group flex items-center gap-2 py-[3px] pl-1 pr-2">
+      <span className="w-4 flex-shrink-0 text-right text-xs tabular-nums text-slate-400">{index + 1}</span>
+
+      <div
+        role="button"
+        tabIndex={0}
+        aria-current={selected ? 'step' : undefined}
+        onClick={onClick}
+        onKeyDown={(e) => e.key === 'Enter' && onClick()}
+        className={`flex min-w-0 flex-1 cursor-pointer select-none items-center gap-2.5 rounded-md border px-2 py-[7px] outline-none transition-[background-color,border-color,box-shadow] duration-150 focus-visible:ring-2 focus-visible:ring-[#0d80d8]/40 ${boxState} ${boxStyle}`}
+      >
+        <span className={dimmed ? 'opacity-40' : ''}>{actionType && <StepIcon actionType={actionType} size={24} />}</span>
+
+        <span className={`min-w-0 flex-1 break-words text-[13px] leading-snug [overflow-wrap:anywhere] ${dimmed ? 'opacity-50' : ''} ${selected ? 'font-semibold text-slate-900' : 'text-slate-700'}`}>
+          {name}
+          {draft && <span className="ml-1.5 align-middle text-[10px] font-medium uppercase tracking-wide text-amber-600">Unsaved</span>}
+        </span>
+
+        <button
+          className={`flex-shrink-0 rounded p-1 transition-[opacity,background-color] duration-150 hover:bg-slate-200/70 focus-visible:opacity-100 ${selected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}
+          onClick={(e) => {
+            e.stopPropagation()
+            onMoreClick(e.currentTarget)
+          }}
+          aria-label="Step options"
+        >
+          <MoreOutlined style={{ fontSize: 14, color: '#64748b' }} />
+        </button>
+      </div>
+    </div>
   )
 }
 
-// ── Editor sidebar step item ───────────────────────────────────────────────────
-
-function StepItem({
-  step,
-  index,
-  selected,
-  spaceId,
-  onClick,
-  onMoreClick,
-}: {
-  step: DeploymentStepDto
-  index: number
-  total: number
-  selected: boolean
-  spaceId: string
-  onClick: () => void
-  onMoreClick: (step: DeploymentStepDto, trigger: HTMLButtonElement) => void
-}) {
-  const firstAction = step.actions[0]
-
-  return (
-    <div
-      role="button"
-      tabIndex={0}
-      onClick={onClick}
-      onKeyDown={(e) => e.key === 'Enter' && onClick()}
-      className={`flex items-center cursor-pointer select-none outline-none transition-colors border-l-[3px] ${
-        selected ? 'bg-blue-50 border-l-blue-600' : 'border-l-transparent hover:bg-slate-50'
-      }`}
-    >
-      <div className="flex-shrink-0 flex items-center py-2.5 pl-2 pr-2" style={{ opacity: step.isDisabled ? 0.4 : 1 }}>
-        <div className="rounded overflow-hidden bg-slate-100 flex-shrink-0" style={{ width: 32, height: 32 }}>
-          {firstAction && <StepLogoImg actionType={firstAction.actionType} spaceId={spaceId} name={step.name} />}
-        </div>
-      </div>
-
-      <div className="flex-1 min-w-0 flex items-center py-2.5 pr-1 gap-1.5" style={{ opacity: step.isDisabled ? 0.5 : 1 }}>
-        <span className="text-xs font-semibold flex-shrink-0 leading-[1.6] text-slate-800">{index + 1}.</span>
-        <span className={`text-sm leading-snug min-w-0 whitespace-normal break-words [overflow-wrap:anywhere] ${selected ? 'text-blue-700 font-medium' : 'text-slate-700'}`}>
-          {step.name}
-        </span>
-      </div>
-
-      <button
-        className="flex-shrink-0 self-center p-1.5 rounded mr-1 hover:bg-slate-200 transition-colors"
-        onClick={(e) => {
-          e.stopPropagation()
-          onMoreClick(step, e.currentTarget)
-        }}
-        aria-label="Step options"
-      >
-        <MoreOutlined style={{ fontSize: 15, color: '#64748b' }} />
-      </button>
-    </div>
-  )
+function StepItem({ step, index, selected, onClick, onMoreClick }: { step: DeploymentStepDto; index: number; total: number; selected: boolean; spaceId: string; onClick: () => void; onMoreClick: (step: DeploymentStepDto, trigger: HTMLButtonElement) => void }) {
+  return <StepListRow index={index} actionType={step.actions[0]?.actionType} name={step.name} selected={selected} dimmed={step.isDisabled} onClick={onClick} onMoreClick={(trigger) => onMoreClick(step, trigger)} />
 }
 
 // ── Draft step item (new step being created, not yet saved) ───────────────────
 
-function DraftStepItem({
-  index,
-  actionType,
-  stepName,
-  spaceId,
-  selected,
-  onClick,
-}: {
-  index: number
-  total: number
-  actionType: string
-  stepName: string
-  spaceId: string
-  selected: boolean
-  onClick: () => void
-}) {
+function DraftStepItem({ index, actionType, stepName, selected, onClick }: { index: number; total: number; actionType: string; stepName: string; spaceId: string; selected: boolean; onClick: () => void }) {
   const displayName = stepName.trim() || stepTemplateTitle(actionType)
 
-  return (
-    <div
-      role="button"
-      tabIndex={0}
-      onClick={onClick}
-      onKeyDown={(e) => e.key === 'Enter' && onClick()}
-      className={`flex items-center cursor-pointer select-none outline-none transition-colors border-l-[3px] ${
-        selected ? 'bg-blue-50 border-l-blue-600' : 'bg-slate-50 border-l-slate-200 hover:bg-slate-100'
-      }`}
-    >
-      <div className="flex-shrink-0 flex items-center py-2.5 pl-2 pr-2">
-        <div className="rounded overflow-hidden bg-slate-100 flex-shrink-0" style={{ width: 32, height: 32 }}>
-          <StepLogoImg actionType={actionType} spaceId={spaceId} name={displayName} />
-        </div>
-      </div>
-
-      <div className="flex-1 min-w-0 flex items-center py-2.5 pr-1 gap-1.5">
-        <span className="text-xs font-semibold flex-shrink-0 leading-[1.6] text-slate-800">{index + 1}.</span>
-        <span className="text-sm leading-snug min-w-0 whitespace-normal break-words [overflow-wrap:anywhere] text-slate-700">{displayName}</span>
-      </div>
-
-      <button
-        className="flex-shrink-0 self-center p-1.5 rounded mr-1 hover:bg-slate-200 transition-colors"
-        onClick={(e) => e.stopPropagation()}
-        aria-label="Step options"
-      >
-        <MoreOutlined style={{ fontSize: 15, color: '#64748b' }} />
-      </button>
-    </div>
-  )
+  return <StepListRow index={index} actionType={actionType} name={displayName} selected={selected} draft onClick={onClick} onMoreClick={() => undefined} />
 }
 
 // ── Overview step item ─────────────────────────────────────────────────────────
 
-function OverviewStepItem({
-  step,
-  index,
-  total,
-  spaceId,
-  envMap,
-}: {
-  step: DeploymentStepDto
-  index: number
-  total: number
-  spaceId: string
-  envMap: Record<number, string>
-}) {
-  const firstAction = step.actions[0]
-  const isFirst = index === 0
-  const envNames = Array.from(
-    new Set(
-      (step.actions ?? [])
-        .flatMap((action) => action.environments ?? [])
-        .map((id) => envMap[id])
-        .filter(Boolean),
-    ),
+function scopedEnvironmentNames(step: DeploymentStepDto, envMap: Record<number, string>): string[] {
+  return Array.from(new Set((step.actions ?? []).flatMap((action) => action.environments ?? []).map((id) => envMap[id]).filter(Boolean)))
+}
+
+function EnvironmentScopeLine({ names }: { names: string[] }) {
+  return (
+    <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+      <EnvironmentScopeIcon />
+      {names.length === 0 ? <span>Runs for any environment</span> : <><span>Runs only in</span>{names.map((name) => <EnvironmentScopeChip key={name} label={name} />)}</>}
+    </div>
   )
-  const summary = firstAction ? actionSummary(firstAction.actionType) : ''
-  const isLast = index === total - 1
+}
+
+function OverviewStepItem({ step, index, envMap, onClick }: { step: DeploymentStepDto; index: number; envMap: Record<number, string>; onClick: () => void }) {
+  const firstAction = step.actions[0]
+  const description = firstAction ? actionSummary(firstAction.actionType) : ''
 
   return (
-    <div className="relative flex gap-4 px-2 py-3">
-      {!isFirst ? <div className="absolute left-[64px] right-0 top-0 h-px bg-slate-200" /> : null}
-      {!isFirst ? <div className="absolute left-[27px] top-0 h-3 w-px bg-slate-200" /> : null}
-      {!isLast ? <div className="absolute left-[27px] top-[52px] bottom-0 w-px bg-slate-200" /> : null}
+    <div className="flex items-start gap-3 animate-step-enter" style={{ animationDelay: `${index * 35}ms` }}>
+      <span className="w-4 flex-shrink-0 pt-[18px] text-right text-xs tabular-nums text-slate-400">{index + 1}</span>
 
-      <div className="relative flex-shrink-0" style={{ width: 40 }}>
-        <div className="relative z-10" style={{ opacity: step.isDisabled ? 0.5 : 1 }}>
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 overflow-hidden">
-            {firstAction ? (
-              <StepLogoImg
-                actionType={firstAction.actionType}
-                spaceId={spaceId}
-                name={step.name}
-                className={`h-full w-full object-contain ${step.isDisabled ? 'grayscale' : ''}`}
-              />
-            ) : null}
+      <button
+        type="button"
+        onClick={onClick}
+        className="group flex min-w-0 flex-1 items-start gap-3.5 rounded-lg border border-slate-200 bg-white px-4 py-3.5 text-left shadow-[0_1px_2px_rgba(15,23,42,0.04)] outline-none transition-[border-color,box-shadow,transform] duration-150 hover:border-slate-300 hover:shadow-[0_6px_18px_rgba(15,23,42,0.07)] active:scale-[0.996] focus-visible:ring-2 focus-visible:ring-[#0d80d8]/40"
+      >
+        {firstAction ? <StepIcon actionType={firstAction.actionType} size={36} dimmed={step.isDisabled} /> : null}
+
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className={`text-sm font-semibold leading-5 transition-colors duration-150 group-hover:text-squid-blue ${step.isDisabled ? 'text-slate-400' : 'text-slate-900'}`}>{step.name}</span>
+            {step.isDisabled && <span className="inline-flex items-center rounded-full border border-slate-200 px-2 py-0.5 text-[10px] font-medium text-slate-500">Disabled</span>}
           </div>
+
+          {description ? <div className={`mt-0.5 text-[13px] leading-5 ${step.isDisabled ? 'text-slate-400' : 'text-slate-600'}`}>{description}</div> : null}
+
+          <EnvironmentScopeLine names={scopedEnvironmentNames(step, envMap)} />
         </div>
-      </div>
 
-      <div className={`min-w-0 flex-1 ${isLast ? 'pb-1' : 'pb-2'}`}>
-        <div className="min-w-0 flex-1 flex items-start gap-1">
-          <span className="w-5 flex-shrink-0 text-right text-sm font-semibold leading-snug text-slate-800">
-            {index + 1}.
-          </span>
-
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className={`text-sm font-semibold leading-snug ${step.isDisabled ? 'text-squid-blue/60' : 'text-squid-blue'}`}>
-                {step.name}
-              </span>
-              {step.isDisabled && (
-                <span className="inline-flex items-center rounded-full border border-slate-200 bg-transparent px-2 py-0.5 text-[10px] font-medium text-slate-500">
-                  Disabled
-                </span>
-              )}
-            </div>
-
-            {summary ? (
-              <div className={`mt-1.5 max-w-2xl text-sm leading-6 ${step.isDisabled ? 'text-slate-400' : 'text-slate-600'}`}>
-                {summary}
-              </div>
-            ) : null}
-
-            {envNames.length > 0 ? (
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                {envNames.map((name) => (
-                  <EnvironmentScopeChip key={name} label={name} />
-                ))}
-              </div>
-            ) : null}
-
-            {step.isDisabled && (
-              <div className="mt-1 text-xs text-slate-400">
-                This step is disabled and will be skipped during deployment.
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
+        <RightOutlined className="mt-3 flex-shrink-0 -translate-x-1 text-[11px] text-slate-400 opacity-0 transition-[opacity,transform] duration-150 group-hover:translate-x-0 group-hover:opacity-100" />
+      </button>
     </div>
   )
 }
 
 // ── Shared styles ─────────────────────────────────────────────────────────────
 
-const LINK_BTN =
-  'inline-flex items-center px-3 py-[5px] text-[13px] font-medium rounded border border-squid-blue/40 text-squid-blue hover:border-squid-blue hover:bg-squid-blue/[0.04] transition-colors no-underline cursor-pointer select-none'
+const LINK_BTN = 'sq-btn sq-btn-secondary'
 
-const PRIMARY_BTN =
-  'inline-flex items-center px-3 py-[5px] text-[13px] font-medium rounded border border-squid-blue bg-squid-blue text-white hover:bg-[#1469b4] transition-colors disabled:opacity-50 disabled:cursor-not-allowed'
+const PRIMARY_BTN = 'sq-btn sq-btn-primary'
 
-const ICON_BTN =
-  'flex items-center justify-center w-8 h-8 rounded-full text-slate-500 hover:bg-slate-100 transition-colors'
+const ICON_BTN = 'sq-btn sq-btn-icon'
+
+// Keeps the "Saving…" state on screen long enough to read instead of flickering on fast local saves.
+const MIN_SAVING_FEEDBACK_MS = 400
+
+function SaveButtonLabel({ saving }: { saving: boolean }) {
+  if (!saving) return <>Save</>
+
+  return <><span className="sq-btn-spinner" aria-hidden />Saving…</>
+}
 
 type EditorNavigationAction =
   | { type: 'toOverview' }
@@ -1188,8 +1044,7 @@ function ProcessOverview({
       </div>
 
       {/* Filter bar */}
-      <div className="relative flex items-center gap-3 px-6 py-2.5 flex-shrink-0">
-        {!embedded ? <div className="pointer-events-none absolute right-[280px] top-0 bottom-0 w-px bg-slate-200" /> : null}
+      <div className="relative flex items-center gap-4 border-b border-slate-200 px-6 py-3 flex-shrink-0">
         <div className="flex items-center gap-2 border-b border-slate-300 pb-1.5" style={{ maxWidth: 320 }}>
           <svg className="text-slate-400 flex-shrink-0" viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
             <path d="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z" />
@@ -1206,40 +1061,32 @@ function ProcessOverview({
           <FilterOutlined style={{ fontSize: 13 }} />
           <span>Show advanced filters</span>
         </button>
+        {embedded && steps.length > 0 ? (
+          <button type="button" className={`${LINK_BTN} ml-auto`} onClick={onAddStep}>
+            Add Step
+          </button>
+        ) : null}
       </div>
 
       {/* Body: step list + sidebar */}
       <div className="flex flex-1 min-h-0">
         {/* Step list */}
-        <div className="flex-1 overflow-y-auto">
+        <div className="flex-1 overflow-y-auto bg-[radial-gradient(rgba(15,23,42,0.055)_1px,transparent_1.4px)] [background-size:22px_22px] bg-[#fcfcfb]">
           <Spin spinning={loading}>
             {!loading && filtered.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-20 gap-3">
                 <p className="text-slate-400 text-sm m-0">No steps added yet.</p>
                 <button
                   onClick={onAddStep}
-                  className="px-4 py-2 rounded bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 transition-colors"
+                  className="sq-btn sq-btn-loud"
                 >
                   Add Step
                 </button>
               </div>
             ) : (
-              <div className="pl-6 pr-0 pt-6 pb-4">
+              <div className="max-w-[1180px] space-y-2 py-5 pl-3 pr-6">
                 {filtered.map((step, i) => (
-                  <button
-                    key={step.id}
-                    type="button"
-                    onClick={() => onStepClick(step)}
-                    className="relative block w-full text-left transition-colors hover:bg-slate-50"
-                  >
-                    <OverviewStepItem
-                      step={step}
-                      index={i}
-                      total={filtered.length}
-                      spaceId={spaceId}
-                      envMap={envMap}
-                    />
-                  </button>
+                  <OverviewStepItem key={step.id} step={step} index={i} envMap={envMap} onClick={() => onStepClick(step)} />
                 ))}
               </div>
             )}
@@ -1247,18 +1094,18 @@ function ProcessOverview({
         </div>
 
         {/* Right sidebar */}
-        <div className={embedded ? 'hidden' : 'flex-shrink-0 border-l border-slate-200 overflow-y-auto pt-0 pb-5 pr-5 pl-3'} style={{ width: embedded ? 0 : 280 }}>
+        <div className={embedded ? 'hidden' : 'flex-shrink-0 border-l border-slate-200 overflow-y-auto bg-white px-5 py-5'} style={{ width: 280 }}>
           {/* Lifecycle */}
           {isRunbook ? (
             <div className="mb-0">
-              <div className="text-sm font-bold text-slate-400 uppercase tracking-wider mb-3">Draft</div>
+              <div className="mb-3 text-[15px] font-semibold text-slate-900">Draft</div>
               <p className="text-sm text-slate-600 m-0">
-                Changes here only affect this Runbook. Deployment, release, and run controls are not available in this foundation.
+                Step changes apply to the draft until you publish a new version.
               </p>
             </div>
           ) : (
             <div className="mb-0">
-              <div className="text-sm font-bold text-slate-400 uppercase tracking-wider mb-3">Lifecycle</div>
+              <div className="mb-3 text-[15px] font-semibold text-slate-900">Lifecycle</div>
               {lifecycle ? (
               <div>
                 <div className="flex items-center justify-between mb-2.5">
@@ -1484,6 +1331,7 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
   const [draftTemplateActionType, setDraftTemplateActionType] = useState<string | null>(null)
   const [draftStepName, setDraftStepName] = useState('')
   const [unsavedChanges, setUnsavedChanges] = useState(false)
+  const [saving, setSaving] = useState(false)
   const [unsavedDialogOpen, setUnsavedDialogOpen] = useState(false)
   const [pendingNavigation, setPendingNavigation] = useState<EditorNavigationAction | null>(null)
   const [pendingRouteLeave, setPendingRouteLeave] = useState<(() => void) | null>(null)
@@ -1519,30 +1367,43 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
 
     ;(async () => {
       try {
-        const project = await resolveProjectByRouteName(projectName)
+        const findProject = (items: ProjectDto[]) => items.find((p) => p.slug === projectName || p.name === projectName)
+        let project
+        if (isRunbookContext) {
+          project = await resolveProjectByRouteName(projectName)
+        } else {
+          const projRes = await getProjects({ pageSize: 500 })
+          project = findProject(projRes.projects)
+          if (!project) {
+            const fallbackRes = await getProjects({ pageSize: 100, keyword: projectName }).catch(() => null)
+            project = fallbackRes ? findProject(fallbackRes.projects) : undefined
+          }
+        }
         if (!project) return
         setProjectDetail(project)
         setProjectId(project.id)
         const selection = resolveProcessSelection(project, runbookContext)
         setProcessId(selection.processId)
 
-        const stepsRes = await getDeploymentSteps({
+        const stepsRequest = getDeploymentSteps({
           processId: selection.processId,
-          projectId: selection.projectId ?? undefined,
-          ...(selection.runbookId ? { runbookId: selection.runbookId } : {}),
+          ...(selection.isRunbook ? { projectId: selection.projectId ?? undefined, runbookId: selection.runbookId ?? undefined } : {}),
           pageSize: 500,
         })
-        setSteps(normalizeSteps([...stepsRes.steps]))
 
         if (isRunbookContext) {
+          const stepsRes = await stepsRequest
+          setSteps(normalizeSteps([...stepsRes.steps]))
           setLifecycle(null)
           setLifecycleOptions([])
           setEnvMap({})
         } else {
-          const [lifecyclesRes, progressionRes] = await Promise.all([
+          const [stepsRes, lifecyclesRes, progressionRes] = await Promise.all([
+            stepsRequest,
             getLifecycles({ pageSize: 1000 }),
             getProjectProgression(project.id),
           ])
+          setSteps(normalizeSteps([...stepsRes.steps]))
           setLifecycleOptions(lifecyclesRes.lifecycles)
           const lc = lifecyclesRes.lifecycles.find((l) => l.id === project.lifecycleId)
           setLifecycle(lc ?? null)
@@ -2054,6 +1915,7 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
   }
 
   // ── Editor mode ────────────────────────────────────────────────────────────
+
   const draftDisplayName = draftTemplateActionType
     ? (draftStepName.trim() || stepTemplateTitle(draftTemplateActionType))
     : ''
@@ -2062,10 +1924,24 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
   )
   const isDraftEditorActive = Boolean(editingTemplate && !editingTemplate.step)
 
+  const canSave = Boolean(editingTemplate) && !saving
+
+  const handleSaveClick = async () => {
+    const activeEditor = isDraftEditorActive ? draftEditorRef.current : editorRef.current
+    if (!activeEditor) return
+
+    setSaving(true)
+    try {
+      await Promise.all([activeEditor.save(), new Promise((resolve) => window.setTimeout(resolve, MIN_SAVING_FEEDBACK_MS))])
+    } finally {
+      setSaving(false)
+    }
+  }
+
   return (
     <div className={embedded ? 'flex h-full min-h-0 flex-col overflow-hidden bg-white' : 'rounded-xl border border-slate-200 h-full flex flex-col bg-white overflow-hidden'}>
       {/* Header */}
-      <div className={`flex-shrink-0 border-b border-slate-200 ${embedded ? 'hidden' : ''}`}>
+      <div className="flex-shrink-0 border-b border-slate-200">
         {/* Breadcrumb row */}
         <div className="px-6 pt-3 pb-0">
           <nav aria-label="Breadcrumb">
@@ -2082,7 +1958,7 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
           </nav>
         </div>
         {/* Title + actions row */}
-        <div className="flex items-center justify-between px-6 py-3">
+        <div className={`flex items-center justify-between px-6 py-3 ${embedded ? 'flex-wrap gap-2' : ''}`}>
           <h1 className="text-xl font-semibold text-slate-800 m-0">
             {isRunbookContext ? 'Runbook Process Editor' : 'Process Editor'}
           </h1>
@@ -2097,27 +1973,11 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
                 Create Release
               </button>
             ) : null}
-            <button
-              title="Add Step"
-              onClick={() => requestEditorNavigation({ type: 'showAddPanel' })}
-              className="inline-flex items-center px-3 py-[5px] text-[13px] font-medium rounded border border-squid-blue bg-squid-blue text-white hover:bg-blue-700 hover:border-blue-700 transition-colors"
-            >
+            <button type="button" title="Add Step" onClick={() => requestEditorNavigation({ type: 'showAddPanel' })} className={LINK_BTN}>
               Add Step
             </button>
-            <button
-              title="Save"
-              disabled={!editingTemplate}
-              onClick={() => {
-                const activeEditor = isDraftEditorActive ? draftEditorRef.current : editorRef.current
-                activeEditor?.save()
-              }}
-              className={`inline-flex items-center px-3 py-[5px] text-[13px] font-medium rounded border transition-colors ${
-                editingTemplate
-                  ? 'border-green-600 bg-green-600 text-white hover:bg-green-700 hover:border-green-700'
-                  : 'border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed'
-              }`}
-            >
-              Save
+            <button type="button" title="Save" disabled={!canSave} aria-busy={saving} onClick={handleSaveClick} className={`${PRIMARY_BTN} min-w-[72px]`}>
+              <SaveButtonLabel saving={saving} />
             </button>
           </div>
         </div>
@@ -2151,7 +2011,7 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
             </Dropdown>
           </div>
 
-          <div className="flex-1 overflow-y-auto">
+          <div className="flex-1 overflow-y-auto py-1">
             {loading ? (
               <div className="flex items-center justify-center py-10">
                 <Spin />
@@ -2197,7 +2057,7 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
             const DraftEditorComponent = STEP_EDITOR_MAP[draftTemplateActionType]
             const draftEditorKey = `draft:${draftTemplateActionType}`
             return (
-              <div className={isDraftEditorActive ? 'h-full' : 'hidden'} onChangeCapture={() => setUnsavedChanges(true)} onInputCapture={() => setUnsavedChanges(true)}>
+              <div className={isDraftEditorActive ? 'h-full animate-step-enter' : 'hidden'} onChangeCapture={() => setUnsavedChanges(true)} onInputCapture={() => setUnsavedChanges(true)}>
                 <DraftEditorComponent
                   key={draftEditorKey}
                   ref={draftEditorRef}
@@ -2247,49 +2107,51 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
             const EditorComponent = STEP_EDITOR_MAP[editingTemplate.actionType]
             const editorInstanceKey = `${editingTemplate.actionType}:${editingTemplate.step.id}`
             return (
-              <div className={isDraftEditorActive ? 'hidden' : 'h-full'} onChangeCapture={() => setUnsavedChanges(true)} onInputCapture={() => setUnsavedChanges(true)}>
-                <EditorComponent
-                  key={editorInstanceKey}
-                  ref={editorRef}
-                  step={editingTemplate.step}
-                  processId={processId}
-                  projectId={projectId}
-                  spaceId={spaceId}
-                  stepIndex={steps.findIndex((s) => s.id === editingTemplate.step!.id)}
-                  onSave={(savedStep) => {
-                    const normalizedSavedStep = normalizeStepDisabled(savedStep)
-                    setSteps((prev) => {
-                      const exists = prev.some((s) => s.id === normalizedSavedStep.id)
-                      const merged = exists
-                        ? prev.map((s) => (s.id === normalizedSavedStep.id ? normalizedSavedStep : s))
-                        : [...prev, normalizedSavedStep]
-                      return normalizeSteps(merged)
-                    })
-                    setEditingTemplate((prev) => (
-                      prev
-                        ? { ...prev, step: normalizedSavedStep, actionType: normalizedSavedStep.actions[0]?.actionType ?? prev.actionType }
-                        : prev
-                    ))
-                    setSelectedStepId(normalizedSavedStep.id)
-                    setUnsavedChanges(false)
-                    if (isRunbookContext) runbookDetailContext?.processState.reload()
-                    updateEditorDeepLink({ editor: true, actionId: getPrimaryActionId(normalizedSavedStep) })
+              <div key={editorInstanceKey} className={isDraftEditorActive ? 'hidden' : 'h-full animate-step-enter'} onChangeCapture={() => setUnsavedChanges(true)} onInputCapture={() => setUnsavedChanges(true)}>
+                <CollapseByDefaultContext.Provider value>
+                  <EditorComponent
+                    key={editorInstanceKey}
+                    ref={editorRef}
+                    step={editingTemplate.step}
+                    processId={processId}
+                    projectId={projectId}
+                    spaceId={spaceId}
+                    stepIndex={steps.findIndex((s) => s.id === editingTemplate.step!.id)}
+                    onSave={(savedStep) => {
+                      const normalizedSavedStep = normalizeStepDisabled(savedStep)
+                      setSteps((prev) => {
+                        const exists = prev.some((s) => s.id === normalizedSavedStep.id)
+                        const merged = exists
+                          ? prev.map((s) => (s.id === normalizedSavedStep.id ? normalizedSavedStep : s))
+                          : [...prev, normalizedSavedStep]
+                        return normalizeSteps(merged)
+                      })
+                      setEditingTemplate((prev) => (
+                        prev
+                          ? { ...prev, step: normalizedSavedStep, actionType: normalizedSavedStep.actions[0]?.actionType ?? prev.actionType }
+                          : prev
+                      ))
+                      setSelectedStepId(normalizedSavedStep.id)
+                      setUnsavedChanges(false)
+                      if (isRunbookContext) runbookDetailContext?.processState.reload()
+                      updateEditorDeepLink({ editor: true, actionId: getPrimaryActionId(normalizedSavedStep) })
 
-                    if (pendingSaveRouteLeaveRef.current) {
-                      const continueRouteLeave = pendingSaveRouteLeaveRef.current
-                      pendingSaveRouteLeaveRef.current = null
-                      continueRouteLeave()
-                      setPendingRouteLeave(null)
-                      return
-                    }
+                      if (pendingSaveRouteLeaveRef.current) {
+                        const continueRouteLeave = pendingSaveRouteLeaveRef.current
+                        pendingSaveRouteLeaveRef.current = null
+                        continueRouteLeave()
+                        setPendingRouteLeave(null)
+                        return
+                      }
 
-                    const pendingAfterSave = pendingSaveNavigationRef.current
-                    if (pendingAfterSave) {
-                      pendingSaveNavigationRef.current = null
-                      executeEditorNavigation(pendingAfterSave)
-                    }
-                  }}
-                />
+                      const pendingAfterSave = pendingSaveNavigationRef.current
+                      if (pendingAfterSave) {
+                        pendingSaveNavigationRef.current = null
+                        executeEditorNavigation(pendingAfterSave)
+                      }
+                    }}
+                  />
+                </CollapseByDefaultContext.Provider>
               </div>
             )
           })() : null}
@@ -2377,7 +2239,7 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
             <button
               type="button"
               title="Cancel"
-              className="inline-flex items-center px-3 py-[5px] text-[13px] font-medium rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 transition-colors"
+              className="sq-btn sq-btn-neutral"
               onClick={closeReorderDialog}
               disabled={reorderSaving}
             >
@@ -2436,7 +2298,7 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
             <button
               type="button"
               title="Save changes"
-              className="inline-flex items-center px-3 py-[5px] text-[13px] font-medium rounded border border-green-600 bg-green-600 text-white hover:bg-green-700 hover:border-green-700 transition-colors"
+              className="sq-btn sq-btn-primary"
               onClick={async () => {
                 const preferredEditorForUnsaved = draftTemplateActionType
                   ? draftEditorRef.current
@@ -2489,7 +2351,7 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
             <button
               type="button"
               title="Discard changes"
-              className="inline-flex items-center px-3 py-[5px] text-[13px] font-medium rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 transition-colors"
+              className="sq-btn sq-btn-neutral"
               onClick={() => {
                 if (pendingRouteLeave) {
                   const continueRouteLeave = pendingRouteLeave
@@ -2521,7 +2383,7 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
             <button
               type="button"
               title="Cancel"
-              className="inline-flex items-center px-3 py-[5px] text-[13px] font-medium rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 transition-colors"
+              className="sq-btn sq-btn-neutral"
               onClick={() => {
                 setUnsavedDialogOpen(false)
                 setPendingNavigation(null)

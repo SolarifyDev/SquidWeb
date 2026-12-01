@@ -3,6 +3,7 @@ import { Checkbox, Input, Radio, Select, Spin } from 'antd'
 import { getChannels, type ChannelDto } from 'pages/apis/channel'
 import { getEnvironments, type EnvironmentDto } from 'pages/apis/environment'
 import { CollapsibleSection } from './CollapsibleSection'
+import { Default, Val } from './Summary'
 import { useRunbookProcessContext } from './RunbookProcessContext'
 
 export type StepEnvironmentMode = 'all' | 'include' | 'exclude'
@@ -80,6 +81,49 @@ function normalizeRequirement(value: string): string {
   return matched?.value ?? value
 }
 
+function joinNames(names: string[]): React.ReactNode {
+  const shown = names.slice(0, 3).join(', ')
+  const more = names.length - 3
+  return <><Val>{shown}</Val>{more > 0 ? ` and ${more} more` : ''}</>
+}
+
+function namesOf(ids: number[], items: { id: number; name: string }[]): string[] {
+  return ids.map((id) => items.find((item) => item.id === id)?.name ?? `#${id}`)
+}
+
+function summarizeEnvironments(mode: StepEnvironmentMode, ids: number[], environments: EnvironmentDto[]): React.ReactNode {
+  if (mode === 'all' || ids.length === 0) return <>This step will run for all applicable Lifecycle environments<Default /></>
+  const verb = mode === 'include' ? 'only run in' : 'skip'
+  return <>This step will {verb} {joinNames(namesOf(ids, environments))}</>
+}
+
+function summarizeChannels(ids: number[], channels: ChannelDto[]): React.ReactNode {
+  if (ids.length === 0) return <>This step will run for releases in any channel<Default /></>
+  return <>This step will only run for releases in {joinNames(namesOf(ids, channels))}</>
+}
+
+function summarizeRunCondition(runCondition: string, expression: string): React.ReactNode {
+  if (runCondition === 'Variable') return <><Val>Variable</Val>: only run when <Val>{expression || '(no expression)'}</Val> is true</>
+  const option = RUN_CONDITION_OPTIONS.find((item) => item.value === runCondition) ?? RUN_CONDITION_OPTIONS[0]
+  const [name, ...rest] = option.label.split(':')
+  return <><Val>{name}</Val>{rest.length ? `:${rest.join(':')}` : ''}{option.value === 'Success' ? <Default /> : null}</>
+}
+
+function summarizePackageRequirement(value: string): React.ReactNode {
+  const normalized = normalizeRequirement(value)
+  if (normalized === 'LetSquidDecide') return <>Let Squid decide<Default /></>
+  const label = PACKAGE_REQUIREMENT_OPTIONS.find((item) => item.value === normalized)?.label ?? normalized
+  return <>Run this step <Val>{label.toLowerCase()}</Val></>
+}
+
+function summarizeRequired(required: boolean): React.ReactNode {
+  return required ? 'This step is required and cannot be skipped' : 'This step is not required and can be skipped'
+}
+
+function summarizeDisabled(disabled: boolean): React.ReactNode {
+  return disabled ? <>This step is <Val>disabled</Val></> : <>This step is enabled<Default /></>
+}
+
 export function StepConditionsSection({
   value,
   onChange,
@@ -139,11 +183,12 @@ export function StepConditionsSection({
 
   const body = (
     <>
-    <CollapsibleSection
-      title='Environments'
-      subtitle={isRunbook ? 'Choose which environments this Runbook step applies to.' : 'Choose which environments this step applies to.'}
-      defaultOpen
-    >
+      <CollapsibleSection
+        title='Environments'
+        subtitle={isRunbook ? 'Choose which environments this Runbook step applies to.' : 'Choose which environments this step applies to.'}
+        summary={summarizeEnvironments(value.environmentMode, value.environmentIds, environments)}
+        defaultOpen
+      >
         {loading ? (
           <div className='flex items-center gap-2 text-xs text-slate-500'>
             <Spin size='small' />
@@ -221,7 +266,12 @@ export function StepConditionsSection({
       {afterEnvironments}
 
       {!hideChannels && !isRunbook ? (
-        <CollapsibleSection title='Channels' subtitle='Choose which channels this step applies to.' defaultOpen>
+        <CollapsibleSection
+          title='Channels'
+          subtitle='Choose which channels this step applies to.'
+          summary={summarizeChannels(value.channelIds, channels)}
+          defaultOpen
+        >
           {loading ? (
             <div className='flex items-center gap-2 text-xs text-slate-500'>
               <Spin size='small' />
@@ -255,6 +305,7 @@ export function StepConditionsSection({
       <CollapsibleSection
         title='Run Condition'
         subtitle='Limit when this step runs by setting a condition.'
+        summary={summarizeRunCondition(value.runCondition, value.conditionExpression)}
         defaultOpen
       >
         <Radio.Group
@@ -287,6 +338,7 @@ export function StepConditionsSection({
         <CollapsibleSection
           title='Package Requirement'
           subtitle='Configure package acquisition behavior for this step.'
+          summary={summarizePackageRequirement(value.packageRequirement)}
           defaultOpen={false}
         >
           <Select
@@ -302,6 +354,7 @@ export function StepConditionsSection({
       <CollapsibleSection
         title='Required'
         subtitle='Required steps cannot be skipped when deploying a release.'
+        summary={summarizeRequired(requiredLocked || value.required)}
         defaultOpen
       >
         {requiredLockedReason ? <p className='text-xs text-slate-500 m-0'>{requiredLockedReason}</p> : null}
@@ -315,7 +368,12 @@ export function StepConditionsSection({
       </CollapsibleSection>
 
       {!hideDisabled ? (
-        <CollapsibleSection title='Disabled' subtitle='Disabled steps are skipped during deployment.' defaultOpen>
+        <CollapsibleSection
+          title='Disabled'
+          subtitle='Disabled steps are skipped during deployment.'
+          summary={summarizeDisabled(value.disabled)}
+          defaultOpen
+        >
           <Checkbox
             checked={value.disabled}
             onChange={(event) => onChange({ ...value, disabled: event.target.checked })}

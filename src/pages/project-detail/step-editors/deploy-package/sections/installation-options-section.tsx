@@ -2,6 +2,7 @@ import React from 'react'
 import { Checkbox, Input, Radio } from 'antd'
 import { CollapsibleSection } from '../../shared/CollapsibleSection'
 import type { InstallationDirectoryMode } from '../deploy-package-model'
+import { Val, Empty } from '../../shared/Summary'
 
 interface InstallationOptionsSectionProps {
   showInstallationDirectory: boolean
@@ -22,6 +23,18 @@ interface InstallationOptionsSectionProps {
   onRetentionCountChange: (value: number) => void
   onUseCurrentPointerChange: (value: boolean) => void
   onRollbackOnFailureChange: (value: boolean) => void
+}
+
+function summarizeInstallationDirectory(mode: InstallationDirectoryMode, customDirectory: string): React.ReactNode {
+  if (mode !== 'Custom') return <Empty>Use the default install location</Empty>
+  if (!customDirectory.trim()) return <Empty>No custom install location entered</Empty>
+  return <>Install to <Val>{customDirectory.trim()}</Val></>
+}
+
+function summarizeInstallationOptions(skipIfInstalled: boolean, purge: boolean, retentionCount: number, currentPointer: boolean, rollback: boolean): React.ReactNode {
+  const options = [skipIfInstalled && 'skip if installed', purge && 'purge', retentionCount > 0 && `keep ${retentionCount} versions`, currentPointer && 'current pointer', rollback && 'roll back on failure'].filter(Boolean)
+  if (options.length === 0) return <Empty>No installation options enabled</Empty>
+  return <Val>{options.join(', ')}</Val>
 }
 
 export function InstallationOptionsSection({
@@ -50,6 +63,7 @@ export function InstallationOptionsSection({
         <CollapsibleSection
           title='Installation Directory'
           subtitle='Choose where Squid extracts and installs the package on the deployment target.'
+          summary={summarizeInstallationDirectory(installationDirectoryMode, customInstallationDirectory)}
           defaultOpen
         >
           <Radio.Group
@@ -83,6 +97,7 @@ export function InstallationOptionsSection({
         <CollapsibleSection
           title='Installation Options'
           subtitle='Control whether existing installs are skipped, purged, retained, pointed, or rolled back.'
+          summary={summarizeInstallationOptions(skipIfAlreadyInstalled, purgeBeforeInstall, retentionCount, useCurrentPointer, rollbackOnFailure)}
           defaultOpen
           fullWidth
         >
