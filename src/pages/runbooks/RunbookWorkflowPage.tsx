@@ -42,7 +42,10 @@ function WorkflowActions({ backTo, action, disabled, loading }: { backTo: string
   return (
     <div className="flex items-center gap-2">
       <Link className={OUTLINE_BLUE_CLASS} to={backTo}>Cancel</Link>
-      <Button className={PRIMARY_GREEN_CLASS} htmlType="submit" disabled={disabled} loading={loading} aria-label={action}>{action}</Button>
+      <button type="submit" className={PRIMARY_GREEN_CLASS} disabled={disabled || loading} aria-busy={loading}>
+        {loading ? <span className="sq-btn-spinner" aria-hidden="true" /> : null}
+        {action}
+      </button>
     </div>
   )
 }

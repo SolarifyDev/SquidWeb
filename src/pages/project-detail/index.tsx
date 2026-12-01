@@ -129,8 +129,7 @@ const ProjectDetail: React.FC = () => {
     .sort((a, b) => b.length - a.length)[0];
 
   const isDeployCreatePath = /^releases\/[^/]+\/deploy(?:ments\/create)?$/.test(currentSubPath);
-  const isRunbookLayout = currentSubPath === 'operations/runbooks'
-    || currentSubPath.startsWith('operations/runbooks/');
+  const isRunbookLayout = /^operations\/runbooks\/\d+(?:\/|$)/.test(currentSubPath);
 
   const isActive = (path: string) => {
     return activeNavPath === path;
@@ -141,7 +140,7 @@ const ProjectDetail: React.FC = () => {
   const avatarTone = projectTone(displayName);
 
   return (
-    <div className="flex h-full min-w-0 flex-col overflow-x-hidden">
+    <div className="flex flex-col h-full">
       {/* ── Header ──────────────────────────────────────────────────────────── */}
       <header className="flex-shrink-0 bg-white">
         {/* Breadcrumb */}
@@ -227,7 +226,7 @@ const ProjectDetail: React.FC = () => {
         {/* ── Sidebar nav ─────────────────────────────────────────────────── */}
         <nav
           aria-label="Project navigation"
-          className="hidden w-52 flex-shrink-0 flex-col overflow-y-auto bg-white md:flex"
+          className="flex-shrink-0 w-52 bg-white overflow-y-auto flex flex-col"
         >
           <div className="flex-1 py-2">
             {navSections.map((section, sectionIdx) => (

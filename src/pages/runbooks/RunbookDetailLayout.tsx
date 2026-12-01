@@ -199,14 +199,16 @@ export default function RunbookDetailLayout() {
     ? <Link to={`${basePath}/run`} className={PRIMARY_GREEN_CLASS}>Run Now</Link>
     : null
   const primaryActions = activeTab === 'settings' && canEdit ? (
-    <Button
+    <button
+      type="button"
       className={PRIMARY_GREEN_CLASS}
-      loading={settingsActions?.saving}
       disabled={!settingsActions?.dirty || settingsActions.saving}
+      aria-busy={settingsActions?.saving}
       onClick={() => void settingsActions?.save()}
     >
+      {settingsActions?.saving ? <span className="sq-btn-spinner" aria-hidden="true" /> : null}
       Save
-    </Button>
+    </button>
   ) : showWorkflowActions && canEdit && processState.hasProcess ? (
     <Link className={OUTLINE_BLUE_CLASS} to={`${basePath}/publish`}>Preview publication</Link>
   ) : showWorkflowActions && activeTab !== 'process' && canEdit && !runAction && !processState.processLoading && !processState.processUnavailable ? (
@@ -224,7 +226,7 @@ export default function RunbookDetailLayout() {
           defaultAction={null}
           renderShell={false}
           forceAside={!isWorkflowPage && activeTab === 'overview'}
-          hideProcessAside={isWorkflowPage}
+          hideProcessAside={isWorkflowPage || (activeTab === 'process' && Boolean(subPage))}
           actions={<>{publishAction}{primaryActions}{runAction}</>}
           menuItems={canEdit ? [
             { key: 'clone', label: 'Clone' },

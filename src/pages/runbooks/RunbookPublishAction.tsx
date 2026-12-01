@@ -43,12 +43,12 @@ export default function RunbookPublishAction({ runbook, onPublished }: RunbookPu
 
   return (
     <>
-      <Button className={OUTLINE_BLUE_CLASS} onClick={() => {
+      <button type="button" className={OUTLINE_BLUE_CLASS} onClick={() => {
         setError(null)
         setOpen(true)
       }}>
         Publish draft…
-      </Button>
+      </button>
       <Modal
         open={open}
         title="Publish Runbook draft?"

@@ -28,11 +28,8 @@ const TAB_LABELS: Array<{ key: RunbookTab; label: string }> = [
   { key: 'settings', label: 'Settings' },
 ]
 
-const PRIMARY_GREEN_CLASS =
-  '!inline-flex !items-center !justify-center !rounded !border !border-squid-green !bg-squid-green !px-3.5 !py-1.5 !text-[13px] !font-semibold !text-white !shadow-none hover:!border-[#00874d] hover:!bg-[#00874d] disabled:!border-slate-200 disabled:!bg-slate-100 disabled:!text-slate-400'
-
-const OUTLINE_BLUE_CLASS =
-  '!inline-flex !items-center !justify-center !rounded !border !border-squid-blue/45 !bg-white !px-3.5 !py-1.5 !text-[13px] !font-medium !text-squid-blue !shadow-none hover:!border-squid-blue hover:!bg-blue-50'
+const PRIMARY_GREEN_CLASS = 'sq-btn sq-btn-primary'
+const OUTLINE_BLUE_CLASS = 'sq-btn sq-btn-secondary'
 
 interface RunbookPageShellProps {
   runbook: RunbookDto
@@ -80,9 +77,9 @@ function ProcessAside() {
       <p className="mb-0 mt-4 text-sm leading-6 text-slate-600">
         Script modules can be included in Runbook steps to share scripts across projects.
       </p>
-      <Button className={`${OUTLINE_BLUE_CLASS} mt-5`} disabled>
+      <button type="button" className={`${OUTLINE_BLUE_CLASS} mt-5`} disabled>
         Include
-      </Button>
+      </button>
     </div>
   )
 }
@@ -147,9 +144,7 @@ export default function RunbookPageShell({
             <div className="flex flex-wrap items-center justify-end gap-2">
               {actions}
               {!actions && defaultAction === 'process' ? (
-                <Link to={tabPaths.process}>
-                  <Button className={PRIMARY_GREEN_CLASS}>Define your Runbook Process</Button>
-                </Link>
+                <Link to={tabPaths.process} className={PRIMARY_GREEN_CLASS}>Define your Runbook Process</Link>
               ) : null}
               {menuItems.length > 0 ? (
                 <Dropdown

@@ -110,10 +110,11 @@ export default function RunbookCreatePage() {
             </p>
 
             <div className="mt-7 flex justify-end gap-2 border-t border-slate-200 pt-5">
-              <Button className={OUTLINE_BLUE_CLASS} onClick={() => navigate(listPath)} disabled={saving}>Cancel</Button>
-              <Button className={PRIMARY_GREEN_CLASS} loading={saving} disabled={!canEdit} onClick={() => void save()}>
+              <button type="button" className={OUTLINE_BLUE_CLASS} onClick={() => navigate(listPath)} disabled={saving}>Cancel</button>
+              <button type="button" className={PRIMARY_GREEN_CLASS} aria-busy={saving} disabled={!canEdit || saving} onClick={() => void save()}>
+                {saving ? <span className="sq-btn-spinner" aria-hidden="true" /> : null}
                 Save
-              </Button>
+              </button>
             </div>
           </div>
         </div>

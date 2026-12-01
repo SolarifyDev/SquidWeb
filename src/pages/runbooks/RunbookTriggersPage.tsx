@@ -102,10 +102,10 @@ export default function RunbookTriggersPage() {
             <Link to={listPath} className="text-sm font-medium text-squid-blue hover:underline">Runbooks</Link>
             <h1 className="mb-0 mt-2 text-xl font-semibold text-slate-900">Runbook Triggers</h1>
           </div>
-          <Button icon={<PlusOutlined />} className={PRIMARY_GREEN_CLASS} disabled={!canEdit || listLoading || !runbooks.length}
+          <button type="button" className={PRIMARY_GREEN_CLASS} disabled={!canEdit || listLoading || !runbooks.length}
             onClick={() => openEditor({ id: '', name: '', runbookId: selectedRunbookId ?? 0, environment: '', interval: 'Daily', startAt: '', enabled: true })}>
-            Add Scheduled Trigger
-          </Button>
+            <PlusOutlined /> Add Scheduled Trigger
+          </button>
         </header>
         <div className="space-y-4 px-5 py-4 sm:px-7">
           <Alert type="info" showIcon message="Preview schedules are saved in this tab. They never enqueue runs." />
@@ -133,7 +133,7 @@ export default function RunbookTriggersPage() {
                         <Tag color={trigger.enabled ? 'green' : 'default'}>{trigger.enabled ? 'Enabled' : 'Disabled'}</Tag>
                         <Switch checked={trigger.enabled} disabled={!canEdit} aria-label={`Enable ${trigger.name}`}
                           onChange={(enabled) => setTriggers(triggers.map((item) => item.id === trigger.id ? { ...item, enabled } : item))} />
-                        <Button className={OUTLINE_BLUE_CLASS} disabled={!canEdit} onClick={() => openEditor(trigger)}>Edit</Button>
+                        <button type="button" className={OUTLINE_BLUE_CLASS} disabled={!canEdit} onClick={() => openEditor(trigger)}>Edit</button>
                       </div>
                     </li>
                   ))}
