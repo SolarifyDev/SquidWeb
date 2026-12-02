@@ -10,6 +10,7 @@ export interface RunbookDto {
   name: string
   description: string
   tags: string[]
+  allowedEnvironmentIds?: number[]
   processId: number
   variableSetId: number
   publishedSnapshotId?: number | null
@@ -95,6 +96,7 @@ export interface UpdateRunbookCommand {
   name: string
   description?: string
   tags?: string[]
+  allowedEnvironmentIds?: number[]
 }
 
 export interface CopyRunbookCommand {
@@ -121,6 +123,8 @@ export interface RunRunbookCommand {
   projectId: number
   spaceId: number
   environmentId: number
+  expectedSnapshotId?: number
+  idempotencyKey?: string
 }
 
 export interface RunbookApiErrorDetails {
@@ -170,7 +174,7 @@ export function updateRunbook(command: UpdateRunbookCommand) {
     Id: command.id,
     ProjectId: command.projectId,
     SpaceId: command.spaceId,
-    Runbook: normalizeMetadata(command),
+    Runbook: { ...normalizeMetadata(command), AllowedEnvironmentIds: command.allowedEnvironmentIds },
   })
 }
 
@@ -203,6 +207,10 @@ export function getRunbookEligibleEnvironments(id: number, projectId: number, sp
 
 export function runRunbook(command: RunRunbookCommand) {
   return post<RunbookRunDto>('/runbooks/run', command)
+}
+
+export function cancelRunbookRun(runId: number, spaceId: number) {
+  return post<void>(`/v2/runbooks/runs/${runId}/cancellation`, {}, { params: { spaceId } })
 }
 
 export function getRunbookRun(runId: number) {

@@ -578,19 +578,20 @@ function CheckIcon() {
 
 // ── Add Step Panel ─────────────────────────────────────────────────────────────
 
-function AddStepPanel({ spaceId, onTemplateSelected }: { spaceId: string; onTemplateSelected?: (actionType: string) => void }) {
+function AddStepPanel({ spaceId, onTemplateSelected, isRunbook = false }: { spaceId: string; onTemplateSelected?: (actionType: string) => void; isRunbook?: boolean }) {
   const [search, setSearch] = useState('')
-  const [selectedCategory, setSelectedCategory] = useState('featured')
+  const [selectedCategory, setSelectedCategory] = useState(isRunbook ? 'script' : 'featured')
 
   const allCategories = CATEGORY_GROUPS.flatMap((g) => g.items)
   const selectedCategoryLabel = allCategories.find((c) => c.id === selectedCategory)?.label ?? 'Featured'
   const categoryLabelMap = new Map(allCategories.map((c) => [c.id, c.label]))
 
   const filtered = STEP_TEMPLATES.filter((t) => {
+    if (isRunbook && t.actionType !== 'Squid.Script') return false
     const matchesCategory = selectedCategory === 'featured'
       ? Boolean(t.featured)
       : t.categoryIds.includes(selectedCategory)
-    if (!matchesCategory) return false
+    if (!isRunbook && !matchesCategory) return false
 
     if (!search) return true
     const keyword = search.toLowerCase()
@@ -2162,6 +2163,7 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
             ) : (
               <AddStepPanel
                 spaceId={spaceId}
+                isRunbook={isRunbookContext}
                 onTemplateSelected={(actionType) => {
                   requestEditorNavigation({ type: 'startTemplate', actionType })
                 }}

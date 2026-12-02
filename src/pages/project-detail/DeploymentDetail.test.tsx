@@ -90,7 +90,7 @@ describe('DeploymentDetail', () => {
     renderPage();
 
     await waitFor(() => expect(getServerTaskDetails).toHaveBeenCalled());
-    await waitFor(() => expect(screen.queryByText('Imported from Octopus (read-only)') !== null).toBe(isImported));
+    await waitFor(() => expect(screen.queryByText('Imported deployment (read-only)') !== null).toBe(isImported));
 
     expect(screen.queryByRole('button', { name: 'Cancel' }) !== null).toBe(cancel);
     expect(pollIntervals(setIntervalSpy).length > 0).toBe(polls);

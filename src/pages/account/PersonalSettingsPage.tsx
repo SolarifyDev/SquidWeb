@@ -282,16 +282,10 @@ export default function PersonalSettingsPage() {
         <div className="rounded-xl border border-slate-200 bg-white shadow-sm px-6 py-5">
           <div className="grid items-start gap-4" style={{ gridTemplateColumns: '260px 1fr' }}>
             <div className="text-base font-bold text-slate-900">Profile Picture</div>
-            <div className="flex items-center gap-3 text-sm text-slate-600">
+            <div className="flex">
               <div className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-sm font-semibold text-slate-700 shadow-sm">
                 {avatarInitial}
               </div>
-              <span>
-                You can change your picture at{' '}
-                <a href="https://oc.to/Gravatar" target="_blank" rel="noopener noreferrer" className="text-squid-blue hover:underline">
-                  Gravatar.com
-                </a>
-              </span>
             </div>
           </div>
         </div>
@@ -381,18 +375,8 @@ export default function PersonalSettingsPage() {
     <div className="space-y-5">
       <section className="rounded-xl border border-slate-200 bg-white shadow-sm px-6 py-5">
         <div className="text-sm leading-6 text-slate-600">
-          You can use an API key to connect{' '}
-          <a
-            href="https://oc.to/ExternalToolOctoTools"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-squid-blue hover:underline"
-          >
-            automated tools
-          </a>{' '}
-          to Squid, in place of a username and password. API keys are useful because they avoid the need to record
-          your personal password in configuration files and scripts. A unique API key can be created for each use,
-          and then individually revoked when no longer needed.
+          Use an API key to connect automated tools to Squid without storing your password in configuration files or scripts.
+          You can create a separate key for each use and revoke it when it is no longer needed.
         </div>
       </section>
 

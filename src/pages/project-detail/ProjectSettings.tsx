@@ -798,14 +798,6 @@ const ProjectSettings: React.FC = () => {
                   </Radio>
                   <div className="text-sm text-slate-600 mt-1 pl-6">
                     Any channel release will supersede existing channel releases.
-                    <a
-                      href="https://oc.to/WalkthroughChannelHotfix"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-squid-blue hover:underline ml-1"
-                    >
-                      Learn more about hotfix deployments
-                    </a>
                   </div>
                 </div>
 
@@ -819,17 +811,6 @@ const ProjectSettings: React.FC = () => {
 
               <div className="text-sm text-slate-600 mt-4">
                 Selecting <code className="px-1 rounded bg-slate-100">Treat independently from other channels</code> will cause the latest releases from each channel to be displayed on the dashboard.
-                <br />
-                See the{' '}
-                <a
-                  href="https://oc.to/DiscreteChannelReleases"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-squid-blue hover:underline"
-                >
-                  documentation
-                </a>{' '}
-                for more information.
               </div>
             </div>
           </DetailPanel>
@@ -878,17 +859,6 @@ const ProjectSettings: React.FC = () => {
                     </div>
                   </div>
                 </div>
-              </div>
-
-              <div className="text-sm text-slate-600 mt-3">
-                <a
-                  href="https://oc.to/ChannelRules"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-squid-blue hover:underline"
-                >
-                  Learn more about channel rules
-                </a>
               </div>
             </div>
           </DetailPanel>

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Alert, Button, Descriptions, Tag } from 'antd'
+import { Alert, Button, Descriptions, Popconfirm, Tag } from 'antd'
 import { Link, useLocation, useOutletContext, useParams } from 'react-router-dom'
-import { getRunbookApiErrorDetails, getRunbookRun, getRunbookRunLogs, type RunbookRunStatusDto } from 'pages/apis/runbook'
+import { cancelRunbookRun, getRunbookApiErrorDetails, getRunbookRun, getRunbookRunLogs, type RunbookRunStatusDto } from 'pages/apis/runbook'
 import { getServerTask, getServerTaskLogs, type ServerTaskLogElementDto, type ServerTaskSummaryDto } from 'pages/apis/serverTask'
 import { TaskActivityBar, TaskFacts, TaskHeaderMeta, TaskSkeleton, TaskStatusTile, useNow } from 'pages/project-detail/deploymentTaskView'
 import { taskTone } from 'pages/project-detail/deploymentTaskModel'
@@ -54,7 +54,7 @@ export function RunbookRunDetailPage() {
 
 function RunbookTaskDetails({ id, kind }: { id: number; kind: 'run' | 'task' }) {
   const { state } = useLocation()
-  const { runbook } = useOutletContext<RunbookDetailOutletContext>()
+  const { runbook, canRun } = useOutletContext<RunbookDetailOutletContext>()
   const { id: runbookId, name: runbookName, projectId, spaceId } = runbook
   const navigation = state as { runId?: number; environmentId?: number; environmentName?: string } | null
   const [result, setResult] = useState<RunbookRunStatusDto | ServerTaskSummaryDto | null>(null)
@@ -64,6 +64,8 @@ function RunbookTaskDetails({ id, kind }: { id: number; kind: 'run' | 'task' }) 
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [reloadKey, setReloadKey] = useState(0)
+  const [cancelling, setCancelling] = useState(false)
+  const [cancelError, setCancelError] = useState<string | null>(null)
   const [tab, setTab] = useState<'summary' | 'log'>('summary')
 
   useEffect(() => {
@@ -131,6 +133,20 @@ function RunbookTaskDetails({ id, kind }: { id: number; kind: 'run' | 'task' }) 
   const environmentName = run?.environmentName || selectedEnvironmentName
     || (result?.environmentId ? `Environment #${result.environmentId}` : '—')
 
+  const cancel = async () => {
+    if (!run || cancelling) return
+    setCancelling(true)
+    setCancelError(null)
+    try {
+      await cancelRunbookRun(run.id, run.spaceId)
+    } catch (caught) {
+      setCancelError(getRunbookApiErrorDetails(caught).message)
+    } finally {
+      setCancelling(false)
+      setReloadKey((key) => key + 1)
+    }
+  }
+
   if (loading && !result) return <TaskSkeleton />
 
   return (
@@ -147,8 +163,14 @@ function RunbookTaskDetails({ id, kind }: { id: number; kind: 'run' | 'task' }) 
             {result && <TaskHeaderMeta tone={tone} state={result.state} startedAt={result.startTime}
               completedAt={result.completedTime} active={activeTask} isImported={false} now={now} />}
           </div>
+          {canRun && run && ['Pending', 'Executing'].includes(run.state) && (
+            <Popconfirm title="Cancel this Runbook run?" okText="Cancel run" cancelText="Keep running" onConfirm={cancel}>
+              <Button className="ml-auto" danger loading={cancelling}>Cancel run</Button>
+            </Popconfirm>
+          )}
         </div>
       </header>
+      {cancelError && <Alert className="mx-6 mt-4" type="error" showIcon message={cancelError} />}
       {error && <div className="px-6 py-4">
         <Alert type="error" showIcon message="Unable to refresh Runbook status or logs." description={error}
           action={<Button size="small" onClick={() => setReloadKey((value) => value + 1)}>Retry</Button>} />

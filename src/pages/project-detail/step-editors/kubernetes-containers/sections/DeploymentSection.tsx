@@ -1103,18 +1103,6 @@ export function DeploymentSection({ state, updateField }: DeploymentSectionProps
             placeholder="high-priority"
           />
         </div>
-        <p className="text-xs text-slate-400 leading-relaxed mb-0">
-          Learn more about{' '}
-          <a
-            href="https://oc.to/K8sPodPriorityDocs"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-blue-500 hover:underline"
-          >
-            pod priority class names
-          </a>
-          .
-        </p>
       </CollapsibleSection>
 
       <CollapsibleSection title="Pod Restart Policy" subtitle="Define the restart policy for the pods in this deployment." summary={summarizeOptionalValue(state.podRestartPolicy, 'No pod restart policy specified', 'Restart policy', 'Always')} defaultOpen>
@@ -1131,16 +1119,7 @@ export function DeploymentSection({ state, updateField }: DeploymentSectionProps
           </Radio.Group>
         </div>
         <p className="text-xs text-slate-400 leading-relaxed mb-0">
-          A pod&apos;s restart policy determines how and when it should restart.{' '}
-          <a
-            href="https://oc.to/K8sRestartPolicyDocs"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-blue-500 hover:underline"
-          >
-            More information
-          </a>
-          .
+          A pod&apos;s restart policy determines how and when it should restart.
         </p>
       </CollapsibleSection>
 
@@ -1159,16 +1138,7 @@ export function DeploymentSection({ state, updateField }: DeploymentSectionProps
           </Radio.Group>
         </div>
         <p className="text-xs text-slate-400 leading-relaxed mb-0">
-          A pod&apos;s DNS policy determines how name resolution is performed.{' '}
-          <a
-            href="https://oc.to/K8SPodDNSPolicy"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-blue-500 hover:underline"
-          >
-            More information
-          </a>
-          .
+          A pod&apos;s DNS policy determines how name resolution is performed.
         </p>
       </CollapsibleSection>
 
@@ -1253,16 +1223,7 @@ export function DeploymentSection({ state, updateField }: DeploymentSectionProps
         </div>
 
         <p className="text-xs text-slate-400 leading-relaxed mb-0">
-          A pod&apos;s DNS configuration provides settings when the pod DNS policy is set to <code className="text-xs bg-slate-100 px-1 rounded">None</code>.{' '}
-          <a
-            href="https://oc.to/K8SPodDNSConfiguration"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-blue-500 hover:underline"
-          >
-            More information
-          </a>
-          .
+          A pod&apos;s DNS configuration provides settings when the pod DNS policy is set to <code className="text-xs bg-slate-100 px-1 rounded">None</code>.
         </p>
       </CollapsibleSection>
 
@@ -1294,8 +1255,7 @@ export function DeploymentSection({ state, updateField }: DeploymentSectionProps
             placeholder="1000"
           />
           <p className="text-xs text-slate-400 leading-relaxed mt-1 mb-0">
-            A special supplemental group ID that applies to all containers in a pod.{' '}
-            <a href="https://oc.to/KubernetesSecurityContext" target="_blank" rel="noopener noreferrer" className="text-blue-500 hover:underline">More information</a>.
+            A special supplemental group ID that applies to all containers in a pod.
           </p>
         </div>
 
@@ -1308,8 +1268,7 @@ export function DeploymentSection({ state, updateField }: DeploymentSectionProps
             placeholder="1000"
           />
           <p className="text-xs text-slate-400 leading-relaxed mt-1 mb-0">
-            The group ID to run the entrypoint of the container process. Introduced in Kubernetes 1.10.{' '}
-            <a href="https://oc.to/KubernetesSecurityContext" target="_blank" rel="noopener noreferrer" className="text-blue-500 hover:underline">More information</a>.
+            The group ID to run the entrypoint of the container process. Introduced in Kubernetes 1.10.
           </p>
         </div>
 
@@ -1322,8 +1281,7 @@ export function DeploymentSection({ state, updateField }: DeploymentSectionProps
             placeholder="1000"
           />
           <p className="text-xs text-slate-400 leading-relaxed mt-1 mb-0">
-            The user ID to run the entrypoint of the container process.{' '}
-            <a href="https://oc.to/KubernetesSecurityContext" target="_blank" rel="noopener noreferrer" className="text-blue-500 hover:underline">More information</a>.
+            The user ID to run the entrypoint of the container process.
           </p>
         </div>
 
@@ -1336,8 +1294,7 @@ export function DeploymentSection({ state, updateField }: DeploymentSectionProps
             placeholder="2000, 3000"
           />
           <p className="text-xs text-slate-400 leading-relaxed mt-1 mb-0">
-            A comma separated list of group IDs applied to the first process run in each container, in addition to the container&apos;s primary group ID.{' '}
-            <a href="https://oc.to/KubernetesSecurityContextSupplementalGroups" target="_blank" rel="noopener noreferrer" className="text-blue-500 hover:underline">More information</a>.
+            A comma separated list of group IDs applied to the first process run in each container, in addition to the container&apos;s primary group ID.
           </p>
         </div>
 
@@ -1352,8 +1309,7 @@ export function DeploymentSection({ state, updateField }: DeploymentSectionProps
             <Radio value="False"><span className="text-sm">Do not enable run as non-root</span></Radio>
           </Radio.Group>
           <p className="text-xs text-slate-400 leading-relaxed mt-1 mb-0">
-            Require that containers run as a non-root user.{' '}
-            <a href="https://oc.to/KubernetesSecurityContextRunAsNonRoot" target="_blank" rel="noopener noreferrer" className="text-blue-500 hover:underline">More information</a>.
+            Require that containers run as a non-root user.
           </p>
         </div>
 
@@ -1365,8 +1321,7 @@ export function DeploymentSection({ state, updateField }: DeploymentSectionProps
             onChange={(e) => updateField('podSecuritySeLinuxLevel', e.target.value)}
           />
           <p className="text-xs text-slate-400 leading-relaxed mt-1 mb-0">
-            The SELinux level that applies to the container.{' '}
-            <a href="https://oc.to/KubernetesSecurityContextSELinux" target="_blank" rel="noopener noreferrer" className="text-blue-500 hover:underline">More information</a>.
+            The SELinux level that applies to the container.
           </p>
         </div>
 
@@ -1378,8 +1333,7 @@ export function DeploymentSection({ state, updateField }: DeploymentSectionProps
             onChange={(e) => updateField('podSecuritySeLinuxRole', e.target.value)}
           />
           <p className="text-xs text-slate-400 leading-relaxed mt-1 mb-0">
-            The SELinux role that applies to the container.{' '}
-            <a href="https://oc.to/KubernetesSecurityContextSELinux" target="_blank" rel="noopener noreferrer" className="text-blue-500 hover:underline">More information</a>.
+            The SELinux role that applies to the container.
           </p>
         </div>
 
@@ -1391,8 +1345,7 @@ export function DeploymentSection({ state, updateField }: DeploymentSectionProps
             onChange={(e) => updateField('podSecuritySeLinuxType', e.target.value)}
           />
           <p className="text-xs text-slate-400 leading-relaxed mt-1 mb-0">
-            The SELinux type that applies to the container.{' '}
-            <a href="https://oc.to/KubernetesSecurityContextSELinux" target="_blank" rel="noopener noreferrer" className="text-blue-500 hover:underline">More information</a>.
+            The SELinux type that applies to the container.
           </p>
         </div>
 
@@ -1404,8 +1357,7 @@ export function DeploymentSection({ state, updateField }: DeploymentSectionProps
             onChange={(e) => updateField('podSecuritySeLinuxUser', e.target.value)}
           />
           <p className="text-xs text-slate-400 leading-relaxed mt-1 mb-0">
-            The SELinux user that applies to the container.{' '}
-            <a href="https://oc.to/KubernetesSecurityContextSELinux" target="_blank" rel="noopener noreferrer" className="text-blue-500 hover:underline">More information</a>.
+            The SELinux user that applies to the container.
           </p>
         </div>
 
@@ -1456,8 +1408,7 @@ export function DeploymentSection({ state, updateField }: DeploymentSectionProps
           )}
 
           <p className="text-xs text-slate-400 leading-relaxed mt-2 mb-0">
-            The list of namespaced sysctls used for the pod. Introduced in Kubernetes 1.11.{' '}
-            <a href="https://oc.to/KubernetesSecuritySysctl" target="_blank" rel="noopener noreferrer" className="text-blue-500 hover:underline">More information</a>.
+            The list of namespaced sysctls used for the pod. Introduced in Kubernetes 1.11.
           </p>
         </div>
       </CollapsibleSection>
@@ -1553,16 +1504,7 @@ export function DeploymentSection({ state, updateField }: DeploymentSectionProps
         </div>
 
         <p className="text-xs text-slate-400 leading-relaxed mb-0">
-          Pod affinity rules determine which nodes a pod will be placed on based on the presence or absence of other pods.{' '}
-          <a
-            href="https://oc.to/K8SPodAffinity"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-blue-500 hover:underline"
-          >
-            More information
-          </a>
-          .
+          Pod affinity rules determine which nodes a pod will be placed on based on the presence or absence of other pods.
         </p>
 
         <Modal
@@ -2107,19 +2049,6 @@ export function DeploymentSection({ state, updateField }: DeploymentSectionProps
           width={920}
         >
           <div className="space-y-4">
-            <p className="text-xs text-slate-500 leading-relaxed mb-0">
-              See{' '}
-              <a
-                href="https://oc.to/KubernetesTolerations"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-blue-500 hover:underline"
-              >
-                Kubernetes taints and tolerations documentation
-              </a>{' '}
-              for details of how to configure tolerations.
-            </p>
-
             <div>
               <label className="block text-xs font-medium text-slate-600 mb-1">Key</label>
               <div className="flex items-end gap-1">
@@ -2265,16 +2194,7 @@ export function DeploymentSection({ state, updateField }: DeploymentSectionProps
           />
         </div>
         <p className="text-xs text-slate-400 leading-relaxed mb-0">
-          When processes in containers inside pods access the cluster API they are authenticated as a{' '}
-          <a
-            href="https://oc.to/KubernetesPodServiceAccountName"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-blue-500 hover:underline"
-          >
-            service account
-          </a>
-          .
+          When processes in containers inside pods access the cluster API they are authenticated as a service account.
         </p>
         <p className="text-xs text-slate-400 leading-relaxed mb-0">
           Leaving this field blank results in no service account being specified in the pod spec. When the pods are created,
@@ -2299,16 +2219,7 @@ export function DeploymentSection({ state, updateField }: DeploymentSectionProps
           />
         </div>
         <p className="text-xs text-slate-400 leading-relaxed mb-0">
-          A new line separated list of pod readiness gates.{' '}
-          <a
-            href="https://oc.to/KubernetesReadinessGates"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-blue-500 hover:underline"
-          >
-            More information
-          </a>
-          .
+          A new line separated list of pod readiness gates.
         </p>
       </CollapsibleSection>
     </CollapsibleSection>
