@@ -1,4 +1,4 @@
-import { apiV2, getPage, type PageWindow } from 'utils/request'
+import { ApiError, apiV2, getPage, isNotFound, type PageWindow } from 'utils/request'
 
 // The legacy team, member and role-assignment lists answered every row, so the canonical pages are read to the end.
 const ALL_ROWS: PageWindow = { skip: 0, take: Number.POSITIVE_INFINITY }
@@ -150,9 +150,22 @@ export async function getTeams(params?: GetTeamsRequest) {
   return { teams: mapTeamList(page.items) }
 }
 
+/**
+ * The legacy route answered a missing team with HTTP 200 and the not-found only in the envelope's code, so the error carried no 404 status
+ * and the Teams page showed the server's message. A canonical 404 is rethrown without its HTTP status to keep that.
+ */
+function asLegacyNotFound(error: unknown): never {
+  if (isNotFound(error)) {
+    const apiError = error as ApiError
+    throw new ApiError(apiError.message, apiError.code, undefined, apiError.raw)
+  }
+
+  throw error
+}
+
 /** A team the server does not return (missing, or no longer listed) is 'Team not found', after the space's list was checked when one is given. */
 export async function getTeam(teamId: number, request?: GetTeamRequest) {
-  const data = await apiV2.get<any>(`/v2/teams/${teamId}`)
+  const data = await apiV2.get<any>(`/v2/teams/${teamId}`).catch(asLegacyNotFound)
   const mapped = mapTeam(data)
 
   if (mapped) return mapped

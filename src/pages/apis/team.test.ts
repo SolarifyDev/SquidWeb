@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { ApiError } from 'utils/request'
 import { envelope, fakeApiServer } from 'utils/fakeApiServer'
 import { addTeamMember, assignTeamRole, createTeam, deleteTeam, getTeam, getTeamMembers, getTeamRoles, getTeams, removeTeamMember, removeTeamRole, updateTeam, updateTeamRoleScope } from './team'
 
@@ -28,10 +29,21 @@ describe('team api (canonical routes)', () => {
     expect(server.sent[0]).toMatchObject({ method: 'GET', url: '/v2/teams/5' })
   })
 
-  it('rejects a missing team with a 404 the settings page treats as not found', async () => {
+  it('rejects a missing team as the legacy envelope did: code 404 and the server message, no HTTP 404 status, so the page still shows it', async () => {
     server = fakeApiServer({ status: 404, body: envelope(null, 404, 'Team 5 not found') })
 
-    await expect(getTeam(5, { spaceId: 1 })).rejects.toMatchObject({ code: 404, status: 404, message: 'Team 5 not found' })
+    const error = await getTeam(5, { spaceId: 1 }).catch((caught) => caught)
+
+    expect(error).toBeInstanceOf(ApiError)
+    expect(error).toMatchObject({ code: 404, message: 'Team 5 not found' })
+    expect(error.status).toBeUndefined()
+    expect(server.sent).toHaveLength(1)
+  })
+
+  it('rejects any other failure of a team read unchanged', async () => {
+    server = fakeApiServer({ status: 403, body: envelope(null, 403, 'Permission denied') })
+
+    await expect(getTeam(5)).rejects.toMatchObject({ code: 403, status: 403, message: 'Permission denied' })
   })
 
   it('creates with POST, answering the created team of a 201, without a space id in the server-wide body', async () => {
