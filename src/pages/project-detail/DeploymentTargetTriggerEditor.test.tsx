@@ -45,7 +45,7 @@ vi.mock('pages/apis/projectTrigger', () => ({
 }))
 
 const type = { triggerType: 'DeploymentTarget', actionType: 'AutoDeploy' }
-const trigger = {
+const trigger: ProjectTriggerDetail = {
   ...type,
   id: 31,
   projectId: 17,
@@ -57,7 +57,14 @@ const trigger = {
   isDisabled: false,
   executionUserId: 8,
   configuration: { schemaVersion: 1, tags: [' Web ', 'web'] },
-} as ProjectTriggerDetail
+  lastCheckedAt: null,
+  lastOutcome: null,
+  nextDueAt: null,
+  createdDate: '2026-11-27T08:00:00Z',
+  lastModifiedDate: '2026-11-27T08:00:00Z',
+  createdBy: 8,
+  lastModifiedBy: 8,
+}
 const change = { id: 31, revision: 3, isDisabled: false, isDeleted: false, executionUserId: 8 }
 
 function triggerRequestError(status: number, msg: string) {
@@ -308,8 +315,15 @@ it('paginates history for a deleted trigger and only links records with IDs', as
     }],
   })
   vi.mocked(getServerTaskDetails).mockResolvedValue({
-    task: { id: 183, name: 'Deploy to target', state: 'Success' },
+    task: {
+      id: 183, name: 'Deploy to target', state: 'Success', description: '',
+      queueTime: '2026-11-27T08:00:00Z', startTime: null, completedTime: null,
+      lastModified: '2026-11-27T08:00:00Z', errorMessage: null, hasWarningsOrErrors: false,
+      spaceId: 1, projectId: 17, environmentId: 9, durationSeconds: 0,
+    },
     activityLogs: [],
+    physicalLogSize: 0,
+    progress: { progressPercentage: 100, estimatedTimeRemaining: null },
   } as ServerTaskDetailsDto)
   renderPage('31')
 
@@ -337,7 +351,7 @@ it.each([
   ['deployments/138', 'releases/1.0.0/deployments/138'],
 ])('opens %s from trigger history using the existing detail route', async (path, destination) => {
   vi.mocked(getDeployment).mockResolvedValue({ deployment: { releaseId: 21 } as DeploymentDto, taskDetails: null })
-  vi.mocked(getRelease).mockResolvedValue({ id: 21, version: '1.0.0' } as ReleaseDto)
+  vi.mocked(getRelease).mockResolvedValue({ ...({ id: 21, version: '1.0.0' } as ReleaseDto), lastModified: undefined })
   const projectPath = '/Spaces-1/projects/web'
   const projectRoute = '/:spaceId/projects/:projectName'
 

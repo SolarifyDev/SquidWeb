@@ -55,6 +55,9 @@ export interface ProjectTriggerRun extends ProjectTriggerType {
   releaseId: number | null
   deploymentId: number | null
   taskId: number | null
+  gitBranch?: string | null
+  gitCommit?: string | null
+  gitRepositoryKey?: string | null
 }
 
 export interface ProjectTriggerPage<T> {

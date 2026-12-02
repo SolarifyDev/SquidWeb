@@ -1,4 +1,5 @@
 import type { ComponentType } from 'react'
+import GitRepositoryTriggerEditor, { gitRepositoryCreateRelease, GitRepositoryTriggerSummary } from './GitRepositoryTriggerEditor'
 import DeploymentTargetTriggerEditor, {
   deploymentTargetAutoDeploy,
   deploymentTargetAutoDeployLabel,
@@ -30,6 +31,14 @@ interface ProjectTriggerRegistration extends ProjectTriggerType {
 }
 
 export const projectTriggerTypes: ProjectTriggerRegistration[] = [
+  {
+    ...gitRepositoryCreateRelease,
+    id: 'git-repository',
+    label: 'Git Repository',
+    description: 'Create a release when new commits in a Git repository match the configured path filters.',
+    Editor: GitRepositoryTriggerEditor,
+    Summary: GitRepositoryTriggerSummary,
+  },
   {
     ...deploymentTargetAutoDeploy,
     id: 'deployment-target-auto-deploy',

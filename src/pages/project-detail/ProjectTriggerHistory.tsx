@@ -52,6 +52,17 @@ export default function ProjectTriggerHistory({ projectId, spaceId, triggerId }:
   const machineNames = useMemo(() => new Map(machines.map(({ id, name }) => [id, name])), [machines])
   const columns: TableColumnsType<ProjectTriggerRun> = [
     ...runColumns,
+    ...(result.items.some((run) => run.gitBranch || run.gitCommit || run.gitRepositoryKey) ? [{
+      title: 'Git source',
+      key: 'git-source',
+      render: (_: unknown, run: ProjectTriggerRun) => (
+        <div className="max-w-xs break-all text-sm">
+          {run.gitBranch && <div>Branch: {run.gitBranch}</div>}
+          {run.gitCommit && <div>Commit: <code>{run.gitCommit}</code></div>}
+          {run.gitRepositoryKey && <div title="Stable repository and branch identifier">Repository key: <code>{run.gitRepositoryKey}</code></div>}
+        </div>
+      ),
+    }] : []),
     {
       title: 'Target',
       render: (_, run) => run.environmentId == null && run.machineId == null ? '—' : (
