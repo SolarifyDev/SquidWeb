@@ -1,4 +1,4 @@
-import { get } from 'utils/request'
+import { apiV2 } from 'utils/request'
 
 // ── Deployment state ───────────────────────────────────────────────────────────
 
@@ -64,5 +64,5 @@ export function deploymentDisplayDate(deployment: { completedTime: string | null
 // ── API ───────────────────────────────────────────────────────────────────────
 
 export function getProjectProgression(projectId: number) {
-  return get<ProjectProgression>(`/projects/${projectId}/progression`)
+  return apiV2.get<ProjectProgression>(`/v2/projects/${projectId}/progression`)
 }
