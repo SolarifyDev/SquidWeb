@@ -107,10 +107,14 @@ function extractApiPath(url?: string) {
   return pathname.startsWith('/') ? pathname : `/${pathname}`
 }
 
+// A version segment (`/v2/users/...`) does not change what the route is about, so scope it by the resource after it.
+const API_VERSION_PREFIX = /^\/v\d+(?=\/)/i
+
 function normalizeApiPath(url?: string) {
   const path = extractApiPath(url)
   if (!path) return ''
-  return path.startsWith('/api/') ? path.slice(4) : path
+  const unprefixed = path.startsWith('/api/') ? path.slice(4) : path
+  return unprefixed.replace(API_VERSION_PREFIX, '')
 }
 
 function isSystemScopedApiPath(path: string) {
@@ -277,6 +281,48 @@ export async function del<T = any>(
 ): Promise<T> {
   const res: AxiosResponse<ApiResponse<T>> = await instance.delete(url, config)
   return handleBusinessResponse(res)
+}
+
+/** One page of a list endpoint: the rows asked for, plus how many rows match in all. */
+export interface PagedResult<T> {
+  items: T[]
+  totalCount: number
+}
+
+function isEnvelope(body: unknown): body is ApiResponse<unknown> {
+  return body != null && typeof body === 'object' && 'code' in body
+}
+
+/** A rejection whose response still carries the `{ code, msg }` envelope, as the ApiError a legacy route would throw. */
+function envelopeErrorOf(error: unknown): ApiError | null {
+  if (!axios.isAxiosError(error)) return null
+
+  const status = error.response?.status
+  const body = error.response?.data
+
+  if (!isEnvelope(body)) return null
+
+  return new ApiError(body.msg || error.message || 'Request failed', Number(body.code ?? status), status, body)
+}
+
+async function canonical<T>(send: () => Promise<AxiosResponse<ApiResponse<T>>>): Promise<T> {
+  try {
+    return handleBusinessResponse(await send())
+  } catch (error) {
+    throw envelopeErrorOf(error) ?? error
+  }
+}
+
+/**
+ * Calls for the canonical routes (`/v2/...`). They answer with the real HTTP status (400/403/404/409) and the same
+ * envelope body, so a non-2xx answer becomes the same ApiError a legacy route's HTTP 200 + `code` gives, and pages
+ * handle both kinds of route identically. Paths are relative to the `/api` base: `apiV2.get('/v2/api-keys')`.
+ */
+export const apiV2 = {
+  get: <T = any>(url: string, config?: RequestConfig) => canonical<T>(() => instance.get(url, config)),
+  post: <T = any, D = any>(url: string, data?: D, config?: RequestConfig<D>) => canonical<T>(() => instance.post(url, data, config)),
+  put: <T = any, D = any>(url: string, data?: D, config?: RequestConfig<D>) => canonical<T>(() => instance.put(url, data, config)),
+  delete: <T = any>(url: string, config?: RequestConfig) => canonical<T>(() => instance.delete(url, config)),
 }
 
 // 如果你有更复杂的场景，可以直接使用这个 axios 实例

@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { Button, Dropdown, Input, Modal, Spin, Switch, message } from 'antd'
+import { Button, Dropdown, Input, Modal, Radio, Spin, Switch, Tag, message } from 'antd'
 import { MoreOutlined } from '@ant-design/icons'
 import type { MenuProps } from 'antd'
 import { changePassword, updateUserStatus } from 'pages/apis/account'
 import { getTeamMembers, getTeams, type TeamDto, type TeamMemberDto } from 'pages/apis/team'
 import { createUser, getUsers, type UserDto } from 'pages/apis/user'
+import { MY_API_KEYS, type ApiKeyOwnerSource } from 'pages/apis/apiKey'
+import { ApiKeyList } from 'components/apiKeys/ApiKeyList'
 import { clearMustChangePasswordRequirement, getAuthUser } from 'utils/auth'
 import PageContainer from 'components/PageContainer'
 import { SettingsDetailPanel as DetailPanel } from './components/DetailFormTemplate'
@@ -21,6 +23,7 @@ interface UserFormState {
   userName: string
   displayName: string
   password: string
+  isService: boolean
 }
 
 interface UserDetailFormState {
@@ -43,6 +46,7 @@ const EMPTY_USER_FORM: UserFormState = {
   userName: '',
   displayName: '',
   password: '',
+  isService: false,
 }
 
 const EMPTY_DETAIL_FORM: UserDetailFormState = {
@@ -65,6 +69,15 @@ const DEFAULT_EXPANDED_CARDS: Record<UserCardKey, boolean> = {
   apiKeys: false,
   ldap: false,
   teams: true,
+}
+
+function ServiceAccountTag() {
+  return <Tag className="m-0 text-[10px] leading-4">Service account</Tag>
+}
+
+/** A user's own keys go through the `me` routes; anyone else's through that user's routes. */
+function apiKeySourceFor(user: UserDto, currentUserId: number | null): ApiKeyOwnerSource {
+  return user.id === currentUserId ? MY_API_KEYS : { scope: 'user', userId: user.id }
 }
 
 function parseSpaceNumericId(spaceId: string): number {
@@ -223,13 +236,14 @@ export function UsersSettings({ canView, canEdit, canResetPassword, spaceId }: U
   const handleCreateUser = async () => {
     const userName = formState.userName.trim()
     const displayName = formState.displayName.trim()
-    const password = formState.password
+    const { isService } = formState
+    const password = isService ? '' : formState.password
 
     if (!userName) {
       message.warning('Username is required.')
       return
     }
-    if (!password) {
+    if (!isService && !password) {
       message.warning('Password is required.')
       return
     }
@@ -240,6 +254,7 @@ export function UsersSettings({ canView, canEdit, canResetPassword, spaceId }: U
         userName,
         password,
         displayName: displayName || userName,
+        isService,
       })
       message.success('User created.')
       setCreateDialogOpen(false)
@@ -521,7 +536,10 @@ export function UsersSettings({ canView, canEdit, canResetPassword, spaceId }: U
                 </nav>
 
                 <div className="flex items-center justify-between gap-3">
-                  <h1 className="text-2xl font-semibold text-gray-900 m-0">{selectedUser.displayName || selectedUser.userName}</h1>
+                  <div className="flex items-center gap-3">
+                    <h1 className="text-2xl font-semibold text-gray-900 m-0">{selectedUser.displayName || selectedUser.userName}</h1>
+                    {selectedUser.isService ? <ServiceAccountTag /> : null}
+                  </div>
                   <div className="flex items-center gap-2">
                     {isSelfSelectedUser ? (
                       <Button onClick={openSelfPasswordDialog} title="Change your password">
@@ -635,12 +653,17 @@ export function UsersSettings({ canView, canEdit, canResetPassword, spaceId }: U
               </div>
 
               <DetailPanel
-                title="Api Keys"
-                subtitle="No API keys available."
+                title="API Keys"
+                subtitle={selectedUser.isService ? 'The keys this service account authenticates with.' : 'The keys this user authenticates with.'}
                 isOpen={expandedCards.apiKeys}
                 onToggle={() => handleToggleCard('apiKeys')}
               >
-                <div className="text-sm text-gray-600">No API keys available.</div>
+                <ApiKeyList
+                  source={apiKeySourceFor(selectedUser, currentUserId)}
+                  canCreate={selectedUser.isService === true && canEdit}
+                  canDelete={canEdit || isSelfSelectedUser}
+                  emptyText="No API keys."
+                />
               </DetailPanel>
 
               <DetailPanel
@@ -734,6 +757,7 @@ export function UsersSettings({ canView, canEdit, canResetPassword, spaceId }: U
                     <div className="min-w-0">
                       <div className="text-sm font-semibold text-slate-900 flex items-center gap-2 flex-wrap">
                         <span>{user.displayName || user.userName}</span>
+                        {user.isService ? <ServiceAccountTag /> : null}
                         <span className={user.isDisabled ? 'text-[10px] font-medium rounded-full px-2 py-0.5 bg-rose-100 text-rose-700' : 'text-[10px] font-medium rounded-full px-2 py-0.5 bg-emerald-100 text-emerald-700'}>
                           {user.isDisabled ? 'Disabled' : 'Active'}
                         </span>
@@ -760,6 +784,18 @@ export function UsersSettings({ canView, canEdit, canResetPassword, spaceId }: U
       >
         <div className="space-y-3 pt-1">
           <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">Account type</label>
+            <Radio.Group
+              aria-label="Account type"
+              value={formState.isService ? 'service' : 'user'}
+              onChange={(event) => setFormState((previous) => ({ ...previous, isService: event.target.value === 'service' }))}
+              options={[{ value: 'user', label: 'User' }, { value: 'service', label: 'Service account' }]}
+            />
+            {formState.isService ? (
+              <div className="mt-1 text-xs text-slate-500">A service account cannot sign in. It authenticates with API keys you create for it.</div>
+            ) : null}
+          </div>
+          <div>
             <label className="block text-xs font-medium text-slate-600 mb-1">Username</label>
             <Input
               value={formState.userName}
@@ -775,14 +811,16 @@ export function UsersSettings({ canView, canEdit, canResetPassword, spaceId }: U
               placeholder="New User"
             />
           </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">Password</label>
-            <Input.Password
-              value={formState.password}
-              onChange={(event) => setFormState((previous) => ({ ...previous, password: event.target.value }))}
-              placeholder="••••••••"
-            />
-          </div>
+          {formState.isService ? null : (
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">Password</label>
+              <Input.Password
+                value={formState.password}
+                onChange={(event) => setFormState((previous) => ({ ...previous, password: event.target.value }))}
+                placeholder="••••••••"
+              />
+            </div>
+          )}
         </div>
       </Modal>
       {passwordModal}

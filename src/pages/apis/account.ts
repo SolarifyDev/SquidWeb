@@ -42,22 +42,6 @@ export interface UpdateUserStatusCommand {
   isDisabled: boolean
 }
 
-export interface ApiKeyDto {
-  id: number
-  description: string
-  maskedKey: string
-  createdAtUtc: string
-}
-
-export interface CreateApiKeyCommand {
-  description?: string
-}
-
-export interface CreateApiKeyResult {
-  apiKey: ApiKeyDto | null
-  plainTextKey: string | null
-}
-
 const AUTH_BASE_URL = resolveAuthBaseUrl()
 
 const AUTH_SUCCESS_CODE = 200
@@ -92,55 +76,6 @@ function normalizeCurrentUser(raw: any): CurrentUserDto {
     emailAddress: raw?.emailAddress ?? raw?.email ?? null,
     createdAtUtc: String(raw?.createdAtUtc ?? raw?.createdDate ?? '').trim() || undefined,
   }
-}
-
-function toApiKeyDto(raw: any): ApiKeyDto | null {
-  const id = Number(raw?.id ?? raw?.apiKeyId)
-  if (!Number.isFinite(id) || id <= 0) return null
-
-  return {
-    id,
-    description: String(raw?.description ?? '').trim(),
-    maskedKey: String(
-      raw?.maskedKey ??
-      raw?.keyMask ??
-      raw?.mask ??
-      raw?.apiKeyMask ??
-      raw?.keyPrefix ??
-      '',
-    ).trim(),
-    createdAtUtc: String(raw?.createdAtUtc ?? raw?.createdDate ?? raw?.createdOn ?? '').trim(),
-  }
-}
-
-function extractApiKeys(payload: any): ApiKeyDto[] {
-  const directArray = Array.isArray(payload) ? payload : null
-  const candidates = [
-    directArray,
-    payload?.items,
-    payload?.list,
-    payload?.apiKeys,
-    payload?.data,
-  ]
-  const array = candidates.find((entry) => Array.isArray(entry))
-  if (!Array.isArray(array)) return []
-
-  const mapped = array.map(toApiKeyDto).filter((item): item is ApiKeyDto => item != null)
-  const dedup = new Map<number, ApiKeyDto>()
-  for (const item of mapped) dedup.set(item.id, item)
-  return Array.from(dedup.values()).sort((left, right) => right.createdAtUtc.localeCompare(left.createdAtUtc))
-}
-
-function extractPlainTextApiKey(payload: any) {
-  const candidates = [
-    payload?.plainTextKey,
-    payload?.apiKey,
-    payload?.key,
-    payload?.token,
-    payload?.secret,
-  ]
-  const match = candidates.find((item) => typeof item === 'string' && item.trim().length > 0)
-  return typeof match === 'string' ? match.trim() : null
 }
 
 async function requestAuth<T = any, D = any>(
@@ -199,21 +134,4 @@ export function changePassword(command: ChangePasswordCommand): Promise<void> {
 
 export function updateUserStatus(userId: number, command: UpdateUserStatusCommand): Promise<void> {
   return requestAuth<void, UpdateUserStatusCommand>('POST', `/auth/users/${userId}/status`, command)
-}
-
-export async function getApiKeys(): Promise<ApiKeyDto[]> {
-  const data = await requestAuth<any>('GET', '/auth/api-keys')
-  return extractApiKeys(data)
-}
-
-export async function createApiKey(command: CreateApiKeyCommand): Promise<CreateApiKeyResult> {
-  const data = await requestAuth<any, CreateApiKeyCommand>('POST', '/auth/api-keys', command)
-  return {
-    apiKey: toApiKeyDto(data?.apiKey ?? data?.item ?? data),
-    plainTextKey: extractPlainTextApiKey(data),
-  }
-}
-
-export function deleteApiKey(apiKeyId: number): Promise<void> {
-  return requestAuth<void>('DELETE', `/auth/api-keys/${apiKeyId}`)
 }
