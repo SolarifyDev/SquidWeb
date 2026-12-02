@@ -1,4 +1,4 @@
-import { get, post } from 'utils/request'
+import { apiV2, getPage } from 'utils/request'
 
 export const SUPPORTED_FIELD_KINDS = ['Text', 'Secret', 'Select', 'Path', 'Toggle'] as const
 
@@ -89,34 +89,37 @@ function normalizeStore(raw: PackageStoreDto): PackageStoreDto {
   return { ...raw, properties: raw.properties ?? {}, secretHasValue: raw.secretHasValue ?? {}, warnings: raw.warnings ?? [] }
 }
 
+// The legacy lists answered every row; the canonical ones page, so all pages are read.
+const EVERY_ROW = { skip: 0, take: Number.POSITIVE_INFINITY }
+
 export async function getPackageStores() {
-  return (await get<PackageStoreDto[]>('/package-stores/list')).map(normalizeStore)
+  return (await getPage<PackageStoreDto>('/v2/package-stores', EVERY_ROW)).items.map(normalizeStore)
 }
 
 export async function getPackageStoreProviders() {
-  return (await get<PackageStoreProviderDescriptor[]>('/package-stores/providers')).map(normalizeDescriptor)
+  return (await getPage<PackageStoreProviderDescriptor>('/v2/package-stores/providers', EVERY_ROW)).items.map(normalizeDescriptor)
 }
 
 export function createPackageStore(command: CreatePackageStoreCommand) {
-  return post<PackageStoreDto, CreatePackageStoreCommand>('/package-stores/create', command)
+  return apiV2.post<PackageStoreDto, CreatePackageStoreCommand>('/v2/package-stores', command)
 }
 
 export function updatePackageStore(command: UpdatePackageStoreCommand) {
-  return post<PackageStoreDto, UpdatePackageStoreCommand>('/package-stores/update', command)
+  return apiV2.put<PackageStoreDto, UpdatePackageStoreCommand>(`/v2/package-stores/${command.id}`, command)
 }
 
 export function deletePackageStore(id: number) {
-  return post<void, { id: number }>('/package-stores/delete', { id })
+  return apiV2.delete<void>(`/v2/package-stores/${id}`)
 }
 
 export function setDefaultPackageStore(id: number) {
-  return post<PackageStoreDto, { id: number }>('/package-stores/set-default', { id })
+  return apiV2.post<PackageStoreDto, { id: number }>(`/v2/package-stores/${id}/default`, { id })
 }
 
 export function testPackageStore(id: number) {
-  return post<PackageStoreTestResult, { id: number }>('/package-stores/test', { id }, { timeout: PROBE_TIMEOUT_MS })
+  return apiV2.post<PackageStoreTestResult, { id: number }>(`/v2/package-stores/${id}/connection-tests`, { id }, { timeout: PROBE_TIMEOUT_MS })
 }
 
 export function testPackageStoreSettings(command: TestPackageStoreSettingsCommand) {
-  return post<PackageStoreTestResult, TestPackageStoreSettingsCommand>('/package-stores/test-settings', command, { timeout: PROBE_TIMEOUT_MS })
+  return apiV2.post<PackageStoreTestResult, TestPackageStoreSettingsCommand>('/v2/package-stores/connection-tests', command, { timeout: PROBE_TIMEOUT_MS })
 }
