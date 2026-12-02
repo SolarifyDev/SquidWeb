@@ -304,7 +304,7 @@ function TriggerList({ scope, basePath }: TriggerPageProps) {
 }
 
 function NewTrigger({ scope, basePath }: TriggerPageProps) {
-  const { typeId } = useParams()
+  const { typeId, variantId } = useParams()
   const navigate = useNavigate()
   const { hasPermission, loading: loadingPermissions } = usePermissions()
   const canEdit = hasPermission('ProjectEdit')
@@ -326,16 +326,34 @@ function NewTrigger({ scope, basePath }: TriggerPageProps) {
     return () => controller.abort()
   }, [scope, canEdit, reload])
 
-  const choices = projectTriggerTypes.filter((type) => types?.some(
+  const isAvailable = (type: ProjectTriggerType) => types?.some(
     (available) => available.triggerType === type.triggerType && available.actionType === type.actionType,
-  ))
-  const selected = choices.find((type) => type.id === typeId)
-  if (selected && canEdit) {
+  ) ?? false
+  const choices = projectTriggerTypes.flatMap((type) => {
+    if (!isAvailable(type)) return []
+    const entries = type.variants?.length ? type.variants : [undefined]
+    return entries.map((variant) => ({
+      id: variant ? `${type.id}/${variant.id}` : type.id,
+      path: `${basePath}/new/${type.id}${variant ? `/${variant.id}` : ''}`,
+      label: variant?.label ?? type.label,
+      description: variant?.description ?? type.description,
+      registration: type,
+      variant,
+    }))
+  })
+  const selected = projectTriggerTypes.find((type) => type.id === typeId)
+  const selectedVariant = selected?.variants?.find((variant) => variant.id === variantId)
+  const selectedType = selected && isAvailable(selected)
+    && (selected.variants?.length ? selectedVariant != null : variantId == null)
+    ? selected
+    : undefined
+  if (selectedType && canEdit) {
     return (
-      <selected.Editor
-        key={selected.id}
+      <selectedType.Editor
+        key={`${selectedType.id}/${selectedVariant?.id ?? ''}`}
         scope={scope}
         cancelPath={`${basePath}/new`}
+        variant={selectedVariant}
         onSaved={(change) => navigate(`${basePath}/${change.id}`)}
       />
     )
@@ -352,11 +370,11 @@ function NewTrigger({ scope, basePath }: TriggerPageProps) {
         <Alert type="info" showIcon message="No trigger types are available to create." />
       ) : (
         <ul className="m-0 grid list-none gap-3 p-0 sm:grid-cols-2">
-          {choices.map((type) => (
-            <li key={type.id}>
-              <Link to={`${basePath}/new/${type.id}`} className="block rounded-lg border border-slate-200 bg-white p-4 hover:border-squid-blue">
-                <span className="font-semibold text-squid-blue">{type.label}</span>
-                <span className="mt-1 block text-sm text-slate-600">{type.description}</span>
+          {choices.map((choice) => (
+            <li key={choice.id}>
+              <Link to={choice.path} className="block rounded-lg border border-slate-200 bg-white p-4 hover:border-squid-blue">
+                <span className="font-semibold text-squid-blue">{choice.label}</span>
+                <span className="mt-1 block text-sm text-slate-600">{choice.description}</span>
               </Link>
             </li>
           ))}
@@ -430,6 +448,15 @@ function TriggerDetail({ scope, basePath, triggerId, edit }: TriggerPageProps & 
       ) : trigger ? (
         <section className="rounded-lg border border-slate-200 bg-white p-4">
           {edit && <Alert type="warning" showIcon message="This trigger cannot be edited." className="mb-4" />}
+          {!edit && !registration && (
+            <Alert
+              type="warning"
+              showIcon
+              className="mb-4"
+              message="This trigger has no usable configuration."
+              description="The trigger type or its stored configuration is unavailable, so editing is disabled. Check the server capability, project channel and package references before attempting to enable it."
+            />
+          )}
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <TriggerStatus trigger={trigger} />
             {canEdit && (
@@ -461,7 +488,7 @@ function TriggerDetail({ scope, basePath, triggerId, edit }: TriggerPageProps & 
           </Descriptions>
           {registration?.Summary && trigger.configuration && (
             <div className="mt-4 border-t border-slate-200 pt-4">
-              <registration.Summary configuration={trigger.configuration} />
+              <registration.Summary configuration={trigger.configuration} trigger={trigger} scope={scope} />
             </div>
           )}
         </section>
@@ -503,7 +530,9 @@ function ProjectTriggerRoutes({ spaceId, projectName, basePath }: { spaceId: num
   return (
     <Routes>
       <Route index element={<TriggerList scope={scope} basePath={basePath} />} />
-      <Route path="new/:typeId?" element={<NewTrigger scope={scope} basePath={basePath} />} />
+      <Route path="new/:typeId" element={<NewTrigger scope={scope} basePath={basePath} />} />
+      <Route path="new/:typeId/:variantId" element={<NewTrigger scope={scope} basePath={basePath} />} />
+      <Route path="new" element={<NewTrigger scope={scope} basePath={basePath} />} />
       <Route path=":triggerId" element={<TriggerDetailRoute scope={scope} basePath={basePath} />} />
       <Route path=":triggerId/edit" element={<TriggerDetailRoute scope={scope} basePath={basePath} edit />} />
       <Route path="*" element={<TriggerPage title="Triggers"><Alert type="error" showIcon message="Trigger page not found." /></TriggerPage>} />

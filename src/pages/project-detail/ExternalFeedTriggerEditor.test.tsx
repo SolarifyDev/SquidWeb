@@ -1,0 +1,323 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { AxiosError, AxiosHeaders } from 'axios'
+import { MemoryRouter } from 'react-router-dom'
+import { beforeEach, expect, it, vi } from 'vitest'
+import { getChannels } from 'pages/apis/channel'
+import { getPackageReferences } from 'pages/apis/deploymentProcess'
+import { getExternalFeeds } from 'pages/apis/externalFeed'
+import { getLifecycles } from 'pages/apis/lifecycle'
+import {
+  createProjectTrigger,
+  getProjectTrigger,
+  updateProjectTrigger,
+  type ProjectTriggerDetail,
+} from 'pages/apis/projectTrigger'
+import ExternalFeedTriggerEditor, { externalFeedVariants } from './ExternalFeedTriggerEditor'
+
+vi.mock('pages/apis/channel', () => ({ getChannels: vi.fn() }))
+vi.mock('pages/apis/externalFeed', () => ({ getExternalFeeds: vi.fn() }))
+vi.mock('pages/apis/deploymentProcess', () => ({ getPackageReferences: vi.fn() }))
+vi.mock('pages/apis/lifecycle', () => ({ getLifecycles: vi.fn() }))
+vi.mock('pages/apis/projectTrigger', () => ({
+  createProjectTrigger: vi.fn(),
+  getProjectTrigger: vi.fn(),
+  updateProjectTrigger: vi.fn(),
+}))
+
+const scope = { projectId: 17, spaceId: 1 }
+const change = { id: 31, revision: 3, executionUserId: 8, isDisabled: false, isDeleted: false }
+
+const channels = [
+  { id: 7, name: 'Production', description: '', projectId: 17, lifecycleId: 11, spaceId: 1, slug: 'production', isDefault: true },
+  { id: 8, name: 'Staging', description: '', projectId: 17, lifecycleId: null, spaceId: 1, slug: 'staging', isDefault: false },
+]
+
+const feeds = [
+  { id: 1, feedType: 'Docker Container Registry', feedUri: 'https://index.docker.io', username: '', name: 'Docker Hub', slug: 'docker-hub', packageAcquisitionLocationOptions: [], spaceId: 1 },
+  { id: 2, feedType: 'Helm Feed', feedUri: 'https://charts.acme.io', username: '', name: 'Charts', slug: 'charts', packageAcquisitionLocationOptions: [], spaceId: 1 },
+  { id: 3, feedType: 'NuGet Feed', feedUri: 'https://api.nuget.org/v3/index.json', username: '', name: 'NuGet', slug: 'nuget', packageAcquisitionLocationOptions: [], spaceId: 1 },
+]
+
+const packageReferences = [
+  { actionName: 'Deploy API', packageReferenceName: 'api', packageId: 'api', feedId: 1, feedName: 'Docker Hub' },
+  { actionName: 'Deploy Chart', packageReferenceName: 'platform-chart', packageId: 'platform-chart', feedId: 2, feedName: 'Charts' },
+  { actionName: 'Deploy NuGet', packageReferenceName: 'pkg', packageId: 'pkg', feedId: 3, feedName: 'NuGet' },
+  { actionName: 'Deploy Dynamic', packageReferenceName: 'dynamic', packageId: '#{Package.Id}', feedId: 1, feedName: 'Docker Hub' },
+]
+
+const lifecycle = {
+  id: 11,
+  name: 'Default',
+  slug: 'default',
+  description: null,
+  spaceId: 1,
+  json: '',
+  lastModifiedOn: null,
+  lastModifiedBy: '',
+  phases: [
+    { id: 1, lifecycleId: 11, name: 'TEST', sortOrder: 1, automaticDeploymentTargetIds: [], optionalDeploymentTargetIds: [], minimumEnvironmentsBeforePromotion: 0, isOptionalPhase: false, isPriorityPhase: false },
+    { id: 2, lifecycleId: 11, name: 'PRD', sortOrder: 2, automaticDeploymentTargetIds: [], optionalDeploymentTargetIds: [], minimumEnvironmentsBeforePromotion: 0, isOptionalPhase: false, isPriorityPhase: false },
+  ],
+  lifecycle: {
+    id: 11, name: 'Default', spaceId: 1, slug: 'default',
+    releaseRetentionUnit: 0 as const, releaseRetentionQuantity: 0, releaseRetentionKeepForever: true,
+    tentacleRetentionUnit: 0 as const, tentacleRetentionQuantity: 0, tentacleRetentionKeepForever: true,
+  },
+}
+
+const trigger: ProjectTriggerDetail = {
+  id: 31,
+  projectId: 17,
+  spaceId: 1,
+  name: 'Release monitor',
+  description: null,
+  triggerType: 'ExternalFeed',
+  actionType: 'CreateRelease',
+  isAvailable: true,
+  isDisabled: false,
+  revision: 2,
+  executionUserId: 8,
+  lastCheckedAt: null,
+  lastOutcome: null,
+  nextDueAt: null,
+  createdDate: '2026-12-01T00:00:00Z',
+  createdBy: 8,
+  lastModifiedDate: '2026-12-01T00:00:00Z',
+  lastModifiedBy: 8,
+  configuration: { schemaVersion: 1, channelId: 7, actionName: 'Deploy API', packageReferenceName: 'api' },
+}
+
+function requestError(status: number, msg: string) {
+  return new AxiosError(`Request failed with status code ${status}`, undefined, undefined, undefined, {
+    config: { headers: new AxiosHeaders() },
+    data: { code: status, msg },
+    headers: {},
+    status,
+    statusText: msg,
+  })
+}
+
+function renderEditor(props?: { trigger?: ProjectTriggerDetail; variant?: (typeof externalFeedVariants)[number] }) {
+  const onSaved = vi.fn()
+  render(
+    <MemoryRouter>
+      <ExternalFeedTriggerEditor
+        scope={scope}
+        trigger={props?.trigger}
+        variant={props?.variant}
+        cancelPath="/triggers"
+        onSaved={onSaved}
+      />
+    </MemoryRouter>,
+  )
+  return onSaved
+}
+
+async function chooseChannel(label: string) {
+  fireEvent.mouseDown(await screen.findByRole('combobox', { name: 'Channel' }))
+  fireEvent.click(await screen.findByText(label))
+}
+
+async function toggleSource(rowName: RegExp) {
+  const row = await screen.findByRole('row', { name: rowName })
+  fireEvent.click(within(row).getByRole('checkbox'))
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  vi.mocked(getChannels).mockResolvedValue({ count: channels.length, channels })
+  vi.mocked(getExternalFeeds).mockResolvedValue({ count: feeds.length, externalFeeds: feeds })
+  vi.mocked(getPackageReferences).mockResolvedValue({ packageReferences })
+  vi.mocked(getLifecycles).mockResolvedValue({ count: 1, lifecycles: [lifecycle] })
+  vi.mocked(createProjectTrigger).mockResolvedValue(change)
+  vi.mocked(updateProjectTrigger).mockResolvedValue(change)
+  vi.mocked(getProjectTrigger).mockResolvedValue(trigger)
+})
+
+it('creates a trigger from the selected channel and checked package sources', async () => {
+  const onSaved = renderEditor({ variant: externalFeedVariants[0] })
+  expect(await screen.findByRole('heading', { name: 'Create External Feed Trigger' })).toBeInTheDocument()
+  fireEvent.change(screen.getByPlaceholderText('Release trigger name'), { target: { value: '  Release monitor  ' } })
+  await chooseChannel('Production')
+  await toggleSource(/Deploy API/)
+  await toggleSource(/Deploy Chart/)
+
+  expect(await screen.findByText('Lifecycle preview')).toBeInTheDocument()
+  expect(await screen.findByText('TEST')).toBeInTheDocument()
+  expect(screen.getByText('PRD')).toBeInTheDocument()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+  await waitFor(() => expect(createProjectTrigger).toHaveBeenCalledWith({
+    projectId: 17,
+    spaceId: 1,
+    triggerType: 'ExternalFeed',
+    actionType: 'CreateRelease',
+    name: 'Release monitor',
+    description: null,
+    isDisabled: false,
+    configuration: {
+      schemaVersion: 1,
+      channelId: 7,
+      sources: [
+        { actionName: 'Deploy API', packageReferenceName: 'api' },
+        { actionName: 'Deploy Chart', packageReferenceName: 'platform-chart' },
+      ],
+    },
+  }))
+  expect(onSaved).toHaveBeenCalledWith(change)
+  expect(getPackageReferences).toHaveBeenCalledWith(17, { channelId: 7 }, expect.anything())
+  expect(screen.queryByText(/Deploy NuGet/)).toBeNull()
+})
+
+it('requires a name, channel and at least one package source before creating', async () => {
+  renderEditor()
+  fireEvent.click(await screen.findByRole('button', { name: 'Save' }))
+
+  expect(await screen.findByText('Enter a name.')).toBeInTheDocument()
+  expect(await screen.findByText('Select a channel.')).toBeInTheDocument()
+
+  fireEvent.change(screen.getByPlaceholderText('Release trigger name'), { target: { value: 'Release monitor' } })
+  await chooseChannel('Production')
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+  expect(await screen.findByText('Select at least one package reference to monitor.')).toBeInTheDocument()
+  expect(createProjectTrigger).not.toHaveBeenCalled()
+})
+
+it('filters the trigger sources by step or package name', async () => {
+  renderEditor()
+  await chooseChannel('Production')
+  expect(await screen.findByRole('row', { name: /Deploy API/ })).toBeInTheDocument()
+
+  fireEvent.change(screen.getByPlaceholderText('Search by step or package name'), { target: { value: 'chart' } })
+  expect(screen.queryByRole('row', { name: /Deploy API/ })).toBeNull()
+  expect(screen.getByRole('row', { name: /Deploy Chart/ })).toBeInTheDocument()
+})
+
+it('disables package sources whose package ID cannot be resolved', async () => {
+  renderEditor()
+  await chooseChannel('Production')
+  const row = await screen.findByRole('row', { name: /Deploy Dynamic/ })
+  expect(within(row).getByRole('checkbox')).toBeDisabled()
+  expect(within(row).getByText('The package ID is not a concrete value.')).toBeInTheDocument()
+})
+
+it('keeps the stored legacy configuration when only the name changes', async () => {
+  renderEditor({ trigger })
+  expect(await screen.findByText(/legacy single-package configuration/)).toBeInTheDocument()
+  fireEvent.change(screen.getByPlaceholderText('Release trigger name'), { target: { value: 'Renamed' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+  await waitFor(() => expect(updateProjectTrigger).toHaveBeenCalledWith(expect.objectContaining({
+    triggerId: 31,
+    expectedRevision: 2,
+    triggerType: 'ExternalFeed',
+    actionType: 'CreateRelease',
+    name: 'Renamed',
+    configuration: trigger.configuration,
+  })))
+})
+
+it('converts a legacy configuration to sources when the monitored packages change', async () => {
+  renderEditor({ trigger })
+  await toggleSource(/Deploy Chart/)
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+  await waitFor(() => expect(updateProjectTrigger).toHaveBeenCalledWith(expect.objectContaining({
+    expectedRevision: 2,
+    configuration: {
+      schemaVersion: 1,
+      channelId: 7,
+      sources: [
+        { actionName: 'Deploy API', packageReferenceName: 'api' },
+        { actionName: 'Deploy Chart', packageReferenceName: 'platform-chart' },
+      ],
+    },
+  })))
+  expect(vi.mocked(updateProjectTrigger).mock.calls[0][0].configuration).not.toHaveProperty('actionName')
+})
+
+it('clears checked sources when the channel changes', async () => {
+  renderEditor({ trigger })
+  await chooseChannel('Staging')
+  const apiRow = await screen.findByRole('row', { name: /Deploy API/ })
+  expect(within(apiRow).getByRole('checkbox')).not.toBeChecked()
+
+  await toggleSource(/Deploy Chart/)
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+  await waitFor(() => expect(updateProjectTrigger).toHaveBeenCalledWith(expect.objectContaining({
+    configuration: {
+      schemaVersion: 1,
+      channelId: 8,
+      sources: [{ actionName: 'Deploy Chart', packageReferenceName: 'platform-chart' }],
+    },
+  })))
+})
+
+it('reloads the revision and keeps the draft after a revision conflict', async () => {
+  const latest = { ...trigger, revision: 5, description: 'Changed on server' }
+  vi.mocked(getProjectTrigger).mockResolvedValue(latest)
+  vi.mocked(updateProjectTrigger).mockRejectedValueOnce(
+    requestError(500, 'The trigger has changed. Refresh it and retry the operation.'),
+  )
+  renderEditor({ trigger })
+
+  fireEvent.change(await screen.findByPlaceholderText('Release trigger name'), { target: { value: 'My draft' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+  expect(await screen.findByText(/The trigger has changed/)).toBeInTheDocument()
+  expect(await screen.findByText(/Latest revision is 5/)).toBeInTheDocument()
+  expect(screen.getByPlaceholderText('Release trigger name')).toHaveValue('My draft')
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+  await waitFor(() => expect(updateProjectTrigger).toHaveBeenLastCalledWith(expect.objectContaining({
+    expectedRevision: 5,
+    name: 'My draft',
+    description: latest.description,
+    configuration: latest.configuration,
+  })))
+})
+
+it('preserves hidden selections when selecting another source after searching', async () => {
+  renderEditor()
+  fireEvent.change(screen.getByPlaceholderText('Release trigger name'), { target: { value: 'Search monitor' } })
+  await chooseChannel('Production')
+  await toggleSource(/Deploy API/)
+  fireEvent.change(screen.getByPlaceholderText('Search by step or package name'), { target: { value: 'chart' } })
+  await toggleSource(/Deploy Chart/)
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+  await waitFor(() => expect(createProjectTrigger).toHaveBeenCalledWith(expect.objectContaining({
+    configuration: {
+      schemaVersion: 1,
+      channelId: 7,
+      sources: [
+        { actionName: 'Deploy API', packageReferenceName: 'api' },
+        { actionName: 'Deploy Chart', packageReferenceName: 'platform-chart' },
+      ],
+    },
+  })))
+})
+
+it('preserves concurrent source changes when the draft only changes the name', async () => {
+  const configuration = {
+    schemaVersion: 1,
+    channelId: 8,
+    sources: [{ actionName: 'Deploy Chart', packageReferenceName: 'platform-chart' }],
+  }
+  vi.mocked(getProjectTrigger).mockResolvedValue({ ...trigger, revision: 5, configuration })
+  vi.mocked(updateProjectTrigger).mockRejectedValueOnce(requestError(409, 'The trigger has changed.'))
+  renderEditor({ trigger })
+  fireEvent.change(screen.getByPlaceholderText('Release trigger name'), { target: { value: 'My draft' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await screen.findByText(/Latest revision is 5/)
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+  await waitFor(() => expect(updateProjectTrigger).toHaveBeenLastCalledWith(expect.objectContaining({
+    expectedRevision: 5,
+    name: 'My draft',
+    configuration,
+  })))
+})

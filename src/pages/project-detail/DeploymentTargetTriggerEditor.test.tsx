@@ -5,7 +5,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { getDeployment, type DeploymentDto } from 'pages/apis/deployment'
 import { getEnvironments, type EnvironmentDto } from 'pages/apis/environment'
 import { getMachines } from 'pages/apis/machine'
-import { getRelease, type ReleaseDto } from 'pages/apis/release'
+import { getRelease } from 'pages/apis/release'
 import { getServerTaskDetails, type ServerTaskDetailsDto } from 'pages/apis/serverTask'
 import {
   changeProjectTrigger,
@@ -57,7 +57,7 @@ const trigger = {
   isDisabled: false,
   executionUserId: 8,
   configuration: { schemaVersion: 1, tags: [' Web ', 'web'] },
-} as ProjectTriggerDetail
+} as unknown as ProjectTriggerDetail
 const change = { id: 31, revision: 3, isDisabled: false, isDeleted: false, executionUserId: 8 }
 
 function triggerRequestError(status: number, msg: string) {
@@ -310,7 +310,7 @@ it('paginates history for a deleted trigger and only links records with IDs', as
   vi.mocked(getServerTaskDetails).mockResolvedValue({
     task: { id: 183, name: 'Deploy to target', state: 'Success' },
     activityLogs: [],
-  } as ServerTaskDetailsDto)
+  } as unknown as ServerTaskDetailsDto)
   renderPage('31')
 
   expect(await screen.findByText('Dispatch failed')).toBeInTheDocument()
@@ -337,7 +337,7 @@ it.each([
   ['deployments/138', 'releases/1.0.0/deployments/138'],
 ])('opens %s from trigger history using the existing detail route', async (path, destination) => {
   vi.mocked(getDeployment).mockResolvedValue({ deployment: { releaseId: 21 } as DeploymentDto, taskDetails: null })
-  vi.mocked(getRelease).mockResolvedValue({ id: 21, version: '1.0.0' } as ReleaseDto)
+  vi.mocked(getRelease).mockResolvedValue({ id: 21, version: '1.0.0' } as Awaited<ReturnType<typeof getRelease>>)
   const projectPath = '/Spaces-1/projects/web'
   const projectRoute = '/:spaceId/projects/:projectName'
 

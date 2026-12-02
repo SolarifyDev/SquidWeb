@@ -5,6 +5,12 @@ import DeploymentTargetTriggerEditor, {
   DeploymentTargetTriggerActionSummary,
   DeploymentTargetTriggerSummary,
 } from './DeploymentTargetTriggerEditor'
+import ExternalFeedTriggerEditor, {
+  externalFeedVariants,
+  ExternalFeedTriggerActionSummary,
+  ExternalFeedTriggerSummary,
+} from './ExternalFeedTriggerEditor'
+import { externalFeedCreateRelease, externalFeedTriggerLabel } from './externalFeedTriggerModel'
 import type {
   ProjectTriggerChange,
   ProjectTriggerDetail,
@@ -13,11 +19,26 @@ import type {
   ProjectTriggerType,
 } from 'pages/apis/projectTrigger'
 
+export interface ProjectTriggerVariant {
+  id: string
+  label: string
+  description: string
+  /** Guides the editor's presentation; both variants submit the same ExternalFeed/CreateRelease capability. */
+  feedKind?: 'container' | 'helm'
+}
+
 export interface ProjectTriggerEditorProps {
   scope: ProjectTriggerScope
   trigger?: ProjectTriggerDetail
   cancelPath: string
   onSaved: (change: ProjectTriggerChange) => void
+  variant?: ProjectTriggerVariant
+}
+
+export interface ProjectTriggerSummaryProps {
+  configuration: Record<string, unknown>
+  trigger?: ProjectTriggerSummary
+  scope?: ProjectTriggerScope
 }
 
 interface ProjectTriggerRegistration extends ProjectTriggerType {
@@ -25,8 +46,10 @@ interface ProjectTriggerRegistration extends ProjectTriggerType {
   label: string
   description: string
   Editor: ComponentType<ProjectTriggerEditorProps>
-  Summary?: ComponentType<{ configuration: Record<string, unknown> }>
+  Summary?: ComponentType<ProjectTriggerSummaryProps>
   ActionSummary?: ComponentType<{ trigger: ProjectTriggerSummary }>
+  /** Optional creation entries that share one server capability pair. */
+  variants?: ProjectTriggerVariant[]
 }
 
 export const projectTriggerTypes: ProjectTriggerRegistration[] = [
@@ -38,6 +61,16 @@ export const projectTriggerTypes: ProjectTriggerRegistration[] = [
     Editor: DeploymentTargetTriggerEditor,
     Summary: DeploymentTargetTriggerSummary,
     ActionSummary: DeploymentTargetTriggerActionSummary,
+  },
+  {
+    ...externalFeedCreateRelease,
+    id: 'external-feed',
+    label: externalFeedTriggerLabel,
+    description: 'Create a release when a monitored container image or Helm chart has a newer matching version.',
+    Editor: ExternalFeedTriggerEditor,
+    Summary: ExternalFeedTriggerSummary,
+    ActionSummary: ExternalFeedTriggerActionSummary,
+    variants: externalFeedVariants,
   },
 ]
 

@@ -1,4 +1,4 @@
-import { get, post } from 'utils/request'
+import { get, post, type RequestConfig } from 'utils/request'
 
 // --- DTOs ---
 
@@ -196,9 +196,10 @@ export interface GetPackageReferencesRequest {
   channelId?: number
 }
 
-export function getPackageReferences(projectId: number, params?: GetPackageReferencesRequest) {
+export function getPackageReferences(projectId: number, params?: GetPackageReferencesRequest, config?: RequestConfig) {
   const query = typeof params?.channelId === 'number' ? { channelId: params.channelId } : undefined
   return get<GetPackageReferencesResponseData>(`/deployment-processes/${projectId}/package-references`, {
+    ...config,
     params: query,
   })
 }

@@ -30,6 +30,7 @@ export function getExternalFeeds(params?: GetExternalFeedsRequest, config?: Requ
   const query = {
     pageIndex: params?.pageIndex ?? 1,
     pageSize: params?.pageSize ?? 1000,
+    ...(typeof params?.spaceId === 'number' ? { spaceId: params.spaceId } : {}),
   }
 
   return get<GetExternalFeedsResponseData>('/external-feeds/list', { params: query, ...config })
