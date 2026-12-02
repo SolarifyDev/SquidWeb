@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AxiosError, type AxiosAdapter, type InternalAxiosRequestConfig } from 'axios'
 import { handleUnauthorizedSession } from 'utils/auth'
-import { ApiError, apiV2, axiosInstance, get } from './request'
+import { fakeApiServer, envelope } from 'utils/fakeApiServer'
+import { ApiError, apiV2, axiosInstance, deleteEach, get, getPage, pageWindow } from './request'
 
 vi.mock('utils/auth', async (importOriginal) => {
   const actual = await importOriginal<typeof import('utils/auth')>()
@@ -119,5 +120,100 @@ describe('canonical (v2) requests', () => {
     answer(400, { code: 400, msg: 'Bad', data: null })
 
     await expect(get('/machines/list')).rejects.toBeInstanceOf(AxiosError)
+  })
+})
+
+describe('canonical success statuses', () => {
+  let server: ReturnType<typeof fakeApiServer>
+
+  afterEach(() => server?.restore())
+
+  it('returns the created resource of a 201 answer', async () => {
+    server = fakeApiServer({ status: 201, body: envelope({ id: 7 }, 201) })
+
+    await expect(apiV2.post('/v2/projects', {})).resolves.toEqual({ id: 7 })
+  })
+
+  it('resolves a 204 answer without a body as undefined', async () => {
+    server = fakeApiServer({ status: 204, body: '' })
+
+    await expect(apiV2.delete('/v2/projects/7')).resolves.toBeUndefined()
+  })
+
+  it('resolves getOrNull as null on a 404, as the legacy read answered empty data', async () => {
+    server = fakeApiServer({ status: 404, body: envelope(null, 404, 'Not found') })
+
+    await expect(apiV2.getOrNull('/v2/projects/7')).resolves.toBeNull()
+  })
+
+  it('still rejects getOrNull on any other failure', async () => {
+    server = fakeApiServer({ status: 403, body: envelope(null, 403, 'Permission denied') })
+
+    await expect(apiV2.getOrNull('/v2/projects/7')).rejects.toMatchObject({ code: 403, status: 403, message: 'Permission denied' })
+  })
+})
+
+describe('canonical paging', () => {
+  let server: ReturnType<typeof fakeApiServer>
+
+  afterEach(() => server?.restore())
+
+  it.each([
+    [1, 50, { skip: 0, take: 50 }],
+    [3, 20, { skip: 40, take: 20 }],
+    [0, 20, { skip: 0, take: 20 }],
+  ])('turns page %i of %i into %j', (pageIndex, pageSize, expected) => {
+    expect(pageWindow(pageIndex, pageSize)).toEqual(expected)
+  })
+
+  it('reads a window of at most 500 rows in one request, with the filters', async () => {
+    server = fakeApiServer({ status: 200, body: envelope({ items: [{ id: 1 }], totalCount: 1 }) })
+
+    await expect(getPage('/v2/projects', { skip: 0, take: 50 }, { keyword: 'web' })).resolves.toEqual({ items: [{ id: 1 }], totalCount: 1 })
+    expect(server.sent).toEqual([{ method: 'GET', url: '/v2/projects', params: { keyword: 'web', skip: 0, take: 50 }, data: undefined }])
+  })
+
+  it('reads a window wider than 500 rows as consecutive requests and joins them', async () => {
+    const first = Array.from({ length: 500 }, (_, i) => ({ id: i }))
+    server = fakeApiServer({ status: 200, body: envelope({ items: first, totalCount: 620 }) }, { status: 200, body: envelope({ items: [{ id: 500 }], totalCount: 620 }) })
+
+    const page = await getPage('/v2/environments', { skip: 0, take: 1000 })
+
+    expect(server.sent.map((request) => request.params)).toEqual([{ skip: 0, take: 500 }, { skip: 500, take: 500 }])
+    expect(page.items).toHaveLength(501)
+    expect(page.totalCount).toBe(620)
+  })
+
+  it('stops once a page comes back short', async () => {
+    server = fakeApiServer({ status: 200, body: envelope({ items: [{ id: 1 }], totalCount: 1 }) })
+
+    await getPage('/v2/environments', { skip: 0, take: 1000 })
+
+    expect(server.sent).toHaveLength(1)
+  })
+
+  it('rejects with the envelope error of a refused page', async () => {
+    server = fakeApiServer({ status: 400, body: envelope(null, 400, 'Take must be at most 500') })
+
+    await expect(getPage('/v2/environments', { skip: 0, take: 10 })).rejects.toMatchObject({ code: 400, message: 'Take must be at most 500' })
+  })
+})
+
+describe('canonical delete of several ids', () => {
+  let server: ReturnType<typeof fakeApiServer>
+
+  afterEach(() => server?.restore())
+
+  it('deletes each id through its own route and reports the 404s as failIds', async () => {
+    server = fakeApiServer({ status: 200, body: envelope({ failIds: [] }) }, { status: 404, body: envelope({ failIds: [2] }, 404, 'Not found: 2') })
+
+    await expect(deleteEach([1, 2], (id) => `/v2/projects/${id}`)).resolves.toEqual({ failIds: [2] })
+    expect(server.sent.map((request) => `${request.method} ${request.url}`)).toEqual(['DELETE /v2/projects/1', 'DELETE /v2/projects/2'])
+  })
+
+  it('rejects on any other failure', async () => {
+    server = fakeApiServer({ status: 409, body: envelope(null, 409, 'In use') })
+
+    await expect(deleteEach([1], (id) => `/v2/projects/${id}`)).rejects.toMatchObject({ code: 409, message: 'In use' })
   })
 })
