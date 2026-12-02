@@ -19,6 +19,7 @@ import {
   type ProjectTriggerType,
 } from 'pages/apis/projectTrigger'
 import ProjectTriggerHistory from './ProjectTriggerHistory'
+import { externalFeedCreateRelease } from './externalFeedTriggerModel'
 import { findProjectTriggerType, projectTriggerTypeLabel, projectTriggerTypes } from './projectTriggerTypes'
 import { formatTriggerDate, formatTriggerLabel, triggerErrorCode, triggerErrorMessage, TRIGGER_PAGE_SIZE } from './projectTriggerUi'
 
@@ -240,6 +241,7 @@ function TriggerList({ scope, basePath }: TriggerPageProps) {
               ...current,
               items: current.items.map((item) => item.id === change.id ? { ...item, ...change } : item),
             }))
+            setReload((value) => value + 1)
           }}
           onLatest={(latest) => {
             if (!latest) {
@@ -414,7 +416,9 @@ function TriggerDetail({ scope, basePath, triggerId, edit }: TriggerPageProps & 
       .catch((err: unknown) => {
         if (controller.signal.aborted) return
         setTrigger(null)
-        if (triggerErrorCode(err) !== 404) setError(triggerErrorMessage(err, 'Failed to load the trigger.'))
+        setError(triggerErrorCode(err) === 404
+          ? 'Trigger not found in this project or space. Return to All triggers to select another trigger.'
+          : triggerErrorMessage(err, 'Failed to load the trigger.'))
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false)
@@ -422,7 +426,11 @@ function TriggerDetail({ scope, basePath, triggerId, edit }: TriggerPageProps & 
     return () => controller.abort()
   }, [scope, triggerId, reload])
 
-  const registration = trigger?.isAvailable && trigger.configuration ? findProjectTriggerType(trigger) : undefined
+  const canRepairConfiguration = trigger?.triggerType === externalFeedCreateRelease.triggerType
+    && trigger.actionType === externalFeedCreateRelease.actionType
+  const registration = trigger?.isAvailable && (trigger.configuration || canRepairConfiguration)
+    ? findProjectTriggerType(trigger)
+    : undefined
   if (edit && trigger && registration && canEdit) {
     return (
       <registration.Editor
@@ -448,13 +456,15 @@ function TriggerDetail({ scope, basePath, triggerId, edit }: TriggerPageProps & 
       ) : trigger ? (
         <section className="rounded-lg border border-slate-200 bg-white p-4">
           {edit && <Alert type="warning" showIcon message="This trigger cannot be edited." className="mb-4" />}
-          {!edit && !registration && (
+          {!edit && (!registration || !trigger.configuration) && (
             <Alert
               type="warning"
               showIcon
               className="mb-4"
               message="This trigger has no usable configuration."
-              description="The trigger type or its stored configuration is unavailable, so editing is disabled. Check the server capability, project channel and package references before attempting to enable it."
+              description={registration
+                ? 'Edit this trigger and select a channel and package references to replace its unavailable configuration.'
+                : 'The trigger type or its stored configuration is unavailable, so editing is disabled. Check the server capability, project channel and package references before attempting to enable it.'}
             />
           )}
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
@@ -471,6 +481,7 @@ function TriggerDetail({ scope, basePath, triggerId, edit }: TriggerPageProps & 
                       return
                     }
                     setTrigger((current) => current ? { ...current, ...change } : null)
+                    setReload((value) => value + 1)
                   }}
                   onLatest={setTrigger}
                 />

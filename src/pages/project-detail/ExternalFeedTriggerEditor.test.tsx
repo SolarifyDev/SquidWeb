@@ -260,14 +260,14 @@ it('reloads the revision and keeps the draft after a revision conflict', async (
   const latest = { ...trigger, revision: 5, description: 'Changed on server' }
   vi.mocked(getProjectTrigger).mockResolvedValue(latest)
   vi.mocked(updateProjectTrigger).mockRejectedValueOnce(
-    requestError(500, 'The trigger has changed. Refresh it and retry the operation.'),
+    requestError(409, 'Revision conflict.'),
   )
   renderEditor({ trigger })
 
   fireEvent.change(await screen.findByPlaceholderText('Release trigger name'), { target: { value: 'My draft' } })
   fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 
-  expect(await screen.findByText(/The trigger has changed/)).toBeInTheDocument()
+  expect(await screen.findByText('Revision conflict.')).toBeInTheDocument()
   expect(await screen.findByText(/Latest revision is 5/)).toBeInTheDocument()
   expect(screen.getByPlaceholderText('Release trigger name')).toHaveValue('My draft')
   fireEvent.click(screen.getByRole('button', { name: 'Save' }))
@@ -277,6 +277,53 @@ it('reloads the revision and keeps the draft after a revision conflict', async (
     name: 'My draft',
     description: latest.description,
     configuration: latest.configuration,
+  })))
+})
+
+it('does not treat an error message as a revision conflict without code 409', async () => {
+  vi.mocked(updateProjectTrigger).mockRejectedValueOnce(requestError(500, 'The trigger has changed.'))
+  renderEditor({ trigger })
+  await screen.findByRole('row', { name: /Deploy API/ })
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(await screen.findByText('The trigger has changed.')).toBeInTheDocument()
+  expect(getProjectTrigger).not.toHaveBeenCalled()
+  expect(screen.queryByText(/Latest revision is/)).toBeNull()
+})
+
+it('requires explicit channel and source selection to repair a null configuration', async () => {
+  renderEditor({ trigger: { ...trigger, configuration: null } })
+  expect(await screen.findByText(/Select a channel and package references to replace it/)).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(await screen.findByText('Select a channel.')).toBeInTheDocument()
+  expect(updateProjectTrigger).not.toHaveBeenCalled()
+  await chooseChannel('Production')
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(await screen.findByText('Select at least one package reference to monitor.')).toBeInTheDocument()
+  expect(updateProjectTrigger).not.toHaveBeenCalled()
+  await toggleSource(/Deploy API/)
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(updateProjectTrigger).toHaveBeenCalledWith(expect.objectContaining({
+    expectedRevision: 2,
+    configuration: { schemaVersion: 1, channelId: 7, sources: [{ actionName: 'Deploy API', packageReferenceName: 'api' }] },
+  })))
+})
+
+it('requires resource reselection when a conflict refresh returns a null configuration', async () => {
+  vi.mocked(getProjectTrigger).mockResolvedValue({ ...trigger, revision: 5, configuration: null })
+  vi.mocked(updateProjectTrigger).mockRejectedValueOnce(requestError(409, 'Revision conflict.'))
+  renderEditor({ trigger })
+  await screen.findByRole('row', { name: /Deploy API/ })
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await screen.findByText(/Latest revision is 5/)
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(await screen.findByText('Select a channel.')).toBeInTheDocument()
+  expect(updateProjectTrigger).toHaveBeenCalledTimes(1)
+  await chooseChannel('Production')
+  await toggleSource(/Deploy API/)
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(updateProjectTrigger).toHaveBeenLastCalledWith(expect.objectContaining({
+    expectedRevision: 5,
+    configuration: { schemaVersion: 1, channelId: 7, sources: [{ actionName: 'Deploy API', packageReferenceName: 'api' }] },
   })))
 })
 

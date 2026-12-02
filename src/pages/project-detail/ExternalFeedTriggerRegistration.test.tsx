@@ -1,10 +1,12 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { AxiosError, AxiosHeaders } from 'axios'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { getChannels } from 'pages/apis/channel'
 import { getPackageReferences } from 'pages/apis/deploymentProcess'
 import { getExternalFeeds } from 'pages/apis/externalFeed'
 import {
+  changeProjectTrigger,
   getProjectTrigger,
   getProjectTriggerHistory,
   getProjectTriggers,
@@ -142,6 +144,53 @@ it('summarizes the channel and the monitored container and Helm packages in the 
   expect(screen.getByText('1 container image')).toBeInTheDocument()
   expect(screen.getByText('1 Helm chart')).toBeInTheDocument()
   expect(screen.getByText('Production')).toBeInTheDocument()
+})
+
+it('allows repairing an available External Feed trigger with null configuration', async () => {
+  vi.mocked(getProjectTrigger).mockResolvedValue({ ...detail, configuration: null })
+  renderAt('31')
+  expect(await screen.findByText('This trigger has no usable configuration.')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+  expect(await screen.findByRole('heading', { name: 'Edit Release monitor' })).toBeInTheDocument()
+  expect(await screen.findByText(/Select a channel and package references to replace it/)).toBeInTheDocument()
+})
+
+it('keeps editing and enabling unavailable triggers disabled', async () => {
+  vi.mocked(getProjectTrigger).mockResolvedValue({ ...detail, configuration: null, isAvailable: false, isDisabled: true })
+  renderAt('31/edit')
+  expect(await screen.findByText('This trigger cannot be edited.')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Enable' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
+})
+
+it('explains a detail 404 and provides a link back to the list', async () => {
+  vi.mocked(getProjectTrigger).mockRejectedValue(new AxiosError('Not found', undefined, undefined, undefined, {
+    config: { headers: new AxiosHeaders() }, data: { code: 404, msg: 'Not found' }, headers: {}, status: 404, statusText: 'Not found',
+  }))
+  renderAt('31')
+  expect(await screen.findByText('Trigger not found in this project or space. Return to All triggers to select another trigger.')).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'All triggers' })).toHaveAttribute('href', '/Spaces-1/projects/web/triggers')
+})
+
+it('refreshes detail scheduling and outcome after changing state and uses the new revision', async () => {
+  vi.mocked(changeProjectTrigger).mockResolvedValue({ id: 31, revision: 3, executionUserId: 8, isDisabled: true, isDeleted: false })
+  vi.mocked(getProjectTrigger)
+    .mockResolvedValueOnce(detail)
+    .mockResolvedValue({ ...detail, revision: 3, isDisabled: true, lastOutcome: 'Disabled on server', nextDueAt: '2026-12-03T00:00:00Z' })
+  renderAt('31')
+  fireEvent.click(await screen.findByRole('button', { name: 'Disable' }))
+  const confirmation = await screen.findByRole('dialog', { name: 'Disable trigger' })
+  fireEvent.click(within(confirmation).getByRole('button', { name: 'Disable' }))
+  expect(await screen.findByText('Disabled on server')).toBeInTheDocument()
+  expect(screen.getByText('Next due')).toBeInTheDocument()
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Disable trigger' })).toBeNull())
+  fireEvent.click(await screen.findByRole('button', { name: 'Enable' }))
+  const enableConfirmation = await screen.findByRole('dialog', { name: 'Enable trigger' })
+  fireEvent.click(within(enableConfirmation).getByRole('button', { name: /Enable$/ }))
+  await waitFor(() => expect(changeProjectTrigger).toHaveBeenLastCalledWith('enable', {
+    projectId: 17, spaceId: 1, triggerId: 31, expectedRevision: 3,
+  }))
 })
 
 it('shows the stored package references on the trigger detail page', async () => {

@@ -62,8 +62,7 @@ interface TriggerFormValues {
 }
 
 function isRevisionConflict(error: unknown) {
-  if (triggerErrorCode(error) === 409) return true
-  return /trigger has changed/i.test(triggerErrorMessage(error, ''))
+  return triggerErrorCode(error) === 409
 }
 
 function channelLabel(channelId: number | null, channelName?: string) {
@@ -245,7 +244,8 @@ export default function ExternalFeedTriggerEditor({
   const [conflict, setConflict] = useState('')
   const [error, setError] = useState('')
   const [form] = Form.useForm<TriggerFormValues>()
-  const selectedChannelId = Form.useWatch('channelId', form) ?? initial.channelId ?? null
+  const [repairSelectionRequired, setRepairSelectionRequired] = useState(false)
+  const selectedChannelId = Form.useWatch('channelId', form) ?? (repairSelectionRequired ? null : initial.channelId ?? null)
   const options = useExternalFeedTriggerOptions(scope.projectId, scope.spaceId, selectedChannelId)
 
   const selectedChannel = options.channels.find((channel) => channel.id === selectedChannelId)
@@ -325,7 +325,6 @@ export default function ExternalFeedTriggerEditor({
 
   const canUpdate = !current || (
     current.isAvailable
-    && current.configuration != null
     && current.triggerType === externalFeedCreateRelease.triggerType
     && current.actionType === externalFeedCreateRelease.actionType
   )
@@ -336,6 +335,11 @@ export default function ExternalFeedTriggerEditor({
     try {
       const latest = await getProjectTrigger({ ...scope, triggerId: trigger.id })
       setCurrent(latest)
+      if (latest.configuration == null) {
+        setRepairSelectionRequired(true)
+        form.setFieldValue('channelId', undefined)
+        setSelectedKeys([])
+      }
       setRefreshRequired(false)
       setError('')
     } catch (err) {
@@ -367,7 +371,7 @@ export default function ExternalFeedTriggerEditor({
 
     try {
       if (current) {
-        const configurationChanged = initialRead.channelId !== values.channelId
+        const configurationChanged = current.configuration == null || initialRead.channelId !== values.channelId
           || !sameExternalFeedSources(sources, initialRead.sources)
         const configuration = configurationChanged
           ? buildExternalFeedConfiguration(values.channelId, sources)
@@ -676,6 +680,9 @@ export default function ExternalFeedTriggerEditor({
               }}>Reload revision</Button>
             )}
           />
+        )}
+        {current?.configuration == null && current && canUpdate && (
+          <Alert type="warning" showIcon message="The stored configuration is unavailable. Select a channel and package references to replace it before saving." />
         )}
         {!canUpdate && <Alert type="warning" showIcon message="The latest revision has no editable configuration." />}
         {error && <Alert type="error" showIcon message={error} />}

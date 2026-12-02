@@ -104,7 +104,9 @@ it('uses the registered summary as the action and falls back to the action name'
 })
 
 it('opens confirmation from the row actions menu before changing a trigger', async () => {
-  vi.mocked(getProjectTriggers).mockResolvedValueOnce({ totalCount: 1, items: [trigger] })
+  vi.mocked(getProjectTriggers)
+    .mockResolvedValueOnce({ totalCount: 1, items: [trigger] })
+    .mockResolvedValueOnce({ totalCount: 1, items: [{ ...trigger, revision: 3, isDisabled: true, lastOutcome: 'Disabled on server' }] })
   vi.mocked(changeProjectTrigger).mockResolvedValueOnce({
     id: 31, revision: 3, executionUserId: 8, isDisabled: true, isDeleted: false,
   })
@@ -117,6 +119,7 @@ it('opens confirmation from the row actions menu before changing a trigger', asy
   fireEvent.click(within(confirmation).getByRole('button', { name: 'Disable' }))
 
   expect(await screen.findByText('Disabled')).toBeInTheDocument()
+  expect(await screen.findByText('Disabled on server')).toBeInTheDocument()
   expect(changeProjectTrigger).toHaveBeenCalledWith('disable', { projectId: 17, spaceId: 1, triggerId: 31, expectedRevision: 2 })
 })
 
