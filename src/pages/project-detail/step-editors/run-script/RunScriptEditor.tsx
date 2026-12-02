@@ -1,5 +1,5 @@
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
-import { AutoComplete, Button, Checkbox, Input, Radio, Select, message } from 'antd'
+import { Alert, AutoComplete, Button, Checkbox, Input, Radio, Select, message } from 'antd'
 import { CopyOutlined, MoreOutlined, ReloadOutlined, SettingOutlined } from '@ant-design/icons'
 import CodeMirror from '@uiw/react-codemirror'
 import {
@@ -66,6 +66,7 @@ type StartTriggerMode = 'StartAfterPrevious' | 'StartWithPrevious'
 interface ScriptActionValues {
   scriptBody: string
   scriptSyntax: ScriptSyntax
+  runbook?: boolean
 }
 
 function getActionProperty(action: DeploymentActionDto | undefined, names: readonly string[]): string | undefined {
@@ -194,6 +195,7 @@ function buildActionProperties(
 
   pushProperty(ScriptProperties.scriptBody[0], values.scriptBody, true)
   pushProperty(ScriptProperties.scriptSyntax[0], values.scriptSyntax)
+  if (values.runbook) pushProperty(ScriptProperties.executionLocation[0], 'DeploymentTarget')
 
   return next
 }
@@ -278,6 +280,7 @@ function buildStepProperties(
 export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
   function RunScriptEditor({ step, processId, projectId, spaceId, stepIndex, onSave, onStepNameChange }, ref) {
     const runbookContext = useRunbookProcessContext()
+    const isRunbook = Boolean(runbookContext)
     const action = step?.actions[0]
     const includeEnvironments = action?.environments ?? []
     const excludeEnvironments = action?.excludedEnvironments ?? []
@@ -306,7 +309,7 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
     const initialExecutionLocation: ExecutionLocationMode = initialRunOnServer
       ? 'WorkerPool'
       : persistedExecutionLocation === 'WorkerPool'
-        ? initialTargetTags.length > 0
+        ? isRunbook ? 'WorkerPool' : initialTargetTags.length > 0
           ? 'WorkerPoolForRoles'
           : 'DeploymentTarget'
         : persistedExecutionLocation
@@ -314,7 +317,7 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
     const [stepName, setStepName] = useState(step?.name ?? DEFAULT_STEP_NAME)
     const [scriptSource, setScriptSource] = useState<ScriptSource>(initialScriptSource)
     const [scriptSyntax, setScriptSyntax] = useState<ScriptSyntax>(
-      normalizeScriptSyntax(getActionProperty(action, ScriptProperties.scriptSyntax)),
+      !step && isRunbook ? 'Bash' : normalizeScriptSyntax(getActionProperty(action, ScriptProperties.scriptSyntax)),
     )
     const [inlineScript, setInlineScript] = useState(getActionProperty(action, ScriptProperties.scriptBody) ?? '')
     const [packageFeed, setPackageFeed] = useState(initialPackageFeed)
@@ -335,7 +338,7 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
       runCondition: step?.condition ?? 'Success',
       conditionExpression: getStepProperty(step?.properties, [STEP_CONDITION_EXPRESSION_PROPERTY]),
       packageRequirement: step?.packageRequirement ?? 'LetSquidDecide',
-      required: step?.isRequired ?? false,
+      required: step?.isRequired ?? isRunbook,
       disabled: step?.isDisabled ?? false,
     })
     const [retriesEnabled, setRetriesEnabled] = useState(
@@ -381,9 +384,10 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
       onStepNameChange?.(stepName)
     }, [stepName, onStepNameChange])
 
+    const needsFeeds = !isRunbook || scriptSource === 'Package'
     useEffect(() => {
-      void loadFeeds()
-    }, [loadFeeds])
+      if (needsFeeds) void loadFeeds()
+    }, [loadFeeds, needsFeeds])
 
     useEffect(() => {
       setPackageSearchTerm(packageId)
@@ -451,8 +455,19 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
         return
       }
 
+      if (isRunbook && (executionLocation !== 'DeploymentTarget' || scriptSource !== 'Inline' || scriptSyntax !== 'Bash'
+        || startTrigger !== 'StartAfterPrevious' || (conditions.runCondition || 'Success') !== 'Success'
+        || !conditions.required || retriesEnabled || stepTimeoutSeconds > 0 || maxParallelism > 0)) {
+        message.warning('Runbooks require a sequential, required inline Bash script on deployment targets.')
+        return
+      }
+
       if (!inlineScript.trim()) {
         message.warning('Script body is required')
+        return
+      }
+      if (isRunbook && inlineScript.includes('#{')) {
+        message.warning('Published Runbooks do not support Squid variable expressions.')
         return
       }
 
@@ -479,6 +494,7 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
       const actionValues: ScriptActionValues = {
         scriptBody: inlineScript,
         scriptSyntax,
+        runbook: isRunbook,
       }
 
       const actionProperties = buildActionProperties(action, actionValues)
@@ -502,15 +518,15 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
         actionOrder: action?.actionOrder ?? 0,
         name: normalizedStepName,
         actionType: ACTION_TYPE,
-        workerPoolId: action?.workerPoolId ?? null,
+        workerPoolId: isRunbook ? null : (action?.workerPoolId ?? null),
         isDisabled: conditions.disabled,
         isRequired: conditions.required,
-        canBeUsedForProjectVersioning: action?.canBeUsedForProjectVersioning ?? false,
+        canBeUsedForProjectVersioning: !isRunbook && (action?.canBeUsedForProjectVersioning ?? false),
         createdAt: action?.createdAt ?? new Date().toISOString(),
         properties: actionProperties,
         environments: actionEnvironments,
         excludedEnvironments: actionExcludedEnvironments,
-        channels: conditions.channelIds,
+        channels: isRunbook ? [] : conditions.channelIds,
       }
 
       const nextStep: DeploymentStepDto = {
@@ -521,7 +537,7 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
         stepType: 'RunScript',
         condition: conditions.runCondition,
         startTrigger,
-        packageRequirement: conditions.packageRequirement,
+        packageRequirement: isRunbook ? 'LetSquidDecide' : conditions.packageRequirement,
         isDisabled: conditions.disabled,
         isRequired: conditions.required,
         createdAt: step?.createdAt ?? new Date().toISOString(),
@@ -616,6 +632,7 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
             </CollapsibleSection>
           ) : null}
 
+          {isRunbook && <Alert type="info" showIcon message="Published Runbooks run required, sequential inline Bash scripts on Tentacle targets." />}
           <SectionGroup title="Script">
             <CollapsibleSection title="Script Source" subtitle="Select where the script is defined." summary={summarizeScriptSource(scriptSource, packageId)} defaultOpen>
               <Radio.Group
@@ -626,10 +643,10 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
                 <Radio value="Inline">
                   <span className="text-sm">Inline script <span className="text-slate-500">(default)</span></span>
                 </Radio>
-                <Radio value="GitRepository">
+                <Radio value="GitRepository" disabled={isRunbook && scriptSource !== 'GitRepository'}>
                   <span className="text-sm">Git repository</span>
                 </Radio>
-                <Radio value="Package">
+                <Radio value="Package" disabled={isRunbook && scriptSource !== 'Package'}>
                   <span className="text-sm">Package</span>
                 </Radio>
               </Radio.Group>
@@ -656,7 +673,7 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
                             { label: 'C#', value: 'CSharp' },
                             { label: 'F#', value: 'FSharp' },
                             { label: 'Python', value: 'Python' },
-                          ]}
+                          ].filter(({ value }) => !isRunbook || value === 'Bash' || value === scriptSyntax)}
                           onChange={(value) => setScriptSyntax(value as ScriptSyntax)}
                         />
                       </div>
@@ -830,13 +847,7 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
             ) : null}
           </SectionGroup>
 
-          <CollapsibleSection title="Referenced Packages" subtitle="Add packages to be referenced by your scripts at execution-time." summary={<Empty>No packages have been referenced</Empty>} defaultOpen>
-            <p className="m-0 text-xs text-slate-500">
-              Learn more about{' '}
-              <a href="https://oc.to/ScriptStepPackageReferences" target="_blank" rel="noopener noreferrer" className="text-squid-blue hover:underline">
-                package references
-              </a>.
-            </p>
+          {!isRunbook && <CollapsibleSection title="Referenced Packages" subtitle="Add packages to be referenced by your scripts at execution-time." summary={<Empty>No packages have been referenced</Empty>} defaultOpen>
             <div className="flex justify-end">
               <button
                 type="button"
@@ -846,7 +857,7 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
               </button>
             </div>
             <div className="h-12 rounded border border-dashed border-slate-200 bg-slate-50" />
-          </CollapsibleSection>
+          </CollapsibleSection>}
 
           <CollapsibleSection title="Execution Location" subtitle="Where will Squid run this step?" summary={summarizeExecutionLocation(executionLocation)} defaultOpen fullWidth>
             <div className="ml-[216px] space-y-3">
@@ -855,10 +866,10 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
                 onChange={(event) => setExecutionLocation(event.target.value as ExecutionLocationMode)}
                 className="flex flex-col gap-2"
               >
-                <Radio value="WorkerPool">
+                <Radio value="WorkerPool" disabled={isRunbook && executionLocation !== 'WorkerPool'}>
                   <span className="text-sm">Run once on a worker</span>
                 </Radio>
-                <Radio value="WorkerPoolForRoles">
+                <Radio value="WorkerPoolForRoles" disabled={isRunbook && executionLocation !== 'WorkerPoolForRoles'}>
                   <span className="text-sm">Run on a worker on behalf of each deployment target</span>
                 </Radio>
                 <Radio value="DeploymentTarget">
@@ -874,6 +885,9 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
               value={conditions}
               onChange={setConditions}
               projectId={projectId}
+              successOnly={isRunbook}
+              hidePackageRequirement={isRunbook}
+              requiredLocked={isRunbook && conditions.required}
               hideRootSection
               afterRunCondition={(
                 <CollapsibleSection title="Start Trigger" subtitle="Control whether this step waits for the previous step to complete, or runs in parallel with it." summary={summarizeStartTrigger(startTrigger)} defaultOpen>
@@ -882,7 +896,7 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
                     onChange={(event) => setStartTrigger(event.target.value as StartTriggerMode)}
                     className="flex flex-col gap-2"
                   >
-                    <Radio value="StartWithPrevious">
+                    <Radio value="StartWithPrevious" disabled={isRunbook && startTrigger !== 'StartWithPrevious'}>
                       <span className="text-sm">Run in parallel with the previous step</span>
                     </Radio>
                     <Radio value="StartAfterPrevious">
@@ -893,7 +907,7 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
               )}
             />
 
-            <CollapsibleSection title="Retries" subtitle="Upon failure, this step will automatically retry." summary={summarizeRetries(retriesEnabled, retryCount)} defaultOpen>
+            {(!isRunbook || retriesEnabled) && <CollapsibleSection title="Retries" subtitle="Upon failure, this step will automatically retry." summary={summarizeRetries(retriesEnabled, retryCount)} defaultOpen>
               <Checkbox checked={retriesEnabled} onChange={(event) => setRetriesEnabled(event.target.checked)}>
                 <span className="text-sm">Allow retries (max. 3)</span>
               </Checkbox>
@@ -917,9 +931,9 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
                   />
                 </div>
               ) : null}
-            </CollapsibleSection>
+            </CollapsibleSection>}
 
-            <CollapsibleSection
+            {(!isRunbook || maxParallelism > 0) && <CollapsibleSection
               title="Rolling Deployment"
               subtitle="Configure a rolling deployment to control the number of deployment targets this step can deploy to at once."
               summary={summarizeRollingDeployment(maxParallelism)}
@@ -950,9 +964,9 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
                   />
                 </div>
               ) : null}
-            </CollapsibleSection>
+            </CollapsibleSection>}
 
-            <CollapsibleSection
+            {(!isRunbook || stepTimeoutSeconds > 0) && <CollapsibleSection
               title="Time out"
               subtitle="If this step is still running after the set time has lapsed, the task will fail."
               summary={summarizeTimeout(stepTimeoutSeconds)}
@@ -973,7 +987,7 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
                   setStepTimeoutSeconds(parsed)
                 }}
               />
-            </CollapsibleSection>
+            </CollapsibleSection>}
           </CollapsibleSection>
         </StepFormBody>
         <style>{`

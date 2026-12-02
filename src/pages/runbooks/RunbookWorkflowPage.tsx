@@ -133,6 +133,7 @@ export function RunbookRunPage() {
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
   const inFlight = useRef(false)
+  const attempt = useRef<{ scope: string; key: string }>()
   const mounted = useRef(false)
   const snapshotId = runbook.publishedSnapshotId ?? runbook.publishedSnapshot?.id
   const hasPublishedVersion = hasPublishedRunbookVersion(runbook)
@@ -168,18 +169,28 @@ export function RunbookRunPage() {
 
   const run = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (!canSubmit || !selectedEnvironment || inFlight.current) return
+    if (!canSubmit || !selectedEnvironment || !snapshotId || inFlight.current) return
 
     inFlight.current = true
     setSubmitting(true)
     setError('')
     try {
+      const scope = `squid:runbook-run:${runbook.id}:${snapshotId}:${selectedEnvironment.id}`
+      if (attempt.current?.scope !== scope) {
+        const key = sessionStorage.getItem(scope) ?? crypto.randomUUID()
+        attempt.current = { scope, key }
+        sessionStorage.setItem(scope, key)
+      }
       const acceptedRun = await runRunbook({
         id: runbook.id,
         projectId: runbook.projectId,
         spaceId: runbook.spaceId,
         environmentId: selectedEnvironment.id,
+        expectedSnapshotId: snapshotId,
+        idempotencyKey: attempt.current.key,
       })
+      sessionStorage.removeItem(scope)
+      attempt.current = undefined
       if (!mounted.current) return
       navigate(`../runs/by-id/${acceptedRun.id}`, {
         replace: true,

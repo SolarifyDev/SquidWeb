@@ -380,18 +380,6 @@ export function IngressSection({ state, updateField, showNamespaceSection = fals
         <p className="text-xs text-slate-500 leading-relaxed mb-0">
           The name of the ingress resource.
         </p>
-        <p className="text-xs text-slate-500 leading-relaxed mb-0">
-          Learn more about{' '}
-          <a
-            href="https://octopus.com/docs/deployment-examples/kubernetes-deployments/deploy-container#ingress-name"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-blue-500 hover:underline"
-          >
-            ingress name
-          </a>
-          .
-        </p>
         <div>
           <label className="block text-xs font-medium text-slate-600 mb-1">Ingress name</label>
           <Input
@@ -410,18 +398,6 @@ export function IngressSection({ state, updateField, showNamespaceSection = fals
       >
         <p className="text-xs text-slate-500 leading-relaxed mb-0">
           The name of the ingress class.
-        </p>
-        <p className="text-xs text-slate-500 leading-relaxed mb-0">
-          Learn more about{' '}
-          <a
-            href="https://octopus.com/docs/deployment-examples/kubernetes-deployments/deploy-container#ingress-class-name"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-blue-500 hover:underline"
-          >
-            ingress class names
-          </a>
-          .
         </p>
         <div>
           <label className="block text-xs font-medium text-slate-600 mb-1">Ingress class name</label>
@@ -442,18 +418,6 @@ export function IngressSection({ state, updateField, showNamespaceSection = fals
         <p className="text-xs text-slate-500 leading-relaxed mb-0">
           Ingress annotations can be specific to the type of ingress controller used by the Kubernetes cluster, and the suggested annotation keys are not exhaustive.
         </p>
-        <p className="text-xs text-slate-500 leading-relaxed mb-0">
-          Learn more about{' '}
-          <a
-            href="https://octopus.com/docs/deployment-examples/kubernetes-deployments/deploy-container#ingress-annotations"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-blue-500 hover:underline"
-          >
-            ingress annotations
-          </a>
-          .
-        </p>
         <KeyValueListEditor
           items={state.ingressAnnotations}
           onChange={(v) => updateField('ingressAnnotations', v)}
@@ -466,18 +430,6 @@ export function IngressSection({ state, updateField, showNamespaceSection = fals
       <CollapsibleSection title="Ingress Host Rules" subtitle="Add rules to be applied to hosts." summary={summarizeIngressRules(state.ingressRules)} defaultOpen>
         <p className="text-xs text-slate-500 leading-relaxed mb-0">
           Host rules map incoming requests by their host name and path to ports exposed by the service resource.
-        </p>
-        <p className="text-xs text-slate-500 leading-relaxed mb-0">
-          Learn more about{' '}
-          <a
-            href="https://octopus.com/docs/deployment-examples/kubernetes-deployments/deploy-container#ingress-host-rules"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-blue-500 hover:underline"
-          >
-            ingress host rules
-          </a>
-          .
         </p>
 
         <div className="flex justify-end gap-2">
@@ -677,18 +629,6 @@ export function IngressSection({ state, updateField, showNamespaceSection = fals
         <p className="text-xs text-slate-500 leading-relaxed mb-0">
           The ingress can be configured to use TLS for specified hosts.
         </p>
-        <p className="text-xs text-slate-500 leading-relaxed mb-0">
-          Learn more about{' '}
-          <a
-            href="https://oc.to/KubernetesIngressTls"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-blue-500 hover:underline"
-          >
-            ingress TLS
-          </a>
-          .
-        </p>
 
         <div className="flex justify-end">
           <button
@@ -740,19 +680,6 @@ export function IngressSection({ state, updateField, showNamespaceSection = fals
           cancelText="Cancel"
         >
           <div className="space-y-4">
-            <p className="text-xs text-slate-500 leading-relaxed mb-0">
-              See the Kubernetes documentation for more information on{' '}
-              <a
-                href="https://oc.to/KubernetesIngressTls"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-blue-500 hover:underline"
-              >
-                ingress TLS
-              </a>
-              .
-            </p>
-
             <Radio.Group value={tlsMode} onChange={(e) => setTlsMode(e.target.value)} className="flex flex-col gap-2">
               <Radio value="IngressDefault">
                 <span className="text-sm">Ingress Default <span className="text-slate-500">(default)</span></span>

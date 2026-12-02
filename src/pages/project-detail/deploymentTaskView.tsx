@@ -71,7 +71,7 @@ export function TaskHeaderMeta({ tone, state, startedAt, completedAt, active, is
       {startedAt && <span>Started {formatAgo(startedAt, now)}</span>}
       {elapsed != null && <span aria-live={active ? 'off' : undefined}>· {active ? 'running for' : 'took'} <span className="font-medium tabular-nums text-slate-700">{formatElapsed(elapsed)}</span></span>}
       {!active && completedAt && <span>· finished {formatClock(completedAt)}</span>}
-      {isImported && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-500">Imported from Octopus (read-only)</span>}
+      {isImported && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-500">Imported deployment (read-only)</span>}
     </div>
   );
 }

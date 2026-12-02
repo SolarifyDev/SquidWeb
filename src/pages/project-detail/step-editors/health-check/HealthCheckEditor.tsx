@@ -310,9 +310,6 @@ export const HealthCheckEditor = forwardRef<StepEditorHandle, StepEditorProps>(
                 {stepIndex != null ? <span className="text-lg font-semibold text-slate-400 tabular-nums">{stepIndex + 1}.</span> : null}
                 <span className="truncate text-lg font-semibold text-slate-900">{displayName}</span>
               </div>
-              <a href="https://oc.to/runHealthCheck" target="_blank" rel="noopener noreferrer" className="text-xs text-squid-blue hover:underline">
-                Docs
-              </a>
             </div>
           </div>
 

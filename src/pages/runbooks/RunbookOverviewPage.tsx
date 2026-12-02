@@ -1,6 +1,5 @@
 import { Alert, Button, Spin, Tag } from 'antd'
 import {
-  ArrowRightOutlined,
   CheckCircleFilled,
   ClockCircleOutlined,
   CloseCircleFilled,
@@ -68,15 +67,6 @@ export default function RunbookOverviewPage() {
               <p className="mb-0 mt-1 text-sm leading-6 text-slate-700">
                 Each step contains a specific action (or set of actions) that is executed each time your Runbook is run.
               </p>
-              <a
-                href="https://octopus.com/docs/runbooks"
-                target="_blank"
-                rel="noreferrer"
-                className="mt-5 inline-flex items-center gap-1.5 text-sm font-medium text-squid-blue hover:underline"
-              >
-                Learn more
-                <ArrowRightOutlined className="rotate-[-45deg] text-[11px]" />
-              </a>
             </div>
 
             <div className="relative mx-auto flex h-[210px] w-full max-w-[300px] items-center justify-center">

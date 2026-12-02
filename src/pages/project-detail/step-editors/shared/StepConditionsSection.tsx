@@ -32,6 +32,7 @@ interface StepConditionsSectionProps {
   hideChannels?: boolean
   hidePackageRequirement?: boolean
   hideDisabled?: boolean
+  successOnly?: boolean
 }
 
 const RUN_CONDITION_OPTIONS = [
@@ -137,6 +138,7 @@ export function StepConditionsSection({
   hideChannels = false,
   hidePackageRequirement = false,
   hideDisabled = false,
+  successOnly = false,
 }: StepConditionsSectionProps) {
   const runbookContext = useRunbookProcessContext()
   const isRunbook = Boolean(runbookContext)
@@ -314,7 +316,7 @@ export function StepConditionsSection({
           className='flex flex-col gap-2'
         >
           {RUN_CONDITION_OPTIONS.map((option) => (
-            <Radio key={option.value} value={option.value}>
+            <Radio key={option.value} value={option.value} disabled={successOnly && option.value !== 'Success' && value.runCondition !== option.value}>
               <span className='text-sm'>{option.label}</span>
             </Radio>
           ))}

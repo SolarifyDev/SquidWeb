@@ -221,18 +221,6 @@ export function ServiceSection({ state, updateField, showNamespaceSection = fals
         <p className="text-xs text-slate-500 leading-relaxed mb-0">
           The unique name of the Kubernetes service resource.
         </p>
-        <p className="text-xs text-slate-500 leading-relaxed mb-0">
-          Learn more about{' '}
-          <a
-            href="https://octopus.com/docs/deployment-examples/kubernetes-deployments/deploy-container#service-name"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-blue-500 hover:underline"
-          >
-            service name
-          </a>
-          .
-        </p>
         <div>
           <label className="block text-xs font-medium text-slate-600 mb-1">Service name</label>
           <Input
@@ -254,51 +242,15 @@ export function ServiceSection({ state, updateField, showNamespaceSection = fals
             <p className="text-xs text-slate-500 leading-relaxed mt-0 mb-0 ml-6">
               The cluster IP service resource is accessible to other resources in the Kubernetes cluster.
             </p>
-            <p className="text-xs text-slate-500 leading-relaxed mt-0 mb-1 ml-6">
-              Learn more about{' '}
-              <a
-                href="https://octopus.com/docs/deployment-examples/kubernetes-deployments/deploy-container#cluster-ip"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-blue-500 hover:underline"
-              >
-                cluster IP services
-              </a>
-              .
-            </p>
 
             <Radio value="NodePort"><span className="text-sm">Node port</span></Radio>
             <p className="text-xs text-slate-500 leading-relaxed mt-0 mb-0 ml-6">
               The node port service resource is accessible to other resources in the Kubernetes cluster, and also via ports exposed on the Kubernetes nodes.
             </p>
-            <p className="text-xs text-slate-500 leading-relaxed mt-0 mb-1 ml-6">
-              Learn more about{' '}
-              <a
-                href="https://octopus.com/docs/deployment-examples/kubernetes-deployments/deploy-container#node-port"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-blue-500 hover:underline"
-              >
-                node port services
-              </a>
-              .
-            </p>
 
             <Radio value="LoadBalancer"><span className="text-sm">Load balancer</span></Radio>
             <p className="text-xs text-slate-500 leading-relaxed mt-0 mb-0 ml-6">
               The load balancer service resource is accessible to other resources in the Kubernetes cluster, also via ports exposed on the Kubernetes nodes, and also through an external load balancer device.
-            </p>
-            <p className="text-xs text-slate-500 leading-relaxed mt-0 mb-0 ml-6">
-              Learn more about{' '}
-              <a
-                href="https://octopus.com/docs/deployment-examples/kubernetes-deployments/deploy-container#load-balancer"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-blue-500 hover:underline"
-              >
-                load balancer services
-              </a>
-              .
             </p>
           </Radio.Group>
         </div>
@@ -328,18 +280,6 @@ export function ServiceSection({ state, updateField, showNamespaceSection = fals
       <CollapsibleSection title="Service Ports" subtitle="Add service ports that are exposed by the service." summary={summarizeServicePorts(state.servicePorts)} defaultOpen>
         <p className="text-xs text-slate-500 leading-relaxed mb-0">
           Ports must be configured with the ports that the service exposes, and the port that the service directs traffic to.
-        </p>
-        <p className="text-xs text-slate-500 leading-relaxed mb-0">
-          Learn more about{' '}
-          <a
-            href="https://octopus.com/docs/deployment-examples/kubernetes-deployments/deploy-container#ports-1"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-blue-500 hover:underline"
-          >
-            ports
-          </a>
-          .
         </p>
 
         <div className="flex justify-end">

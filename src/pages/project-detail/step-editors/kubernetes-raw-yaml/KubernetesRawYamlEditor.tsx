@@ -559,9 +559,6 @@ export const KubernetesRawYamlEditor = forwardRef<StepEditorHandle, StepEditorPr
                 {stepIndex != null ? <span className="text-lg font-semibold text-slate-400 tabular-nums">{stepIndex + 1}.</span> : null}
                 <span className="truncate text-lg font-semibold text-slate-900">{displayName}</span>
               </div>
-              <a href="https://oc.to/deployKubernetesYAML" target="_blank" rel="noopener noreferrer" className="text-xs text-squid-blue hover:underline">
-                Docs
-              </a>
             </div>
           </div>
 
@@ -793,16 +790,6 @@ export const KubernetesRawYamlEditor = forwardRef<StepEditorHandle, StepEditorPr
               >
                 <span className="text-sm">Enable Structured Configuration Variables</span>
               </Checkbox>
-              <p className="m-0 text-xs text-slate-500">
-                Learn more about{' '}
-                <a href="https://oc.to/StructuredConfigurationVariables" target="_blank" rel="noopener noreferrer" className="text-squid-blue hover:underline">
-                  Structured Configuration Variables
-                </a>{' '}
-                and view{' '}
-                <a href="https://oc.to/StructuredVariables" target="_blank" rel="noopener noreferrer" className="text-squid-blue hover:underline">
-                  examples
-                </a>.
-              </p>
             </CollapsibleSection>
 
             <CollapsibleSection title="Namespace" subtitle="Specify the namespace of the Kubernetes context" summary={summarizeNamespace(namespace)} defaultOpen>

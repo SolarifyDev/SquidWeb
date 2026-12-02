@@ -2144,7 +2144,7 @@ export const WindowsServiceEditor = forwardRef<
 
         <CollapsibleSection
           title="Features"
-          subtitle="Toggle Octopus-style feature surfaces on or off for this step."
+          subtitle="Enable or disable optional features for this step."
           summary={summarizeFeatures(enabledFeatures)}
           defaultOpen
           fullWidth

@@ -67,6 +67,7 @@ function openPage(path: string, detail: RunbookDto = runbook, {
   vi.mocked(get).mockImplementation(async (url, config) => {
     if (url === '/runbooks/detail/9') return detail
     if (url === '/runbooks/eligible-environments/9') return { environments }
+    if (url === '/environments/list') return { count: environments.length, environments }
     if (url === '/runbooks/runs/list/9') return { count: history.length, runs: history }
     if (url === '/tasks/42') return readTask()
     if (url === '/tasks/42/logs') return readLogs(config?.params?.afterSequenceNumber)
@@ -117,6 +118,25 @@ describe('Runbook UI preview routes', () => {
     expect(await screen.findByText('Preview snapshot')).toBeInTheDocument()
 
     expect(screen.queryByRole('link', { name: 'Run Now' })).not.toBeInTheDocument()
+  })
+
+  it('saves an environment restriction with real space environment IDs', async () => {
+    const send = vi.spyOn(axiosInstance, 'post').mockResolvedValue({
+      data: { code: 200, data: { ...runbook, allowedEnvironmentIds: [2] } }, status: 200,
+    })
+    openPage('settings')
+    fireEvent.click(await screen.findByRole('button', { name: /^Environments/ }))
+    fireEvent.click(screen.getByRole('radio', { name: 'Run in specific environments' }))
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Allowed environments' }))
+    fireEvent.click(await screen.findByText('Staging'))
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(get).toHaveBeenCalledWith('/environments/list', {
+      params: { pageIndex: 1, pageSize: 1000, spaceId: 1 },
+    })
+    await waitFor(() => expect(send).toHaveBeenCalledWith('/runbooks/update', expect.objectContaining({
+      Runbook: expect.objectContaining({ AllowedEnvironmentIds: [2] }),
+    }), undefined))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled())
   })
 
   it('saves the preview failure mode locally without updating the Runbook', async () => {
@@ -176,7 +196,9 @@ describe('Run Now', () => {
     fireEvent.submit(trigger.closest('form')!)
     fireEvent.submit(trigger.closest('form')!)
     expect(send).toHaveBeenCalledTimes(1)
-    expect(send).toHaveBeenCalledWith('/runbooks/run', { id: 9, projectId: 7, spaceId: 1, environmentId: 2 }, undefined)
+    expect(send).toHaveBeenCalledWith('/runbooks/run', {
+      id: 9, projectId: 7, spaceId: 1, environmentId: 2, expectedSnapshotId: 11, idempotencyKey: expect.any(String),
+    }, undefined)
     expect(trigger).toBeDisabled()
 
     await act(async () => acceptRun({ data: { code: 202, data: accepted }, status: 202 }))
@@ -194,6 +216,33 @@ describe('Run Now', () => {
     expect(screen.getByText('Backup completed')).toBeInTheDocument()
     await act(async () => vi.advanceTimersByTimeAsync(6000))
     expect(readRun).toHaveBeenCalledTimes(2)
+  })
+
+  it('retries the same submission with the same idempotency key', async () => {
+    const send = vi.spyOn(axiosInstance, 'post')
+      .mockRejectedValueOnce(new Error('Network error'))
+      .mockResolvedValueOnce({ data: { code: 202, data: accepted }, status: 202 })
+    openPage('run', published)
+    fireEvent.mouseDown(await screen.findByRole('combobox', { name: 'Environment' }))
+    fireEvent.click(await screen.findByText('Staging'))
+    const submit = screen.getByRole('button', { name: 'Run Now' })
+    fireEvent.click(submit)
+    await waitFor(() => expect(submit).toBeEnabled())
+    fireEvent.click(submit)
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2))
+    expect(send.mock.calls[1]).toEqual(send.mock.calls[0])
+    await screen.findByRole('heading', { name: 'Run Backup database' })
+  })
+
+  it('requests cancellation by Runbook run ID and renders the server state', async () => {
+    const readRun = vi.fn().mockReturnValueOnce(runStatus('Executing')).mockReturnValue(runStatus('Cancelled'))
+    const send = vi.spyOn(axiosInstance, 'post').mockResolvedValue({ data: { code: 200 }, status: 200 })
+    openPage('runs/by-id/21', published, { readRun })
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel run' }))
+    const confirmation = await screen.findByText('Cancel this Runbook run?')
+    fireEvent.click(confirmation.closest('.ant-popconfirm-inner-content')!.querySelector('button:last-child')!)
+    await waitFor(() => expect(send).toHaveBeenCalledWith('/v2/runbooks/runs/21/cancellation', {}, { params: { spaceId: 1 } }))
+    expect(await screen.findByText('Cancelled')).toBeInTheDocument()
   })
 
   it('keeps the form open and displays the backend rejection', async () => {
