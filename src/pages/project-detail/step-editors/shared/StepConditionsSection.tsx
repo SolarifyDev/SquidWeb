@@ -4,6 +4,7 @@ import { getChannels, type ChannelDto } from 'pages/apis/channel'
 import { getEnvironments, type EnvironmentDto } from 'pages/apis/environment'
 import { CollapsibleSection } from './CollapsibleSection'
 import { Default, Val } from './Summary'
+import { useRunbookProcessContext } from './RunbookProcessContext'
 
 export type StepEnvironmentMode = 'all' | 'include' | 'exclude'
 
@@ -137,6 +138,8 @@ export function StepConditionsSection({
   hidePackageRequirement = false,
   hideDisabled = false,
 }: StepConditionsSectionProps) {
+  const runbookContext = useRunbookProcessContext()
+  const isRunbook = Boolean(runbookContext)
   const [loading, setLoading] = useState(false)
   const [environments, setEnvironments] = useState<EnvironmentDto[]>([])
   const [channels, setChannels] = useState<ChannelDto[]>([])
@@ -148,7 +151,7 @@ export function StepConditionsSection({
       try {
         const [envRes, channelRes] = await Promise.all([
           getEnvironments({ pageSize: 1000 }).catch(() => null),
-          !hideChannels && typeof projectId === 'number'
+          !hideChannels && !isRunbook && typeof projectId === 'number'
             ? getChannels({ projectId, pageSize: 1000 }).catch(() => null)
             : Promise.resolve(null),
         ])
@@ -164,7 +167,7 @@ export function StepConditionsSection({
     return () => {
       cancelled = true
     }
-  }, [hideChannels, projectId])
+  }, [hideChannels, isRunbook, projectId])
 
   const environmentOptions = useMemo(
     () => environments.map((env) => ({ label: env.name, value: env.id })),
@@ -182,7 +185,7 @@ export function StepConditionsSection({
     <>
       <CollapsibleSection
         title='Environments'
-        subtitle='Choose which environments this step applies to.'
+        subtitle={isRunbook ? 'Choose which environments this Runbook step applies to.' : 'Choose which environments this step applies to.'}
         summary={summarizeEnvironments(value.environmentMode, value.environmentIds, environments)}
         defaultOpen
       >
@@ -262,7 +265,7 @@ export function StepConditionsSection({
 
       {afterEnvironments}
 
-      {!hideChannels ? (
+      {!hideChannels && !isRunbook ? (
         <CollapsibleSection
           title='Channels'
           subtitle='Choose which channels this step applies to.'

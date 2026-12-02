@@ -129,6 +129,7 @@ const ProjectDetail: React.FC = () => {
     .sort((a, b) => b.length - a.length)[0];
 
   const isDeployCreatePath = /^releases\/[^/]+\/deploy(?:ments\/create)?$/.test(currentSubPath);
+  const isRunbookLayout = /^operations\/runbooks\/\d+(?:\/|$)/.test(currentSubPath);
 
   const isActive = (path: string) => {
     return activeNavPath === path;
@@ -273,8 +274,15 @@ const ProjectDetail: React.FC = () => {
         </nav>
 
         {/* ── Main content ──────────────────────────────────────────────── */}
-        <div className={`flex-1 min-h-0 overflow-auto ${isDeployCreatePath ? 'pt-0' : 'pt-[10px]'} px-4 pb-4`}>
-          <Outlet />
+        <div className={[
+          'flex-1 min-h-0 min-w-0 overflow-x-hidden',
+          isRunbookLayout
+            ? 'flex overflow-hidden pt-0 px-0 pb-0'
+            : `overflow-auto ${isDeployCreatePath ? 'pt-0' : 'pt-[10px]'} px-4 pb-4`,
+        ].join(' ')}>
+          <div className={isRunbookLayout ? 'min-h-0 min-w-0 flex-1 overflow-hidden' : 'contents'}>
+            <Outlet />
+          </div>
         </div>
       </div>
     </div>

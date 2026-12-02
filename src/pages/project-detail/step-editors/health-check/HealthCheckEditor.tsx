@@ -17,6 +17,7 @@ import type { StepEditorHandle, StepEditorProps } from '../shared/StepEditorType
 import { StepFormBody } from '../shared/StepFormBody'
 import { StepIcon } from '../shared/StepIcon'
 import { Val, Default, Empty } from '../shared/Summary'
+import { useRunbookProcessContext } from '../shared/RunbookProcessContext'
 
 const ACTION_TYPE = 'Squid.HealthCheck'
 const DEFAULT_STEP_NAME = 'Health Check'
@@ -181,6 +182,7 @@ function summarizeStartTrigger(trigger: StartTriggerMode): React.ReactNode {
 
 export const HealthCheckEditor = forwardRef<StepEditorHandle, StepEditorProps>(
   function HealthCheckEditor({ step, processId, projectId, spaceId, stepIndex, onSave, onStepNameChange }, ref) {
+    const runbookContext = useRunbookProcessContext()
     const action = step?.actions[0]
     const includeEnvironments = action?.environments ?? []
     const excludeEnvironments = action?.excludedEnvironments ?? []
@@ -272,8 +274,8 @@ export const HealthCheckEditor = forwardRef<StepEditorHandle, StepEditorProps>(
 
       try {
         const saved = step
-          ? await updateDeploymentStep({ id: step.id, step: nextStep })
-          : await createDeploymentStep({ processId, step: nextStep })
+          ? await updateDeploymentStep({ id: step.id, projectId, runbookId: runbookContext?.runbookId, step: nextStep })
+          : await createDeploymentStep({ processId, projectId, runbookId: runbookContext?.runbookId, step: nextStep })
         message.success(step ? 'Step updated' : 'Step created')
         onSave(saved)
       } catch {
@@ -291,6 +293,8 @@ export const HealthCheckEditor = forwardRef<StepEditorHandle, StepEditorProps>(
       conditions,
       step,
       processId,
+      projectId,
+      runbookContext?.runbookId,
     ])
 
     const displayName = stepName.trim() || DEFAULT_STEP_NAME
