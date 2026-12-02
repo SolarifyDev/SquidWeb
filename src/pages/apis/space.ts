@@ -1,4 +1,7 @@
-import { get, post } from 'utils/request'
+import { apiV2, getPage, type PageWindow } from 'utils/request'
+
+// The legacy list answered every space, so the canonical pages are read to the end.
+const ALL_SPACES: PageWindow = { skip: 0, take: Number.POSITIVE_INFINITY }
 
 export interface SpaceDto {
   id: number
@@ -75,170 +78,84 @@ function normalizeSpaces(payload: any): SpaceDto[] {
     .filter((space: SpaceDto | null): space is SpaceDto => space != null)
 }
 
-function shouldTryNextSpaceRoute(error: unknown): boolean {
-  const status = (error as any)?.response?.status ?? (error as any)?.status
-  return status === 400 || status === 404 || status === 405 || status === 415 || status === 422
+function mapManagers(payload: any): SpaceManagersDto {
+  const managerPayload = payload?.managers ?? payload
+  const rawTeams = Array.isArray(managerPayload?.teams)
+    ? managerPayload.teams
+    : Array.isArray(managerPayload)
+      ? managerPayload
+      : []
+  const rawUsers = Array.isArray(managerPayload?.users) ? managerPayload.users : []
+
+  const teams = rawTeams
+    .map((item: any) => ({
+      teamId: Number(item?.teamId),
+      teamName: String(item?.teamName ?? '').trim(),
+    }))
+    .filter((item: SpaceManagerTeamDto) => Number.isFinite(item.teamId) && item.teamId > 0)
+
+  const users = rawUsers
+    .map((item: any) => ({
+      userId: Number(item?.userId),
+      userName: String(item?.userName ?? '').trim(),
+      displayName: String(item?.displayName ?? '').trim(),
+    }))
+    .filter((item: SpaceManagerUserDto) => Number.isFinite(item.userId) && item.userId > 0)
+
+  return { teams, users }
+}
+
+/** The space a create or update answered with; `fallback` fills a space the answer does not carry. */
+function mapSavedSpace(payload: any, fallback?: () => SpaceDto): SpaceDto {
+  const spaces = normalizeSpaces(payload)
+  if (spaces.length > 0) return spaces[0]
+  if (payload?.space) {
+    const mapped = normalizeSpaces([payload.space])
+    if (mapped[0]) return mapped[0]
+  }
+  const mapped = mapSpace(payload)
+  if (mapped) return mapped
+  if (fallback) return fallback()
+  throw new Error('Invalid create space response')
 }
 
 export async function getSpaces() {
-  const candidates = ['/spaces/list', '/space']
-  let lastError: unknown = null
+  const page = await getPage<any>('/v2/spaces', ALL_SPACES)
 
-  for (const route of candidates) {
-    try {
-      const data = await get<any>(route)
-      return normalizeSpaces(data)
-    } catch (error) {
-      lastError = error
-      if (!shouldTryNextSpaceRoute(error)) throw error
-    }
-  }
-
-  throw lastError ?? new Error('List spaces endpoint not found')
+  return normalizeSpaces(page.items)
 }
 
 export async function getSpace(id: number): Promise<SpaceDto> {
-  const candidates = [`/spaces/${id}`, `/space/${id}`]
-  let lastError: unknown = null
+  const payload = await apiV2.get<any>(`/v2/spaces/${id}`)
+  const mapped = mapSpace(payload?.space ?? payload)
 
-  for (const route of candidates) {
-    try {
-      const payload = await get<any>(route)
-      const mapped = mapSpace(payload?.space ?? payload)
-      if (mapped) return mapped
-      throw new Error('Invalid get space response')
-    } catch (error) {
-      lastError = error
-      if (!shouldTryNextSpaceRoute(error)) throw error
-    }
-  }
+  if (mapped) return mapped
 
-  throw lastError ?? new Error('Get space endpoint not found')
+  throw new Error('Invalid get space response')
 }
 
 export async function getSpaceManagers(id: number): Promise<SpaceManagersDto> {
-  const candidates = [`/spaces/${id}/managers`, `/space/${id}/managers`]
-  let lastError: unknown = null
-
-  for (const route of candidates) {
-    try {
-      const payload = await get<any>(route)
-      const managerPayload = payload?.managers ?? payload
-      const rawTeams = Array.isArray(managerPayload?.teams)
-        ? managerPayload.teams
-        : Array.isArray(managerPayload)
-          ? managerPayload
-          : []
-      const rawUsers = Array.isArray(managerPayload?.users) ? managerPayload.users : []
-
-      const teams = rawTeams
-        .map((item: any) => ({
-          teamId: Number(item?.teamId),
-          teamName: String(item?.teamName ?? '').trim(),
-        }))
-        .filter((item: SpaceManagerTeamDto) => Number.isFinite(item.teamId) && item.teamId > 0)
-
-      const users = rawUsers
-        .map((item: any) => ({
-          userId: Number(item?.userId),
-          userName: String(item?.userName ?? '').trim(),
-          displayName: String(item?.displayName ?? '').trim(),
-        }))
-        .filter((item: SpaceManagerUserDto) => Number.isFinite(item.userId) && item.userId > 0)
-
-      return { teams, users }
-    } catch (error) {
-      lastError = error
-      if (!shouldTryNextSpaceRoute(error)) throw error
-    }
-  }
-
-  if ((lastError as any)?.response?.status === 404 || (lastError as any)?.status === 404) {
-    return { teams: [], users: [] }
-  }
-  throw lastError ?? new Error('Get space managers endpoint not found')
+  return mapManagers(await apiV2.get<any>(`/v2/spaces/${id}/managers`))
 }
 
 export async function createSpace(command: CreateSpaceCommand): Promise<SpaceDto> {
-  const candidates: Array<() => Promise<any>> = [
-    () => post<any, CreateSpaceCommand>('/spaces/create', command),
-    () => post<any, CreateSpaceCommand>('/space/create', command),
-  ]
-
-  let lastError: unknown = null
-  for (const attempt of candidates) {
-    try {
-      const payload = await attempt()
-      const spaces = normalizeSpaces(payload)
-      if (spaces.length > 0) return spaces[0]
-      if (payload?.space) {
-        const mapped = normalizeSpaces([payload.space])
-        if (mapped[0]) return mapped[0]
-      }
-      const mapped = mapSpace(payload)
-      if (mapped) return mapped
-      throw new Error('Invalid create space response')
-    } catch (error) {
-      lastError = error
-      if (!shouldTryNextSpaceRoute(error)) throw error
-    }
-  }
-
-  throw lastError ?? new Error('Create space endpoint not found')
+  return mapSavedSpace(await apiV2.post<any, CreateSpaceCommand>('/v2/spaces', command))
 }
 
 export async function updateSpace(command: UpdateSpaceCommand): Promise<SpaceDto> {
-  const candidates: Array<() => Promise<any>> = [
-    () => post<any, UpdateSpaceCommand>('/spaces/update', command),
-    () => post<any, UpdateSpaceCommand>('/space/update', command),
-  ]
+  const payload = await apiV2.put<any, UpdateSpaceCommand>(`/v2/spaces/${command.id}`, command)
 
-  let lastError: unknown = null
-  for (const attempt of candidates) {
-    try {
-      const payload = await attempt()
-      const spaces = normalizeSpaces(payload)
-      if (spaces.length > 0) return spaces[0]
-      if (payload?.space) {
-        const mapped = normalizeSpaces([payload.space])
-        if (mapped[0]) return mapped[0]
-      }
-      const mapped = mapSpace(payload)
-      if (mapped) return mapped
-      return {
-        id: command.id,
-        name: String(payload?.name ?? command.name),
-        slug: String(payload?.slug ?? command.slug ?? `Spaces-${command.id}`),
-        description: typeof payload?.description === 'string' ? payload.description : command.description,
-        isDefault: Boolean(payload?.isDefault),
-        taskQueueStopped: typeof payload?.taskQueueStopped === 'boolean' ? payload.taskQueueStopped : command.taskQueueStopped,
-        isPrivate: typeof payload?.isPrivate === 'boolean' ? payload.isPrivate : command.isPrivate,
-      }
-    } catch (error) {
-      lastError = error
-      if (!shouldTryNextSpaceRoute(error)) throw error
-    }
-  }
-
-  throw lastError ?? new Error('Update space endpoint not found')
+  return mapSavedSpace(payload, () => ({
+    id: command.id,
+    name: String(payload?.name ?? command.name),
+    slug: String(payload?.slug ?? command.slug ?? `Spaces-${command.id}`),
+    description: typeof payload?.description === 'string' ? payload.description : command.description,
+    isDefault: Boolean(payload?.isDefault),
+    taskQueueStopped: typeof payload?.taskQueueStopped === 'boolean' ? payload.taskQueueStopped : command.taskQueueStopped,
+    isPrivate: typeof payload?.isPrivate === 'boolean' ? payload.isPrivate : command.isPrivate,
+  }))
 }
 
 export async function deleteSpace(command: DeleteSpaceCommand): Promise<void> {
-  const candidates: Array<() => Promise<any>> = [
-    () => post<void, DeleteSpaceCommand>('/spaces/delete', command),
-    () => post<void, DeleteSpaceCommand>('/space/delete', command),
-  ]
-
-  let lastError: unknown = null
-  for (const attempt of candidates) {
-    try {
-      await attempt()
-      return
-    } catch (error) {
-      lastError = error
-      if (!shouldTryNextSpaceRoute(error)) throw error
-    }
-  }
-
-  throw lastError ?? new Error('Delete space endpoint not found')
+  await apiV2.delete<void>(`/v2/spaces/${command.id}`)
 }

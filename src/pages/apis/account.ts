@@ -1,6 +1,6 @@
 import axios, { AxiosError, type Method } from 'axios'
 import { getAuthToken, handleUnauthorizedSession } from 'utils/auth'
-import { ApiError, type ApiResponse } from 'utils/request'
+import { ApiError, apiV2, type ApiResponse } from 'utils/request'
 import { resolveAuthBaseUrl } from 'utils/apiBase'
 
 export interface LoginRequestDto {
@@ -123,15 +123,27 @@ export async function login(request: LoginRequestDto): Promise<LoginResponseData
   }
 }
 
+// Signing in stays on the legacy auth root (it has no canonical route); the signed-in calls below use their canonical /v2/users routes.
+// Like requestAuth, they refuse to start without a token rather than sending an unauthenticated request.
+function ensureSignedIn() {
+  if (!getAuthToken()) throw new ApiError('Not authenticated', 401)
+}
+
 export async function getCurrentUser(): Promise<CurrentUserDto> {
-  const data = await requestAuth<any>('GET', '/auth/me')
+  ensureSignedIn()
+
+  const data = await apiV2.get<any>('/v2/users/me')
   return normalizeCurrentUser(data?.userAccount ?? data?.user ?? data)
 }
 
-export function changePassword(command: ChangePasswordCommand): Promise<void> {
-  return requestAuth<void, ChangePasswordCommand>('POST', '/auth/change-password', command)
+export async function changePassword(command: ChangePasswordCommand): Promise<void> {
+  ensureSignedIn()
+
+  await apiV2.post<void, ChangePasswordCommand>(`/v2/users/${command.userId}/password`, command)
 }
 
-export function updateUserStatus(userId: number, command: UpdateUserStatusCommand): Promise<void> {
-  return requestAuth<void, UpdateUserStatusCommand>('POST', `/auth/users/${userId}/status`, command)
+export async function updateUserStatus(userId: number, command: UpdateUserStatusCommand): Promise<void> {
+  ensureSignedIn()
+
+  await apiV2.put<void, UpdateUserStatusCommand>(`/v2/users/${userId}/status`, command)
 }
