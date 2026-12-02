@@ -11,7 +11,8 @@ import { getProjectProgression, type ProjectProgression } from 'pages/apis/proje
 import { getMachines, type MachineDto } from 'pages/apis/machine'
 import { getDeploymentSteps, type DeploymentStepDto } from 'pages/apis/deploymentProcess'
 import { createDeployment, previewDeployment, type DeploymentPreviewResult } from 'pages/apis/deployment'
-import { CollapsibleSection, ExpandAllContext, SectionDepthContext, type ExpandAllSignal } from './step-editors/shared/CollapsibleSection'
+import { CollapsibleSection, ExpandAllContext, type ExpandAllSignal } from './step-editors/shared/CollapsibleSection'
+import { ExecutionOptionsCard, ExecutionOptionsHeader } from './deployCreateLayout'
 import { Empty } from './step-editors/shared/Summary'
 import { DeployButton, useDeployShortcut, useDeploySubmit, type DeployOutcome } from './deployCreateDeployButton'
 import { EnvironmentChip, OptionSummaryText, PreviewTable, type PreviewRowModel } from './deployCreatePreview'
@@ -99,20 +100,18 @@ function Breadcrumb({ basePath, release }: { basePath: string; release: ReleaseD
 
 function DeployHeader({ basePath, release, disabledReason, deploying, onDeploy, onExpandAll }: { basePath: string; release: ReleaseDto; disabledReason: string | null; deploying: boolean; onDeploy: () => void; onExpandAll: (open: boolean) => void }) {
   return (
-    <header className="sticky top-0 z-10 rounded-xl border border-slate-200/70 bg-[#fbfaf8] px-6 pb-3 pt-5 shadow-card">
-      <Breadcrumb basePath={basePath} release={release} />
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="m-0 text-2xl font-semibold tracking-[-0.02em] text-slate-900">Deploy release <span className="tabular-nums">{release.version}</span></h1>
-        <div className="flex items-center gap-3">
-          {disabledReason && !deploying && <span key={disabledReason} className="sq-swap text-[13px] text-slate-500">{disabledReason}</span>}
-          <DeployButton deploying={deploying} disabledReason={disabledReason} onDeploy={onDeploy} />
-        </div>
-      </div>
-      <div className="mt-2 flex justify-end gap-4">
+    <ExecutionOptionsHeader
+      breadcrumb={<Breadcrumb basePath={basePath} release={release} />}
+      title={<>Deploy release <span className="tabular-nums">{release.version}</span></>}
+      actions={<>
+        {disabledReason && !deploying && <span key={disabledReason} className="sq-swap text-[13px] text-slate-500">{disabledReason}</span>}
+        <DeployButton deploying={deploying} disabledReason={disabledReason} onDeploy={onDeploy} />
+      </>}
+      controls={<div className="mt-2 flex justify-end gap-4">
         <button type="button" className={TOGGLE_BTN} onClick={() => onExpandAll(true)}>Expand all</button>
         <button type="button" className={TOGGLE_BTN} onClick={() => onExpandAll(false)}>Collapse all</button>
-      </div>
-    </header>
+      </div>}
+    />
   )
 }
 
@@ -159,14 +158,6 @@ function PageSkeleton() {
 }
 
 // ── Option sections ──────────────────────────────────────────────────────────
-
-function OptionsCard({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="animate-step-enter divide-y divide-slate-100 rounded-xl border border-slate-200/70 bg-white shadow-card" style={{ animationDelay: '40ms' }}>
-      <SectionDepthContext.Provider value={1}>{children}</SectionDepthContext.Provider>
-    </div>
-  )
-}
 
 function EnvironmentsSummary({ names }: { names: string[] }) {
   if (names.length === 0) return <Empty>No environments selected</Empty>
@@ -590,12 +581,12 @@ const DeployCreate: React.FC = () => {
           {deployError && <DeployErrorCard error={deployError} />}
           {previewProblems.length > 0 && <PreviewProblemsCard problems={previewProblems} loading={validationLoading} />}
 
-          <OptionsCard>
+          <ExecutionOptionsCard>
             <EnvironmentsSection selectedEnvIds={selectedEnvIds} options={envOptions} selectedNames={previewEnvIds.map(environmentName)} defaultOpen={preselectedEnvIds.length === 0} onChange={setSelectedEnvIds} />
             <WhenSection mode={scheduleMode} queueTime={queueTimeInput} queueTimeExpiry={queueTimeExpiryInput} onModeChange={setScheduleMode} onQueueTimeChange={setQueueTimeInput} onQueueTimeExpiryChange={setQueueTimeExpiryInput} />
             <ExcludedStepsSection candidates={stepCandidates} excludedStepIds={excludedStepIds} onExcludedChange={setExcludedStepIds} />
             <FailureModeSection mode={failureMode} onChange={setFailureMode} />
-          </OptionsCard>
+          </ExecutionOptionsCard>
 
           {selectedEnvIds.length > 0 && (
             <PreviewCard count={selectedEnvIds.length}>

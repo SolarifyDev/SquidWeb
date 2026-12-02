@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Alert, Button, Descriptions, Spin, Tag } from 'antd'
+import { Alert, Button, Descriptions, Tag } from 'antd'
 import { Link, useLocation, useOutletContext, useParams } from 'react-router-dom'
 import { getRunbookApiErrorDetails, getRunbookRun, getRunbookRunLogs, type RunbookRunStatusDto } from 'pages/apis/runbook'
 import { getServerTask, getServerTaskLogs, type ServerTaskLogElementDto, type ServerTaskSummaryDto } from 'pages/apis/serverTask'
+import { TaskActivityBar, TaskFacts, TaskHeaderMeta, TaskSkeleton, TaskStatusTile, useNow } from 'pages/project-detail/deploymentTaskView'
+import { taskTone } from 'pages/project-detail/deploymentTaskModel'
 import type { RunbookDetailOutletContext } from './RunbookDetailLayout'
 import { FAILURE_MODES } from './runbookPreview'
-import { classifyRunbookTask, formatRunbookTaskDateTime, formatRunbookTaskDuration, parsePositiveId } from './shared'
+import { formatRunbookTaskDateTime, parsePositiveId } from './shared'
 import { taskBelongsToRunbook } from './useRunbookProcessState'
 import { WorkflowHeader } from './RunbookWorkflowPage'
 
@@ -13,7 +15,6 @@ function isTaskActive(state: string) {
   return ['pending', 'executing', 'cancelling'].includes(state.trim().toLowerCase())
 }
 
-const STATUS_COLORS = { success: 'green', danger: 'red', warning: 'gold', info: 'blue', neutral: 'default' }
 const row = (label: string, value: ReactNode) => ({ key: label, label, children: value })
 
 export function RunbookRunDetailPage() {
@@ -63,6 +64,7 @@ function RunbookTaskDetails({ id, kind }: { id: number; kind: 'run' | 'task' }) 
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [reloadKey, setReloadKey] = useState(0)
+  const [tab, setTab] = useState<'summary' | 'log'>('summary')
 
   useEffect(() => {
     let active = true
@@ -121,58 +123,75 @@ function RunbookTaskDetails({ id, kind }: { id: number; kind: 'run' | 'task' }) 
 
   const run = result && 'runbookId' in result ? result : null
   const task = result && 'queueTime' in result ? result : null
-  const terminal = result ? !isTaskActive(result.state) : false
-  const status = result ? classifyRunbookTask({
-    state: result.state,
-    hasPendingInterruptions: task?.hasPendingInterruptions ?? task?.HasPendingInterruptions ?? false,
-    isCompleted: terminal,
-  }) : null
-  const environmentName = run && navigation?.runId === run.id && navigation.environmentId === run.environmentId
+  const activeTask = result ? isTaskActive(result.state) : false
+  const tone = taskTone(result?.state, task?.hasPendingInterruptions ?? task?.HasPendingInterruptions ?? false)
+  const now = useNow(activeTask)
+  const selectedEnvironmentName = run && navigation?.runId === run.id && navigation.environmentId === run.environmentId
     ? navigation.environmentName : undefined
-  const items = result && status ? [
-    row('State', <Tag color={STATUS_COLORS[status.tone]}>{status.label}</Tag>),
-    row('Task ID', run?.taskId ?? task?.id),
-    ...(task ? [row('Description', task.description || '—')] : []),
-    row('Environment', environmentName ?? (result.environmentId ? `Environment #${result.environmentId}` : '—')),
-    row('Queued', formatRunbookTaskDateTime(run?.createdDate ?? task?.queueTime)),
-    row('Started', formatRunbookTaskDateTime(result.startTime)),
-    row('Completed', formatRunbookTaskDateTime(result.completedTime)),
-    ...(task ? [row('Duration', formatRunbookTaskDuration(task.durationSeconds ?? 0))] : []),
-    ...(run ? [row('Runbook version', run.snapshotVersion), row('Run ID', run.id)] : []),
-    ...(result.errorMessage ? [row('Error', result.errorMessage)] : []),
-  ] : []
+  const environmentName = run?.environmentName || selectedEnvironmentName
+    || (result?.environmentId ? `Environment #${result.environmentId}` : '—')
+
+  if (loading && !result) return <TaskSkeleton />
 
   return (
-    <>
-      <WorkflowHeader title="Run details" backTo="../runs" backLabel="Runs" />
-      <div className="space-y-4 px-5 py-4 sm:px-7">
-        {loading && !result ? <div className="flex min-h-[120px] items-center justify-center"><Spin /></div> : null}
-        {error ? <Alert type="error" showIcon message="Unable to refresh Runbook status or logs." description={error}
-          action={<Button size="small" onClick={() => setReloadKey((value) => value + 1)}>Retry</Button>} /> : null}
-        {result ? <>
-          <Descriptions bordered size="small" column={1} items={items} />
-          <section aria-labelledby="runbook-task-logs" className="space-y-2">
-            <h3 id="runbook-task-logs" className="m-0 text-sm font-semibold text-slate-900">Task logs</h3>
+    <div className="min-h-full overflow-hidden rounded-xl border border-slate-200/70 bg-white shadow-card">
+      <TaskActivityBar tone={tone} active={activeTask} />
+      <header className="border-b border-slate-200 px-6 py-4">
+        <nav aria-label="Breadcrumb" className="mb-2.5 text-sm">
+          <Link to="../runs" className="text-squid-blue hover:underline">Runs</Link>
+        </nav>
+        <div className="flex items-start gap-3">
+          {result && <TaskStatusTile tone={tone} celebrate={false} />}
+          <div className="min-w-0">
+            <h1 className="m-0 truncate text-[22px] font-semibold leading-8 text-slate-900">Run {runbookName}</h1>
+            {result && <TaskHeaderMeta tone={tone} state={result.state} startedAt={result.startTime}
+              completedAt={result.completedTime} active={activeTask} isImported={false} now={now} />}
+          </div>
+        </div>
+      </header>
+      {error && <div className="px-6 py-4">
+        <Alert type="error" showIcon message="Unable to refresh Runbook status or logs." description={error}
+          action={<Button size="small" onClick={() => setReloadKey((value) => value + 1)}>Retry</Button>} />
+      </div>}
+      {result && <>
+        <div className="border-b border-slate-200 px-4" role="tablist">
+          <button type="button" role="tab" aria-selected={tab === 'summary'} className="sq-task-tab" onClick={() => setTab('summary')}>Task Summary</button>
+          <button type="button" role="tab" aria-selected={tab === 'log'} className="sq-task-tab" onClick={() => setTab('log')}>Task Log</button>
+        </div>
+        {tab === 'summary' ? (
+          <div role="tabpanel" className="animate-step-enter space-y-5 px-6 py-5">
+            <TaskFacts environmentName={environmentName} releaseVersion={run ? String(run.snapshotVersion) : '—'}
+              versionLabel="Runbook version" startedAt={result.startTime} completedAt={result.completedTime} active={activeTask} now={now} />
+            <p className="m-0 text-sm text-slate-500">Task #{run?.taskId ?? task?.id}{run && <> · Run #{run.id}</>}</p>
+            {result.errorMessage && <Alert type="error" showIcon message={result.errorMessage} />}
+          </div>
+        ) : (
+          <div role="tabpanel" className="animate-step-enter px-6 py-4">
+            <div className="mb-2 border-b border-slate-100 pb-2.5 text-[13px] text-slate-500">
+              {activeTask ? 'Live output' : `${logs.length} log lines`}
+            </div>
             {logs.length ? (
-              <ol className="m-0 max-h-[50vh] list-none overflow-auto rounded border border-slate-200 bg-slate-50 p-3 font-mono text-sm">
+              <ol className="m-0 list-none p-0">
                 {logs.map((log) => (
-                  <li key={log.id} className="grid grid-cols-[3rem_minmax(0,1fr)] gap-2 py-1">
-                    <span className="text-right text-xs text-slate-500">{log.sequenceNumber}</span>
-                    <div className="whitespace-pre-wrap break-words">
+                  <li key={log.id} className="sq-task-line" data-category={log.category === 2 || String(log.category).toLowerCase() === 'error' ? 'error' : undefined}>
+                    <span className="sq-task-line-no">{log.sequenceNumber}</span>
+                    <div className="min-w-0 whitespace-pre-wrap break-words">
                       {log.messageText}
                       {log.detail ? <div className="text-xs text-slate-600">{log.detail}</div> : null}
                     </div>
                   </li>
                 ))}
               </ol>
-            ) : !error && !loading ? <p className="m-0 text-sm text-slate-500">No task logs yet.</p> : null}
-            {hasMoreLogs && terminal && !error ? (
+            ) : !error && !loading ? <p className="px-1 py-8 text-[13px] text-slate-400">
+              {activeTask ? 'Waiting for the first log lines…' : 'This task produced no log output.'}
+            </p> : null}
+            {hasMoreLogs && !activeTask && !error ? (
               <Button size="small" loading={loading} onClick={() => setReloadKey((value) => value + 1)}>Load more logs</Button>
             ) : null}
-          </section>
-        </> : null}
-      </div>
-    </>
+          </div>
+        )}
+      </>}
+    </div>
   )
 }
 

@@ -10,7 +10,7 @@ import { Link, useOutletContext } from 'react-router-dom'
 import type { RunbookDetailOutletContext } from './RunbookDetailLayout'
 import {
   buildRunbookRunsPath,
-  classifyRunbookTask,
+  classifyRunbookRun,
   formatRunbookTaskDateTime,
   hasPublishedRunbookVersion,
 } from './shared'
@@ -19,9 +19,9 @@ import { useProjectRunbookContext } from './useProjectRunbookContext'
 export default function RunbookOverviewPage() {
   const { runbook, canEdit, canRun, processState, preview } = useOutletContext<RunbookDetailOutletContext>()
   const { spaceId, projectName } = useProjectRunbookContext()
-  const latestTask = processState.tasks[0] ?? null
+  const latestTask = processState.runs[0] ?? null
   const latestPreview = preview.runs[0]
-  const latestStatus = latestTask ? classifyRunbookTask(latestTask) : null
+  const latestStatus = latestTask ? classifyRunbookRun(latestTask) : null
   const runsPath = buildRunbookRunsPath(spaceId, projectName ?? '', runbook.id)
 
   if (processState.loading) {
@@ -99,15 +99,15 @@ export default function RunbookOverviewPage() {
                   : latestStatus?.tone === 'danger' ? <CloseCircleFilled className="mt-0.5 text-[18px] text-rose-500" />
                     : <ClockCircleOutlined className="mt-0.5 text-[18px] text-slate-500" />}
                 <div className="min-w-0 flex-1">
-                  <div className="text-[15px] font-semibold text-slate-900">{formatRunbookTaskDateTime(latestTask.startTime ?? latestTask.queueTime)}</div>
-                  <div className="mt-0.5 text-xs text-slate-600">{latestStatus?.label} · {latestTask.name || `Task #${latestTask.id}`}</div>
+                  <div className="text-[15px] font-semibold text-slate-900">{formatRunbookTaskDateTime(latestTask.startTime ?? latestTask.createdDate)}</div>
+                  <div className="mt-0.5 text-xs text-slate-600">{latestStatus?.label} · Version {latestTask.snapshotVersion} · {latestTask.environmentName || `Environment #${latestTask.environmentId}`}</div>
                 </div>
-                <Link to={`${runsPath}/${latestTask.id}`} className="self-center text-sm text-squid-blue hover:underline">Run details</Link>
+                <Link to={`${runsPath}/by-id/${latestTask.id}`} className="self-center text-sm text-squid-blue hover:underline">Run details</Link>
               </div>
             </div>
           </div>
         </section>
-      ) : !latestPreview && !processState.tasksUnavailable && (processState.hasProcess || preview.snapshot) ? (
+      ) : !latestPreview && !processState.runsUnavailable && (processState.hasProcess || preview.snapshot) ? (
         <section className="flex flex-1 flex-col items-center justify-start pt-5 text-center">
           <p className="m-0 text-sm font-semibold text-slate-800">
             There are no runs for this Runbook yet. {canRun && hasPublishedRunbookVersion(runbook) ? <Link to="run" className="text-squid-blue hover:underline">Run now</Link> : null}
@@ -121,8 +121,9 @@ export default function RunbookOverviewPage() {
         </section>
       ) : null}
 
-      {processState.tasksUnavailable ? (
-        <Alert className="mt-4" type="warning" showIcon message="Runbook task history is currently unavailable." />
+      {processState.runsUnavailable ? (
+        <Alert className="mt-4" type="warning" showIcon message="Runbook task history is currently unavailable."
+          action={<Button size="small" onClick={processState.reload}>Retry</Button>} />
       ) : null}
 
       {!canEdit ? (

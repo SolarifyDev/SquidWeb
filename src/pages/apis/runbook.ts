@@ -43,9 +43,19 @@ export interface RunbookRunDto {
 }
 
 export interface RunbookRunStatusDto extends RunbookRunDto {
+  environmentName?: string | null
   startTime: string | null
   completedTime: string | null
   errorMessage: string | null
+}
+
+export const RUNBOOK_RUN_PAGE_SIZE = 50
+
+export function getRunbookRuns(id: number, projectId: number, spaceId: number, pageIndex: number) {
+  return get<{ count: number; runs: RunbookRunStatusDto[] }>(`/runbooks/runs/list/${id}`, {
+    params: { projectId, spaceId, pageIndex, pageSize: RUNBOOK_RUN_PAGE_SIZE },
+    silentLoading: true,
+  })
 }
 
 export interface RunbookEligibleEnvironmentsResponseData {

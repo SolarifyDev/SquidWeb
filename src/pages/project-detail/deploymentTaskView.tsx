@@ -89,6 +89,7 @@ export function TaskStatusTile({ tone, celebrate }: { tone: DeploymentStatusTone
 interface TaskFactsProps {
   environmentName: string;
   releaseVersion: string;
+  versionLabel?: string;
   startedAt: string | null | undefined;
   completedAt: string | null | undefined;
   active: boolean;
@@ -104,13 +105,13 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
   );
 }
 
-export function TaskFacts({ environmentName, releaseVersion, startedAt, completedAt, active, now }: TaskFactsProps) {
+export function TaskFacts({ environmentName, releaseVersion, versionLabel = 'Release', startedAt, completedAt, active, now }: TaskFactsProps) {
   const elapsed = elapsedSeconds(startedAt, active ? null : completedAt, now);
 
   return (
     <div className="grid grid-cols-2 gap-4 rounded-xl border border-slate-200/70 bg-[#fbfaf8] px-5 py-4 md:grid-cols-5">
       <Fact label="Environment">{environmentName}</Fact>
-      <Fact label="Release">{releaseVersion}</Fact>
+      <Fact label={versionLabel}>{releaseVersion}</Fact>
       <Fact label="Start">{formatClock(startedAt)}</Fact>
       <Fact label="End">{active ? <span className="text-slate-400">In progress</span> : formatClock(completedAt)}</Fact>
       <Fact label="Duration">{elapsed == null ? '—' : formatElapsed(elapsed)}</Fact>

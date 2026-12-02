@@ -1,5 +1,5 @@
 import type { ServerTaskListItemDto } from 'pages/apis/serverTask'
-import type { RunbookDto } from 'pages/apis/runbook'
+import type { RunbookDto, RunbookRunStatusDto } from 'pages/apis/runbook'
 import { getProjects, type ProjectDto } from 'pages/apis/project'
 
 const PROJECT_LOOKUP_TTL_MS = 30_000
@@ -40,6 +40,10 @@ export function classifyRunbookTask(task: Pick<ServerTaskListItemDto, 'state' | 
   }
   if (task.isCompleted) return { category: 'completed', label: task.state || 'Completed', tone: 'success' }
   return { category: 'waiting', label: task.state || 'Waiting', tone: 'neutral' }
+}
+
+export function classifyRunbookRun(run: RunbookRunStatusDto) {
+  return classifyRunbookTask({ state: run.state, hasPendingInterruptions: false, isCompleted: Boolean(run.completedTime) })
 }
 
 export function formatRunbookTaskDateTime(value: string | null | undefined) {

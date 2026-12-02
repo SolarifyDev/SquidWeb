@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { Alert, Button, Input, Spin } from 'antd'
-import { ArrowLeftOutlined, DownOutlined } from '@ant-design/icons'
+import { Alert, Button, Input, Select, Spin } from 'antd'
+import { ArrowLeftOutlined } from '@ant-design/icons'
 import { Link, useNavigate, useOutletContext } from 'react-router-dom'
 import type { RunbookDetailOutletContext } from './RunbookDetailLayout'
 import { getRunbookApiErrorDetails, getRunbookEligibleEnvironments, runRunbook } from 'pages/apis/runbook'
+import { ExecutionOptionsCard, ExecutionOptionsHeader } from 'pages/project-detail/deployCreateLayout'
+import { EnvironmentChip } from 'pages/project-detail/deployCreatePreview'
+import { CollapsibleSection } from 'pages/project-detail/step-editors/shared/CollapsibleSection'
 import { OUTLINE_BLUE_CLASS, PRIMARY_GREEN_CLASS } from './RunbookPageShell'
 import { hasPublishedRunbookVersion } from './shared'
 
@@ -126,14 +129,14 @@ export function RunbookRunPage() {
   const [environmentsLoading, setEnvironmentsLoading] = useState(true)
   const [environmentError, setEnvironmentError] = useState('')
   const [loadAttempt, setLoadAttempt] = useState(0)
-  const [selectedEnvironmentId, setSelectedEnvironmentId] = useState('')
+  const [selectedEnvironmentId, setSelectedEnvironmentId] = useState<number>()
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
   const inFlight = useRef(false)
   const mounted = useRef(false)
   const snapshotId = runbook.publishedSnapshotId ?? runbook.publishedSnapshot?.id
   const hasPublishedVersion = hasPublishedRunbookVersion(runbook)
-  const selectedEnvironment = environments.find(({ id }) => String(id) === selectedEnvironmentId)
+  const selectedEnvironment = environments.find(({ id }) => id === selectedEnvironmentId)
 
   useEffect(() => {
     mounted.current = true
@@ -145,7 +148,7 @@ export function RunbookRunPage() {
     let active = true
     setEnvironmentsLoading(true)
     setEnvironmentError('')
-    setSelectedEnvironmentId('')
+    setSelectedEnvironmentId(undefined)
     void getRunbookEligibleEnvironments(runbook.id, runbook.projectId, runbook.spaceId)
       .then((response) => {
         if (!active) return
@@ -191,39 +194,41 @@ export function RunbookRunPage() {
   }
 
   return (
-    <form onSubmit={run}>
-      <WorkflowHeader title="Run Runbook" backTo="../runs" backLabel="Runs"
-        actions={<WorkflowActions backTo="../runs" action="Run Now" disabled={!canSubmit || submitting} loading={submitting} />} />
+    <form onSubmit={run} className="space-y-4">
+      <ExecutionOptionsHeader title={`Run ${runbook.name}`}
+        breadcrumb={<nav aria-label="Breadcrumb" className="mb-2 flex items-center gap-1.5 text-[13px]">
+          <Link to="../runs" className="text-squid-blue hover:underline">Runs</Link>
+          {runbook.publishedSnapshot && <><span className="text-slate-300">/</span><span>Version {runbook.publishedSnapshot.version}</span></>}
+        </nav>}
+        actions={<>
+          <Link to="../runs" className="sq-btn sq-btn-secondary">Cancel</Link>
+          <button type="submit" className="sq-btn sq-btn-primary min-w-[96px]" disabled={!canSubmit || submitting} aria-busy={submitting || undefined}>
+            {submitting && <span className="sq-btn-spinner" aria-hidden />}
+            {submitting ? 'Running…' : 'Run Now'}
+          </button>
+        </>} />
       {!hasPublishedVersion ? (
         <Alert className="m-5 sm:m-7" type="warning" showIcon message="Publish this Runbook before it can be run." />
       ) : !canRun ? (
         <Alert className="m-5 sm:m-7" type="warning" showIcon message="RunbookRun permission is required to run this Runbook." />
       ) : (
         <>
-          {error ? <Alert className="mx-5 my-4 sm:mx-7" type="error" showIcon message={error} /> : null}
-          <WorkflowSection title="Environment">
-            {environmentsLoading ? <Spin size="small" /> : environmentError ? (
-              <Alert type="error" showIcon message={environmentError}
-                action={<Button size="small" onClick={() => setLoadAttempt((value) => value + 1)}>Retry</Button>} />
-            ) : environments.length ? (
-              <div className="relative">
-                <select
-                  aria-label="Environment"
-                  className="octo-native-select"
-                  value={selectedEnvironmentId}
-                  onChange={(event) => { setSelectedEnvironmentId(event.target.value); setError('') }}
-                  disabled={submitting}
-                >
-                  <option value="" disabled>Select an eligible environment</option>
-                  {environments.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
-                </select>
-                <DownOutlined aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-500" />
-              </div>
-            ) : <p className="m-0 text-slate-500">No eligible environments are available for the published version.</p>}
-          </WorkflowSection>
-          <WorkflowSection title="Published version">
-            <p className="m-0">{runbook.publishedSnapshot ? `Version ${runbook.publishedSnapshot.version}` : 'Current published version'}</p>
-          </WorkflowSection>
+          {error ? <Alert type="error" showIcon message={error} /> : null}
+          <ExecutionOptionsCard>
+            <CollapsibleSection title="Environment" subtitle="Select an environment to run this Runbook in"
+              summary={selectedEnvironment ? <EnvironmentChip name={selectedEnvironment.name} /> : 'No environment selected'} defaultOpen>
+              {environmentsLoading ? <Spin size="small" /> : environmentError ? (
+                <Alert type="error" showIcon message={environmentError}
+                  action={<Button size="small" onClick={() => setLoadAttempt((value) => value + 1)}>Retry</Button>} />
+              ) : environments.length ? (
+                <Select className="w-full" showSearch allowClear optionFilterProp="label"
+                  aria-label="Environment" placeholder="Select an eligible environment"
+                  options={environments.map(({ id, name }) => ({ value: id, label: name }))}
+                  value={selectedEnvironmentId} disabled={submitting}
+                  onChange={(id) => { setSelectedEnvironmentId(id); setError('') }} />
+              ) : <p className="m-0 text-slate-500">No eligible environments are available for the published version.</p>}
+            </CollapsibleSection>
+          </ExecutionOptionsCard>
         </>
       )}
     </form>

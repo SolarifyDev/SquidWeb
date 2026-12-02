@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import { getDeploymentSteps } from 'pages/apis/deploymentProcess'
-import { getServerTaskList, type ServerTaskListItemDto } from 'pages/apis/serverTask'
-import type { RunbookDto } from 'pages/apis/runbook'
+import type { ServerTaskListItemDto } from 'pages/apis/serverTask'
+import { getRunbookRuns, type RunbookDto, type RunbookRunStatusDto } from 'pages/apis/runbook'
 
-const EMPTY_TASKS: ServerTaskListItemDto[] = []
+const EMPTY_RUNS: RunbookRunStatusDto[] = []
 
 export function taskBelongsToRunbook(
   task: Pick<ServerTaskListItemDto, 'name' | 'description'>,
@@ -22,28 +22,31 @@ export type RunbookProcessState = {
   steps: string[]
   processId: number | null
   hasProcess: boolean
-  tasks: ServerTaskListItemDto[]
+  runs: RunbookRunStatusDto[]
+  runCount: number
   loading: boolean
   processLoading: boolean
   processUnavailable: boolean
-  tasksLoading: boolean
-  tasksUnavailable: boolean
+  runsLoading: boolean
+  runsUnavailable: boolean
   reload: () => void
 }
 
 export function useRunbookProcessState(
   projectId: number | null,
   runbook: RunbookDto | null,
+  historyKey: string | null,
+  pageIndex: number,
 ): RunbookProcessState {
   const [stepCount, setStepCount] = useState<number | null>(null)
   const [steps, setSteps] = useState<string[]>([])
   const [processLoading, setProcessLoading] = useState(true)
   const [processUnavailable, setProcessUnavailable] = useState(false)
-  const [tasks, setTasks] = useState<ServerTaskListItemDto[] | null>(null)
-  const [tasksUnavailable, setTasksUnavailable] = useState(false)
+  const [history, setHistory] = useState<{ runs: RunbookRunStatusDto[]; count: number } | null>(null)
+  const [runsUnavailable, setRunsUnavailable] = useState(false)
   const [reloadKey, setReloadKey] = useState(0)
   const runbookId = runbook?.id ?? null
-  const runbookName = runbook?.name ?? ''
+  const spaceId = runbook?.spaceId
   const processId = runbook?.processId ?? null
 
   useEffect(() => {
@@ -82,31 +85,26 @@ export function useRunbookProcessState(
   }, [processId, projectId, reloadKey, runbookId])
 
   useEffect(() => {
-    if (!projectId || !runbookId) {
-      setTasks(EMPTY_TASKS)
-      return
-    }
+    if (!projectId || !runbookId || !spaceId || !historyKey) return
 
     let active = true
-    setTasksUnavailable(false)
-    setTasks(null)
-    void getServerTaskList({ projectId, pageIndex: 1, pageSize: 50 })
+    setRunsUnavailable(false)
+    setHistory(null)
+    void getRunbookRuns(runbookId, projectId, spaceId, pageIndex)
       .then((response) => {
         if (!active) return
-        setTasks((response.items ?? [])
-          .filter((task) => taskBelongsToRunbook(task, { id: runbookId, name: runbookName }))
-          .sort((a, b) => b.queueTime.localeCompare(a.queueTime)))
+        setHistory(response)
       })
       .catch(() => {
         if (!active) return
-        setTasks(EMPTY_TASKS)
-        setTasksUnavailable(true)
+        setHistory({ runs: EMPTY_RUNS, count: 0 })
+        setRunsUnavailable(true)
       })
 
     return () => {
       active = false
     }
-  }, [projectId, reloadKey, runbookId, runbookName])
+  }, [projectId, reloadKey, runbookId, spaceId, historyKey, pageIndex])
 
   const reload = useCallback(() => {
     setReloadKey((value) => value + 1)
@@ -117,12 +115,13 @@ export function useRunbookProcessState(
     steps,
     processId,
     hasProcess: stepCount != null && stepCount > 0,
-    tasks: tasks ?? EMPTY_TASKS,
-    loading: processLoading || tasks == null,
+    runs: history?.runs ?? EMPTY_RUNS,
+    runCount: history?.count ?? 0,
+    loading: processLoading || (historyKey != null && history == null),
     processLoading,
     processUnavailable,
-    tasksLoading: tasks == null,
-    tasksUnavailable,
+    runsLoading: historyKey != null && history == null,
+    runsUnavailable,
     reload,
   }
 }

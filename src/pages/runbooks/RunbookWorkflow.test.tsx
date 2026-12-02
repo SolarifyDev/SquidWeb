@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { RunbookDto, RunbookRunDto, RunbookRunStatusDto } from 'pages/apis/runbook'
@@ -7,6 +7,7 @@ import { axiosInstance, get, post } from 'utils/request'
 import RunbookDetailLayout from './RunbookDetailLayout'
 import { RunbookRunDetailPage } from './RunbookHistoryPages'
 import RunbookRunsPage from './RunbookRunsPage'
+import RunbookOverviewPage from './RunbookOverviewPage'
 import RunbookSettingsPage from './RunbookSettingsPage'
 import { RunbookPublishPage, RunbookRunPage } from './RunbookWorkflowPage'
 
@@ -61,11 +62,12 @@ function openPage(path: string, detail: RunbookDto = runbook, {
   readTask = () => task('Pending'),
   readRun = () => runStatus('Pending'),
   readLogs = (_after?: number) => logPage(),
+  history = [] as RunbookRunStatusDto[],
 } = {}) {
   vi.mocked(get).mockImplementation(async (url, config) => {
     if (url === '/runbooks/detail/9') return detail
     if (url === '/runbooks/eligible-environments/9') return { environments }
-    if (url === '/tasks') return { totalCount: 0, items: [] }
+    if (url === '/runbooks/runs/list/9') return { count: history.length, runs: history }
     if (url === '/tasks/42') return readTask()
     if (url === '/tasks/42/logs') return readLogs(config?.params?.afterSequenceNumber)
     if (url === '/runbooks/runs/21') return readRun()
@@ -81,7 +83,7 @@ function openPage(path: string, detail: RunbookDto = runbook, {
     <MemoryRouter initialEntries={[`${base}9/${path}`]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
       <Routes>
         <Route path={`${base}:runbookId`} element={<RunbookDetailLayout />}>
-          <Route index element={<p>Runbook overview</p>} />
+          <Route index element={<RunbookOverviewPage />} />
           <Route path="process" element={<h2>Process editor</h2>} />
           <Route path="publish" element={<RunbookPublishPage />} />
           <Route path="run" element={<RunbookRunPage />} />
@@ -162,16 +164,14 @@ describe('Run Now', () => {
     openPage('', published, { readRun, readLogs })
     fireEvent.click(await screen.findByRole('link', { name: 'Run Now' }))
     const environment = await screen.findByRole('combobox', { name: 'Environment' })
-    expect(within(environment).getAllByRole('option').map((option) => option.textContent))
-      .toEqual(['Select an eligible environment', 'Development', 'Staging'])
     expect(get).toHaveBeenCalledWith('/runbooks/eligible-environments/9', { params: { projectId: 7, spaceId: 1 } })
     const trigger = screen.getByRole('button', { name: 'Run Now' })
     expect(trigger).toBeDisabled()
     expect(screen.queryByText('Current draft')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Show advanced' })).not.toBeInTheDocument()
 
-    fireEvent.change(environment, { target: { value: '1' } })
-    fireEvent.change(environment, { target: { value: '2' } })
+    fireEvent.mouseDown(environment)
+    fireEvent.click(await screen.findByText('Staging'))
     vi.useFakeTimers()
     fireEvent.submit(trigger.closest('form')!)
     fireEvent.submit(trigger.closest('form')!)
@@ -180,16 +180,17 @@ describe('Run Now', () => {
     expect(trigger).toBeDisabled()
 
     await act(async () => acceptRun({ data: { code: 202, data: accepted }, status: 202 }))
-    expect(screen.getByRole('heading', { name: 'Run details' })).toBeInTheDocument()
-    expect(screen.getByText('Waiting')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Run Backup database' })).toBeInTheDocument()
+    expect(screen.getByText('Queued')).toBeInTheDocument()
     expect(screen.getByText('Staging')).toBeInTheDocument()
     expect(screen.getByText('3', { exact: true })).toBeInTheDocument()
-    expect(screen.getByText(String(accepted.id))).toBeInTheDocument()
+    expect(screen.getByText(/Run #21/)).toBeInTheDocument()
     expect(get).toHaveBeenCalledWith('/runbooks/runs/21', { silentLoading: true })
     expect(get).not.toHaveBeenCalledWith('/tasks/42', expect.anything())
 
     await act(async () => vi.advanceTimersByTimeAsync(3000))
-    expect(screen.getByText('Success')).toBeInTheDocument()
+    expect(screen.getByText('Succeeded')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('tab', { name: 'Task Log' }))
     expect(screen.getByText('Backup completed')).toBeInTheDocument()
     await act(async () => vi.advanceTimersByTimeAsync(6000))
     expect(readRun).toHaveBeenCalledTimes(2)
@@ -200,7 +201,8 @@ describe('Run Now', () => {
       response: { data: { msg: 'Staging is no longer eligible.' } },
     })
     openPage('run', published)
-    fireEvent.change(await screen.findByRole('combobox', { name: 'Environment' }), { target: { value: '2' } })
+    fireEvent.mouseDown(await screen.findByRole('combobox', { name: 'Environment' }))
+    fireEvent.click(await screen.findByText('Staging'))
     fireEvent.click(screen.getByRole('button', { name: 'Run Now' }))
     expect(await screen.findByText('Staging is no longer eligible.')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Run Now' })).toBeEnabled()
@@ -218,6 +220,7 @@ describe('Run Now', () => {
     expect(await screen.findByText('Failed')).toBeInTheDocument()
     expect(screen.getByText('Script exited with code 1')).toBeInTheDocument()
     expect(screen.getByText('3', { exact: true })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('tab', { name: 'Task Log' }))
     expect(await screen.findByText('Opening backup folder')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Load more logs' }))
     expect(await screen.findByText('Permission denied')).toBeInTheDocument()
@@ -239,7 +242,23 @@ describe('Run Now', () => {
       readLogs: () => logPage('Legacy task output'),
     })
 
-    expect(await screen.findByText('Legacy task output')).toBeInTheDocument()
+    fireEvent.click(await screen.findByRole('tab', { name: 'Task Log' }))
+    expect(screen.getByText('Legacy task output')).toBeInTheDocument()
     expect(get).toHaveBeenCalledWith('/tasks/42', { silentLoading: true })
   })
+})
+
+it('shows saved runs in Overview and Runs, using run IDs for detail links', async () => {
+  openPage('', published, {
+    history: [
+      { ...runStatus('Success'), environmentName: 'TEST' },
+      { ...runStatus('Success'), id: 20, taskId: 41, environmentName: 'TEST' },
+    ],
+  })
+  expect(await screen.findByText('Success · Version 3 · TEST')).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Run details' })).toHaveAttribute('href', `${base}9/runs/by-id/21`)
+  fireEvent.click(screen.getByRole('link', { name: 'Runs' }))
+  expect(await screen.findByText('TEST · Task #42')).toBeInTheDocument()
+  expect(screen.getByText('TEST · Task #41')).toBeInTheDocument()
+  expect(get).not.toHaveBeenCalledWith('/tasks', expect.anything())
 })

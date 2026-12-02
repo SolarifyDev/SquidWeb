@@ -63,11 +63,14 @@ export default function RunbookDetailLayout() {
   const canEdit = !permissionsLoading && hasPermission('RunbookEdit')
   const canPublish = !permissionsLoading && hasPermission('RunbookPublish')
   const canRun = !permissionsLoading && hasPermission('RunbookRun')
-  const processState = useRunbookProcessState(project?.id ?? null, runbook)
-  const [preview, setPreview] = useRunbookPreview(runbook)
   const [, section, subPage] = location.pathname.match(/\/operations\/runbooks\/\d+(?:\/([^/]+))?(?:\/([^/]+))?/) ?? []
   const activeTab = resolveTab(section)
   const isWorkflowPage = section === 'run' || section === 'publish' || section === 'audit' || (section === 'runs' && Boolean(subPage))
+  const usesTaskLayout = section === 'run' || section === 'runs' && subPage != null && subPage !== 'preview'
+  const historyKey = !isWorkflowPage && (activeTab === 'overview' || activeTab === 'runs') ? location.key : null
+  const historyPage = activeTab === 'runs' ? parsePositiveId(new URLSearchParams(location.search).get('page') ?? undefined) ?? 1 : 1
+  const processState = useRunbookProcessState(project?.id ?? null, runbook, historyKey, historyPage)
+  const [preview, setPreview] = useRunbookPreview(runbook)
 
   useEffect(() => {
     if (!canEdit || !runbook || !(location.state as { openCopy?: boolean } | null)?.openCopy) return
@@ -187,6 +190,10 @@ export default function RunbookDetailLayout() {
         />
       </PageContainer>
     )
+  }
+
+  if (usesTaskLayout) {
+    return <PageContainer><Outlet key={runbook.id} context={outletContext} /></PageContainer>
   }
 
   const basePath = buildRunbookPath(spaceId, projectName ?? '', runbook.id)

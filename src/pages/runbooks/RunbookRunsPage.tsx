@@ -1,13 +1,16 @@
 import { useMemo, useState } from 'react'
-import { Alert, Input, Spin, Tag } from 'antd'
+import { Alert, Button, Input, Pagination, Spin, Tag } from 'antd'
 import { CheckCircleFilled, DownOutlined, FilterOutlined } from '@ant-design/icons'
-import { Link, useOutletContext } from 'react-router-dom'
+import { Link, useOutletContext, useSearchParams } from 'react-router-dom'
+import { RUNBOOK_RUN_PAGE_SIZE } from 'pages/apis/runbook'
+import { elapsedSeconds } from 'pages/project-detail/deploymentTaskModel'
 import type { RunbookDetailOutletContext } from './RunbookDetailLayout'
 import {
-  classifyRunbookTask,
+  classifyRunbookRun,
   formatRunbookTaskDateTime,
   formatRunbookTaskDuration,
   hasPublishedRunbookVersion,
+  parsePositiveId,
 } from './shared'
 
 type RunTab = 'all' | 'running' | 'waiting' | 'needsApproval' | 'completed'
@@ -19,6 +22,8 @@ export default function RunbookRunsPage() {
   const [advancedFilters, setAdvancedFilters] = useState(false)
   const [query, setQuery] = useState('')
   const [environment, setEnvironment] = useState('all')
+  const [params, setParams] = useSearchParams()
+  const page = parsePositiveId(params.get('page') ?? undefined) ?? 1
 
   const classifiedTasks = useMemo(() => [
     ...preview.runs.map((run) => ({
@@ -26,12 +31,17 @@ export default function RunbookRunsPage() {
       environment: run.environment, start: run.scheduledAt ?? run.createdAt, end: null, duration: null,
       status: { category: 'preview', label: 'Preview', tone: 'info' },
     })),
-    ...processState.tasks.map((task) => ({
-      id: String(task.id), path: String(task.id), title: task.name || `Task #${task.id}`, description: task.description,
-      environment: task.environmentId ? `Environment #${task.environmentId}` : '', start: task.startTime ?? task.queueTime,
-      end: task.completedTime, duration: task.durationSeconds, status: classifyRunbookTask(task),
-    })),
-  ], [preview.runs, processState.tasks])
+    ...processState.runs.map((run) => {
+      const environmentName = run.environmentName || `Environment #${run.environmentId}`
+      return {
+        id: String(run.id), path: `by-id/${run.id}`, title: `Run ${runbook.name} · Version ${run.snapshotVersion}`,
+        description: `${environmentName} · Task #${run.taskId}`, environment: environmentName,
+        start: run.startTime ?? run.createdDate, end: run.completedTime,
+        duration: run.completedTime ? elapsedSeconds(run.startTime, run.completedTime, 0) : null,
+        status: classifyRunbookRun(run),
+      }
+    }),
+  ], [preview.runs, processState.runs, runbook.name])
   const environments = [...new Set(classifiedTasks.map((task) => task.environment).filter(Boolean))].sort()
 
   const tabCounts = useMemo(() => ({
@@ -54,7 +64,7 @@ export default function RunbookRunsPage() {
     return list
   }, [activeTab, classifiedTasks, environment, query, taskState])
 
-  if (processState.tasksLoading && preview.runs.length === 0) {
+  if (processState.runsLoading && preview.runs.length === 0) {
     return <div className="flex min-h-[280px] items-center justify-center"><Spin /></div>
   }
 
@@ -146,9 +156,10 @@ export default function RunbookRunsPage() {
         </div>
       ) : null}
 
-      {processState.tasksUnavailable ? (
+      {processState.runsUnavailable ? (
         <div className="border-b border-slate-200 px-6 py-3 sm:px-8">
-          <Alert type="warning" showIcon message="Runbook task history is currently unavailable." />
+          <Alert type="warning" showIcon message="Runbook task history is currently unavailable."
+            action={<Button size="small" onClick={processState.reload}>Retry</Button>} />
         </div>
       ) : null}
 
@@ -168,10 +179,10 @@ export default function RunbookRunsPage() {
               <tr>
                 <td className="px-6 py-16 text-center text-sm text-slate-500 sm:px-8" colSpan={5}>
                   {classifiedTasks.length === 0 ? (
-                    processState.tasksUnavailable ? 'No preview runs in this tab.' : (
+                    processState.runsUnavailable ? 'No preview runs in this tab.' : processState.runCount > 0 ? 'No runs on this page.' : (
                       <>There are no runs for this Runbook yet. {canRun && hasPublishedRunbookVersion(runbook) ? <Link to="../run" className="text-squid-blue hover:underline">Run now</Link> : null}</>
                     )
-                  ) : 'No runs match these filters.'}
+                  ) : 'No runs on this page match these filters.'}
                 </td>
               </tr>
             ) : visibleTasks.map((task) => (
@@ -197,6 +208,12 @@ export default function RunbookRunsPage() {
           </tbody>
         </table>
       </div>
+      {processState.runCount > RUNBOOK_RUN_PAGE_SIZE ? (
+        <div className="flex justify-end border-t border-slate-200 px-6 py-3 sm:px-8">
+          <Pagination current={page} total={processState.runCount} pageSize={RUNBOOK_RUN_PAGE_SIZE} showSizeChanger={false}
+            onChange={(next) => setParams(next === 1 ? {} : { page: String(next) })} />
+        </div>
+      ) : null}
     </div>
   )
 }
