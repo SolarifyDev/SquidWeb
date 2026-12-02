@@ -1,4 +1,4 @@
-import { get, post } from 'utils/request'
+import { apiV2, get, getPage, post } from 'utils/request'
 
 export const BUILT_IN_FEED_TYPE = 'BuiltIn'
 
@@ -128,6 +128,9 @@ export interface PushBuiltInPackageOptions {
 }
 
 const BASE = '/builtin-feed'
+const CANONICAL_BASE = '/v2/packages'
+
+const versionPath = (packageId: string, version: string) => `${CANONICAL_BASE}/${encodeURIComponent(packageId)}/versions/${encodeURIComponent(version)}`
 
 /** How many packages one list call asks for by default. */
 export const PACKAGE_PAGE_SIZE = 30
@@ -140,6 +143,7 @@ export interface ListBuiltInPackagesOptions {
   take?: number
 }
 
+/** Stays on the legacy route: the pages read the feed id from its answer, which the canonical `GET /v2/packages` page does not carry. */
 export function listBuiltInPackages(filter?: string, options: ListBuiltInPackagesOptions = {}) {
   const { skip = 0, take = PACKAGE_PAGE_SIZE } = options
 
@@ -148,39 +152,44 @@ export function listBuiltInPackages(filter?: string, options: ListBuiltInPackage
 
 /** The server answers 409 when a release uses the version and 404 when it is already gone. */
 export function deleteBuiltInPackageVersion(spaceId: number, packageId: string, version: string) {
-  return post<{ deleted: boolean }>(`${BASE}/packages/version/delete`, { spaceId, packageId, version })
+  return apiV2.delete<{ deleted: boolean }>(versionPath(packageId, version), { params: { spaceId } })
 }
 
 export function getPackageRetention() {
-  return get<PackageRetention>(`${BASE}/retention`)
+  return apiV2.get<PackageRetention>(`${CANONICAL_BASE}/retention-policy`)
 }
 
 export function setPackageRetention(spaceId: number, keepForever: boolean, days: number) {
-  return post<PackageRetention>(`${BASE}/retention`, { spaceId, keepForever, days })
+  return apiV2.post<PackageRetention>(`${CANONICAL_BASE}/retention-policy`, { spaceId, keepForever, days })
 }
 
 export function previewPackageRetention(days: number) {
-  return get<RetentionPreview>(`${BASE}/retention/preview`, { params: { days } })
+  return apiV2.get<RetentionPreview>(`${CANONICAL_BASE}/retention-policy/preview`, { params: { days } })
 }
 
 export function getBuiltInFeedSummary() {
-  return get<BuiltInFeedSummary>(`${BASE}/summary`)
+  return apiV2.get<BuiltInFeedSummary>(`${CANONICAL_BASE}/summary`)
 }
 
-export function listBuiltInPackageVersions(packageId: string) {
-  return get<{ versions: BuiltInPackageVersionDto[] }>(`${BASE}/packages/versions`, { params: { packageId } }).then((data) => data.versions)
+/** Every stored version, newest first: the legacy route answered them all, the canonical one pages, so all pages are read. */
+export async function listBuiltInPackageVersions(packageId: string) {
+  const page = await getPage<BuiltInPackageVersionDto>(`${CANONICAL_BASE}/${encodeURIComponent(packageId)}/versions`, { skip: 0, take: Number.POSITIVE_INFINITY })
+
+  return page.items
 }
 
 export function getRecipeRecommendations(packageId: string, version: string) {
-  return get<RecipeRecommendations>(`${BASE}/packages/version/recipes`, { params: { packageId, version } })
+  return apiV2.get<RecipeRecommendations>(`${versionPath(packageId, version)}/recipe-recommendations`)
 }
 
+const versionRulesPath = (feedId: number) => `/v2/external-feeds/${feedId}/package-version-rules`
+
 export function getPackageVersionRule(feedId: number, packageId: string) {
-  return get<PackageVersionRule>('/package-version-rules', { params: { feedId, packageId } })
+  return apiV2.get<PackageVersionRule>(`${versionRulesPath(feedId)}/${encodeURIComponent(packageId)}`)
 }
 
 export function setPackageVersionRule(feedId: number, packageId: string, versionTemplate: string) {
-  return post<PackageVersionRule>('/package-version-rules/set', { feedId, packageId, versionTemplate })
+  return apiV2.post<PackageVersionRule>(versionRulesPath(feedId), { feedId, packageId, versionTemplate })
 }
 
 /** Builds the query of a push: optional values that are empty are left out, so the server falls back to its own rules. */
@@ -202,6 +211,9 @@ export function buildPushParams(options: PushBuiltInPackageOptions) {
 }
 
 /**
+ * Stays on the legacy route: the canonical `POST /v2/packages/{packageId}/versions` needs the package id in the path, while an upload may
+ * leave it out for the server to read from the file name.
+ *
  * The request body is the file itself, not multipart. The space id travels in the query, so the helper's body
  * injection is skipped (it would otherwise try to spread the Blob), and the 15s default timeout is lifted for large files.
  */
