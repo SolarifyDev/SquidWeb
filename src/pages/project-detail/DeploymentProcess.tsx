@@ -1634,7 +1634,7 @@ const Process: React.FC = () => {
       okButtonProps: { danger: true },
       onOk: async () => {
         try {
-          const res = await deleteDeploymentSteps([stepToDelete.id])
+          const res = await deleteDeploymentSteps(stepToDelete.processId, [stepToDelete.id])
           if (res.failIds?.length) {
             message.error('Failed to delete step')
             return
