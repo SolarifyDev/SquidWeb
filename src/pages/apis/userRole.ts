@@ -1,4 +1,7 @@
-import { get, post } from 'utils/request'
+import { apiV2, getPage, type PageWindow } from 'utils/request'
+
+// The legacy list answered every role, so the canonical pages are read to the end.
+const ALL_ROLES: PageWindow = { skip: 0, take: Number.POSITIVE_INFINITY }
 
 export interface UserRoleDto {
   id: number
@@ -27,22 +30,24 @@ export interface DeleteUserRoleCommand {
   id: number
 }
 
-export function getUserRoles() {
-  return get<UserRoleDto[]>('/userroles/list')
+export async function getUserRoles(): Promise<UserRoleDto[]> {
+  const page = await getPage<UserRoleDto>('/v2/user-roles', ALL_ROLES)
+
+  return page.items
 }
 
 export function getUserRole(id: number) {
-  return get<UserRoleDto>(`/userroles/${id}`)
+  return apiV2.get<UserRoleDto>(`/v2/user-roles/${id}`)
 }
 
 export function createUserRole(command: CreateUserRoleCommand) {
-  return post<UserRoleDto, CreateUserRoleCommand>('/userroles/create', command)
+  return apiV2.post<UserRoleDto, CreateUserRoleCommand>('/v2/user-roles', command)
 }
 
 export function updateUserRole(command: UpdateUserRoleCommand) {
-  return post<UserRoleDto, UpdateUserRoleCommand>('/userroles/update', command)
+  return apiV2.put<UserRoleDto, UpdateUserRoleCommand>(`/v2/user-roles/${command.id}`, command)
 }
 
 export function deleteUserRole(command: DeleteUserRoleCommand) {
-  return post<void, DeleteUserRoleCommand>('/userroles/delete', command)
+  return apiV2.delete<void>(`/v2/user-roles/${command.id}`)
 }

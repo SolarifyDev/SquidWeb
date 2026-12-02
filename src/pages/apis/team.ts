@@ -1,4 +1,7 @@
-import { get, post } from 'utils/request'
+import { apiV2, getPage, type PageWindow } from 'utils/request'
+
+// The legacy team, member and role-assignment lists answered every row, so the canonical pages are read to the end.
+const ALL_ROWS: PageWindow = { skip: 0, take: Number.POSITIVE_INFINITY }
 
 export interface TeamDto {
   id: number
@@ -141,28 +144,18 @@ function mapTeamRoles(payload: any): ScopedUserRoleDto[] {
     .filter((role: ScopedUserRoleDto | null): role is ScopedUserRoleDto => role != null)
 }
 
-export function getTeams(params?: GetTeamsRequest) {
-  return get<any>('/teams/list', { params }).then((data) => ({ teams: mapTeamList(data) }))
+export async function getTeams(params?: GetTeamsRequest) {
+  const page = await getPage<any>('/v2/teams', ALL_ROWS, params?.spaceId != null ? { spaceId: params.spaceId } : {})
+
+  return { teams: mapTeamList(page.items) }
 }
 
+/** A team the server does not return (missing, or no longer listed) is 'Team not found', after the space's list was checked when one is given. */
 export async function getTeam(teamId: number, request?: GetTeamRequest) {
-  const candidates = [
-    `/teams/${teamId}`,
-    `/teams/detail/${teamId}`,
-    `/teams/get/${teamId}`,
-  ]
+  const data = await apiV2.get<any>(`/v2/teams/${teamId}`)
+  const mapped = mapTeam(data)
 
-  for (const url of candidates) {
-    try {
-      const data = await get<any>(url)
-      const mapped = mapTeam(data?.team ?? data)
-      if (mapped) return mapped
-    } catch (error: any) {
-      const status = Number(error?.status ?? error?.response?.status ?? 0)
-      if (status === 404) continue
-      throw error
-    }
-  }
+  if (mapped) return mapped
 
   if (request?.spaceId != null) {
     const list = await getTeams({ spaceId: request.spaceId })
@@ -174,86 +167,55 @@ export async function getTeam(teamId: number, request?: GetTeamRequest) {
 }
 
 export function createTeam(command: CreateTeamCommand) {
-  return post<any>('/teams/create', command).then((res) => mapSingleTeam(res))
+  return apiV2.post<any>('/v2/teams', command).then((res) => mapSingleTeam(res))
 }
 
 export function updateTeam(command: UpdateTeamCommand) {
-  return post<any>('/teams/update', command).then((res) => mapSingleTeam(res))
+  return apiV2.put<any>(`/v2/teams/${command.id}`, command).then((res) => mapSingleTeam(res))
 }
 
 export function deleteTeam(command: DeleteTeamCommand) {
-  return post<void, DeleteTeamCommand>('/teams/delete', command)
+  return apiV2.delete<void>(`/v2/teams/${command.id}`)
+}
+
+function mapTeamMember(item: any, teamId: number): TeamMemberDto {
+  return {
+    teamId: Number(item?.teamId ?? teamId),
+    userId: Number(item?.userId),
+    userName: typeof (item?.userName ?? item?.UserName) === 'string' ? (item.userName ?? item.UserName) : undefined,
+    displayName: typeof (item?.displayName ?? item?.DisplayName) === 'string' ? (item.displayName ?? item.DisplayName) : undefined,
+  }
 }
 
 export async function getTeamMembers(teamId: number) {
-  const candidates = [
-    `/teams/${teamId}/members`,
-    `/teams/members/${teamId}`,
-  ]
+  const page = await getPage<any>(`/v2/teams/${teamId}/members`, ALL_ROWS)
+  const members = page.items.map((item) => mapTeamMember(item, teamId)).filter((item: TeamMemberDto) => Number.isFinite(item.userId) && item.userId > 0)
 
-  for (const url of candidates) {
-    try {
-      const data = await get<any>(url)
-      const source = Array.isArray(data)
-        ? data
-        : Array.isArray(data?.members)
-          ? data.members
-          : []
-      const members = source
-        .map((item: any) => ({
-          teamId: Number(item?.teamId ?? teamId),
-          userId: Number(item?.userId),
-          userName: typeof (item?.userName ?? item?.UserName) === 'string' ? (item.userName ?? item.UserName) : undefined,
-          displayName: typeof (item?.displayName ?? item?.DisplayName) === 'string' ? (item.displayName ?? item.DisplayName) : undefined,
-        }))
-        .filter((item: TeamMemberDto) => Number.isFinite(item.userId) && item.userId > 0)
-      return { members }
-    } catch (error: any) {
-      const status = Number(error?.status ?? error?.response?.status ?? 0)
-      if (status === 404) continue
-      throw error
-    }
-  }
-
-  return { members: [] as TeamMemberDto[] }
+  return { members }
 }
 
 export function addTeamMember(teamId: number, command: UpdateTeamMemberCommand) {
-  return post<void, UpdateTeamMemberCommand>(`/teams/${teamId}/members/add`, command)
+  return apiV2.post<void, UpdateTeamMemberCommand>(`/v2/teams/${teamId}/members`, command)
 }
 
 export function removeTeamMember(teamId: number, command: UpdateTeamMemberCommand) {
-  return post<void, UpdateTeamMemberCommand>(`/teams/${teamId}/members/remove`, command)
+  return apiV2.delete<void>(`/v2/teams/${teamId}/members/${command.userId}`)
 }
 
 export async function getTeamRoles(teamId: number) {
-  const candidates = [
-    `/teams/${teamId}/roles`,
-    `/teams/roles/${teamId}`,
-  ]
+  const page = await getPage<any>(`/v2/teams/${teamId}/role-assignments`, ALL_ROWS)
 
-  for (const url of candidates) {
-    try {
-      const data = await get<any>(url)
-      return { roles: mapTeamRoles(data) }
-    } catch (error: any) {
-      const status = Number(error?.status ?? error?.response?.status ?? 0)
-      if (status === 404) continue
-      throw error
-    }
-  }
-
-  return { roles: [] as ScopedUserRoleDto[] }
+  return { roles: mapTeamRoles(page.items) }
 }
 
 export function assignTeamRole(teamId: number, command: AssignTeamRoleCommand) {
-  return post<ScopedUserRoleDto, AssignTeamRoleCommand>(`/teams/${teamId}/roles/assign`, command)
+  return apiV2.post<ScopedUserRoleDto, AssignTeamRoleCommand>(`/v2/teams/${teamId}/role-assignments`, command)
 }
 
 export function removeTeamRole(teamId: number, command: RemoveTeamRoleCommand) {
-  return post<void, RemoveTeamRoleCommand>(`/teams/${teamId}/roles/remove`, command)
+  return apiV2.delete<void>(`/v2/teams/${teamId}/role-assignments/${command.scopedUserRoleId}`)
 }
 
 export function updateTeamRoleScope(teamId: number, scopedRoleId: number, command: UpdateTeamRoleScopeCommand) {
-  return post<ScopedUserRoleDto, UpdateTeamRoleScopeCommand>(`/teams/${teamId}/roles/${scopedRoleId}/scope`, command)
+  return apiV2.put<ScopedUserRoleDto, UpdateTeamRoleScopeCommand>(`/v2/teams/${teamId}/role-assignments/${scopedRoleId}/scope`, command)
 }
