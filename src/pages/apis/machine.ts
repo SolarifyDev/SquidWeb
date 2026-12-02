@@ -1,4 +1,4 @@
-import { get, post, type RequestConfig } from 'utils/request'
+import { ApiError, apiV2, deleteEach, get, getPage, pageWindow, post, type RequestConfig } from 'utils/request'
 import { CONNECTION_TEST_TIMEOUT_MS, type ConnectionTestResult } from 'pages/apis/connectionTest'
 
 export type MachineHealthStatus = 'Unknown' | 'Healthy' | 'HasWarnings' | 'Unhealthy' | 'Unavailable'
@@ -50,18 +50,16 @@ export interface DeleteMachinesResponseData {
   failIds: number[]
 }
 
-export function getMachines(params?: GetMachinesRequest, config?: RequestConfig) {
-  const query = {
-    pageIndex: params?.pageIndex ?? 1,
-    pageSize: params?.pageSize ?? 1000,
-    ...(params?.spaceId ? { spaceId: params.spaceId } : {}),
-  }
+export async function getMachines(params?: GetMachinesRequest, config?: RequestConfig): Promise<GetMachinesResponseData> {
+  const filters = params?.spaceId ? { spaceId: params.spaceId } : {}
+  const page = await getPage<MachineDto>('/v2/machines', pageWindow(params?.pageIndex ?? 1, params?.pageSize ?? 1000), filters, config)
 
-  return get<GetMachinesResponseData>('/machines/list', { params: query, ...config })
+  return { count: page.totalCount, machines: page.items }
 }
 
-export function deleteMachines(command: DeleteMachinesCommand) {
-  return post<DeleteMachinesResponseData>('/machines/delete', command)
+/** One canonical DELETE per id; ids the server did not find come back as failIds, as the legacy bulk delete answered. */
+export function deleteMachines(command: DeleteMachinesCommand): Promise<DeleteMachinesResponseData> {
+  return deleteEach(command.ids, (id) => `/v2/machines/${id}`)
 }
 
 export interface UpdateMachineCommand {
@@ -89,7 +87,7 @@ export interface UpdateMachineCommand {
 }
 
 export function updateMachine(command: UpdateMachineCommand) {
-  return post<MachineDto>('/machines/update', command)
+  return apiV2.put<MachineDto>(`/v2/machines/${command.machineId}`, command)
 }
 
 // --- Latest Agent Version ---
@@ -211,7 +209,7 @@ export function registerKubernetesApi(command: RegisterKubernetesApiCommand) {
 
 /** For a brand-new target only: validates it like a register would, then runs the real health check without saving anything. */
 export function testKubernetesApiConnection(command: RegisterKubernetesApiCommand) {
-  return post<ConnectionTestResult>('/machines/test-connection/kubernetes-api', command, { timeout: CONNECTION_TEST_TIMEOUT_MS })
+  return apiV2.post<ConnectionTestResult>('/v2/machines/connection-tests/kubernetes-api', command, { timeout: CONNECTION_TEST_TIMEOUT_MS })
 }
 
 /** The connection fields of an edit to test before saving; whatever is left out comes from the stored target. */
@@ -222,12 +220,12 @@ export type KubernetesApiDraftTestCommand = Pick<RegisterKubernetesApiCommand, '
  * such as a proxy password left blank, come from the stored target.
  */
 export function testEditedMachineConnection(machineId: number, command: Partial<KubernetesApiDraftTestCommand>) {
-  return post<ConnectionTestResult>(`/machines/${machineId}/test-connection/draft`, command, { timeout: CONNECTION_TEST_TIMEOUT_MS })
+  return apiV2.post<ConnectionTestResult>(`/v2/machines/${machineId}/connection-tests/draft`, command, { timeout: CONNECTION_TEST_TIMEOUT_MS })
 }
 
 /** Runs the real health check against a saved target and records its health, like a manual health check. */
 export function testMachineConnection(machineId: number) {
-  return post<ConnectionTestResult>(`/machines/${machineId}/test-connection`, {}, { timeout: CONNECTION_TEST_TIMEOUT_MS })
+  return apiV2.post<ConnectionTestResult>(`/v2/machines/${machineId}/connection-tests`, {}, { timeout: CONNECTION_TEST_TIMEOUT_MS })
 }
 
 export interface RegisterKubernetesAgentCommand {
@@ -501,11 +499,11 @@ export interface UpgradeMachineResponseData {
 }
 
 export function getMachineUpgradeInfo(machineId: number) {
-  return get<UpgradeInfoResponseData>(`/machines/${machineId}/upgrade-info`)
+  return apiV2.get<UpgradeInfoResponseData>(`/v2/machines/${machineId}/upgrade-info`)
 }
 
 export function upgradeMachine(machineId: number, command: UpgradeMachineCommand = {}, timeoutMs = 5 * 60 * 1000) {
-  return post<UpgradeMachineResponseData>(`/machines/${machineId}/upgrade`, command, { timeout: timeoutMs })
+  return apiV2.post<UpgradeMachineResponseData>(`/v2/machines/${machineId}/upgrades`, command, { timeout: timeoutMs })
 }
 
 // --- Connection Status ---
@@ -543,7 +541,7 @@ export interface MachineUpgradeEventsData {
 }
 
 export function getMachineUpgradeEvents(machineId: number) {
-  return get<MachineUpgradeEventsData>(`/machines/${machineId}/upgrade-events`)
+  return apiV2.get<MachineUpgradeEventsData>(`/v2/machines/${machineId}/upgrade-events`)
 }
 
 // --- Full upgrade log (raw Phase B log text the agent captured) ---
@@ -554,7 +552,7 @@ export interface MachineUpgradeLogData {
 }
 
 export function getMachineUpgradeLog(machineId: number, config?: RequestConfig) {
-  return get<MachineUpgradeLogData>(`/machines/${machineId}/upgrade-log`, config)
+  return apiV2.get<MachineUpgradeLogData>(`/v2/machines/${machineId}/upgrade-log`, config)
 }
 
 // --- Connection Log (real Halibut transport events for the machine's endpoint) ---
@@ -573,20 +571,23 @@ export interface MachineConnectionLogData {
 }
 
 export function getMachineConnectionLog(machineId: number, maxEntries?: number) {
-  return get<MachineConnectionLogData>(
-    `/machines/${machineId}/connection-log`,
+  return apiV2.get<MachineConnectionLogData>(
+    `/v2/machines/${machineId}/connection-log`,
     maxEntries ? { params: { maxEntries } } : undefined,
   )
 }
 
 function shouldTryNextHealthRoute(error: unknown): boolean {
+  // An answer in the envelope (a canonical 404 for a missing machine included) came from a route that exists: it is the answer.
+  if (error instanceof ApiError) return false
+
   const status = (error as any)?.response?.status ?? (error as any)?.status
   return status === 400 || status === 404 || status === 405 || status === 415 || status === 422
 }
 
 export async function checkMachineHealth(machineId: number) {
   const candidates: Array<() => Promise<MachineHealthCheckData>> = [
-    () => post<MachineHealthCheckData>(`/machines/${machineId}/health-check`),
+    () => apiV2.post<MachineHealthCheckData>(`/v2/machines/${machineId}/health-checks`),
     () => get<MachineHealthCheckData>(`/machines/${machineId}/health-check`),
     () => post<MachineHealthCheckData>(`/machine/${machineId}/health-check`),
     () => get<MachineHealthCheckData>(`/machine/${machineId}/health-check`),
