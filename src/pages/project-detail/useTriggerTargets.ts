@@ -4,7 +4,7 @@ import { getMachines, type MachineDto } from 'pages/apis/machine'
 import type { RequestConfig } from 'utils/request'
 import { triggerErrorMessage } from './projectTriggerUi'
 
-async function loadPages<T>(fetchPage: (pageIndex: number, pageSize: number) => Promise<{ count: number; items: T[] }>) {
+export async function loadPages<T>(fetchPage: (pageIndex: number, pageSize: number) => Promise<{ count: number; items: T[] }>) {
   const items: T[] = []
   const pageSize = 100
   for (let pageIndex = 1; ; pageIndex += 1) {

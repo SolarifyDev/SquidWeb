@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Link, Route, Routes, useNavigate, useParams } from 'react-router-dom'
+import { Link, Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom'
 import { MoreOutlined, SearchOutlined } from '@ant-design/icons'
 import { Alert, Button, Descriptions, Dropdown, Input, Modal, Space, Spin, Table, Tag, message, type TableColumnsType } from 'antd'
 import { usePermissions } from 'contexts/PermissionContext'
@@ -25,6 +25,7 @@ import { formatTriggerDate, formatTriggerLabel, triggerErrorCode, triggerErrorMe
 interface TriggerPageProps {
   scope: ProjectTriggerScope
   basePath: string
+  projectLifecycleId?: number
 }
 
 const actionLabels: Record<ProjectTriggerAction, string> = {
@@ -86,6 +87,12 @@ function TriggerActions({
       onChanged(change)
     } catch (err) {
       const text = triggerErrorMessage(err, 'Trigger operation failed.')
+      if (triggerErrorCode(err) === 404) {
+        setAction(null)
+        onLatest(null)
+        message.warning('This trigger is no longer available.')
+        return
+      }
       if (triggerErrorCode(err) !== 409) {
         setError(text)
         return
@@ -236,6 +243,7 @@ function TriggerList({ scope, basePath }: TriggerPageProps) {
               navigate(`${basePath}/${trigger.id}`)
               return
             }
+            if (trigger.triggerType === 'Scheduled') setReload((value) => value + 1)
             setResult((current) => ({
               ...current,
               items: current.items.map((item) => item.id === change.id ? { ...item, ...change } : item),
@@ -243,7 +251,7 @@ function TriggerList({ scope, basePath }: TriggerPageProps) {
           }}
           onLatest={(latest) => {
             if (!latest) {
-              navigate(`${basePath}/${trigger.id}`)
+              setReload((value) => value + 1)
               return
             }
             setResult((current) => ({
@@ -303,7 +311,7 @@ function TriggerList({ scope, basePath }: TriggerPageProps) {
   )
 }
 
-function NewTrigger({ scope, basePath }: TriggerPageProps) {
+function NewTrigger({ scope, basePath, projectLifecycleId }: TriggerPageProps) {
   const { typeId } = useParams()
   const navigate = useNavigate()
   const { hasPermission, loading: loadingPermissions } = usePermissions()
@@ -326,16 +334,21 @@ function NewTrigger({ scope, basePath }: TriggerPageProps) {
     return () => controller.abort()
   }, [scope, canEdit, reload])
 
-  const choices = projectTriggerTypes.filter((type) => types?.some(
-    (available) => available.triggerType === type.triggerType && available.actionType === type.actionType,
-  ))
+  const supported = new Set(types?.map(findProjectTriggerType))
+  const choices = projectTriggerTypes.filter((type) => supported.has(type))
   const selected = choices.find((type) => type.id === typeId)
   if (selected && canEdit) {
     return (
       <selected.Editor
         key={selected.id}
+        availableTypes={types ?? undefined}
+        projectLifecycleId={projectLifecycleId}
         scope={scope}
         cancelPath={`${basePath}/new`}
+        onNotFound={() => {
+          message.warning('The trigger or project is no longer available.')
+          navigate(basePath, { replace: true })
+        }}
         onSaved={(change) => navigate(`${basePath}/${change.id}`)}
       />
     )
@@ -366,16 +379,16 @@ function NewTrigger({ scope, basePath }: TriggerPageProps) {
   )
 }
 
-function TriggerDetailRoute({ scope, basePath, edit = false }: TriggerPageProps & { edit?: boolean }) {
+function TriggerDetailRoute({ scope, basePath, projectLifecycleId, edit = false }: TriggerPageProps & { edit?: boolean }) {
   const { triggerId: id } = useParams()
   const triggerId = Number(id)
   if (!Number.isSafeInteger(triggerId) || triggerId < 1) {
     return <TriggerPage title="Trigger"><Alert type="error" showIcon message="Invalid trigger ID." /></TriggerPage>
   }
-  return <TriggerDetail key={triggerId} scope={scope} basePath={basePath} triggerId={triggerId} edit={edit} />
+  return <TriggerDetail key={triggerId} projectLifecycleId={projectLifecycleId} scope={scope} basePath={basePath} triggerId={triggerId} edit={edit} />
 }
 
-function TriggerDetail({ scope, basePath, triggerId, edit }: TriggerPageProps & { triggerId: number; edit: boolean }) {
+function TriggerDetail({ scope, basePath, projectLifecycleId, triggerId, edit }: TriggerPageProps & { triggerId: number; edit: boolean }) {
   const navigate = useNavigate()
   const { hasPermission, loading: loadingPermissions } = usePermissions()
   const canEdit = hasPermission('ProjectEdit')
@@ -404,13 +417,22 @@ function TriggerDetail({ scope, basePath, triggerId, edit }: TriggerPageProps & 
     return () => controller.abort()
   }, [scope, triggerId, reload])
 
-  const registration = trigger?.isAvailable && trigger.configuration ? findProjectTriggerType(trigger) : undefined
+  if (edit && !loading && !error && !trigger) return <Navigate to={basePath} replace />
+
+  const hasConfiguration = trigger?.configuration && (trigger.triggerType !== 'Scheduled'
+    || (trigger.configuration.schemaVersion === 1 && !!trigger.configuration.schedule))
+  const registration = trigger?.isAvailable && hasConfiguration ? findProjectTriggerType(trigger) : undefined
   if (edit && trigger && registration && canEdit) {
     return (
       <registration.Editor
+        projectLifecycleId={projectLifecycleId}
         scope={scope}
         trigger={trigger}
         cancelPath={detailPath}
+        onNotFound={() => {
+          message.warning('The trigger or project is no longer available.')
+          navigate(basePath, { replace: true })
+        }}
         onSaved={(change) => {
           setTrigger((current) => current ? { ...current, ...change } : null)
           setReload((value) => value + 1)
@@ -429,7 +451,9 @@ function TriggerDetail({ scope, basePath, triggerId, edit }: TriggerPageProps & 
         <Alert type="error" showIcon message={error} action={<Button onClick={() => setReload((value) => value + 1)}>Retry</Button>} />
       ) : trigger ? (
         <section className="rounded-lg border border-slate-200 bg-white p-4">
-          {edit && <Alert type="warning" showIcon message="This trigger cannot be edited." className="mb-4" />}
+          {trigger.triggerType === 'Scheduled' && !hasConfiguration
+            ? <Alert type="warning" showIcon message="The trigger configuration is unavailable for editing." className="mb-4" />
+            : edit && <Alert type="warning" showIcon message="This trigger cannot be edited." className="mb-4" />}
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <TriggerStatus trigger={trigger} />
             {canEdit && (
@@ -444,14 +468,19 @@ function TriggerDetail({ scope, basePath, triggerId, edit }: TriggerPageProps & 
                       return
                     }
                     setTrigger((current) => current ? { ...current, ...change } : null)
+                    if (trigger.triggerType === 'Scheduled') setReload((value) => value + 1)
                   }}
-                  onLatest={setTrigger}
+                  onLatest={(latest) => {
+                    if (latest) setTrigger(latest)
+                    else navigate(basePath, { replace: true })
+                  }}
                 />
               </Space>
             )}
           </div>
           <Descriptions size="small" column={{ xs: 1, sm: 2, lg: 3 }}>
             <Descriptions.Item label="Type">{projectTriggerTypeLabel(trigger)}</Descriptions.Item>
+            {trigger.triggerType === 'Scheduled' && <Descriptions.Item label="Deployment action">{formatTriggerLabel(trigger.actionType)}</Descriptions.Item>}
             <Descriptions.Item label="Revision">{trigger.revision}</Descriptions.Item>
             <Descriptions.Item label="Execution user">{trigger.executionUserId}</Descriptions.Item>
             <Descriptions.Item label="Last checked">{formatTriggerDate(trigger.lastCheckedAt)}</Descriptions.Item>
@@ -472,6 +501,7 @@ function TriggerDetail({ scope, basePath, triggerId, edit }: TriggerPageProps & 
 }
 
 function ProjectTriggerRoutes({ spaceId, projectName, basePath }: { spaceId: number; projectName: string; basePath: string }) {
+  const [projectLifecycleId, setProjectLifecycleId] = useState<number>()
   const [scope, setScope] = useState<ProjectTriggerScope | null>(null)
   const [error, setError] = useState('')
   const [reload, setReload] = useState(0)
@@ -484,8 +514,10 @@ function ProjectTriggerRoutes({ spaceId, projectName, basePath }: { spaceId: num
         if (controller.signal.aborted) return
         const project = projects.find((item) => item.slug === projectName)
           ?? projects.find((item) => item.name === projectName)
-        if (project) setScope({ projectId: project.id, spaceId: project.spaceId })
-        else setError('Project not found.')
+        if (project) {
+          setScope({ projectId: project.id, spaceId: project.spaceId })
+          setProjectLifecycleId(project.lifecycleId)
+        } else setError('Project not found.')
       })
       .catch((err: unknown) => {
         if (!controller.signal.aborted) setError(triggerErrorMessage(err, 'Failed to load the project.'))
@@ -503,9 +535,9 @@ function ProjectTriggerRoutes({ spaceId, projectName, basePath }: { spaceId: num
   return (
     <Routes>
       <Route index element={<TriggerList scope={scope} basePath={basePath} />} />
-      <Route path="new/:typeId?" element={<NewTrigger scope={scope} basePath={basePath} />} />
-      <Route path=":triggerId" element={<TriggerDetailRoute scope={scope} basePath={basePath} />} />
-      <Route path=":triggerId/edit" element={<TriggerDetailRoute scope={scope} basePath={basePath} edit />} />
+      <Route path="new/:typeId?" element={<NewTrigger projectLifecycleId={projectLifecycleId} scope={scope} basePath={basePath} />} />
+      <Route path=":triggerId" element={<TriggerDetailRoute projectLifecycleId={projectLifecycleId} scope={scope} basePath={basePath} />} />
+      <Route path=":triggerId/edit" element={<TriggerDetailRoute projectLifecycleId={projectLifecycleId} scope={scope} basePath={basePath} edit />} />
       <Route path="*" element={<TriggerPage title="Triggers"><Alert type="error" showIcon message="Trigger page not found." /></TriggerPage>} />
     </Routes>
   )

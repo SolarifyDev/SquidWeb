@@ -1,4 +1,6 @@
 import type { ComponentType } from 'react'
+import ScheduledTriggerEditor, { ScheduledTriggerActionSummary, ScheduledTriggerSummary } from './ScheduledTriggerEditor'
+import { scheduledActions } from './scheduledTrigger'
 import DeploymentTargetTriggerEditor, {
   deploymentTargetAutoDeploy,
   deploymentTargetAutoDeployLabel,
@@ -16,11 +18,16 @@ import type {
 export interface ProjectTriggerEditorProps {
   scope: ProjectTriggerScope
   trigger?: ProjectTriggerDetail
+  availableTypes?: ProjectTriggerType[]
+  projectLifecycleId?: number
   cancelPath: string
+  onNotFound: () => void
   onSaved: (change: ProjectTriggerChange) => void
 }
 
-interface ProjectTriggerRegistration extends ProjectTriggerType {
+interface ProjectTriggerRegistration {
+  triggerType: string
+  actionTypes: readonly string[]
   id: string
   label: string
   description: string
@@ -31,7 +38,8 @@ interface ProjectTriggerRegistration extends ProjectTriggerType {
 
 export const projectTriggerTypes: ProjectTriggerRegistration[] = [
   {
-    ...deploymentTargetAutoDeploy,
+    triggerType: deploymentTargetAutoDeploy.triggerType,
+    actionTypes: [deploymentTargetAutoDeploy.actionType],
     id: 'deployment-target-auto-deploy',
     label: deploymentTargetAutoDeployLabel,
     description: 'Deploy the latest successful full deployment in each matching environment when a target becomes available.',
@@ -39,11 +47,21 @@ export const projectTriggerTypes: ProjectTriggerRegistration[] = [
     Summary: DeploymentTargetTriggerSummary,
     ActionSummary: DeploymentTargetTriggerActionSummary,
   },
+  {
+    id: 'scheduled',
+    triggerType: 'Scheduled',
+    actionTypes: scheduledActions.map((action) => action.actionType),
+    label: 'Scheduled trigger',
+    description: 'Deploy a release to an environment on a schedule.',
+    Editor: ScheduledTriggerEditor,
+    Summary: ScheduledTriggerSummary,
+    ActionSummary: ScheduledTriggerActionSummary,
+  },
 ]
 
 export function findProjectTriggerType(type: ProjectTriggerType) {
   return projectTriggerTypes.find(
-    (item) => item.triggerType === type.triggerType && item.actionType === type.actionType,
+    (item) => item.triggerType === type.triggerType && item.actionTypes.includes(type.actionType),
   )
 }
 
