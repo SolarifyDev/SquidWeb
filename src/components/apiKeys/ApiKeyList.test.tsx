@@ -141,6 +141,32 @@ describe('ApiKeyList', () => {
     expect(rowOf(1).queryByText('Bootstrap')).toBeNull()
   })
 
+  it('shows an AI agent badge on an AI agent key only', async () => {
+    mocked.listApiKeys.mockResolvedValue(page([FUTURE, key({ id: 8, purpose: 'Claude Code', kind: api.API_KEY_KIND_AI_AGENT })]))
+    renderList()
+    await screen.findByText('Claude Code')
+
+    expect(rowOf(8).getByText('AI agent')).toBeInTheDocument()
+    expect(rowOf(1).queryByText('AI agent')).toBeNull()
+  })
+
+  it('offers a standard key by default, explains both types, and sends an AI agent key as kind 3', async () => {
+    mocked.createApiKey.mockResolvedValue({ ...FUTURE, id: 10, kind: api.API_KEY_KIND_AI_AGENT, apiKey: RAW_KEY })
+    renderList()
+    const dialog = await openCreateDialog()
+
+    expect(dialog.getByRole('radio', { name: 'Standard key' })).toBeChecked()
+    expect(dialog.getByText("For CI/CD pipelines and scripts. Has all of its owner's permissions; every operation runs directly.")).toBeInTheDocument()
+    expect(dialog.getByText("For AI tools such as Claude Code, Codex or Gemini CLI. Has all of its owner's permissions, but high-risk changes need a preview and your confirmation in the tool, and it can't handle manual interventions or change protection settings.")).toBeInTheDocument()
+    expect(dialog.getByText("The type can't be changed after the key is created. To limit what an AI tool can do, create a service account with only the roles it needs and create its key there.")).toBeInTheDocument()
+
+    fireEvent.change(dialog.getByLabelText('Purpose'), { target: { value: 'Claude Code' } })
+    fireEvent.click(dialog.getByRole('radio', { name: 'AI agent key' }))
+    fireEvent.click(dialog.getByRole('button', { name: 'Generate New' }))
+
+    await waitFor(() => expect(mocked.createApiKey).toHaveBeenCalledWith(api.MY_API_KEYS, { purpose: 'Claude Code', expiresInDays: 180, kind: api.API_KEY_KIND_AI_AGENT }))
+  })
+
   it('says inline which permission a refused list needs', async () => {
     mocked.listApiKeys.mockRejectedValue(new ApiError('Permission denied', 403, 403, { code: 403, msg: 'Permission denied', missingPermission: 'UserView' }))
     renderList()

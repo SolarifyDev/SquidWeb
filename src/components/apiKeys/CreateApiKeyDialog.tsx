@@ -1,9 +1,9 @@
 import { useState } from 'react'
-import { Alert, Button, DatePicker, Form, Input, Modal, Select } from 'antd'
+import { Alert, Button, DatePicker, Form, Input, Modal, Radio, Select } from 'antd'
 import type { DatePickerProps } from 'antd'
-import { createApiKey, type ApiKeyOwnerSource } from 'pages/apis/apiKey'
+import { API_KEY_KIND_USER, createApiKey, type ApiKeyOwnerSource } from 'pages/apis/apiKey'
 import { apiErrorCode, apiErrorMessage, fieldErrorFor, permissionDeniedMessage, readFieldErrors, unmatchedFieldErrors } from 'utils/apiErrors'
-import { buildCreateCommand, DEFAULT_EXPIRY_CHOICE, EXPIRY_CHOICES, validateCreateKeyForm, type CreateKeyFormErrors, type ExpiryChoice } from './apiKeyModel'
+import { buildCreateCommand, DEFAULT_EXPIRY_CHOICE, EXPIRY_CHOICES, KEY_KIND_CHOICES, KEY_KIND_NOTE, validateCreateKeyForm, type CreateKeyFormErrors, type ExpiryChoice } from './apiKeyModel'
 
 type PickerValue = DatePickerProps['value']
 
@@ -37,6 +37,7 @@ function failureText(error: unknown): string {
 
 export function CreateApiKeyDialog({ open, source, onCancel, onCreated }: CreateApiKeyDialogProps) {
   const [purpose, setPurpose] = useState('')
+  const [kind, setKind] = useState(API_KEY_KIND_USER)
   const [expiry, setExpiry] = useState<ExpiryChoice>(DEFAULT_EXPIRY_CHOICE)
   const [customDate, setCustomDate] = useState<PickerValue>(null)
   const [errors, setErrors] = useState<CreateKeyFormErrors>({})
@@ -45,6 +46,7 @@ export function CreateApiKeyDialog({ open, source, onCancel, onCreated }: Create
 
   const reset = () => {
     setPurpose('')
+    setKind(API_KEY_KIND_USER)
     setExpiry(DEFAULT_EXPIRY_CHOICE)
     setCustomDate(null)
     setErrors({})
@@ -66,7 +68,7 @@ export function CreateApiKeyDialog({ open, source, onCancel, onCreated }: Create
   }
 
   const submit = async () => {
-    const form = { purpose, expiry, customDate: customDate ? customDate.toDate() : null }
+    const form = { purpose, kind, expiry, customDate: customDate ? customDate.toDate() : null }
     const invalid = validateCreateKeyForm(form)
 
     setErrors(invalid)
@@ -109,6 +111,17 @@ export function CreateApiKeyDialog({ open, source, onCancel, onCreated }: Create
       <Form layout="vertical" component="div">
         <Form.Item label="Purpose" required validateStatus={errors.purpose ? 'error' : undefined} help={errors.purpose} extra={PURPOSE_HELP}>
           <Input aria-label="Purpose" value={purpose} onChange={(event) => setPurpose(event.target.value)} maxLength={200} autoFocus />
+        </Form.Item>
+
+        <Form.Item label="Key type" extra={KEY_KIND_NOTE}>
+          <Radio.Group aria-label="Key type" value={kind} onChange={(event) => setKind(event.target.value)} className="grid gap-3">
+            {KEY_KIND_CHOICES.map((choice) => (
+              <div key={choice.value}>
+                <Radio value={choice.value}>{choice.label}</Radio>
+                <div className="mt-1 pl-6 text-sm text-slate-600">{choice.description}</div>
+              </div>
+            ))}
+          </Radio.Group>
         </Form.Item>
 
         <Form.Item label="Set expiry date">

@@ -1,4 +1,4 @@
-import type { ApiKeyItem, CreateApiKeyCommand } from 'pages/apis/apiKey'
+import { API_KEY_KIND_AI_AGENT, API_KEY_KIND_BOOTSTRAP, API_KEY_KIND_USER, type ApiKeyItem, type CreateApiKeyCommand } from 'pages/apis/apiKey'
 
 const MASK = '••••••••'
 const MINUTE_MS = 60 * 1000
@@ -96,6 +96,8 @@ export interface CreateKeyForm {
   expiry: ExpiryChoice
   /** The chosen calendar day (local), only read for a custom expiry. */
   customDate: Date | null
+  /** Who the key is for; absent means a standard key. */
+  kind?: number
 }
 
 export type CreateKeyFormErrors = Partial<Record<'purpose' | 'customDate', string>>
@@ -117,15 +119,34 @@ export function validateCreateKeyForm(form: CreateKeyForm, now: number = Date.no
   return errors
 }
 
-/** Presets send `expiresInDays`, a custom date sends `expiresAt` (the end of that local day), "does not expire" sends neither. */
+/** Presets send `expiresInDays`, a custom date sends `expiresAt` (the end of that local day), "does not expire" sends neither. Only an AI agent key sends `kind`; a standard key leaves it to the server's default. */
 export function buildCreateCommand(form: CreateKeyForm): CreateApiKeyCommand {
-  const purpose = form.purpose.trim()
+  const base = { purpose: form.purpose.trim(), ...(form.kind === API_KEY_KIND_AI_AGENT ? { kind: API_KEY_KIND_AI_AGENT } : {}) }
 
-  if (form.expiry === 'never') return { purpose }
+  if (form.expiry === 'never') return base
 
-  if (form.expiry === 'custom') return { purpose, expiresAt: endOfLocalDay(form.customDate as Date).toISOString() }
+  if (form.expiry === 'custom') return { ...base, expiresAt: endOfLocalDay(form.customDate as Date).toISOString() }
 
-  return { purpose, expiresInDays: Number(form.expiry) }
+  return { ...base, expiresInDays: Number(form.expiry) }
+}
+
+// ── Key kind ────────────────────────────────────────────────────────────────
+
+export const KEY_KIND_NOTE = "The type can't be changed after the key is created. To limit what an AI tool can do, create a service account with only the roles it needs and create its key there."
+
+export const KEY_KIND_CHOICES = [
+  { value: API_KEY_KIND_USER, label: 'Standard key', description: "For CI/CD pipelines and scripts. Has all of its owner's permissions; every operation runs directly." },
+  { value: API_KEY_KIND_AI_AGENT, label: 'AI agent key', description: "For AI tools such as Claude Code, Codex or Gemini CLI. Has all of its owner's permissions, but high-risk changes need a preview and your confirmation in the tool, and it can't handle manual interventions or change protection settings." },
+]
+
+const KIND_BADGES: Record<number, { label: string; color: string }> = {
+  [API_KEY_KIND_BOOTSTRAP]: { label: 'Bootstrap', color: 'blue' },
+  [API_KEY_KIND_AI_AGENT]: { label: 'AI agent', color: 'purple' },
+}
+
+/** The badge a key list shows for its kind; none for a standard key. */
+export function keyKindBadge(kind: number): { label: string; color: string } | null {
+  return KIND_BADGES[kind] ?? null
 }
 
 // ── Paging ──────────────────────────────────────────────────────────────────

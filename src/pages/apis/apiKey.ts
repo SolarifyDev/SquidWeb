@@ -2,6 +2,7 @@ import { apiV2, type PagedResult } from 'utils/request'
 
 export const API_KEY_KIND_USER = 1
 export const API_KEY_KIND_BOOTSTRAP = 2
+export const API_KEY_KIND_AI_AGENT = 3
 
 export interface ApiKeyItem {
   id: number
@@ -11,7 +12,7 @@ export interface ApiKeyItem {
   purpose: string
   /** `API-H0G4` for newer keys, four characters for older ones; never the key itself. */
   hint: string
-  /** 1 = a user's key, 2 = a tentacle bootstrap key (cannot be deleted here). */
+  /** The server's `ApiKeyKind`, sent as a number: 1 = a user's key, 2 = a tentacle bootstrap key (cannot be deleted here), 3 = an AI agent's key. */
   kind: number
   createdDate: string
   expiresAt: string | null
@@ -29,6 +30,8 @@ export interface CreateApiKeyCommand {
   purpose: string
   expiresAt?: string | null
   expiresInDays?: number | null
+  /** `API_KEY_KIND_USER` (the server's default when absent) or `API_KEY_KIND_AI_AGENT`; fixed once the key exists. */
+  kind?: number
 }
 
 /** Whose keys a list shows and where create/delete go: the signed-in user, one user, or every user's keys. */

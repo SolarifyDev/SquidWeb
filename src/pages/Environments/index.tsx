@@ -1,14 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { message } from 'antd';
-import { ClusterOutlined, DownOutlined, PlusOutlined } from '@ant-design/icons';
+import { ClusterOutlined, DownOutlined, LockOutlined, PlusOutlined } from '@ant-design/icons';
 import { EmptyState, ListGroup, ListPage, ListRows, ListSearch, ListSkeleton, NoMatches, ResourceRow, RowMenu, StatusChip, StatusDot, type StatusTone } from 'components/listPage/ListPage';
 import { createEnvironment, getEnvironments, type EnvironmentDto } from 'pages/apis/environment';
 import { getMachines, type MachineDto } from 'pages/apis/machine';
 import { useSpace } from 'contexts/SpaceContext';
 import { resolveMachineHealthState } from 'pages/deploymentTargets';
 import { AddEnvironmentModal, type NewEnvironment } from './AddEnvironmentModal';
-import { allExpanded, buildEnvironmentRows, environmentMatches, nextSortOrder, targetCountLabel, toEnvironmentSlug, toggleKey, type EnvironmentRow, type EnvironmentTarget, type HealthState } from './environmentsModel';
+import { ProtectedEnvironmentSwitch } from './ProtectedEnvironmentSwitch';
+import { allExpanded, buildEnvironmentRows, environmentMatches, nextSortOrder, replaceEnvironment, targetCountLabel, toEnvironmentSlug, toggleKey, type EnvironmentRow, type EnvironmentTarget, type HealthState } from './environmentsModel';
 
 const HEALTH_TONE: Record<HealthState, StatusTone> = {
   Healthy: 'success',
@@ -55,13 +56,17 @@ function useEnvironmentData(spaceId: number | undefined) {
     void reload();
   }, [reload]);
 
-  return { data, reload };
+  const updateEnvironment = useCallback((changed: EnvironmentDto) => {
+    setData((previous) => (previous ? { ...previous, environments: replaceEnvironment(previous.environments, changed) } : previous));
+  }, []);
+
+  return { data, reload, updateEnvironment };
 }
 
 const Environments = () => {
   const navigate = useNavigate();
   const { space } = useSpace();
-  const { data, reload } = useEnvironmentData(space?.id);
+  const { data, reload, updateEnvironment } = useEnvironmentData(space?.id);
   const [query, setQuery] = useState('');
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [adding, setAdding] = useState(false);
@@ -111,7 +116,7 @@ const Environments = () => {
     return (
       <ListRows>
         {visibleRows.map((row) => (
-          <EnvironmentItem key={row.key} row={row} open={expanded.has(row.key)} spaceSlug={space.slug} onToggle={() => setExpanded((previous) => toggleKey(previous, row.key))} onAddTarget={() => navigate(addTargetPath)} />
+          <EnvironmentItem key={row.key} row={row} open={expanded.has(row.key)} spaceSlug={space.slug} onToggle={() => setExpanded((previous) => toggleKey(previous, row.key))} onAddTarget={() => navigate(addTargetPath)} onProtectionChanged={updateEnvironment} />
         ))}
       </ListRows>
     );
@@ -136,9 +141,10 @@ interface EnvironmentItemProps {
   spaceSlug: string;
   onToggle: () => void;
   onAddTarget: () => void;
+  onProtectionChanged: (environment: EnvironmentDto) => void;
 }
 
-function EnvironmentItem({ row, open, spaceSlug, onToggle, onAddTarget }: EnvironmentItemProps) {
+function EnvironmentItem({ row, open, spaceSlug, onToggle, onAddTarget, onProtectionChanged }: EnvironmentItemProps) {
   const menu = [{ key: 'add-target', label: 'Add Deployment Target', onClick: onAddTarget }];
 
   const actions = (
@@ -150,10 +156,17 @@ function EnvironmentItem({ row, open, spaceSlug, onToggle, onAddTarget }: Enviro
     </>
   );
 
+  const badges = row.isProtected ? <StatusChip tone="neutral" dot={false}><LockOutlined aria-hidden />Protected</StatusChip> : undefined;
+
   return (
     <div>
-      <ResourceRow onClick={onToggle} icon={<ClusterOutlined />} title={row.name} description={row.description || targetCountLabel(row.total)} meta={<HealthSummary row={row} />} actions={actions} />
-      {open ? <EnvironmentTargets row={row} spaceSlug={spaceSlug} onAddTarget={onAddTarget} /> : null}
+      <ResourceRow onClick={onToggle} icon={<ClusterOutlined />} title={row.name} badges={badges} description={row.description || targetCountLabel(row.total)} meta={<HealthSummary row={row} />} actions={actions} />
+      {open ? (
+        <>
+          <ProtectedEnvironmentSwitch environment={row} onChanged={onProtectionChanged} />
+          <EnvironmentTargets row={row} spaceSlug={spaceSlug} onAddTarget={onAddTarget} />
+        </>
+      ) : null}
     </div>
   );
 }

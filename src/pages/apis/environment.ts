@@ -9,6 +9,8 @@ export interface EnvironmentDto {
   sortOrder: number
   useGuidedFailure: boolean
   allowDynamicInfrastructure: boolean
+  /** AI-agent keys need the user's confirmation in their own tool before changing anything here. Changed only through `updateEnvironmentProtection`. */
+  isProtected: boolean
   lastModifiedOn: string | null
   lastModifiedBy: string
 }
@@ -43,5 +45,11 @@ export interface CreateEnvironmentCommand {
 
 export function createEnvironment(command: CreateEnvironmentCommand) {
   return apiV2.post<{ environment: EnvironmentDto }>('/v2/environments', command)
+    .then((res) => res.environment)
+}
+
+/** The only way to change `isProtected`; the server keeps it out of the normal environment update. */
+export function updateEnvironmentProtection(environment: Pick<EnvironmentDto, 'id' | 'spaceId'>, isProtected: boolean) {
+  return apiV2.put<{ environment: EnvironmentDto }>(`/v2/environments/${environment.id}/protection`, { id: environment.id, spaceId: environment.spaceId, isProtected })
     .then((res) => res.environment)
 }

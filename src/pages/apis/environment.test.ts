@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { envelope, fakeApiServer } from 'utils/fakeApiServer'
-import { createEnvironment, getEnvironments, type EnvironmentDto } from './environment'
+import { createEnvironment, getEnvironments, updateEnvironmentProtection, type EnvironmentDto } from './environment'
 
 const ENVIRONMENT = { id: 2, name: 'Production', slug: 'production', sortOrder: 1 } as EnvironmentDto
 
@@ -34,5 +34,19 @@ describe('environment api (canonical routes)', () => {
     server = fakeApiServer({ status: 400, body: envelope(null, 400, 'Name is required') })
 
     await expect(createEnvironment({ spaceId: 1, slug: '', name: '', description: '', sortOrder: 0, useGuidedFailure: false, allowDynamicInfrastructure: false })).rejects.toMatchObject({ code: 400, message: 'Name is required' })
+  })
+
+  it.each([true, false])('changes protection to %s with PUT to its own route and answers the environment', async (isProtected) => {
+    const changed = { ...ENVIRONMENT, spaceId: 1, isProtected }
+    server = fakeApiServer({ status: 200, body: envelope({ environment: changed }) })
+
+    await expect(updateEnvironmentProtection({ id: 2, spaceId: 1 }, isProtected)).resolves.toEqual(changed)
+    expect(server.sent).toEqual([{ method: 'PUT', url: '/v2/environments/2/protection', params: undefined, data: { id: 2, spaceId: 1, isProtected } }])
+  })
+
+  it('rejects a refused protection change with the envelope error', async () => {
+    server = fakeApiServer({ status: 403, body: envelope(null, 403, 'Permission denied') })
+
+    await expect(updateEnvironmentProtection({ id: 2, spaceId: 1 }, true)).rejects.toMatchObject({ code: 403, message: 'Permission denied' })
   })
 })

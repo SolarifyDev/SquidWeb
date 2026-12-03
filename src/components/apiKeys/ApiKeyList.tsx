@@ -1,7 +1,8 @@
-import { Alert, Button, Spin, Tag } from 'antd'
+import { Alert, Button, Spin } from 'antd'
 import { CloseOutlined } from '@ant-design/icons'
 import { API_KEY_KIND_BOOTSTRAP, type ApiKeyItem, type ApiKeyOwnerSource } from 'pages/apis/apiKey'
 import { ApiKeyExpiryPill } from './ApiKeyExpiryPill'
+import { ApiKeyKindTag } from './ApiKeyKindTag'
 import { ApiKeyPager } from './ApiKeyPager'
 import { absoluteTime, keyTitle, lastUsedText, maskedHint, relativeTime } from './apiKeyModel'
 import { useApiKeyFlow } from './useApiKeyFlow'
@@ -33,7 +34,7 @@ function ApiKeyRow({ apiKey, canDelete, onDelete }: ApiKeyRowProps) {
         <div className="flex min-w-0 items-baseline gap-1 text-base font-semibold text-slate-900">
           <span className="min-w-0 truncate" title={title}>{title}</span>
           {hint ? <span className="shrink-0 whitespace-nowrap font-mono text-sm font-normal text-slate-500">({hint})</span> : null}
-          {apiKey.kind === API_KEY_KIND_BOOTSTRAP ? <Tag className="ml-1 shrink-0 self-center" color="blue">Bootstrap</Tag> : null}
+          <ApiKeyKindTag kind={apiKey.kind} className="ml-1 shrink-0 self-center" />
         </div>
         <div className="mt-1 text-sm text-slate-500">
           <span className="whitespace-nowrap">Created <abbr title={absoluteTime(apiKey.createdDate)} className="cursor-help no-underline">{relativeTime(apiKey.createdDate)}</abbr></span>

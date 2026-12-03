@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { apiV2 } from 'utils/request'
-import { ALL_API_KEYS, MY_API_KEYS, deleteApiKey, listApiKeys, type ApiKeyItem } from './apiKey'
+import { ALL_API_KEYS, API_KEY_KIND_AI_AGENT, MY_API_KEYS, createApiKey, deleteApiKey, listApiKeys, type ApiKeyItem } from './apiKey'
 
 vi.mock('utils/request', async (importOriginal) => {
   const actual = await importOriginal<typeof import('utils/request')>()
@@ -31,6 +31,14 @@ describe('apiKey api', () => {
 
     expect(apiV2.get).toHaveBeenNthCalledWith(1, '/v2/users/9/api-keys', { params: PAGE })
     expect(apiV2.get).toHaveBeenNthCalledWith(2, '/v2/users/me/api-keys', { params: PAGE })
+  })
+
+  it('creates for an owner with the kind in the body', async () => {
+    const command = { purpose: 'Claude Code', expiresInDays: 30, kind: API_KEY_KIND_AI_AGENT }
+
+    await createApiKey({ scope: 'user', userId: 9 }, command)
+
+    expect(apiV2.post).toHaveBeenCalledWith('/v2/users/9/api-keys', { purpose: 'Claude Code', expiresInDays: 30, kind: 3 })
   })
 
   it("deletes from the all-keys view through the key's owner", async () => {

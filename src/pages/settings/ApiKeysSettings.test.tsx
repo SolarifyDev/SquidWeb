@@ -107,6 +107,16 @@ describe('ApiKeysSettings', () => {
     expect(screen.getByTestId('api-key-pager-text')).toHaveTextContent('1 - 3 of 3 API Keys')
   })
 
+  it('shows the kind badge in the all-keys table', async () => {
+    mocked.listApiKeys.mockResolvedValue({ items: [ALICE_KEY, key({ id: 4, purpose: 'Codex', kind: api.API_KEY_KIND_AI_AGENT }), BOOTSTRAP], totalCount: 3 })
+    renderPage()
+    await screen.findByText('Codex')
+
+    expect(rowOf('Codex').getByText('AI agent')).toBeInTheDocument()
+    expect(rowOf('Linux tentacle install').getByText('Bootstrap')).toBeInTheDocument()
+    expect(rowOf('CI pipeline').queryByText('AI agent')).toBeNull()
+  })
+
   it('cannot delete a bootstrap key', async () => {
     renderPage()
     await screen.findByText('Linux tentacle install')
