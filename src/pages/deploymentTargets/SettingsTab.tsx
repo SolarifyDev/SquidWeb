@@ -8,7 +8,7 @@ import { CollapsibleSection } from 'pages/project-detail/step-editors/shared/Col
 import AgentVersionInfo from './AgentVersionInfo'
 import KubernetesApiConnectionPanel from './KubernetesApiConnectionPanel'
 import { NoteBlock, SectionHeading } from './targetFormFields'
-import { environmentNamesFor, isOpenClawStyle, normalizeStringArray, readEndpoint, slugify, type KubernetesAgentEndpoint, type KubernetesApiEndpoint, type OpenClawAuthMode, type TargetSettingsForm } from './detailModel'
+import { SSH_LEARNED_FINGERPRINT_HELP, environmentNamesFor, isOpenClawStyle, normalizeStringArray, readEndpoint, slugify, type KubernetesAgentEndpoint, type KubernetesApiEndpoint, type OpenClawAuthMode, type SshEndpoint, type TargetSettingsForm } from './detailModel'
 
 export interface SettingsTabProps {
   machine: MachineDto
@@ -107,6 +107,24 @@ function ScopeSections({ machine, form, onChange, environments, targetTagOptions
   )
 }
 
+function sshFingerprintSummary(endpoint: SshEndpoint) {
+  if (endpoint.Fingerprint) return 'Enforced (fingerprint entered)'
+  return endpoint.LearnedFingerprint ? 'Learned on first connection' : 'Will be learned on first connection'
+}
+
+function SshHostKeyDetails({ endpoint }: { endpoint: SshEndpoint }) {
+  if (endpoint.Fingerprint) return <div><div className="text-[13px] font-medium text-slate-700">Fingerprint</div><div className="break-all font-mono text-xs text-slate-600">{endpoint.Fingerprint}</div></div>
+  if (!endpoint.LearnedFingerprint) return <span className="text-[13px] text-slate-500">No fingerprint entered. Squid learns the host key on the first connection.</span>
+
+  return (
+    <div data-testid="ssh-learned-fingerprint" className="space-y-1">
+      <div className="text-[13px] font-medium text-slate-700">Learned fingerprint</div>
+      <div className="break-all font-mono text-xs text-slate-600">{endpoint.LearnedFingerprint}</div>
+      <div className="text-[13px] text-slate-500">{SSH_LEARNED_FINGERPRINT_HELP}</div>
+    </div>
+  )
+}
+
 function CommunicationSections(props: SettingsTabProps & { isOpenClaw: boolean }) {
   const { machine, form, onChange, accounts, isOpenClaw } = props
   const endpoint = readEndpoint(machine)
@@ -137,6 +155,12 @@ function CommunicationSections(props: SettingsTabProps & { isOpenClaw: boolean }
       {style === 'KubernetesAgent' ? (
         <CollapsibleSection title="Kubernetes Agent Details" subtitle="The agent's version, namespace and subscription." summary={(endpoint as KubernetesAgentEndpoint).Namespace ? <span>Namespace <strong>{(endpoint as KubernetesAgentEndpoint).Namespace}</strong></span> : 'Not configured'}>
           <KubernetesAgentDetails endpoint={endpoint as KubernetesAgentEndpoint} machine={machine} upgradeData={props.agentUpgradeData} upgradeError={props.agentUpgradeError} />
+        </CollapsibleSection>
+      ) : null}
+
+      {style === 'Ssh' ? (
+        <CollapsibleSection title="SSH Host Key" subtitle="The host fingerprint Squid checks on every connection." summary={sshFingerprintSummary(endpoint as SshEndpoint)}>
+          <SshHostKeyDetails endpoint={endpoint as SshEndpoint} />
         </CollapsibleSection>
       ) : null}
 
