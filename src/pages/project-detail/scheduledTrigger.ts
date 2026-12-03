@@ -11,6 +11,25 @@ export type ScheduledAction = typeof scheduledActions[number]['actionType']
 export const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 export const localTimePattern = /^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/
 
+export function getTimeZoneOptions(additionalIds: Array<string | undefined> = []) {
+  const intl = Intl as typeof Intl & { supportedValuesOf?: (key: 'timeZone') => string[] }
+  const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone
+  const ids = new Set([
+    ...(intl.supportedValuesOf?.('timeZone') ?? []),
+    browserZone,
+    ...additionalIds.filter((id): id is string => !!id),
+  ])
+  return [...ids].sort().map((id) => {
+    const offsetName = new Intl.DateTimeFormat('en', { timeZone: id, timeZoneName: 'shortOffset' })
+      .formatToParts(new Date()).find(({ type }) => type === 'timeZoneName')?.value ?? 'GMT'
+    const offsetMatch = /^GMT([+-])(\d{1,2})(?::(\d{2}))?$/.exec(offsetName)
+    const offset = offsetMatch
+      ? `UTC${offsetMatch[1]}${offsetMatch[2].padStart(2, '0')}:${offsetMatch[3] ?? '00'}`
+      : 'UTC+00:00'
+    return { id, displayName: `(${offset}) ${id}` }
+  })
+}
+
 export interface ScheduleFields {
   type: 'Daily' | 'DaysPerMonth' | 'CronExpression'
   interval: 'Once' | 'Hours' | 'Minutes'

@@ -93,16 +93,6 @@ export async function getProjectTriggerTypes(params: ProjectTriggerScope, config
   return items
 }
 
-export interface TriggerTimeZone {
-  id: string
-  displayName: string
-  standardOffsetMinutes: number
-}
-
-export function getTriggerTimeZones(params: ProjectTriggerScope, config?: RequestConfig) {
-  return get<TriggerTimeZone[]>(`${PROJECT_TRIGGERS_PATH}/time-zones`, { ...config, params })
-}
-
 export function getProjectTriggers(params: ProjectTriggerScope & TriggerPageParams, config?: RequestConfig) {
   return get<ProjectTriggerPage<ProjectTriggerSummary>>(PROJECT_TRIGGERS_PATH, { ...config, params })
 }

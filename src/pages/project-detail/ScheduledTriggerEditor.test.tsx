@@ -45,9 +45,6 @@ beforeEach(() => {
       case base + '/types':
         data = { items: supportedActions.map((actionType) => ({ triggerType: 'Scheduled', actionType })) }
         break
-      case base + '/time-zones':
-        data = [zone, browserZone]
-        break
       case '/channels/list':
         code = channelListCode
         data = config.params.pageIndex === 1
