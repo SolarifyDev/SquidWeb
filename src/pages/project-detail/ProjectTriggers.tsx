@@ -226,8 +226,6 @@ function TriggerList({ scope, basePath }: TriggerPageProps) {
       },
     },
     { title: 'Status', render: (_, trigger) => <TriggerStatus trigger={trigger} /> },
-    { title: 'Last checked', dataIndex: 'lastCheckedAt', render: formatTriggerDate },
-    { title: 'Last outcome', dataIndex: 'lastOutcome', render: (value: string | null) => value ?? '—' },
   ]
   if (canEdit) {
     columns.push({
