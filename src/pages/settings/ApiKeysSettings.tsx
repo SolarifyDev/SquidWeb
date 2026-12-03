@@ -6,6 +6,7 @@ import { DeleteOutlined, SearchOutlined } from '@ant-design/icons'
 import { ALL_API_KEYS, API_KEY_KIND_BOOTSTRAP, type ApiKeyFilter, type ApiKeyItem, type ApiKeyState } from 'pages/apis/apiKey'
 import { getUsers, type UserDto } from 'pages/apis/user'
 import { ApiKeyExpiryPill } from 'components/apiKeys/ApiKeyExpiryPill'
+import { ApiKeyKindTag } from 'components/apiKeys/ApiKeyKindTag'
 import { ApiKeyPager } from 'components/apiKeys/ApiKeyPager'
 import { absoluteTime, keyTitle, lastUsedText, maskedHint, relativeTime } from 'components/apiKeys/apiKeyModel'
 import { useApiKeyFlow } from 'components/apiKeys/useApiKeyFlow'
@@ -112,7 +113,7 @@ export function ApiKeysSettings({ spaceId, canEdit }: ApiKeysSettingsProps) {
           <Tooltip title={keyTitle(key)} placement="topLeft">
             <span className="min-w-0 truncate" data-testid={`purpose-${key.id}`}>{keyTitle(key)}</span>
           </Tooltip>
-          {key.kind === API_KEY_KIND_BOOTSTRAP ? <Tag className="m-0 shrink-0" color="blue">Bootstrap</Tag> : null}
+          <ApiKeyKindTag kind={key.kind} className="m-0 shrink-0" />
         </span>
       ),
     },

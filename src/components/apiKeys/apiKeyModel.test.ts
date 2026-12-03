@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { buildCreateCommand, expiryStatus, lastUsedText, maskedHint, pagerText, relativeTime, validateCreateKeyForm, type ExpiryChoice } from './apiKeyModel'
+import { API_KEY_KIND_AI_AGENT, API_KEY_KIND_BOOTSTRAP, API_KEY_KIND_USER } from 'pages/apis/apiKey'
+import { buildCreateCommand, expiryStatus, keyKindBadge, lastUsedText, maskedHint, pagerText, relativeTime, validateCreateKeyForm, type ExpiryChoice } from './apiKeyModel'
 
 const NOW = Date.parse('2026-11-30T12:00:00Z')
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -52,6 +53,22 @@ describe('apiKeyModel', () => {
     ['never', { purpose: 'CI' }],
   ])('buildCreateCommand for %s sends %j', (expiry, expected) => {
     expect(buildCreateCommand({ purpose: '  CI ', expiry, customDate: null })).toEqual(expected)
+  })
+
+  it.each([
+    [API_KEY_KIND_AI_AGENT, { purpose: 'CI', expiresInDays: 30, kind: API_KEY_KIND_AI_AGENT }],
+    [API_KEY_KIND_USER, { purpose: 'CI', expiresInDays: 30 }],
+    [undefined, { purpose: 'CI', expiresInDays: 30 }],
+  ])('buildCreateCommand with kind %s sends %j (a standard key leaves kind to the server default)', (kind, expected) => {
+    expect(buildCreateCommand({ purpose: 'CI', expiry: '30', customDate: null, kind })).toEqual(expected)
+  })
+
+  it.each([
+    [API_KEY_KIND_USER, null],
+    [API_KEY_KIND_BOOTSTRAP, 'Bootstrap'],
+    [API_KEY_KIND_AI_AGENT, 'AI agent'],
+  ])('keyKindBadge(%s) → %s', (kind, label) => {
+    expect(keyKindBadge(kind)?.label ?? null).toBe(label)
   })
 
   it('buildCreateCommand_Custom_SendsTheEndOfThatLocalDay', () => {

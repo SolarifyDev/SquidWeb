@@ -1,8 +1,8 @@
 import type { EnvironmentDto } from 'pages/apis/environment';
 import type { MachineDto } from 'pages/apis/machine';
-import { allExpanded, buildEnvironmentRows, communicationStyleLabel, endpointSummary, environmentMatches, nextSortOrder, parseEndpointJson, targetCountLabel, toEnvironmentSlug, toggleKey, validateEnvironmentName, type HealthState } from './environmentsModel';
+import { allExpanded, buildEnvironmentRows, communicationStyleLabel, endpointSummary, environmentMatches, nextSortOrder, parseEndpointJson, replaceEnvironment, targetCountLabel, toEnvironmentSlug, toggleKey, validateEnvironmentName, type HealthState } from './environmentsModel';
 
-const environment = (id: number, name: string, sortOrder: number, description = ''): EnvironmentDto => ({ id, name, sortOrder, description, spaceId: 1, slug: name.toLowerCase(), useGuidedFailure: false, allowDynamicInfrastructure: false, lastModifiedOn: null, lastModifiedBy: '' });
+const environment = (id: number, name: string, sortOrder: number, description = ''): EnvironmentDto => ({ id, name, sortOrder, description, spaceId: 1, slug: name.toLowerCase(), useGuidedFailure: false, allowDynamicInfrastructure: false, isProtected: false, lastModifiedOn: null, lastModifiedBy: '' });
 
 const machine = (id: number, name: string, environmentIds: number[], state: HealthState, extra: Partial<MachineDto> = {}): MachineDto => ({ id, name, environmentIds, roles: [], isDisabled: false, json: '', machinePolicyId: null, thumbprint: '', uri: '', hasLatestCalamari: true, endpoint: '{}', spaceId: 1, operatingSystem: '', shellName: '', shellVersion: '', slug: '', agentVersion: null, healthStatus: state, ...extra });
 
@@ -98,6 +98,24 @@ describe('small helpers', () => {
     [[{ sortOrder: 3 }, { sortOrder: 7 }], 8],
   ])('nextSortOrder(%j) → %i', (environments, expected) => {
     expect(nextSortOrder(environments)).toBe(expected);
+  });
+
+  it.each([
+    [true, true],
+    [false, false],
+    [undefined, false],
+  ])('carries isProtected=%s through as %s (an older server sends none)', (isProtected, expected) => {
+    const [row] = buildEnvironmentRows([{ ...environment(1, 'A', 1), isProtected } as EnvironmentDto], [], resolveState);
+
+    expect(row.isProtected).toBe(expected);
+    expect(row.spaceId).toBe(1);
+  });
+
+  it('replaces only the changed environment', () => {
+    const list = [environment(1, 'A', 1), environment(2, 'B', 2)];
+    const changed = { ...environment(2, 'B', 2), isProtected: true };
+
+    expect(replaceEnvironment(list, changed)).toEqual([list[0], changed]);
   });
 
   it('toggles and detects all-expanded', () => {
