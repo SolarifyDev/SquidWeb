@@ -2,13 +2,12 @@ import { useEffect, useState } from 'react'
 import { getChannels, type ChannelDto } from 'pages/apis/channel'
 import type { EnvironmentDto } from 'pages/apis/environment'
 import { getLifecycles, type LifecycleDto } from 'pages/apis/lifecycle'
-import { getProjectTriggerTypes, getTriggerTimeZones, type ProjectTriggerScope, type ProjectTriggerType, type TriggerTimeZone } from 'pages/apis/projectTrigger'
+import { getProjectTriggerTypes, type ProjectTriggerScope, type ProjectTriggerType } from 'pages/apis/projectTrigger'
 import { loadPages, loadTriggerEnvironments } from './useTriggerTargets'
 import { triggerErrorMessage } from './projectTriggerUi'
 
 interface ScheduledOptions {
   types: ProjectTriggerType[]
-  zones: TriggerTimeZone[]
   channels: ChannelDto[]
   channelError: string
   environments: EnvironmentDto[]
@@ -28,7 +27,6 @@ export function useScheduledTriggerOptions(scope: ProjectTriggerScope, available
     setOptions(undefined)
     Promise.all([
       availableTypes ?? getProjectTriggerTypes(scope, config),
-      getTriggerTimeZones(scope, config),
       loadPages(async (pageIndex, pageSize) => {
         const { channels, count } = await getChannels({ projectId: scope.projectId, pageIndex, pageSize }, config)
         return { count, items: channels }
@@ -36,8 +34,8 @@ export function useScheduledTriggerOptions(scope: ProjectTriggerScope, available
         channels: [], channelError: triggerErrorMessage(err, 'Failed to load channels.'),
       })),
       loadTriggerEnvironments(scope.spaceId, config),
-    ]).then(([types, zones, channelOptions, environments]) => {
-      if (!controller.signal.aborted) setOptions({ types, zones, ...channelOptions, environments })
+    ]).then(([types, channelOptions, environments]) => {
+      if (!controller.signal.aborted) setOptions({ types, ...channelOptions, environments })
     }).catch((err: unknown) => {
       if (!controller.signal.aborted) setError(triggerErrorMessage(err, 'Failed to load scheduled trigger options.'))
     })

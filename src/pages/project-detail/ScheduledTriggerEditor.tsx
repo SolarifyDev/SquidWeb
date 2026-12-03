@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Alert, Button, Descriptions, Form, Input, Radio, Select, Switch, Tag, message } from 'antd'
 import { getChannels } from 'pages/apis/channel'
 import {
@@ -7,7 +7,7 @@ import {
 import type { ProjectTriggerEditorProps } from './projectTriggerTypes'
 import { triggerErrorBody, triggerErrorCode, triggerErrorMessage } from './projectTriggerUi'
 import {
-  describeSchedule, firstPhaseEnvironmentIds, nextCronExecution, scheduledActions, scheduledConfiguration, scheduledFormValues,
+  describeSchedule, firstPhaseEnvironmentIds, getTimeZoneOptions, nextCronExecution, scheduledActions, scheduledConfiguration, scheduledFormValues,
   type ScheduleFields, type ScheduledFormValues,
 } from './scheduledTrigger'
 import ScheduledTriggerSchedule from './ScheduledTriggerSchedule'
@@ -111,6 +111,7 @@ export default function ScheduledTriggerEditor({
       : availableTypes?.some((type) => type.triggerType === 'Scheduled' && type.actionType === item.actionType))!
     return scheduledFormValues(action.actionType, trigger)
   })
+  const timeZoneOptions = useMemo(() => getTimeZoneOptions([initial.timeZoneId]), [initial.timeZoneId])
   const action = Form.useWatch('actionType', form) ?? initial.actionType
   const channelId = Form.useWatch('channelId', form)
   const destination = Form.useWatch('destinationEnvironmentId', form)
@@ -136,10 +137,10 @@ export default function ScheduledTriggerEditor({
     || (channelRequired && !!options?.channelError)
 
   useEffect(() => {
-    if (trigger || !options || form.getFieldValue('timeZoneId')) return
+    if (trigger || form.getFieldValue('timeZoneId')) return
     const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone
-    if (options.zones.some(({ id }) => id === browserZone)) form.setFieldValue('timeZoneId', browserZone)
-  }, [form, options, trigger])
+    form.setFieldValue('timeZoneId', browserZone)
+  }, [form, trigger])
 
   useEffect(() => {
     if (ready && destination != null && !validDestination) form.setFieldValue('destinationEnvironmentId', undefined)
@@ -283,10 +284,10 @@ export default function ScheduledTriggerEditor({
         <ScheduledTriggerSchedule form={form} timeZoneField={
           <Form.Item label="Time zone" name="timeZoneId" rules={[
             { required: true, message: 'Select a time zone.' },
-            { validator: (_, id) => !id || options?.zones.some((item) => item.id === id)
+            { validator: (_, id) => !id || timeZoneOptions.some((item) => item.id === id)
               ? Promise.resolve() : Promise.reject(new Error('Select an available time zone.')) },
           ]}>
-            <Select aria-label="Time zone" placeholder="Select a time zone" showSearch optionFilterProp="label" options={options?.zones.map(({ id, displayName }) => ({ value: id, label: displayName }))} />
+            <Select aria-label="Time zone" placeholder="Select a time zone" showSearch optionFilterProp="label" options={timeZoneOptions.map(({ id, displayName }) => ({ value: id, label: displayName }))} />
           </Form.Item>
         } />
       ),
