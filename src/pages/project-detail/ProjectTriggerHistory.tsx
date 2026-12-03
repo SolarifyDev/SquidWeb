@@ -51,6 +51,8 @@ export default function ProjectTriggerHistory({ projectId, spaceId, triggerId }:
   const environmentNames = useMemo(() => new Map(environments.map(({ id, name }) => [id, name])), [environments])
   const machineNames = useMemo(() => new Map(machines.map(({ id, name }) => [id, name])), [machines])
   const columns: TableColumnsType<ProjectTriggerRun> = [
+    ...(result.items.some((run) => run.triggerType === 'Scheduled' || run.scheduledAt)
+      ? [{ title: 'Scheduled', dataIndex: 'scheduledAt', render: formatTriggerDate }] : []),
     ...runColumns,
     {
       title: 'Target',

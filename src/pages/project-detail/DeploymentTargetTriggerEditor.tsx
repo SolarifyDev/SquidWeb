@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
-import { DownOutlined, TagOutlined } from '@ant-design/icons'
+import { TagOutlined } from '@ant-design/icons'
 import { Alert, Button, Descriptions, Form, Input, Select, Switch, Tag, message } from 'antd'
 import { usePermissions } from 'contexts/PermissionContext'
 import { createProjectTrigger, getProjectTrigger, updateProjectTrigger, type ProjectTriggerDetail, type ProjectTriggerSummary } from 'pages/apis/projectTrigger'
+import TriggerEditorForm from './TriggerEditorForm'
 import type { ProjectTriggerEditorProps } from './projectTriggerTypes'
 import { formatTriggerLabel, triggerErrorCode, triggerErrorMessage } from './projectTriggerUi'
 import { loadTriggerEnvironments, useTriggerTargets } from './useTriggerTargets'
@@ -316,74 +316,33 @@ export default function DeploymentTargetTriggerEditor({ scope, trigger, cancelPa
   ]
 
   return (
-    <Form<TriggerFormValues>
-      className="mx-auto min-h-full w-full max-w-5xl overflow-hidden rounded-xl border border-slate-200 bg-white"
+    <TriggerEditorForm
       form={form}
-      layout="vertical"
-      initialValues={initial}
+      initial={initial}
+      title={trigger ? `Edit ${trigger.name}` : deploymentTargetAutoDeployLabel}
+      editing={!!trigger}
+      cancelPath={cancelPath}
+      saving={saving}
+      saveDisabled={refreshRequired || !canUpdate}
+      sections={sections}
       onFinish={save}
-      onFinishFailed={({ errorFields }) => {
-        const firstError = errorFields[0]
-        if (!firstError) return
-        const field = form.getFieldInstance(firstError.name)?.nativeElement as HTMLElement | undefined
-        const section = field?.closest('details')
-        if (section) section.open = true
-        form.scrollToField(firstError.name, { focus: true })
-      }}
-      disabled={saving}
     >
-      <div className="border-b border-slate-200 px-4 pt-3 sm:px-6">
-        <nav aria-label="Trigger navigation">
-          <Link to={cancelPath} className="text-sm font-medium text-squid-blue hover:underline">
-            {trigger ? 'Trigger details' : 'Choose a type'}
-          </Link>
-        </nav>
-        <div className="flex flex-wrap items-center justify-between gap-3 py-3">
-          <h1 className="m-0 min-w-0 break-words text-xl font-semibold text-slate-800">
-            {trigger ? `Edit ${trigger.name}` : deploymentTargetAutoDeployLabel}
-          </h1>
-          <Button
-            className="ml-auto shrink-0"
-            color="green"
-            variant="solid"
-            htmlType="submit"
-            loading={saving}
-            disabled={refreshRequired || !canUpdate}
-          >
-            {trigger ? 'Save changes' : 'Create Trigger'}
-          </Button>
-        </div>
-      </div>
-      <div className="w-full space-y-4 p-4 sm:p-6">
-        {conflict && (
-          <Alert
-            type="warning"
-            showIcon
-            message={conflict}
-            description={refreshRequired
-              ? 'Load the latest revision to continue. Your edits are still in the form.'
-              : `Latest revision is ${current?.revision}. Review your edits before saving them against this revision.`}
-            action={refreshRequired && <Button loading={saving} onClick={async () => {
-              setSaving(true)
-              try { await readLatest() } finally { setSaving(false) }
-            }}>Reload revision</Button>}
-          />
-        )}
-        {!canUpdate && <Alert type="warning" showIcon message="The latest revision has no editable configuration." />}
-        {error && <Alert type="error" showIcon message={error} />}
-        {sections.map(({ title, hint, content }) => (
-          <details key={title} open className="group overflow-hidden rounded-lg border border-slate-200">
-            <summary className="grid cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 bg-slate-50 px-4 py-3 text-left hover:bg-slate-100 md:grid-cols-[11rem_minmax(0,1fr)_auto] [&::-webkit-details-marker]:hidden">
-              <span className="text-sm font-semibold text-slate-700">{title}</span>
-              <span className="col-start-1 row-start-2 text-xs text-slate-500 md:col-start-2 md:row-start-1">{hint}</span>
-              <DownOutlined aria-hidden className="col-start-2 row-start-1 -rotate-90 text-slate-400 transition-transform group-open:rotate-0 md:col-start-3" />
-            </summary>
-            <div className="grid gap-x-4 px-4 py-4 md:grid-cols-[11rem_minmax(0,1fr)]">
-              <div className="min-w-0 md:col-start-2 [&_.ant-form-item:last-child]:mb-0">{content}</div>
-            </div>
-          </details>
-        ))}
-      </div>
-    </Form>
+      {conflict && (
+        <Alert
+          type="warning"
+          showIcon
+          message={conflict}
+          description={refreshRequired
+            ? 'Load the latest revision to continue. Your edits are still in the form.'
+            : `Latest revision is ${current?.revision}. Review your edits before saving them against this revision.`}
+          action={refreshRequired && <Button loading={saving} onClick={async () => {
+            setSaving(true)
+            try { await readLatest() } finally { setSaving(false) }
+          }}>Reload revision</Button>}
+        />
+      )}
+      {!canUpdate && <Alert type="warning" showIcon message="The latest revision has no editable configuration." />}
+      {error && <Alert type="error" showIcon message={error} />}
+    </TriggerEditorForm>
   )
 }

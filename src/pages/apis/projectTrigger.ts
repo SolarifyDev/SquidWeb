@@ -44,6 +44,7 @@ export interface ProjectTriggerRun extends ProjectTriggerType {
   triggerId: number
   revision: number
   executionUserId: number
+  scheduledAt?: string | null
   observedAt: string
   completedAt: string | null
   status: string
@@ -90,6 +91,16 @@ export type ProjectTriggerAction = 'enable' | 'disable' | 'delete'
 export async function getProjectTriggerTypes(params: ProjectTriggerScope, config?: RequestConfig) {
   const { items } = await get<ProjectTriggerPage<ProjectTriggerType>>(`${PROJECT_TRIGGERS_PATH}/types`, { ...config, params })
   return items
+}
+
+export interface TriggerTimeZone {
+  id: string
+  displayName: string
+  standardOffsetMinutes: number
+}
+
+export function getTriggerTimeZones(params: ProjectTriggerScope, config?: RequestConfig) {
+  return get<TriggerTimeZone[]>(`${PROJECT_TRIGGERS_PATH}/time-zones`, { ...config, params })
 }
 
 export function getProjectTriggers(params: ProjectTriggerScope & TriggerPageParams, config?: RequestConfig) {

@@ -1,4 +1,4 @@
-import { get, post } from 'utils/request'
+import { get, post, type RequestConfig } from 'utils/request'
 
 export interface ChannelActionPackageDto {
   actionName?: string | null
@@ -33,6 +33,7 @@ export interface ChannelDto {
 }
 
 export interface GetChannelsRequest {
+  pageIndex?: number
   projectId: number
   pageSize?: number
   keyword?: string
@@ -48,13 +49,14 @@ export interface UpdateChannelCommand {
   channel: ChannelDto
 }
 
-export async function getChannels(params: GetChannelsRequest) {
+export async function getChannels(params: GetChannelsRequest, config?: RequestConfig) {
   const query = {
     projectId: params.projectId,
+    ...(params.pageIndex != null ? { pageIndex: params.pageIndex } : {}),
     ...(typeof params.pageSize === 'number' ? { pageSize: params.pageSize } : {}),
     ...(params.keyword ? { keyword: params.keyword } : {}),
   }
-  return get<GetChannelsResponseData>('/channels/list', { params: query })
+  return get<GetChannelsResponseData>('/channels/list', { ...config, params: query })
 }
 
 export async function getChannel(id: number) {
