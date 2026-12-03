@@ -119,7 +119,7 @@ export function getDeployment(id: number, params?: GetDeploymentRequest) {
 }
 
 /** The payload as the canonical preview's query string: arrays as repeated keys, form values as `formValues[name]=value`. */
-export function previewQueryString(payload: Record<string, unknown>) {
+export function previewQueryString(payload: object) {
   const query = new URLSearchParams()
 
   for (const [key, value] of Object.entries(payload)) {
