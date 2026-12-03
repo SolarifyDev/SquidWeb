@@ -31,7 +31,7 @@ export interface OpenClawEndpoint {
   ResourceReferences?: { Type: number; ResourceId: number }[]
 }
 
-export type MachineEndpoint = KubernetesApiEndpoint | KubernetesAgentEndpoint | OpenClawEndpoint
+export type MachineEndpoint = KubernetesApiEndpoint | KubernetesAgentEndpoint | OpenClawEndpoint | SshEndpoint
 export type OpenClawAuthMode = 'account' | 'inline'
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -373,3 +373,17 @@ export function buildUpdatePayload(machine: MachineDto, form: TargetSettingsForm
 export function environmentNamesFor(ids: Array<number | string>, environments: Array<{ id: number; name: string }>): string[] {
   return ids.map((id) => environments.find((env) => String(env.id) === String(id))?.name ?? String(id))
 }
+
+// ── SSH host key copy (shared by the add form and the detail page) ───────────
+
+// Matches Squid.Message SshEndpointDto (only the fields the page reads).
+export interface SshEndpoint {
+  CommunicationStyle: string
+  Host?: string
+  Fingerprint?: string
+  LearnedFingerprint?: string
+}
+
+export const SSH_FINGERPRINT_PLACEHOLDER = 'SHA256:xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'
+export const SSH_FINGERPRINT_HELP = 'Optional. Leave empty and Squid learns the host key on the first connection and warns if it later changes. Type a SHA256 fingerprint (e.g. from ssh-keygen -lf) to enforce it: the connection is refused unless the host key matches.'
+export const SSH_LEARNED_FINGERPRINT_HELP = 'Learned on the first connection because no fingerprint was entered. A later change is reported as a warning but does not block deployments. To enforce a specific key, set a SHA256 fingerprint on the target.'
