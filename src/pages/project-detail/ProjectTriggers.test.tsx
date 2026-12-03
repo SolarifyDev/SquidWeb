@@ -1,0 +1,154 @@
+import { fireEvent, render, screen, within } from '@testing-library/react'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { beforeEach, expect, it, vi } from 'vitest'
+import { changeProjectTrigger, getProjectTriggers, getProjectTriggerTypes, type ProjectTriggerSummary } from 'pages/apis/projectTrigger'
+import ProjectTriggers from './ProjectTriggers'
+
+vi.mock('contexts/PermissionContext', () => ({
+  usePermissions: () => ({ hasPermission: (permission: string) => permission === 'ProjectEdit', loading: false }),
+}))
+vi.mock('pages/apis/project', () => ({
+  getProjects: vi.fn().mockResolvedValue({ projects: [{ id: 17, spaceId: 1, slug: 'web' }] }),
+}))
+vi.mock('pages/apis/projectTrigger', () => ({
+  changeProjectTrigger: vi.fn(),
+  getProjectTriggers: vi.fn().mockResolvedValue({ items: [], totalCount: 0 }),
+  getProjectTriggerTypes: vi.fn(),
+}))
+vi.mock('./projectTriggerTypes', () => {
+  const exampleType = {
+    id: 'example-trigger',
+    triggerType: 'Example',
+    actionType: 'ExampleAction',
+    label: 'Example trigger',
+    description: 'Configure the example trigger.',
+    Editor: ({ scope }: { scope: { projectId: number } }) => <h1>Editor for project {scope.projectId}</h1>,
+    ActionSummary: ({ trigger }: { trigger: ProjectTriggerSummary }) => <span>Configured for {trigger.name}</span>,
+  }
+  return {
+    projectTriggerTypes: [exampleType],
+    findProjectTriggerType: (type: ProjectTriggerSummary) =>
+      type.triggerType === exampleType.triggerType && type.actionType === exampleType.actionType ? exampleType : undefined,
+    projectTriggerTypeLabel: vi.fn(),
+  }
+})
+
+function renderPage() {
+  return render(
+    <MemoryRouter initialEntries={['/Spaces-1/projects/web/triggers']}>
+      <Routes>
+        <Route path="/:spaceId/projects/:projectName/triggers/*" element={<ProjectTriggers />} />
+      </Routes>
+    </MemoryRouter>,
+  )
+}
+
+const trigger: ProjectTriggerSummary = {
+  id: 31,
+  projectId: 17,
+  spaceId: 1,
+  name: 'Web targets',
+  description: null,
+  triggerType: 'Example',
+  actionType: 'ExampleAction',
+  isAvailable: true,
+  isDisabled: false,
+  revision: 2,
+  executionUserId: 8,
+  lastCheckedAt: null,
+  lastOutcome: null,
+  nextDueAt: null,
+  createdDate: '2026-11-27T08:00:00Z',
+  createdBy: 8,
+  lastModifiedDate: '2026-11-27T08:00:00Z',
+  lastModifiedBy: 8,
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+})
+
+it('opens the form registered for a type the server supports', async () => {
+  vi.mocked(getProjectTriggerTypes).mockResolvedValue([{ triggerType: 'Example', actionType: 'ExampleAction' }])
+  renderPage()
+  fireEvent.click(await screen.findByRole('button', { name: 'Create Trigger' }))
+  expect(await screen.findByRole('heading', { name: 'Create Trigger' })).toBeInTheDocument()
+  fireEvent.click(await screen.findByRole('link', { name: /Example trigger/ }))
+  expect(await screen.findByRole('heading', { name: 'Editor for project 17' })).toBeInTheDocument()
+  expect(getProjectTriggerTypes).toHaveBeenCalledWith({ projectId: 17, spaceId: 1 }, expect.anything())
+})
+
+it('does not offer a type if the server reports a different action', async () => {
+  vi.mocked(getProjectTriggerTypes).mockResolvedValue([{ triggerType: 'Example', actionType: 'OtherAction' }])
+  renderPage()
+  fireEvent.click(await screen.findByRole('button', { name: 'Create Trigger' }))
+  expect(await screen.findByText('No trigger types are available to create.')).toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: /Example trigger/ })).toBeNull()
+})
+
+it('uses the registered summary as the action and falls back to the action name', async () => {
+  vi.mocked(getProjectTriggers).mockResolvedValueOnce({
+    totalCount: 2,
+    items: [trigger, { ...trigger, id: 32, name: 'Deployment targets', triggerType: 'DeploymentTarget', actionType: 'AutoDeploy' }],
+  })
+  renderPage()
+
+  expect(await screen.findByRole('columnheader', { name: 'Trigger action' })).toBeInTheDocument()
+  const configured = await screen.findByRole('row', { name: /Web targets/ })
+  expect(within(configured).getByRole('cell', { name: 'Example' })).toBeInTheDocument()
+  expect(within(configured).getByRole('cell', { name: 'Configured for Web targets' })).toBeInTheDocument()
+
+  const deploymentTargets = screen.getByRole('row', { name: /Deployment targets/ })
+  expect(within(deploymentTargets).getByRole('cell', { name: 'Deployment target' })).toBeInTheDocument()
+  expect(within(deploymentTargets).getByRole('cell', { name: 'Auto-deploy' })).toBeInTheDocument()
+})
+
+it('opens confirmation from the row actions menu before changing a trigger', async () => {
+  vi.mocked(getProjectTriggers).mockResolvedValueOnce({ totalCount: 1, items: [trigger] })
+  vi.mocked(changeProjectTrigger).mockResolvedValueOnce({
+    id: 31, revision: 3, executionUserId: 8, isDisabled: true, isDeleted: false,
+  })
+  renderPage()
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Actions for Web targets' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Disable' }))
+  const confirmation = await screen.findByRole('dialog', { name: 'Disable trigger' })
+  expect(changeProjectTrigger).not.toHaveBeenCalled()
+  fireEvent.click(within(confirmation).getByRole('button', { name: 'Disable' }))
+
+  expect(await screen.findByText('Disabled')).toBeInTheDocument()
+  expect(changeProjectTrigger).toHaveBeenCalledWith('disable', { projectId: 17, spaceId: 1, triggerId: 31, expectedRevision: 2 })
+})
+
+it('filters by name across list pages and restores the unfiltered list when cleared', async () => {
+  const firstBatch = Array.from({ length: 100 }, (_, index) => ({
+    ...trigger, id: index + 1, name: `Web targets ${index + 1}`, description: 'Deploys to production',
+  }))
+  const pageOne = { totalCount: 101, items: firstBatch.slice(0, 20) }
+  vi.mocked(getProjectTriggers)
+    .mockResolvedValueOnce(pageOne)
+    .mockResolvedValueOnce({ totalCount: 101, items: firstBatch })
+    .mockResolvedValueOnce({ totalCount: 101, items: [{ ...trigger, id: 101, name: 'Production workers' }] })
+    .mockResolvedValueOnce(pageOne)
+
+  renderPage()
+  expect(await screen.findByRole('link', { name: 'Web targets 1' })).toBeInTheDocument()
+  const filter = screen.getByRole('textbox', { name: 'Filter by name' })
+  fireEvent.change(filter, { target: { value: '  PrOdUcT  ' } })
+
+  expect(await screen.findByRole('link', { name: 'Production workers' })).toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: 'Web targets 1' })).toBeNull()
+  expect(getProjectTriggers).toHaveBeenCalledWith(
+    { projectId: 17, spaceId: 1, pageIndex: 2, pageSize: 100 }, expect.anything(),
+  )
+
+  fireEvent.change(filter, { target: { value: 'missing' } })
+  expect(await screen.findByText('No triggers match this name.')).toBeInTheDocument()
+  expect(getProjectTriggers).toHaveBeenCalledTimes(3)
+
+  fireEvent.change(filter, { target: { value: '' } })
+  expect(await screen.findByRole('link', { name: 'Web targets 1' })).toBeInTheDocument()
+  expect(getProjectTriggers).toHaveBeenLastCalledWith(
+    { projectId: 17, spaceId: 1, pageIndex: 1, pageSize: 20 }, expect.anything(),
+  )
+})
