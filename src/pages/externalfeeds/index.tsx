@@ -10,6 +10,7 @@ import { useSpace } from 'contexts/SpaceContext';
 import { ExternalFeedDto, deleteExternalFeed, getExternalFeeds } from 'pages/apis/externalFeed';
 import { isBuiltInFeedType } from 'pages/apis/builtInPackages';
 import { apiErrorMessage } from 'utils/apiErrors';
+import { peekViewCache, writeViewCache } from 'utils/readCache';
 import { feedMatches, feedTypeMeta, isKnownFeedType, sortFeeds } from './externalFeedModel';
 import { FeedTypeIcon, FeedTypePicker } from './ExternalFeedSections';
 import { FeedEditor } from './FeedEditor';
@@ -33,21 +34,34 @@ function readView(search: string): FeedView {
 }
 
 function useFeeds(spaceId: number) {
-  const [feeds, setFeeds] = useState<ExternalFeedDto[]>([]);
-  const [loading, setLoading] = useState(true);
+  const cacheKey = `external-feeds:${spaceId}`;
+  const cached = peekViewCache<ExternalFeedDto[]>(cacheKey);
+  const [feeds, setFeeds] = useState<ExternalFeedDto[]>(() => cached ?? []);
+  const [loading, setLoading] = useState(() => !cached);
 
   const reload = useCallback(async () => {
     try {
       const res = await getExternalFeeds({ spaceId });
-      setFeeds(sortFeeds((res.externalFeeds ?? []).filter((feed) => !isBuiltInFeedType(feed.feedType))));
+      const next = sortFeeds((res.externalFeeds ?? []).filter((feed) => !isBuiltInFeedType(feed.feedType)));
+      writeViewCache(cacheKey, next);
+      setFeeds(next);
     } catch (error) {
-      message.error(apiErrorMessage(error, 'Failed to load external feeds'));
+      if (!peekViewCache<ExternalFeedDto[]>(cacheKey)) {
+        message.error(apiErrorMessage(error, 'Failed to load external feeds'));
+      }
     } finally {
       setLoading(false);
     }
-  }, [spaceId]);
+  }, [spaceId, cacheKey]);
 
-  useEffect(() => { void reload(); }, [reload]);
+  useEffect(() => {
+    const warm = peekViewCache<ExternalFeedDto[]>(cacheKey);
+    if (warm) {
+      setFeeds(warm);
+      setLoading(false);
+    }
+    void reload();
+  }, [reload, cacheKey]);
 
   const upsert = (saved: ExternalFeedDto) => setFeeds((current) => sortFeeds([...current.filter((feed) => feed.id !== saved.id), saved]));
   const remove = (id: number) => setFeeds((current) => current.filter((feed) => feed.id !== id));

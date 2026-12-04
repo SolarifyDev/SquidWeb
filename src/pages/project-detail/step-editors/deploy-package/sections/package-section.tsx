@@ -2,6 +2,7 @@ import React from 'react'
 import { AutoComplete, Input, Select } from 'antd'
 import type { ExternalFeedDto } from 'pages/apis/externalFeed'
 import { CollapsibleSection } from '../../shared/CollapsibleSection'
+import { StepField, useStepValidationContext } from '../../shared/StepValidation'
 import { isUnsupportedDeployPackageFeedType } from '../deploy-package-model'
 import { Val, Empty } from '../../shared/Summary'
 
@@ -40,17 +41,21 @@ export function PackageSection({
   onPackageIdChange,
   onPackageVersionChange,
 }: PackageSectionProps) {
+  const validation = useStepValidationContext()
+  const feedError = validation.fieldError('package-feed')
+  const packageIdError = validation.fieldError('package-id')
+
   return (
-    <CollapsibleSection title='Package' subtitle='Select the package containing your application.' summary={summarizePackage(feeds, feedId, packageId, packageVersion)} defaultOpen>
+    <CollapsibleSection sectionId='package' required title='Package' subtitle='Select the package containing your application.' summary={summarizePackage(feeds, feedId, packageId, packageVersion)} defaultOpen>
       <div className='space-y-4'>
-        <div>
-          <div className='mb-1 text-sm text-slate-700'>Package feed</div>
+        <StepField label='Package feed' required fieldId='package-feed' error={feedError}>
           <Select
             className='w-full'
             showSearch
             optionFilterProp='label'
             placeholder='Select a feed'
             value={feedId ?? undefined}
+            status={feedError ? 'error' : undefined}
             options={feeds.map((f) => ({ value: f.id, label: f.name }))}
             onChange={(value) => {
               const selected = feeds.find((f) => f.id === value)
@@ -62,12 +67,12 @@ export function PackageSection({
               This feed type cannot be installed by Deploy a Package. Use an archive-capable feed (NuGet/GitHub/HTTP).
             </div>
           ) : null}
-        </div>
-        <div>
-          <div className='mb-1 text-sm text-slate-700'>Package ID</div>
+        </StepField>
+        <StepField label='Package ID' required fieldId='package-id' error={packageIdError}>
           <AutoComplete
             className='w-full'
             disabled={!feedId}
+            status={packageIdError ? 'error' : undefined}
             placeholder={feedId ? 'Search or enter a package ID' : 'Select a feed first'}
             value={packageId}
             options={packageOptions.map((value) => ({ value }))}
@@ -93,7 +98,7 @@ export function PackageSection({
                   : 'Select a feed first'
             }
           />
-        </div>
+        </StepField>
         <div>
           <div className='mb-1 text-sm text-slate-700'>Version (optional)</div>
           <Input

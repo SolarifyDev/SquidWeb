@@ -2,6 +2,7 @@ import { useEffect, useMemo } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useSpace } from 'contexts/SpaceContext'
 import { usePermissions } from 'contexts/PermissionContext'
+import { SidebarGroupLabel, SidebarNavButton, SidebarShell } from 'components/ui/SidebarNav'
 import { SpacesSettings } from './SpacesSettings'
 import { TeamsSettings } from './TeamsSettings'
 import { UsersSettings } from './UsersSettings'
@@ -67,37 +68,23 @@ export default function SettingsPage() {
   }
 
   return (
-    <div className="min-h-full bg-slate-50">
-      <div className="h-16 px-6 flex items-center border-b border-slate-200 bg-white">
-        <h1 className="m-0 text-[30px] leading-[1.2] font-semibold text-slate-900">Settings</h1>
+    <div className="flex min-h-full bg-[var(--sq-bg-canvas)]">
+      <div className="w-[224px] flex-shrink-0">
+        <SidebarShell label="Settings navigation">
+          <SidebarGroupLabel className="!pt-0">Settings</SidebarGroupLabel>
+          {visibleSections.map((section) => (
+            <SidebarNavButton
+              key={section.key}
+              active={section.key === activeSection?.key}
+              onClick={() => navigate(buildSectionPath(section.key))}
+            >
+              {section.label}
+            </SidebarNavButton>
+          ))}
+        </SidebarShell>
       </div>
 
-      <div className="flex min-h-[calc(100vh-160px)]">
-        <aside className="w-[240px] border-r border-slate-200 bg-white px-3 py-4">
-          <div className="px-2 pb-2 text-[11px] uppercase tracking-[0.12em] text-slate-400 font-semibold">Configuration</div>
-          <nav className="space-y-1">
-            {visibleSections.map((section) => {
-              const active = section.key === activeSection?.key
-              return (
-                <button
-                  key={section.key}
-                  type="button"
-                  onClick={() => navigate(buildSectionPath(section.key))}
-                  className={[
-                    'w-full text-left rounded-lg px-3 py-2.5 text-sm transition-all',
-                    active
-                      ? 'bg-blue-50 text-squid-blue font-semibold ring-1 ring-blue-100'
-                      : 'text-slate-700 hover:bg-slate-50',
-                  ].join(' ')}
-                >
-                  {section.label}
-                </button>
-              )
-            })}
-          </nav>
-        </aside>
-
-        <main className="min-w-0 flex-1 p-6">
+      <main className="min-w-0 flex-1 p-6 sm:p-8 max-w-[1160px]">
           {loadingPermissions ? (
             <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
               <div className="text-sm text-slate-600">Loading permissions...</div>
@@ -152,7 +139,6 @@ export default function SettingsPage() {
             </div>
           )}
         </main>
-      </div>
     </div>
   )
 }

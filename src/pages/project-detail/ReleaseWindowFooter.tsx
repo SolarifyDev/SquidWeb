@@ -25,9 +25,9 @@ export function ReleaseWindowFooter({
   if (!summary) return null;
 
   return (
-    <div className="flex items-center gap-3 pt-3 text-sm text-slate-500">
-      <span>{`Showing ${summary.shown.toLocaleString("en-US")} of ${summary.total.toLocaleString("en-US")} releases`}</span>
-      <Link to={releasesPath} className="text-squid-blue font-medium no-underline hover:no-underline">
+    <div className="flex items-center gap-4 pt-3.5 text-[13px] text-[var(--sq-text-tertiary)]">
+      <span className="tabular-nums">{`Showing ${summary.shown.toLocaleString("en-US")} of ${summary.total.toLocaleString("en-US")} releases`}</span>
+      <Link to={releasesPath} className="text-[var(--sq-accent-text)] font-medium no-underline hover:underline">
         View all releases
       </Link>
     </div>

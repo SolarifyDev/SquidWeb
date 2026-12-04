@@ -1,4 +1,4 @@
-import { apiV2, get, getPage, pageWindow } from 'utils/request'
+import { apiV2, get, getPage, pageWindow, type RequestConfig } from 'utils/request'
 
 export interface ChannelActionPackageDto {
   actionName?: string | null
@@ -51,13 +51,13 @@ export interface UpdateChannelCommand {
 // The legacy list answered 20 channels when no page size was sent.
 const DEFAULT_CHANNEL_PAGE_SIZE = 20
 
-export async function getChannels(params: GetChannelsRequest): Promise<GetChannelsResponseData> {
+export async function getChannels(params: GetChannelsRequest, config?: RequestConfig): Promise<GetChannelsResponseData> {
   const filters = {
     projectId: params.projectId,
     ...(params.keyword ? { keyword: params.keyword } : {}),
   }
 
-  const page = await getPage<ChannelDto>('/v2/channels', pageWindow(1, params.pageSize ?? DEFAULT_CHANNEL_PAGE_SIZE), filters)
+  const page = await getPage<ChannelDto>('/v2/channels', pageWindow(1, params.pageSize ?? DEFAULT_CHANNEL_PAGE_SIZE), filters, config)
 
   return { count: page.totalCount, channels: page.items }
 }

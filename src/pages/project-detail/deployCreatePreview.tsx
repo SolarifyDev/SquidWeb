@@ -57,7 +57,7 @@ function StatusText({ tone, label }: { tone: StatusTone; label: string }) {
 }
 
 function SkeletonBar({ width }: { width: number }) {
-  return <span className="dc-skeleton inline-block h-3 align-middle" style={{ width }} aria-hidden />
+  return <span className="sq-skeleton inline-block h-3 align-middle" style={{ width }} aria-hidden />
 }
 
 function Chevron({ open }: { open: boolean }) {
@@ -75,7 +75,7 @@ function CurrentVersion({ version }: { version: string | null }) {
 }
 
 function PreviewCell({ loading, children }: { loading: boolean; children: React.ReactNode }) {
-  return <td className="px-4 py-3 text-sm text-slate-700">{loading ? <SkeletonBar width={72} /> : children}</td>
+  return <td className="px-3.5 py-3 text-[13px] text-[#3f3f46]">{loading ? <SkeletonBar width={72} /> : children}</td>
 }
 
 function SummaryRow({ row, loading, open, index, onToggle }: { row: PreviewRowModel; loading: boolean; open: boolean; index: number; onToggle: () => void }) {
@@ -83,13 +83,13 @@ function SummaryRow({ row, loading, open, index, onToggle }: { row: PreviewRowMo
 
   return (
     <tr className="dc-preview-row animate-step-enter cursor-pointer whitespace-nowrap" style={{ animationDelay: `${index * 40}ms` }} onClick={onToggle}>
-      <td className="px-4 py-3"><EnvironmentChip name={row.envName} /></td>
-      <td className="px-4 py-3 text-sm"><CurrentVersion version={row.currentVersion} /></td>
+      <td className="px-3.5 py-3"><EnvironmentChip name={row.envName} /></td>
+      <td className="px-3.5 py-3 text-[13px]"><CurrentVersion version={row.currentVersion} /></td>
       <PreviewCell loading={loading}><span className="tabular-nums">{processLabel(row.preview, row.includedStepCount)}</span></PreviewCell>
-      <td className="px-4 py-3 text-sm text-slate-700">{row.targetSummary.value}</td>
+      <td className="px-3.5 py-3 text-[13px] text-[#3f3f46]">{row.targetSummary.value}</td>
       <PreviewCell loading={loading}><StatusText tone={status.tone} label={status.label} /></PreviewCell>
-      <td className="w-10 px-2 py-3">
-        <button type="button" aria-expanded={open} aria-label={`${open ? 'Collapse' : 'Customize'} deployment to ${row.envName}`} className="flex items-center rounded p-1 hover:bg-slate-100">
+      <td className="w-9 px-2 py-3">
+        <button type="button" aria-expanded={open} aria-label={`${open ? 'Collapse' : 'Customize'} deployment to ${row.envName}`} className="flex items-center rounded p-1 hover:bg-black/[0.04]">
           <Chevron open={open} />
         </button>
       </td>
@@ -175,9 +175,9 @@ export function PreviewTable({ rows, loading, expandedEnvIds, onToggleRow }: Pre
     <div className="overflow-x-auto">
       <table className="min-w-full border-collapse">
         <thead>
-          <tr className="border-b border-slate-200/70">
-            {COLUMNS.map((column) => <th key={column} className="whitespace-nowrap px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">{column}</th>)}
-            <th className="w-10" />
+          <tr className="border-b border-black/[0.06]">
+            {COLUMNS.map((column) => <th key={column} className="whitespace-nowrap px-3.5 py-2.5 text-left text-[11px] font-semibold uppercase tracking-[0.06em] text-[#71717a]">{column}</th>)}
+            <th className="w-9" />
           </tr>
         </thead>
         <tbody>

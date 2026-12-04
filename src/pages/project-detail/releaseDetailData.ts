@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { message } from 'antd'
-import { getProjects, type ProjectDto } from 'pages/apis/project'
+import { type ProjectDto } from 'pages/apis/project'
 import { getRelease, getReleaseLifecycleProgression, getReleases, getReleaseVariableSnapshot, updateReleaseVariables, type ReleaseDto, type ReleaseLifecycleProgressionDto } from 'pages/apis/release'
+import { peekViewCache, writeViewCache } from 'utils/readCache'
+import { resolveActiveProject, useProjectContext } from './ProjectContext'
 import { getChannels, type ChannelDto } from 'pages/apis/channel'
 import { getLifecycles, type LifecycleDto } from 'pages/apis/lifecycle'
 import { getEnvironments, type EnvironmentDto } from 'pages/apis/environment'
@@ -66,12 +68,6 @@ async function findRelease(projectId: number, version: string, channels: Channel
   return findReleaseInScope(projectId, targetVersion)
 }
 
-async function findProject(projectName: string): Promise<ProjectDto | null> {
-  const response = await getProjects({ pageSize: 500 })
-
-  return response.projects.find((project) => project.slug === projectName || project.name === projectName) ?? null
-}
-
 async function loadProjectContext(project: ProjectDto, releaseIdFromQuery: number | null) {
   const [channelRes, lifecycleRes, environmentRes, machineRes, tagRes, stepRes, releaseFromId] = await Promise.all([
     getChannels({ projectId: project.id, pageSize: 1000 }).catch(() => null),
@@ -105,8 +101,14 @@ async function loadReleaseLifecycle(release: ReleaseDto | null, project: Project
   return { progression, channel, lifecycle: lifecycles.find((item) => item.id === lifecycleId) ?? null }
 }
 
-async function loadReleasePage(projectName: string, version: string, releaseIdFromQuery: number | null): Promise<ReleasePageData> {
-  const project = await findProject(projectName)
+async function loadReleasePage(
+  projectName: string,
+  version: string,
+  releaseIdFromQuery: number | null,
+  contextProject: ProjectDto | null,
+  silent = false,
+): Promise<ReleasePageData> {
+  const project = await resolveActiveProject(projectName, contextProject, { silentLoading: silent })
 
   if (!project) return EMPTY_PAGE
 
@@ -118,23 +120,36 @@ async function loadReleasePage(projectName: string, version: string, releaseIdFr
 }
 
 export function useReleasePage(projectName: string | undefined, version: string | undefined, releaseIdFromQuery: number | null) {
-  const [loading, setLoading] = useState(true)
-  const [data, setData] = useState<ReleasePageData>(EMPTY_PAGE)
+  const { project: contextProject } = useProjectContext()
+  const cacheKey = projectName && version ? `release-detail:${projectName}:${version}:${releaseIdFromQuery ?? 0}` : ''
+  const cached = cacheKey ? peekViewCache<ReleasePageData>(cacheKey) : undefined
+  const [loading, setLoading] = useState(() => !cached)
+  const [data, setData] = useState<ReleasePageData>(() => cached ?? EMPTY_PAGE)
 
   useEffect(() => {
     if (!projectName || !version) return setLoading(false)
 
+    const warm = cacheKey ? peekViewCache<ReleasePageData>(cacheKey) : undefined
+    if (warm) {
+      setData(warm)
+      setLoading(false)
+    } else {
+      setLoading(true)
+    }
+
     let cancelled = false
 
-    setLoading(true)
-
-    loadReleasePage(projectName, version, releaseIdFromQuery)
-      .then((page) => { if (!cancelled) setData(page) })
-      .catch(() => message.error('Failed to load release details.'))
+    loadReleasePage(projectName, version, releaseIdFromQuery, contextProject, Boolean(warm))
+      .then((page) => {
+        if (cancelled) return
+        if (cacheKey && page.release) writeViewCache(cacheKey, page)
+        setData(page)
+      })
+      .catch(() => { if (!warm) message.error('Failed to load release details.') })
       .finally(() => { if (!cancelled) setLoading(false) })
 
     return () => { cancelled = true }
-  }, [projectName, releaseIdFromQuery, version])
+  }, [projectName, releaseIdFromQuery, version, cacheKey, contextProject?.id])
 
   return { loading, data }
 }

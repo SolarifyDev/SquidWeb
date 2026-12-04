@@ -79,7 +79,7 @@ function SpaceFilter({ value, onChange }: { value: string; onChange: (value: str
 function SpaceRow({ space, current, onSelect }: { space: SpaceDto; current: boolean; onSelect: () => void }) {
   return (
     <button type="button" role="option" aria-selected={current} className="sq-spaces-row" data-current={current} onClick={onSelect}>
-      <span className="sq-spaces-logo"><img src="/squid-logo.png" alt="" /></span>
+      <span className="sq-spaces-logo"><img src="/squid-logo.png" alt="" width="20" height="20" /></span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[14px] font-medium">{space.name}</span>
         {space.description ? <span className="block truncate text-[12px] text-slate-400">{space.description}</span> : null}

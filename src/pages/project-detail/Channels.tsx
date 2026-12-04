@@ -1,31 +1,51 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { Input, Spin } from 'antd'
-import { SearchOutlined } from '@ant-design/icons'
-import { getProjects, type ProjectDto } from 'pages/apis/project'
+import { Input } from 'antd'
+import { RightOutlined, SearchOutlined } from '@ant-design/icons'
+import { type ProjectDto } from 'pages/apis/project'
 import { getChannels, type ChannelDto } from 'pages/apis/channel'
 import { getLifecycles, type LifecycleDto } from 'pages/apis/lifecycle'
+import { CalmLoadingPlaceholder } from 'components/ui/SmoothLoading'
+import { peekViewCache, writeViewCache } from 'utils/readCache'
+import { resolveActiveProject, useProjectContext } from './ProjectContext'
+import { ProjectPageHeader } from './ProjectPageHeader'
 
-const ACTION_BTN =
-  'inline-flex items-center px-3 py-[5px] text-[13px] font-medium rounded border border-squid-blue/40 text-squid-blue hover:border-squid-blue hover:bg-squid-blue/[0.04] transition-colors no-underline cursor-pointer select-none'
+interface ChannelsSnapshot {
+  project: ProjectDto | null
+  channels: ChannelDto[]
+  lifecycles: LifecycleDto[]
+}
 
 const Channels: React.FC = () => {
   const { spaceId, projectName } = useParams<{ spaceId: string; projectName: string }>()
-  const [loading, setLoading] = useState(false)
-  const [project, setProject] = useState<ProjectDto | null>(null)
-  const [channels, setChannels] = useState<ChannelDto[]>([])
-  const [lifecycles, setLifecycles] = useState<LifecycleDto[]>([])
+  const { project: contextProject } = useProjectContext()
+  const cacheKey = projectName ? `channels:${spaceId ?? 'Spaces-1'}:${projectName}` : ''
+  const cached = cacheKey ? peekViewCache<ChannelsSnapshot>(cacheKey) : undefined
+  const [loading, setLoading] = useState(() => !cached)
+  const [project, setProject] = useState<ProjectDto | null>(() => cached?.project ?? contextProject ?? null)
+  const [channels, setChannels] = useState<ChannelDto[]>(() => cached?.channels ?? [])
+  const [lifecycles, setLifecycles] = useState<LifecycleDto[]>(() => cached?.lifecycles ?? [])
   const [filterText, setFilterText] = useState('')
 
   useEffect(() => {
     if (!projectName) return
-    setLoading(true)
+    const warm = cacheKey ? peekViewCache<ChannelsSnapshot>(cacheKey) : undefined
+    if (warm) {
+      setProject(warm.project)
+      setChannels(warm.channels)
+      setLifecycles(warm.lifecycles)
+      setLoading(false)
+    } else {
+      setLoading(true)
+    }
+
+    let cancelled = false
+    const silent = Boolean(warm)
 
     ;(async () => {
       try {
-        const projectRes = await getProjects({ pageSize: 500 })
-        const foundProject =
-          projectRes.projects.find((p) => p.slug === projectName || p.name === projectName) ?? null
+        const foundProject = await resolveActiveProject(projectName, contextProject, { silentLoading: silent })
+        if (cancelled) return
         setProject(foundProject)
 
         if (!foundProject) {
@@ -35,13 +55,12 @@ const Channels: React.FC = () => {
         }
 
         const [channelRes, lifecycleRes] = await Promise.all([
-          getChannels({ pageSize: 500, projectId: foundProject.id }),
-          getLifecycles({ pageSize: 1000 }),
+          getChannels({ pageSize: 500, projectId: foundProject.id }, silent ? { silentLoading: true } : undefined),
+          getLifecycles({ pageSize: 1000 }, silent ? { silentLoading: true } : undefined),
         ])
+        if (cancelled) return
 
-        // Server-side filter by projectId is preferred; keep local filter as a safety net.
         const projectChannels = channelRes.channels.filter((ch) => ch.projectId === foundProject.id)
-
         projectChannels.sort((a, b) => {
           if (a.isDefault && !b.isDefault) return -1
           if (!a.isDefault && b.isDefault) return 1
@@ -50,13 +69,24 @@ const Channels: React.FC = () => {
 
         setChannels(projectChannels)
         setLifecycles(lifecycleRes.lifecycles)
+        if (cacheKey) {
+          writeViewCache<ChannelsSnapshot>(cacheKey, {
+            project: foundProject,
+            channels: projectChannels,
+            lifecycles: lifecycleRes.lifecycles,
+          })
+        }
       } catch {
-        setChannels([])
+        if (!cancelled && !warm) setChannels([])
       } finally {
-        setLoading(false)
+        if (!cancelled) setLoading(false)
       }
     })()
-  }, [projectName])
+
+    return () => {
+      cancelled = true
+    }
+  }, [projectName, cacheKey, contextProject?.id])
 
   const lifecycleNameById = useMemo(
     () => new Map(lifecycles.map((lifecycle) => [lifecycle.id, lifecycle.name])),
@@ -78,64 +108,68 @@ const Channels: React.FC = () => {
   const basePath = `/${spaceId}/projects/${projectName}/deployments/channels`
 
   return (
-    <div className="rounded-xl border border-slate-200 overflow-hidden flex flex-col min-h-full p-6 gap-4">
-      <div className="rounded-lg border border-slate-200 bg-white px-5 py-4">
-        <div className="flex items-center justify-between gap-3">
-          <h1 className="text-2xl font-semibold text-slate-800 m-0">Channels</h1>
-          <Link
-            to={`${basePath}/create`}
-            className={ACTION_BTN}
-          >
-            Add Channel
-          </Link>
+    <div className="flex min-h-full flex-col sq-page-enter">
+      <ProjectPageHeader
+        title="Channels"
+        badge={
+          !loading && channels.length > 0 ? (
+            <span className="rounded-full bg-[var(--sq-bg-subtle)] px-2.5 py-0.5 text-[12px] font-medium tabular-nums text-[var(--sq-text-secondary)]">
+              {channels.length}
+            </span>
+          ) : null
+        }
+      />
+
+      <div className="flex flex-wrap items-center gap-3 border-b border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)]/40 px-6 py-3">
+        <div className="w-full sm:w-[320px]">
+          <Input
+            value={filterText}
+            onChange={(e) => setFilterText(e.target.value)}
+            placeholder="Filter channels by name…"
+            prefix={<SearchOutlined className="text-[var(--sq-text-quaternary)]" />}
+            allowClear
+          />
         </div>
       </div>
 
-      <div className="rounded-lg border border-slate-200 bg-white p-4">
-        <Input
-          value={filterText}
-          onChange={(e) => setFilterText(e.target.value)}
-          placeholder="Filter by name..."
-          prefix={<SearchOutlined className="text-slate-400" />}
-          allowClear
-        />
-      </div>
-
-      <div className="rounded-lg border border-slate-200 bg-white">
-        <Spin spinning={loading}>
-          {filteredChannels.length === 0 ? (
-            <div className="py-16 text-center text-sm text-slate-400">
-              {project ? 'No channels found.' : 'Project not found.'}
-            </div>
-          ) : (
-            <ul className="divide-y divide-slate-200 m-0 p-0 list-none">
-              {filteredChannels.map((channel) => (
-                <li key={channel.id}>
-                  <Link
-                    to={`${basePath}/edit/${channel.id}`}
-                    className="block px-5 py-4 hover:bg-slate-50 transition-colors"
-                    aria-label={channel.name}
-                  >
-                    <h3 className="m-0 text-base font-semibold text-slate-800 flex items-center gap-2">
-                      <span>{channel.name}</span>
-                      {channel.isDefault && (
-                        <span className="inline-flex items-center rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">
-                          Default
-                        </span>
-                      )}
+      {loading && channels.length === 0 ? (
+        <div className="px-6 py-5">
+          <CalmLoadingPlaceholder rows={2} minHeight={148} label="Loading channels" variant="list" />
+        </div>
+      ) : filteredChannels.length === 0 ? (
+        <div className="sq-data-enter py-16 text-center text-[13.5px] text-[var(--sq-text-tertiary)]">
+          {project ? 'No channels found.' : 'Project not found.'}
+        </div>
+      ) : (
+        <ul className="sq-data-enter divide-y divide-[var(--sq-border-hairline)] m-0 p-0 list-none">
+          {filteredChannels.map((channel) => (
+            <li key={channel.id}>
+              <Link
+                to={`${basePath}/edit/${channel.id}`}
+                className="group flex items-center justify-between gap-4 px-6 py-4 hover:bg-[var(--sq-bg-hover)] transition-colors no-underline"
+                aria-label={channel.name}
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <h3 className="m-0 text-[15px] font-semibold text-[var(--sq-text-primary)] group-hover:text-[var(--sq-accent-text)] transition-colors">
+                      {channel.name}
                     </h3>
-                    <div className="mt-2 text-xs text-slate-500">
-                      <span className="font-medium text-slate-600">Lifecycle</span>
-                      <span className="mx-1">:</span>
-                      <span>{getChannelLifecycleName(channel)}</span>
-                    </div>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Spin>
-      </div>
+                    {channel.isDefault && (
+                      <span className="inline-flex items-center rounded-full border border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)] px-2 py-0.5 text-[11px] font-medium text-[var(--sq-text-secondary)]">
+                        Default
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-1 text-[12.5px] text-[var(--sq-text-tertiary)]">
+                    Lifecycle: <span className="font-medium text-[var(--sq-text-secondary)]">{getChannelLifecycleName(channel)}</span>
+                  </div>
+                </div>
+                <RightOutlined className="text-[11px] text-[var(--sq-text-quaternary)] transition-all group-hover:translate-x-0.5 group-hover:text-[var(--sq-accent-text)]" />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   )
 }

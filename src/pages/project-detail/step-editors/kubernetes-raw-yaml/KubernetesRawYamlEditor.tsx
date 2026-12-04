@@ -21,6 +21,7 @@ import type { StepEditorHandle, StepEditorProps } from '../shared/StepEditorType
 import { StepFormBody } from '../shared/StepFormBody'
 import { SectionGroup } from '../shared/SectionGroup'
 import { StepIcon } from '../shared/StepIcon'
+import { StepField, useStepValidation, type StepFieldIssue } from '../shared/StepValidation'
 
 const ACTION_TYPE = 'Squid.KubernetesDeployRawYaml'
 const DEFAULT_STEP_NAME = 'Deploy Kubernetes YAML'
@@ -410,37 +411,68 @@ export const KubernetesRawYamlEditor = forwardRef<StepEditorHandle, StepEditorPr
       }
     }
 
-    const handleSave = async () => {
-      const normalizedStepName = stepName.trim()
-      if (!normalizedStepName) {
-        message.warning('Step name is required')
-        return
-      }
+    const validation = useStepValidation()
 
+    const handleSave = async (): Promise<boolean> => {
+      const normalizedStepName = stepName.trim()
       const normalizedInlineYaml = yamlSource === 'Inline' ? dedentYaml(inlineYaml).trim() : ''
       const normalizedPackageFeed = packageFeed.trim()
       const normalizedPackageId = packageId.trim()
+      const issues: StepFieldIssue[] = []
+
+      if (!normalizedStepName) {
+        issues.push({
+          sectionId: 'step-name',
+          fieldId: 'step-name',
+          label: 'Step Name',
+          message: 'Enter a clear name for this step',
+        })
+      }
+
+      if (targetTags.length === 0) {
+        issues.push({
+          sectionId: 'target-tags',
+          fieldId: 'target-tags',
+          label: 'Target Tags',
+          message: 'Select at least one Kubernetes cluster target tag',
+        })
+      }
 
       if (yamlSource === 'Inline' && !normalizedInlineYaml) {
-        message.warning('Inline YAML is required')
-        return
+        issues.push({
+          sectionId: 'yaml-source',
+          fieldId: 'inline-yaml',
+          label: 'Inline YAML',
+          message: 'Enter the Kubernetes YAML manifest to apply',
+        })
       }
 
       if (yamlSource === 'Package') {
-        const hasFeed = normalizedPackageFeed.length > 0
-        const hasPackage = normalizedPackageId.length > 0
-        if (hasFeed !== hasPackage) {
-          message.warning('FeedId and PackageId must both be provided, or both be empty')
-          return
+        if (!normalizedPackageFeed) {
+          issues.push({
+            sectionId: 'yaml-source',
+            fieldId: 'package-feed',
+            label: 'Package feed',
+            message: 'Select a package feed',
+          })
+        } else {
+          const parsedFeedId = Number.parseInt(normalizedPackageFeed, 10)
+          if (!Number.isFinite(parsedFeedId) || parsedFeedId <= 0) {
+            issues.push({
+              sectionId: 'yaml-source',
+              fieldId: 'package-feed',
+              label: 'Package feed',
+              message: 'Select a valid package feed',
+            })
+          }
         }
-        if (!hasFeed || !hasPackage) {
-          message.warning('Package source requires both FeedId and PackageId')
-          return
-        }
-        const parsedFeedId = Number.parseInt(normalizedPackageFeed, 10)
-        if (!Number.isFinite(parsedFeedId) || parsedFeedId <= 0) {
-          message.warning('FeedId must be a positive integer string')
-          return
+        if (!normalizedPackageId) {
+          issues.push({
+            sectionId: 'yaml-source',
+            fieldId: 'package-id',
+            label: 'Package ID',
+            message: 'Enter or select a package ID',
+          })
         }
       }
 
@@ -448,11 +480,22 @@ export const KubernetesRawYamlEditor = forwardRef<StepEditorHandle, StepEditorPr
       if (objectStatusCheck === 'enabled' && stepTimeoutEnabled) {
         const parsed = Number.parseInt(stepTimeoutSeconds.trim(), 10)
         if (!Number.isFinite(parsed) || parsed <= 0) {
-          message.warning('Timeout period in seconds must be a positive integer')
-          return
+          issues.push({
+            sectionId: 'status-check',
+            fieldId: 'status-timeout',
+            label: 'Status Check Timeout',
+            message: 'Timeout period in seconds must be a positive integer',
+          })
+        } else {
+          normalizedTimeout = String(parsed)
         }
-        normalizedTimeout = String(parsed)
       }
+
+      if (issues.length > 0) {
+        validation.reportIssues(issues)
+        return false
+      }
+      validation.clearAll()
 
       const actionValues: RawYamlActionValues = {
         yamlSource,
@@ -516,8 +559,10 @@ export const KubernetesRawYamlEditor = forwardRef<StepEditorHandle, StepEditorPr
           : await createDeploymentStep({ processId, step: nextStep })
         message.success(step ? 'Step updated' : 'Step created')
         onSave(saved)
+        return true
       } catch {
         message.error('Failed to save step')
+        return false
       }
     }
 
@@ -571,53 +616,72 @@ export const KubernetesRawYamlEditor = forwardRef<StepEditorHandle, StepEditorPr
           </div>
         </div>
 
-        <StepFormBody>
-          <CollapsibleSection title="Step Name" subtitle="A short, memorable, unique name for this step." summary={<Val>{displayName}</Val>} defaultOpen>
-            <label className="mb-1 block text-xs font-medium text-slate-600">Step name</label>
-            <Input
-              size="small"
-              value={stepName}
-              onChange={(event) => setStepName(event.target.value)}
-              placeholder={DEFAULT_STEP_NAME}
-            />
-            <Button type="link" className="!h-auto !px-0 !text-xs">Add notes</Button>
-          </CollapsibleSection>
+        <StepFormBody validation={validation.contextValue}>
+          <SectionGroup title="Essentials" description="Step identity and cluster targeting">
+            <CollapsibleSection sectionId="step-name" required title="Step Name" subtitle="A short, memorable, unique name for this step." summary={<Val>{displayName}</Val>} defaultOpen>
+              <StepField label="Step name" required fieldId="step-name" error={validation.fieldError('step-name')}>
+                <Input
+                  value={stepName}
+                  status={validation.fieldError('step-name') ? 'error' : undefined}
+                  onChange={(event) => {
+                    setStepName(event.target.value)
+                    if (event.target.value.trim()) validation.clearField('step-name')
+                  }}
+                  placeholder={DEFAULT_STEP_NAME}
+                />
+              </StepField>
+            </CollapsibleSection>
 
-          <CollapsibleSection title="Target Tags" subtitle="This step will deploy to Kubernetes clusters with any of these matching tags." summary={summarizeTargetTags(targetTags)} defaultOpen>
-            <TargetTagSelect
-              value={targetTags}
-              onChange={setTargetTags}
-              placeholder="On behalf of target tags (type to add new)"
-            />
-            <div className="text-xs text-slate-500">You need at least one tag to select matching targets.</div>
-          </CollapsibleSection>
+            <CollapsibleSection sectionId="target-tags" required title="Target Tags" subtitle="This step will deploy to Kubernetes clusters with any of these matching tags." summary={summarizeTargetTags(targetTags)} defaultOpen>
+              <StepField
+                label="Target tags"
+                required
+                fieldId="target-tags"
+                hint="Select at least one tag matching your target Kubernetes clusters."
+                error={validation.fieldError('target-tags')}
+              >
+                <TargetTagSelect
+                  value={targetTags}
+                  onChange={(next) => {
+                    setTargetTags(next)
+                    if (next.length > 0) validation.clearField('target-tags')
+                  }}
+                  placeholder="On behalf of target tags (type to add new)"
+                />
+              </StepField>
+            </CollapsibleSection>
+          </SectionGroup>
 
-          <CollapsibleSection title="YAML Source" subtitle="Select the source of the Kubernetes resources." summary={yamlSource === 'Package' ? summarizeYamlPackage(packageId, selectedFeedName) : summarizeInlineYaml(inlineYaml)} defaultOpen fullWidth>
-            <div className="ml-[216px] space-y-4">
+          <CollapsibleSection sectionId="yaml-source" required title="YAML Source" subtitle="Select the source of the Kubernetes resources." summary={yamlSource === 'Package' ? summarizeYamlPackage(packageId, selectedFeedName) : summarizeInlineYaml(inlineYaml)} defaultOpen fullWidth>
+            <div className="space-y-4">
               <Radio.Group
                 value={yamlSource}
-                onChange={(event) => setYamlSource(event.target.value as YamlSource)}
+                onChange={(event) => {
+                  setYamlSource(event.target.value as YamlSource)
+                  validation.clearSection('yaml-source')
+                }}
                 className="flex flex-col gap-2"
               >
                 <Radio value="Inline">
-                  <span className="text-sm">Inline YAML</span>
+                  <span className="text-[13.5px]">Inline YAML</span>
                 </Radio>
                 <Radio value="Package">
-                  <span className="text-sm">Package</span>
+                  <span className="text-[13.5px]">Package</span>
                 </Radio>
               </Radio.Group>
 
               {showPackageEditor ? (
-                <div className="rounded-md border border-slate-300 bg-white p-3 space-y-4">
-                  <div className="flex items-end gap-2">
-                    <div className="flex-1">
-                      <label className="mb-1 block text-xs font-medium text-slate-600">Package feed</label>
+                <div className="rounded-[12px] border border-black/[0.08] bg-[#fafaf9] p-4 space-y-4">
+                  <StepField label="Package feed" required fieldId="package-feed" error={validation.fieldError('package-feed')}>
+                    <div className="flex items-center gap-2">
                       <Select
                         value={packageFeed || undefined}
+                        status={validation.fieldError('package-feed') ? 'error' : undefined}
                         options={packageFeedSelectOptions}
                         onChange={(value) => {
                           const normalizedValue = String(value ?? '').trim()
                           setPackageFeed(normalizedValue)
+                          if (normalizedValue) validation.clearField('package-feed')
                           if (!normalizedValue) {
                             setPackageId('')
                             setPackageSearchTerm('')
@@ -626,112 +690,116 @@ export const KubernetesRawYamlEditor = forwardRef<StepEditorHandle, StepEditorPr
                           }
                           setPackageSearchTerm(packageId)
                         }}
-                        size="small"
-                        className="w-full yaml-package-feed-select"
+                        className="flex-1 yaml-package-feed-select"
                         showSearch
                         loading={feedsLoading}
                         allowClear
                         optionFilterProp="label"
                         placeholder="Select a feed..."
                       />
+                      <button
+                        type="button"
+                        className="sq-btn sq-btn-square"
+                        aria-label="Refresh feeds"
+                        onClick={() => void loadFeeds()}
+                      >
+                        <ReloadOutlined style={{ fontSize: 13 }} />
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      className="sq-btn sq-btn-square"
-                      aria-label="Refresh feeds"
-                      onClick={() => void loadFeeds()}
-                    >
-                      <ReloadOutlined style={{ fontSize: 13 }} />
-                    </button>
-                  </div>
+                  </StepField>
 
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-slate-600">Package ID</label>
-                    <div className="flex min-h-[28px] items-center gap-2">
-                      <AutoComplete
-                        size="small"
-                        className="w-full min-w-0 yaml-package-id-autocomplete"
-                        value={packageId}
-                        placeholder="k8s-manifests"
-                        options={packageSearchOptions.map((value) => ({ value }))}
-                        onSearch={setPackageSearchTerm}
-                        onSelect={(value) => {
-                          setPackageSearchTerm(value)
-                          setPackageId(value)
-                        }}
-                        onChange={(value) => {
-                          setPackageSearchTerm(value)
-                          setPackageId(value)
-                        }}
-                        filterOption={false}
-                        allowClear
-                        notFoundContent={
-                          selectedPackageFeedId && packageSearchTerm.trim()
-                            ? packageSearchLoading
-                              ? 'Searching packages...'
-                              : 'No packages found'
-                            : null
-                        }
-                      />
-                    </div>
-                    <p className="m-0 mt-5 text-xs text-slate-500">
-                      Enter the ID of the package.
-                      {selectedFeedName ? <> Searching in <code>{selectedFeedName}</code>.</> : null}
-                    </p>
-                  </div>
+                  <StepField
+                    label="Package ID"
+                    required
+                    fieldId="package-id"
+                    hint={
+                      <>
+                        Enter the ID of the package.
+                        {selectedFeedName ? <> Searching in <code>{selectedFeedName}</code>.</> : null}
+                      </>
+                    }
+                    error={validation.fieldError('package-id')}
+                  >
+                    <AutoComplete
+                      className="w-full min-w-0 yaml-package-id-autocomplete"
+                      value={packageId}
+                      status={validation.fieldError('package-id') ? 'error' : undefined}
+                      placeholder="k8s-manifests"
+                      options={packageSearchOptions.map((value) => ({ value }))}
+                      onSearch={setPackageSearchTerm}
+                      onSelect={(value) => {
+                        setPackageSearchTerm(value)
+                        setPackageId(value)
+                        if (value.trim()) validation.clearField('package-id')
+                      }}
+                      onChange={(value) => {
+                        setPackageSearchTerm(value)
+                        setPackageId(value)
+                        if (value.trim()) validation.clearField('package-id')
+                      }}
+                      filterOption={false}
+                      allowClear
+                      notFoundContent={
+                        selectedPackageFeedId && packageSearchTerm.trim()
+                          ? packageSearchLoading
+                            ? 'Searching packages...'
+                            : 'No packages found'
+                          : null
+                      }
+                    />
+                  </StepField>
                 </div>
               ) : null}
 
               {showInlineYamlEditor ? (
-                <div className="rounded-md border border-slate-300 bg-white overflow-hidden">
-                  <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-100 px-3 py-2.5 min-h-[56px] border-b border-slate-300">
-                    <div className="h-10 flex items-center">
+                <StepField
+                  fieldId="inline-yaml"
+                  error={validation.fieldError('inline-yaml')}
+                  hint="Supports Squid #{Variable} substitution syntax."
+                >
+                  <div className="sq-code-surface rounded-[12px] border border-black/[0.1] bg-white overflow-hidden">
+                    <div className="flex flex-wrap items-center justify-between gap-2.5 bg-[#fafaf9] px-3.5 py-2 border-b border-black/[0.07]">
                       <Select
                         value={scriptSyntax}
-                        className="w-52 yaml-value-format-select"
+                        className="w-40 yaml-value-format-select"
                         options={[
                           { label: 'PowerShell', value: 'PowerShell' },
                           { label: 'Bash', value: 'Bash' },
                         ]}
                         onChange={(value) => setScriptSyntax(value as ScriptSyntax)}
                       />
+                      <button type="button" onClick={handleCopyInlineYaml} className="sq-btn sq-btn-quiet sq-btn-sm">
+                        <CopyOutlined />
+                        <span>Copy</span>
+                      </button>
                     </div>
-                    <div className="flex items-center gap-1 self-center">
-                      <Button type="text" icon={<CopyOutlined />} onClick={handleCopyInlineYaml} className="!text-slate-700">
-                        Copy to clipboard
-                      </Button>
-                      <Button type="text" icon={<SettingOutlined />} className="!text-slate-700" />
+                    <div className="min-h-[380px]">
+                      <CodeMirror
+                        value={inlineYaml}
+                        onChange={(value) => {
+                          setInlineYaml(value)
+                          if (value.trim()) validation.clearField('inline-yaml')
+                        }}
+                        extensions={[yaml()]}
+                        basicSetup={{
+                          lineNumbers: true,
+                          foldGutter: true,
+                          highlightActiveLine: true,
+                          highlightActiveLineGutter: true,
+                          indentOnInput: true,
+                        }}
+                        height="380px"
+                        className="yaml-inline-codemirror"
+                      />
                     </div>
                   </div>
-                  <div className="min-h-[430px]">
-                    <CodeMirror
-                      value={inlineYaml}
-                      onChange={(value) => setInlineYaml(value)}
-                      extensions={[yaml()]}
-                      basicSetup={{
-                        lineNumbers: true,
-                        foldGutter: true,
-                        highlightActiveLine: true,
-                        highlightActiveLineGutter: true,
-                        indentOnInput: true,
-                      }}
-                      height="430px"
-                      className="yaml-inline-codemirror"
-                    />
-                  </div>
-                </div>
-              ) : null}
-
-              {showInlineYamlEditor ? (
-                <p className="m-0 text-xs text-slate-500">
-                  Insert variables with <code className="rounded bg-slate-100 px-1 py-0.5">control</code> + <code className="rounded bg-slate-100 px-1 py-0.5">i</code>. Fuzzy search supported.
-                </p>
+                </StepField>
               ) : null}
             </div>
           </CollapsibleSection>
 
           <SectionGroup title="Additional Configuration Options">
-            <CollapsibleSection title="Kubernetes Object Status Check" subtitle="Configure how to validate the status of your Kubernetes objects" summary={summarizeObjectStatusCheck(objectStatusCheck, stepTimeoutEnabled, stepTimeoutSeconds)} defaultOpen>
+            <CollapsibleSection sectionId="status-check" title="Kubernetes Object Status Check" subtitle="Configure how to validate the status of your Kubernetes objects" summary={summarizeObjectStatusCheck(objectStatusCheck, stepTimeoutEnabled, stepTimeoutSeconds)} defaultOpen={false}>
               <Radio.Group
                 value={objectStatusCheck}
                 onChange={(event) => setObjectStatusCheck(event.target.value as ObjectStatusCheckMode)}

@@ -103,8 +103,9 @@ export interface GetProjectSummariesResponseData {
   items: ProjectDashboardItem[]
 }
 
-export function getProjectSummaries(params?: GetProjectSummariesRequest) {
+export function getProjectSummaries(params?: GetProjectSummariesRequest, config?: RequestConfig) {
   return apiV2.get<GetProjectSummariesResponseData>('/v2/project-summaries', {
+    ...config,
     params,
     paramsSerializer: (query) => {
       const searchParams = new URLSearchParams()

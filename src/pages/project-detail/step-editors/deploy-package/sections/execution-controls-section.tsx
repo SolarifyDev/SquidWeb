@@ -1,6 +1,7 @@
 import React from 'react'
 import { Checkbox, Input, Radio } from 'antd'
 import { CollapsibleSection } from '../../shared/CollapsibleSection'
+import { StepField, useStepValidationContext } from '../../shared/StepValidation'
 import { TargetTagSelect } from '../../shared/TargetTagSelect'
 import type { StartTriggerMode } from '../deploy-package-model'
 import { Val, Default, Empty } from '../../shared/Summary'
@@ -65,21 +66,31 @@ export function TargetTagsSection({
   targetRoles: string[]
   onTargetRolesChange: (value: string[]) => void
 }) {
+  const validation = useStepValidationContext()
+  const error = validation.fieldError('target-tags')
+
   return (
     <CollapsibleSection
+      sectionId='target-tags'
+      required
       title='Target Tags'
       subtitle='This step will deploy to deployment targets with any of these matching tags.'
       summary={summarizeTargetTags(targetRoles)}
       defaultOpen
     >
-      <TargetTagSelect
-        value={targetRoles}
-        onChange={onTargetRolesChange}
-        placeholder='Runs on targets with tags (type to add new)'
-      />
-      {targetRoles.length === 0 ? (
-        <p className='mb-0 mt-2 text-xs text-slate-500'>You need at least one tag to select matching targets.</p>
-      ) : null}
+      <StepField
+        label='Target tags'
+        required
+        fieldId='target-tags'
+        hint={targetRoles.length === 0 ? 'Add at least one tag so Squid knows which targets should receive this package.' : undefined}
+        error={error}
+      >
+        <TargetTagSelect
+          value={targetRoles}
+          onChange={onTargetRolesChange}
+          placeholder='Runs on targets with tags (type to add new)'
+        />
+      </StepField>
     </CollapsibleSection>
   )
 }

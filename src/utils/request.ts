@@ -5,6 +5,17 @@ import axios, {
   AxiosError,
 } from 'axios'
 import type { LoadingStats } from './loadingProgress'
+import {
+  buildGetCacheKey,
+  clearInFlightGet,
+  getInFlightGet,
+  getLookupCache,
+  invalidateMutationCaches,
+  isCacheableLookupPath,
+  isReadCacheEnabled,
+  setInFlightGet,
+  setLookupCache,
+} from './readCache'
 import { getAuthToken, handleUnauthorizedSession, isAuthenticated } from 'utils/auth'
 import { resolveApiBaseUrl } from 'utils/apiBase'
 
@@ -235,6 +246,8 @@ export interface RequestConfig<T = any> extends AxiosRequestConfig<T> {
   silentLoading?: boolean
   // Some APIs require spaceId only in the route, query, or multipart body.
   skipSpaceIdInjection?: boolean
+  // Bypass the short-lived navigation lookup cache & in-flight deduplication.
+  noCache?: boolean
 }
 
 // 统一处理后端 { data, msg, code } 的响应
@@ -253,8 +266,34 @@ export async function get<T = any>(
   url: string,
   config?: RequestConfig,
 ): Promise<T> {
-  const res: AxiosResponse<ApiResponse<T>> = await instance.get(url, config)
-  return handleBusinessResponse(res)
+  const canUseCache = isReadCacheEnabled() && !config?.noCache && !config?.signal && !config?.adapter
+  const normalizedPath = normalizeApiPath(url)
+  const cacheableLookup = canUseCache && isCacheableLookupPath(normalizedPath)
+  const cacheKey = canUseCache ? buildGetCacheKey(getCurrentSpaceId(), normalizedPath, config?.params) : ''
+
+  if (cacheableLookup) {
+    const cached = getLookupCache<T>(cacheKey)
+    if (cached !== undefined) return cached
+  }
+
+  if (canUseCache) {
+    const pending = getInFlightGet<T>(cacheKey)
+    if (pending) return pending
+  }
+
+  const requestPromise = instance
+    .get<ApiResponse<T>>(url, config)
+    .then((res) => {
+      const data = handleBusinessResponse(res)
+      if (cacheableLookup) setLookupCache(cacheKey, data)
+      return data
+    })
+    .finally(() => {
+      if (canUseCache) clearInFlightGet(cacheKey)
+    })
+
+  if (canUseCache) setInFlightGet(cacheKey, requestPromise)
+  return requestPromise
 }
 
 export async function post<T = any, D = any>(
@@ -263,7 +302,9 @@ export async function post<T = any, D = any>(
   config?: RequestConfig<D>,
 ): Promise<T> {
   const res: AxiosResponse<ApiResponse<T>> = await instance.post(url, data, config)
-  return handleBusinessResponse(res)
+  const result = handleBusinessResponse(res)
+  invalidateMutationCaches()
+  return result
 }
 
 export async function put<T = any, D = any>(
@@ -272,7 +313,9 @@ export async function put<T = any, D = any>(
   config?: RequestConfig<D>,
 ): Promise<T> {
   const res: AxiosResponse<ApiResponse<T>> = await instance.put(url, data, config)
-  return handleBusinessResponse(res)
+  const result = handleBusinessResponse(res)
+  invalidateMutationCaches()
+  return result
 }
 
 export async function del<T = any>(
@@ -280,7 +323,9 @@ export async function del<T = any>(
   config?: RequestConfig,
 ): Promise<T> {
   const res: AxiosResponse<ApiResponse<T>> = await instance.delete(url, config)
-  return handleBusinessResponse(res)
+  const result = handleBusinessResponse(res)
+  invalidateMutationCaches()
+  return result
 }
 
 /** One page of a list endpoint: the rows asked for, plus how many rows match in all. */
@@ -342,9 +387,9 @@ export function isNotFound(error: unknown): boolean {
 export const apiV2 = {
   get: <T = any>(url: string, config?: RequestConfig) => canonical<T>(() => instance.get(url, config)),
   getOrNull: <T = any>(url: string, config?: RequestConfig) => canonical<T>(() => instance.get(url, config)).catch((error) => { if (isNotFound(error)) return null; throw error }),
-  post: <T = any, D = any>(url: string, data?: D, config?: RequestConfig<D>) => canonical<T>(() => instance.post(url, data, config)),
-  put: <T = any, D = any>(url: string, data?: D, config?: RequestConfig<D>) => canonical<T>(() => instance.put(url, data, config)),
-  delete: <T = any>(url: string, config?: RequestConfig) => canonical<T>(() => instance.delete(url, config)),
+  post: <T = any, D = any>(url: string, data?: D, config?: RequestConfig<D>) => canonical<T>(() => instance.post(url, data, config)).then((res) => { invalidateMutationCaches(); return res }),
+  put: <T = any, D = any>(url: string, data?: D, config?: RequestConfig<D>) => canonical<T>(() => instance.put(url, data, config)).then((res) => { invalidateMutationCaches(); return res }),
+  delete: <T = any>(url: string, config?: RequestConfig) => canonical<T>(() => instance.delete(url, config)).then((res) => { invalidateMutationCaches(); return res }),
 }
 
 /** The most rows one canonical list request may ask for (`take`); the server refuses more with a 400. */

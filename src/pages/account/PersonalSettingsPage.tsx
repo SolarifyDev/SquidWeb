@@ -7,6 +7,7 @@ import { changePassword, getCurrentUser, type CurrentUserDto } from 'pages/apis/
 import { MY_API_KEYS } from 'pages/apis/apiKey'
 import { ApiKeyList } from 'components/apiKeys/ApiKeyList'
 import { SettingsDetailPanel as DetailPanel } from 'pages/settings/components/DetailFormTemplate'
+import { SidebarGroupLabel, SidebarNavButton, SidebarShell } from 'components/ui/SidebarNav'
 import { clearMustChangePasswordRequirement, getAuthUser } from 'utils/auth'
 
 type AccountSectionKey = 'profile' | 'logins' | 'api-keys' | 'recent-activity'
@@ -199,10 +200,7 @@ export default function PersonalSettingsPage() {
                 {avatarInitial}
               </div>
               <span>
-                You can change your picture at{' '}
-                <a href="https://oc.to/Gravatar" target="_blank" rel="noopener noreferrer" className="text-squid-blue hover:underline">
-                  Gravatar.com
-                </a>
+                Your profile avatar is generated from your display name.
               </span>
             </div>
           </div>
@@ -311,27 +309,13 @@ export default function PersonalSettingsPage() {
     if (activeSection === 'profile') {
       return (
         <>
-          <Button type="primary" onClick={openPasswordDialog}>
+          <button type="button" className="sq-btn sq-btn-primary" onClick={openPasswordDialog}>
             Change password
-          </Button>
-          <Button type="primary" disabled>
-            Save
-          </Button>
+          </button>
           <Dropdown menu={{ items: headerMenuItems, onClick: handleHeaderMenuClick }} trigger={['click']} placement="bottomRight">
-            <Button type="text" icon={<MoreOutlined style={{ fontSize: 18 }} />} aria-label="Overflow Menu Button" />
-          </Dropdown>
-        </>
-      )
-    }
-
-    if (activeSection === 'logins') {
-      return (
-        <>
-          <Button type="primary" disabled>
-            Save
-          </Button>
-          <Dropdown menu={{ items: headerMenuItems, onClick: handleHeaderMenuClick }} trigger={['click']} placement="bottomRight">
-            <Button type="text" icon={<MoreOutlined style={{ fontSize: 18 }} />} aria-label="Overflow Menu Button" />
+            <button type="button" className="sq-btn sq-btn-icon" aria-label="Overflow Menu Button">
+              <MoreOutlined style={{ fontSize: 16 }} />
+            </button>
           </Dropdown>
         </>
       )
@@ -340,7 +324,9 @@ export default function PersonalSettingsPage() {
     if (showHeaderMenu) {
       return (
         <Dropdown menu={{ items: headerMenuItems, onClick: handleHeaderMenuClick }} trigger={['click']} placement="bottomRight">
-          <Button type="text" icon={<MoreOutlined style={{ fontSize: 18 }} />} aria-label="Overflow Menu Button" />
+          <button type="button" className="sq-btn sq-btn-icon" aria-label="Overflow Menu Button">
+            <MoreOutlined style={{ fontSize: 16 }} />
+          </button>
         </Dropdown>
       )
     }
@@ -361,56 +347,45 @@ export default function PersonalSettingsPage() {
   const pageTitle = ACCOUNT_SECTIONS.find((section) => section.key === activeSection)?.label || 'My Profile'
 
   return (
-    <div className="min-h-full bg-slate-50">
-      <div className="flex min-h-[calc(100vh-64px)]">
-        <aside className="w-[240px] border-r border-slate-200 bg-white px-3 py-4">
-          <div className="px-2 pb-2 text-[11px] uppercase tracking-[0.12em] text-slate-400 font-semibold">Account</div>
-          <nav className="space-y-1">
-            {ACCOUNT_SECTIONS.map((section) => {
-              const active = section.key === activeSection
-              return (
-                <button
-                  key={section.key}
-                  type="button"
-                  onClick={() => openSection(section.key)}
-                  className={[
-                    'w-full text-left rounded-lg px-3 py-2.5 text-sm transition-all',
-                    active
-                      ? 'bg-blue-50 text-squid-blue font-semibold ring-1 ring-blue-100'
-                      : 'text-slate-700 hover:bg-slate-50',
-                  ].join(' ')}
-                >
-                  {section.label}
-                </button>
-              )
-            })}
-          </nav>
-        </aside>
+    <div className="min-h-full bg-[var(--sq-bg-canvas)]">
+      <div className="flex min-h-[calc(100vh-56px)]">
+        <div className="w-[224px] flex-shrink-0">
+          <SidebarShell label="Account navigation">
+            <SidebarGroupLabel className="!pt-0">Account</SidebarGroupLabel>
+            {ACCOUNT_SECTIONS.map((section) => (
+              <SidebarNavButton
+                key={section.key}
+                active={section.key === activeSection}
+                onClick={() => openSection(section.key)}
+              >
+                {section.label}
+              </SidebarNavButton>
+            ))}
+          </SidebarShell>
+        </div>
 
-        <main className="flex-1 p-6">
+        <main className="min-w-0 flex-1 p-6 sm:p-8 max-w-[1040px]">
           {loading ? (
-            <div className="rounded-xl border border-slate-200 bg-white p-10 shadow-sm flex items-center justify-center">
+            <div className="rounded-[14px] border border-slate-900/[0.065] bg-white p-10 shadow-card flex items-center justify-center">
               <Spin />
             </div>
           ) : (
             <div className="space-y-5">
-              <div className="rounded-xl border border-slate-200 bg-white shadow-sm px-6 py-5">
-                <div className="flex flex-wrap items-start justify-between gap-4">
-                  <div>
-                    <h1 className="m-0 text-[30px] leading-[1.2] font-semibold text-slate-900">{pageTitle}</h1>
-                    <p className="mt-2 mb-0 text-sm text-slate-500">
-                      {activeSection === 'profile'
-                        ? 'Review your account details and profile information.'
-                        : activeSection === 'logins'
-                          ? 'Manage how you sign in to Squid.'
-                          : activeSection === 'api-keys'
-                            ? 'Create and revoke personal API keys.'
-                            : 'Review the recent activity available for your account.'}
-                    </p>
-                  </div>
-
-                  <div className="flex items-center gap-2">{renderHeaderActions()}</div>
+              <div className="flex flex-wrap items-start justify-between gap-4 pb-1">
+                <div>
+                  <h1 className="m-0 text-[24px] leading-tight font-semibold tracking-[-0.025em] text-slate-900">{pageTitle}</h1>
+                  <p className="mt-1.5 mb-0 text-[13.5px] text-slate-500">
+                    {activeSection === 'profile'
+                      ? 'Review your account details and profile information.'
+                      : activeSection === 'logins'
+                        ? 'Manage how you sign in to Squid.'
+                        : activeSection === 'api-keys'
+                          ? 'Create and revoke personal API keys.'
+                          : 'Review the recent activity available for your account.'}
+                  </p>
                 </div>
+
+                <div className="flex items-center gap-2">{renderHeaderActions()}</div>
               </div>
 
               {activeSection === 'profile'
