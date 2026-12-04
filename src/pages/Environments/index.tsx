@@ -7,6 +7,7 @@ import { createEnvironment, getEnvironments, type EnvironmentDto } from 'pages/a
 import { getMachines, type MachineDto } from 'pages/apis/machine';
 import { useSpace } from 'contexts/SpaceContext';
 import { resolveMachineHealthState } from 'pages/deploymentTargets';
+import { peekViewCache, writeViewCache } from 'utils/readCache';
 import { AddEnvironmentModal, type NewEnvironment } from './AddEnvironmentModal';
 import { ProtectedEnvironmentSwitch } from './ProtectedEnvironmentSwitch';
 import { allExpanded, buildEnvironmentRows, environmentMatches, nextSortOrder, replaceEnvironment, targetCountLabel, toEnvironmentSlug, toggleKey, type EnvironmentRow, type EnvironmentTarget, type HealthState } from './environmentsModel';
@@ -35,32 +36,49 @@ async function loadMachinesOrEmpty(spaceId: number): Promise<MachineDto[]> {
   }
 }
 
-// Loads environments + targets; previous data stays on screen while it refreshes.
+// Loads environments + targets; hydrates instantly from SWR cache on revisit and refreshes quietly.
 function useEnvironmentData(spaceId: number | undefined) {
-  const [data, setData] = useState<LoadedData | null>(null);
+  const cacheKey = spaceId ? `environments:${spaceId}` : '';
+  const [data, setData] = useState<LoadedData | null>(() => (cacheKey ? peekViewCache<LoadedData>(cacheKey) ?? null : null));
 
-  const reload = useCallback(async () => {
+  const reload = useCallback(async (silent = false) => {
     if (!spaceId) return;
 
     try {
-      const [environmentResponse, machines] = await Promise.all([getEnvironments({ pageSize: 1000, spaceId }), loadMachinesOrEmpty(spaceId)]);
-      setData({ environments: environmentResponse.environments ?? [], machines });
+      const [environmentResponse, machines] = await Promise.all([
+        getEnvironments({ pageSize: 1000, spaceId }, silent ? { silentLoading: true } : undefined),
+        loadMachinesOrEmpty(spaceId),
+      ]);
+      const fresh: LoadedData = { environments: environmentResponse.environments ?? [], machines };
+      if (cacheKey) writeViewCache(cacheKey, fresh);
+      setData(fresh);
     } catch (error) {
       console.error('Failed to load environments', error);
       message.error(error instanceof Error ? error.message : 'Failed to load environments');
       setData((previous) => previous ?? { environments: [], machines: [] });
     }
-  }, [spaceId]);
+  }, [spaceId, cacheKey]);
 
   useEffect(() => {
-    void reload();
-  }, [reload]);
+    const warm = cacheKey ? peekViewCache<LoadedData>(cacheKey) : undefined;
+    if (warm) {
+      setData(warm);
+      void reload(true);
+    } else {
+      void reload(false);
+    }
+  }, [reload, cacheKey]);
 
   const updateEnvironment = useCallback((changed: EnvironmentDto) => {
-    setData((previous) => (previous ? { ...previous, environments: replaceEnvironment(previous.environments, changed) } : previous));
-  }, []);
+    setData((previous) => {
+      if (!previous) return previous;
+      const next = { ...previous, environments: replaceEnvironment(previous.environments, changed) };
+      if (cacheKey) writeViewCache(cacheKey, next);
+      return next;
+    });
+  }, [cacheKey]);
 
-  return { data, reload, updateEnvironment };
+  return { data, reload: () => reload(false), updateEnvironment };
 }
 
 const Environments = () => {

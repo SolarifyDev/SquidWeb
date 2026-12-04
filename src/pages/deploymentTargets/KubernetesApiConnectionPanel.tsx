@@ -238,7 +238,7 @@ export default function KubernetesApiConnectionPanel({ machine, accounts, spaceI
         <div className="flex justify-end gap-2">
           <Button onClick={stopEditing} disabled={saving}>Cancel</Button>
           <Button loading={testing} onClick={() => void handleTestDraft()}>Test connection</Button>
-          <Button type="primary" className="!bg-green-700 hover:!bg-green-800 !border-green-700" loading={saving} onClick={() => void handleSave()}>Save connection</Button>
+          <Button type="primary" loading={saving} onClick={() => void handleSave()}>Save connection</Button>
         </div>
         {results}
       </div>

@@ -553,7 +553,6 @@ export function UsersSettings({ canView, canEdit, canResetPassword, spaceId }: U
                     ) : null}
                     <Button
                       type="primary"
-                      className="!bg-green-700 hover:!bg-green-800 !border-green-700 disabled:!bg-gray-300 disabled:!border-gray-300 disabled:!text-white"
                       disabled
                       title="User update API is not available yet"
                     >

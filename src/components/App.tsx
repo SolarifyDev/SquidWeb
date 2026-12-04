@@ -1,20 +1,24 @@
-import { useState, useRef, useEffect } from "react";
+import { Suspense, lazy, useState, useRef, useEffect } from "react";
 import routes from "../routes";
+import { prefetchDeployWorkspaceRoutes, prefetchRoute } from "../routes/prefetch";
 import { Link, Route, Routes, useLocation, Navigate, useNavigate, Outlet, matchPath } from "react-router-dom";
 import DeploySidebar from "./DeploySidebar";
 import { useHoverIntent, type HoverIntentHandlers } from "./useHoverIntent";
 import "./deployFlyout.css";
 import TopProgressBar from "./TopProgressBar";
 import SpaceSwitcherDropdown from "./SpaceSwitcherDropdown";
-import { AddSpaceModal } from "./spaces/AddSpaceModal";
 import ProjectSearchPalette from "./ProjectSearchPalette";
+import { PageFallback } from "./ui/PageFallback";
 import { SpaceContext, SpaceInfo } from "../contexts/SpaceContext";
 import { PermissionProvider } from "../contexts/PermissionContext";
+import { useTheme, type ThemePreference } from "../contexts/ThemeContext";
 import { getSpaces, SpaceDto } from "pages/apis/space";
-import SignInPage from "pages/signin";
-import ChangePasswordPage from "pages/account/ChangePasswordPage";
-import PersonalSettingsPage from "pages/account/PersonalSettingsPage";
 import { clearAuthSession, getAuthUser, getMustChangePassword, isAuthenticated as hasAuthSession } from "utils/auth";
+import { clearAllReadCaches } from "utils/readCache";
+
+const SignInPage = lazy(() => import("pages/signin"));
+const ChangePasswordPage = lazy(() => import("pages/account/ChangePasswordPage"));
+const AddSpaceModal = lazy(() => import("./spaces/AddSpaceModal").then((m) => ({ default: m.AddSpaceModal })));
 
 interface RouteConfig {
   path: string;
@@ -43,7 +47,7 @@ function renderRoutes(routes: RouteConfig[]): React.ReactNode {
   });
 }
 
-// ── Octopus-style SVG icons ──────────────────────────────────────────────────
+// ── Minimalist SVG icons ─────────────────────────────────────────────────────
 
 const DeployIcon = ({ className }: { className?: string }) => (
   <svg viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg" className={className}>
@@ -52,15 +56,6 @@ const DeployIcon = ({ className }: { className?: string }) => (
       clipRule="evenodd"
       fill="currentColor"
       d="M7.5 10.2C7.5 8.43269 8.89911 7 10.625 7C12.3509 7 13.75 8.43269 13.75 10.2C13.75 11.9673 12.3509 13.4 10.625 13.4C8.89911 13.4 7.5 11.9673 7.5 10.2ZM24.6875 9.2C22.9616 9.2 21.5625 10.6327 21.5625 12.4V27.6C21.5625 31.1346 18.7643 34 15.3125 34C11.8607 34 9.0625 31.1346 9.0625 27.6V18.2C9.0625 17.3163 9.76206 16.6 10.625 16.6C11.4879 16.6 12.1875 17.3163 12.1875 18.2V27.6C12.1875 29.3673 13.5866 30.8 15.3125 30.8C17.0384 30.8 18.4375 29.3673 18.4375 27.6V12.4C18.4375 8.86538 21.2357 6 24.6875 6C28.1393 6 30.9375 8.86538 30.9375 12.4V21.8C30.9375 22.6837 30.2379 23.4 29.375 23.4C28.5121 23.4 27.8125 22.6837 27.8125 21.8V12.4C27.8125 10.6327 26.4134 9.2 24.6875 9.2ZM26.25 29.8C26.25 28.0327 27.6491 26.6 29.375 26.6C31.1009 26.6 32.5 28.0327 32.5 29.8C32.5 31.5673 31.1009 33 29.375 33C27.6491 33 26.25 31.5673 26.25 29.8Z"
-    />
-  </svg>
-);
-
-const InsightsIcon = ({ className }: { className?: string }) => (
-  <svg viewBox="0 0 40 40" xmlns="http://www.w3.org/2000/svg" className={className}>
-    <path
-      fill="currentColor"
-      d="M37.4818 8.41074C38.1244 9.00188 38.1765 10.0135 37.5982 10.6704L23.5112 26.6703C23.224 26.9966 22.8182 27.1879 22.389 27.1994C21.9597 27.211 21.5447 27.0418 21.241 26.7314L15.3043 20.6627L4.67199 31.5314C4.06074 32.1562 3.0697 32.1562 2.45844 31.5314C1.84719 30.9065 1.84719 29.8935 2.45844 29.2686L14.1976 17.2686C14.8088 16.6438 15.7999 16.6438 16.4111 17.2686L22.288 23.2762L35.2714 8.52967C35.8496 7.87285 36.8393 7.81961 37.4818 8.41074Z"
     />
   </svg>
 );
@@ -83,30 +78,78 @@ const ConfigIcon = ({ className }: { className?: string }) => (
   </svg>
 );
 
+const ChevronDownIcon = ({ className }: { className?: string }) => (
+  <svg viewBox="0 0 40 40" xmlns="http://www.w3.org/2000/svg" className={className}>
+    <path fill="currentColor" d="M18.5625 29.4375C19.3125 30.25 20.625 30.25 21.375 29.4375L33.375 17.4375C34.1875 16.6875 34.1875 15.375 33.375 14.625C32.625 13.8125 31.3125 13.8125 30.5625 14.625L20 25.1875L9.375 14.625C8.625 13.8125 7.3125 13.8125 6.5625 14.625C5.75 15.375 5.75 16.6875 6.5625 17.4375L18.5625 29.4375Z" />
+  </svg>
+);
+
+const ChevronRightSmall = () => (
+  <svg viewBox="0 0 16 16" fill="currentColor" className="w-3.5 h-3.5 opacity-60" aria-hidden="true">
+    <path d="M6.2 3.8 10.4 8l-4.2 4.2V3.8Z" />
+  </svg>
+);
+
+const SunIcon = () => (
+  <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4 flex-shrink-0" aria-hidden="true">
+    <circle cx="10" cy="10" r="3.4" />
+    <path d="M10 2.5v1.6M10 15.9v1.6M2.5 10h1.6M15.9 10h1.6M4.7 4.7l1.1 1.1M14.2 14.2l1.1 1.1M15.3 4.7l-1.1 1.1M5.8 14.2l-1.1 1.1" />
+  </svg>
+);
+
+const MoonIcon = () => (
+  <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4 flex-shrink-0" aria-hidden="true">
+    <path d="M16.2 11.7A6.5 6.5 0 0 1 8.3 3.8a6.5 6.5 0 1 0 7.9 7.9Z" />
+  </svg>
+);
+
+const SystemIcon = () => (
+  <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4 flex-shrink-0" aria-hidden="true">
+    <rect x="2.75" y="3.75" width="14.5" height="10" rx="1.8" />
+    <path d="M7.5 16.5h5M10 13.75v2.75" />
+  </svg>
+);
+
+const CheckIcon = () => (
+  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-3.5 h-3.5 flex-shrink-0" aria-hidden="true">
+    <path d="m3.5 8.3 3 3 6-6.3" />
+  </svg>
+);
+
+const THEME_OPTIONS: Array<{ value: ThemePreference; label: string; icon: React.ReactNode }> = [
+  { value: 'light', label: 'Light', icon: <SunIcon /> },
+  { value: 'dark', label: 'Dark', icon: <MoonIcon /> },
+  { value: 'system', label: 'System', icon: <SystemIcon /> },
+];
+
 // ── Nav item helper ──────────────────────────────────────────────────────────
 
 function NavItem({ to, label, active, hover, children }: { to: string; label: string; active: boolean; hover?: HoverIntentHandlers; children: React.ReactNode }) {
+  const handleMouseEnter = () => {
+    prefetchRoute(to);
+    hover?.onMouseEnter();
+  };
+
   return (
     <Link
       to={to}
-      {...hover}
+      onMouseEnter={handleMouseEnter}
+      onMouseLeave={hover?.onMouseLeave}
+      onFocus={() => prefetchRoute(to)}
       className={[
-        "relative my-1 flex flex-col items-center justify-center h-14 px-1 font-medium text-sm transition-colors duration-200 select-none",
+        "mx-2 my-1 flex flex-col items-center justify-center h-[52px] rounded-xl font-medium transition-all duration-150 select-none no-underline",
         active
-          ? "text-squid-blue"
-          : "text-slate-500 hover:text-squid-blue",
+          ? "bg-[var(--sq-bg-surface)] text-[var(--sq-accent-text)] shadow-[var(--sq-shadow-xs)] ring-1 ring-[var(--sq-border-hairline)]"
+          : "text-[var(--sq-text-tertiary)] hover:bg-[var(--sq-bg-hover)] hover:text-[var(--sq-text-primary)]",
       ].join(" ")}
     >
       {children}
-      <span className="text-[10px] mt-0.5 leading-tight tracking-[0.02em]">{label}</span>
-      {active && (
-        <span className="absolute left-0 top-2 bottom-2 w-[3px] bg-squid-blue rounded-r-full" />
-      )}
+      <span className="text-[10px] mt-1 leading-none tracking-[0.01em]">{label}</span>
     </Link>
   );
 }
 
-// On a project page the Deploy menu floats over the page: slides in after the pointer rests, Esc or navigating closes it.
+// On a project page the Deploy menu floats over the left nav on hover intent.
 function useDeployFlyout(enabled: boolean, pathname: string) {
   const { open, close, handlers } = useHoverIntent();
 
@@ -123,31 +166,12 @@ function useDeployFlyout(enabled: boolean, pathname: string) {
   return { open: enabled && open, handlers: enabled ? handlers : undefined };
 }
 
-// ── Header SVG icons ─────────────────────────────────────────────────────────
-
-const BellIcon = ({ className }: { className?: string }) => (
-  <svg viewBox="0 0 40 40" xmlns="http://www.w3.org/2000/svg" className={className}>
-    <path fill="currentColor" d="M20.0313 4C21.0942 4 22.0322 4.9375 22.0322 6V7.125C26.5342 7.875 30.0357 11.8125 30.0357 16.5V18.625C30.0357 21.4375 30.9736 24.1875 32.7244 26.4375L33.6623 27.5625C34.0375 28.0625 34.1 28.6875 33.8499 29.1875C33.5998 29.6875 33.0996 30 32.5368 30H7.52568C6.9004 30 6.40018 29.6875 6.15007 29.1875C5.89996 28.6875 5.96248 28.0625 6.33765 27.5625L7.27557 26.4375C9.02635 24.1875 10.0268 21.4375 10.0268 18.625V16.5C10.0268 11.8125 13.4658 7.875 18.0304 7.125V6C18.0304 4.9375 18.9058 4 20.0313 4ZM20.0313 10H19.531C15.9044 10 13.0281 12.9375 13.0281 16.5V18.625C13.0281 21.625 12.1527 24.5 10.527 27H29.473C27.8473 24.5 27.0344 21.625 27.0344 18.625V16.5C27.0344 12.9375 24.0956 10 20.5315 10H20.0313ZM24.0331 32C24.0331 33.0625 23.5954 34.125 22.845 34.875C22.0947 35.625 21.0942 36 20.0313 36C18.9683 36 17.9053 35.625 17.155 34.875C16.4046 34.125 16.0295 33.0625 16.0295 32H20.0313H24.0331Z" />
-  </svg>
-);
-
-const HelpIcon = ({ className }: { className?: string }) => (
-  <svg viewBox="0 0 40 40" xmlns="http://www.w3.org/2000/svg" className={className}>
-    <path fill="currentColor" d="M20 4C28.8125 4 36 11.1875 36 20C36 28.875 28.8125 36 20 36C11.125 36 4 28.875 4 20C4 11.1875 11.125 4 20 4ZM20 33C27.125 33 33 27.1875 33 20C33 12.875 27.125 7 20 7C12.8125 7 7 12.875 7 20C7 27.1875 12.8125 33 20 33ZM20 25C21.0625 25 22 25.875 22 27C22 28.125 21.0625 29 20 29C18.8125 29 18.125 28.125 18 27C18 25.875 18.875 25 20 25ZM22.0625 12C24.5625 12 26.5 13.9375 26.4375 16.375C26.4375 17.875 25.625 19.3125 24.3125 20.125L21.5 21.875V22C21.5 22.8125 20.8125 23.5 20 23.5C19.1875 23.5 18.5 22.8125 18.5 22V21C18.5 20.5 18.75 20 19.25 19.6875L22.8125 17.5625C23.25 17.3125 23.5 16.875 23.5 16.375C23.5 15.625 22.8125 15 22 15H18.8125C18.0625 15 17.5 15.625 17.5 16.375C17.5 17.1875 16.8125 17.875 16 17.875C15.1875 17.875 14.5 17.1875 14.5 16.375C14.5 13.9375 16.4375 12 18.875 12H22.0625Z" />
-  </svg>
-);
-
-const ChevronDownIcon = ({ className }: { className?: string }) => (
-  <svg viewBox="0 0 40 40" xmlns="http://www.w3.org/2000/svg" className={className}>
-    <path fill="currentColor" d="M18.5625 29.4375C19.3125 30.25 20.625 30.25 21.375 29.4375L33.375 17.4375C34.1875 16.6875 34.1875 15.375 33.375 14.625C32.625 13.8125 31.3125 13.8125 30.5625 14.625L20 25.1875L9.375 14.625C8.625 13.8125 7.3125 13.8125 6.5625 14.625C5.75 15.375 5.75 16.6875 6.5625 17.4375L18.5625 29.4375Z" />
-  </svg>
-);
-
 // ── App ──────────────────────────────────────────────────────────────────────
 
 function App() {
   const location = useLocation();
   const navigate = useNavigate();
+  const { preference: themePreference, setPreference: setThemePreference } = useTheme();
   const isAuthenticated = hasAuthSession();
   const mustChangePassword = getMustChangePassword();
   const isSignInRoute = location.pathname.startsWith("/users/sign-in");
@@ -159,10 +183,12 @@ function App() {
   const isProjectGroupDetailPage = Boolean(
     matchPath("/:spaceId/projects/project-groups/:projectGroupId", location.pathname),
   );
+
   const [showSpaceSwitcher, setShowSpaceSwitcher] = useState(false);
   const [showAddSpace, setShowAddSpace] = useState(false);
   const spaceSwitcherRef = useRef<HTMLDivElement>(null);
   const [showUserMenu, setShowUserMenu] = useState(false);
+  const [showThemeSubmenu, setShowThemeSubmenu] = useState(false);
   const userMenuRef = useRef<HTMLDivElement>(null);
   const [spaces, setSpaces] = useState<SpaceDto[]>([]);
   const authUser = getAuthUser();
@@ -192,6 +218,7 @@ function App() {
   useEffect(() => {
     if (!isAuthenticated) return;
     getSpaces().then(setSpaces).catch(() => {});
+    return prefetchDeployWorkspaceRoutes();
   }, [isAuthenticated]);
 
   useEffect(() => {
@@ -200,6 +227,17 @@ function App() {
     const suffix = location.pathname.slice(`/${rawSegment}`.length);
     navigate(`/${spaceSlug}${suffix}${location.search}${location.hash}`, { replace: true });
   }, [location.hash, location.pathname, location.search, matchedSpaceByLegacySlug, navigate, rawSegment, spaceSlug]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setShowUserMenu(false);
+        setShowThemeSubmenu(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -211,6 +249,7 @@ function App() {
       }
       if (userMenuRef.current && !userMenuRef.current.contains(e.target as Node)) {
         setShowUserMenu(false);
+        setShowThemeSubmenu(false);
       }
     };
     if (showSpaceSwitcher || showUserMenu) {
@@ -235,21 +274,21 @@ function App() {
   };
 
   const handleLogout = () => {
+    clearAllReadCaches();
     clearAuthSession();
     setShowUserMenu(false);
+    setShowThemeSubmenu(false);
     navigate("/users/sign-in", { replace: true });
   };
 
   const settingsBasePath = `/${spaceSlug}/settings`;
   const deployHomePath = `/${spaceSlug}/projects`;
   const isSettingsActive = location.pathname.startsWith(settingsBasePath) || location.pathname.startsWith("/configuration");
+  const isTasksActive = location.pathname.startsWith("/tasks");
   const isDeployActive =
     !isPersonalSettingsRoute &&
     !isSettingsActive &&
-    !location.pathname.startsWith("/tasks") &&
-    !location.pathname.startsWith("/insights");
-  const isInsightsActive = location.pathname.startsWith("/insights");
-  const isTasksActive = location.pathname.startsWith("/tasks");
+    !isTasksActive;
 
   const isDeploySection = isDeployActive;
   const isProjectDetailPage =
@@ -257,17 +296,20 @@ function App() {
     !isImportProjectsPage &&
     !isProjectGroupDetailPage;
   const showSidebarInline = isDeploySection && !isProjectDetailPage;
-  const deployFlyout = useDeployFlyout(isDeploySection && isProjectDetailPage, location.pathname);
+  const enableFlyout = isDeploySection && isProjectDetailPage;
+  const deployFlyout = useDeployFlyout(enableFlyout, location.pathname);
   const currentPath = `${location.pathname}${location.search}${location.hash}`;
 
   if (!isAuthenticated) {
     const to = `/users/sign-in?redirect=${encodeURIComponent(currentPath)}`;
 
     return (
-      <Routes>
-        <Route path="/users/sign-in" element={<SignInPage />} />
-        <Route path="*" element={<Navigate to={to} replace />} />
-      </Routes>
+      <Suspense fallback={null}>
+        <Routes>
+          <Route path="/users/sign-in" element={<SignInPage />} />
+          <Route path="*" element={<Navigate to={to} replace />} />
+        </Routes>
+      </Suspense>
     );
   }
 
@@ -281,189 +323,246 @@ function App() {
 
   if (isChangePasswordRoute) {
     if (!mustChangePassword) return <Navigate to="/users/me" replace />;
-    return <ChangePasswordPage />;
+    return (
+      <Suspense fallback={null}>
+        <ChangePasswordPage />
+      </Suspense>
+    );
   }
 
   return (
     <SpaceContext.Provider value={{ space: currentSpace }}>
     <PermissionProvider>
-    <div className="page flex h-screen w-full flex-col bg-[#f1f2f4]">
-      <div
-        className="page-top-bar flex-shrink-0 flex items-center px-4 gap-3 bg-[#f1f2f4]"
-        style={{ height: "64px" }}
+    <div className="page flex h-screen w-full flex-col bg-[var(--sq-bg-shell)]">
+      {/* ── Sleek 56px Top Bar (Octopus-style Space Switcher + Left-Aligned Search) ── */}
+      <header
+        className="page-top-bar flex-shrink-0 flex items-center px-3.5 gap-3 bg-[var(--sq-bg-shell)]"
+        style={{ height: "56px" }}
       >
-        <div className="relative flex-shrink-0" ref={spaceSwitcherRef}>
-          <button
-            type="button"
-            aria-label="Space switcher"
-            aria-haspopup="dialog"
-            aria-expanded={showSpaceSwitcher}
-            onClick={() => setShowSpaceSwitcher(p => !p)}
-            className="sq-space-trigger"
-          >
-            <span className="sq-space-trigger-logo"><img src="/squid-logo.png" alt="" /></span>
-            <span className="sq-space-trigger-name">{currentSpace.name}</span>
-            <span className="sq-space-trigger-chevron"><ChevronDownIcon className="w-4 h-4" /></span>
-          </button>
-          {showSpaceSwitcher && (
-            <SpaceSwitcherDropdown
-              spaces={spaces}
-              currentSpaceId={currentSpace.id}
-              onSelectSpace={handleSelectSpace}
-              onAddSpace={() => { setShowSpaceSwitcher(false); setShowAddSpace(true); }}
-              onClose={() => setShowSpaceSwitcher(false)}
-            />
-          )}
-          <AddSpaceModal
-            open={showAddSpace}
-            existingNames={spaces.map((space) => space.name)}
-            onClose={() => setShowAddSpace(false)}
-            onCreated={(space) => { setShowAddSpace(false); handleCreateSpaceFromSwitcher(space); }}
-          />
+        <div className="flex items-center gap-2 flex-shrink-0">
+          <div className="relative" ref={spaceSwitcherRef}>
+            <button
+              type="button"
+              aria-label="Space switcher"
+              aria-haspopup="dialog"
+              aria-expanded={showSpaceSwitcher}
+              onClick={() => setShowSpaceSwitcher((p) => !p)}
+              className="sq-space-trigger"
+            >
+              <span className="sq-space-trigger-logo"><img src="/squid-logo.png" alt="" width="18" height="18" /></span>
+              <span className="sq-space-trigger-name">{currentSpace.name}</span>
+              <span className="sq-space-trigger-chevron"><ChevronDownIcon className="w-3.5 h-3.5" /></span>
+            </button>
+            {showSpaceSwitcher && (
+              <SpaceSwitcherDropdown
+                spaces={spaces}
+                currentSpaceId={currentSpace.id}
+                onSelectSpace={handleSelectSpace}
+                onAddSpace={() => { setShowSpaceSwitcher(false); setShowAddSpace(true); }}
+                onClose={() => setShowSpaceSwitcher(false)}
+              />
+            )}
+            {showAddSpace ? (
+              <Suspense fallback={null}>
+                <AddSpaceModal
+                  open={showAddSpace}
+                  existingNames={spaces.map((space) => space.name)}
+                  onClose={() => setShowAddSpace(false)}
+                  onCreated={(space) => { setShowAddSpace(false); handleCreateSpaceFromSwitcher(space); }}
+                />
+              </Suspense>
+            ) : null}
+          </div>
         </div>
 
-        <ProjectSearchPalette />
-
-        {/* Spacer */}
-        <div className="flex-1" />
-
-        <div className="flex items-center gap-1 flex-shrink-0">
-          <button
-            aria-label="Notifications"
-            className="relative flex items-center justify-center w-9 h-9 rounded-lg border border-transparent bg-transparent text-slate-500 hover:text-slate-800 hover:bg-white hover:border-slate-200 transition-colors cursor-pointer"
-          >
-            <BellIcon className="w-5 h-5" />
-            <div
-              className="absolute rounded-full bg-blue-500"
-              style={{ width: 7, height: 7, top: 9, right: 9 }}
-            />
-          </button>
-
-          <button
-            aria-label="Help"
-            className="flex items-center justify-center w-9 h-9 rounded-lg border border-transparent bg-transparent text-slate-500 hover:text-slate-800 hover:bg-white hover:border-slate-200 transition-colors cursor-pointer"
-          >
-            <HelpIcon className="w-5 h-5" />
-          </button>
+        <div className="flex items-center min-w-0">
+          <ProjectSearchPalette />
         </div>
-      </div>
+      </header>
 
-      <div className="page-content relative flex flex-1 min-h-0 bg-[#f1f2f4]">
-        <div
-          className="flex-shrink-0 flex flex-col bg-[#f1f2f4]"
-          style={{ width: "72px", height: "100%" }}
+      {/* ── Workspace Body ──────────────────────────────────────────────────── */}
+      <div className="page-content relative flex flex-1 min-h-0 bg-[var(--sq-bg-shell)]">
+        {/* Slim 64px Icon Rail */}
+        <aside
+          aria-label="Primary navigation"
+          className="flex-shrink-0 flex flex-col bg-[var(--sq-bg-shell)]"
+          style={{ width: "64px", height: "100%" }}
         >
-          <nav className="flex flex-col pt-2">
+          <nav className="flex flex-col pt-1.5">
             <NavItem
               to={deployHomePath}
               label="Deploy"
               active={isDeployActive}
               hover={deployFlyout.handlers}
             >
-              <DeployIcon className="w-6 h-6" />
-            </NavItem>
-
-            <NavItem to="/insights" label="Insights" active={isInsightsActive}>
-              <InsightsIcon className="w-6 h-6" />
+              <DeployIcon className="w-[22px] h-[22px]" />
             </NavItem>
 
             <NavItem to="/tasks" label="Tasks" active={isTasksActive}>
-              <TasksIcon className="w-6 h-6" />
+              <TasksIcon className="w-[22px] h-[22px]" />
             </NavItem>
           </nav>
 
           <div className="flex-1" />
 
-          <div className="mx-3 mb-2 border-t border-slate-200/80" />
+          <div className="mx-3 mb-2 h-px bg-[var(--sq-border-hairline)]" />
 
-          <div className="flex flex-col items-center pb-3 gap-1">
+          <div className="flex flex-col items-center pb-3 gap-1.5">
             <Link
               to={settingsBasePath}
               title="Settings"
+              aria-label="Settings"
+              onMouseEnter={() => prefetchRoute(settingsBasePath)}
+              onFocus={() => prefetchRoute(settingsBasePath)}
               className={[
-                "relative flex flex-col items-center justify-center h-12 w-full self-stretch px-2 transition-colors duration-200",
+                "flex items-center justify-center w-10 h-10 rounded-xl transition-all duration-150",
                 isSettingsActive
-                  ? "text-squid-blue"
-                  : "text-slate-500 hover:text-squid-blue",
+                  ? "bg-[var(--sq-bg-surface)] text-[var(--sq-accent-text)] shadow-[var(--sq-shadow-xs)] ring-1 ring-[var(--sq-border-hairline)]"
+                  : "text-[var(--sq-text-tertiary)] hover:bg-[var(--sq-bg-hover)] hover:text-[var(--sq-text-primary)]",
               ].join(" ")}
             >
-              <ConfigIcon className="w-6 h-6" />
-              {isSettingsActive && (
-                <span className="absolute left-0 top-2 bottom-2 w-[3px] bg-squid-blue rounded-r-full" />
-              )}
+              <ConfigIcon className="w-[21px] h-[21px]" />
             </Link>
 
-            <div className="relative mb-1" ref={userMenuRef}>
+            <div className="relative" ref={userMenuRef}>
               <button
                 type="button"
                 aria-label="User account"
                 aria-haspopup="menu"
                 aria-expanded={showUserMenu}
-                onClick={() => setShowUserMenu((v) => !v)}
+                onClick={() => {
+                  setShowUserMenu((v) => !v);
+                  setShowThemeSubmenu(false);
+                }}
                 className={[
-                  "w-9 h-9 rounded-full bg-white border shadow-sm flex items-center justify-center cursor-pointer transition-all",
+                  "w-9 h-9 rounded-full bg-[var(--sq-bg-surface)] border flex items-center justify-center cursor-pointer transition-all shadow-[var(--sq-shadow-xs)]",
                   showUserMenu
-                    ? "border-squid-blue ring-2 ring-blue-100"
-                    : "border-slate-200 hover:ring-2 hover:ring-blue-100 hover:border-squid-blue",
+                    ? "border-[var(--sq-accent)] ring-2 ring-[var(--sq-accent-ring)]"
+                    : "border-[var(--sq-border-subtle)] hover:border-[var(--sq-border-control-hover)]",
                 ].join(" ")}
                 title={userDisplayName}
               >
-                <span className="text-xs font-bold text-slate-600 select-none">{userInitial}</span>
+                <span className="text-xs font-semibold text-[var(--sq-text-primary)] select-none">{userInitial}</span>
               </button>
 
               {showUserMenu && (
                 <div
                   role="menu"
                   aria-label="User account"
-                  className="absolute left-full bottom-0 ml-3 w-64 rounded-xl border border-slate-200 bg-white shadow-[0_14px_30px_rgba(15,23,42,0.14)] overflow-hidden z-30"
+                  className="absolute left-full bottom-0 ml-3 w-60 rounded-[14px] border border-[var(--sq-border-hairline)] bg-[var(--sq-bg-surface)] shadow-[var(--sq-shadow-popover)] z-40 animate-fade-in"
                 >
-                  <div className="px-3 py-3 flex items-center gap-3 bg-white">
-                    <div className="h-10 w-10 rounded-full bg-slate-200 border border-slate-300 flex items-center justify-center text-sm font-semibold text-slate-700 flex-shrink-0">
+                  <div className="px-3.5 py-3 flex items-center gap-3">
+                    <div className="h-9 w-9 rounded-full bg-[var(--sq-accent-soft)] text-[var(--sq-accent-text)] flex items-center justify-center text-sm font-semibold flex-shrink-0">
                       {userInitial}
                     </div>
                     <div className="min-w-0">
-                      <div className="text-sm font-semibold text-slate-800 truncate">{userDisplayName}</div>
+                      <div className="text-[13.5px] font-semibold text-[var(--sq-text-primary)] truncate">{userDisplayName}</div>
                       {authUser?.userName && authUser.userName !== userDisplayName && (
-                        <div className="text-xs text-slate-500 truncate">{authUser.userName}</div>
+                        <div className="text-xs text-[var(--sq-text-tertiary)] truncate">{authUser.userName}</div>
                       )}
                     </div>
                   </div>
 
-                  <div className="h-px bg-slate-200" />
+                  <div className="h-px bg-[var(--sq-border-hairline)]" />
 
-                  <button
-                    role="menuitem"
-                    onClick={() => {
-                      setShowUserMenu(false)
-                      navigate("/users/me")
-                    }}
-                    className="w-full text-left px-3 py-2.5 text-sm text-slate-700 hover:bg-slate-50 transition-colors border-0 bg-transparent cursor-pointer"
+                  {/* Octopus-style cascading Theme switcher (Light / Dark / System) */}
+                  <div
+                    className="relative p-1.5"
+                    onMouseEnter={() => setShowThemeSubmenu(true)}
+                    onMouseLeave={() => setShowThemeSubmenu(false)}
                   >
-                    My Profile
-                  </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      aria-haspopup="menu"
+                      aria-expanded={showThemeSubmenu}
+                      onClick={() => setShowThemeSubmenu((prev) => !prev)}
+                      className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-[13.5px] text-[var(--sq-text-primary)] hover:bg-[var(--sq-bg-hover)] transition-colors border-0 bg-transparent cursor-pointer"
+                    >
+                      <span>Theme</span>
+                      <ChevronRightSmall />
+                    </button>
 
-                  <button
-                    role="menuitem"
-                    onClick={handleLogout}
-                    className="w-full text-left px-3 py-2.5 text-sm text-slate-700 hover:bg-slate-50 transition-colors border-0 bg-transparent cursor-pointer"
-                  >
-                    Sign out
-                  </button>
+                    {showThemeSubmenu && (
+                      <div
+                        role="menu"
+                        aria-label="Theme"
+                        className="absolute left-full bottom-0 ml-1.5 w-44 rounded-[12px] border border-[var(--sq-border-hairline)] bg-[var(--sq-bg-surface)] p-1.5 shadow-[var(--sq-shadow-popover)] z-50 animate-fade-in"
+                      >
+                        {THEME_OPTIONS.map((option) => {
+                          const active = themePreference === option.value;
+                          return (
+                            <button
+                              key={option.value}
+                              type="button"
+                              role="menuitemradio"
+                              aria-checked={active}
+                              onClick={() => {
+                                setThemePreference(option.value);
+                                setShowThemeSubmenu(false);
+                                setShowUserMenu(false);
+                              }}
+                              className={[
+                                "w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13.5px] transition-colors border-0 cursor-pointer text-left",
+                                active
+                                  ? "bg-[var(--sq-bg-active)] text-[var(--sq-accent-text)] font-medium"
+                                  : "bg-transparent text-[var(--sq-text-primary)] hover:bg-[var(--sq-bg-hover)]",
+                              ].join(" ")}
+                            >
+                              <span className="w-3.5 inline-flex items-center justify-center flex-shrink-0">
+                                {active ? <CheckIcon /> : null}
+                              </span>
+                              <span className="inline-flex items-center justify-center opacity-85">
+                                {option.icon}
+                              </span>
+                              <span>{option.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="h-px bg-[var(--sq-border-hairline)]" />
+
+                  <div className="p-1.5">
+                    <button
+                      role="menuitem"
+                      onClick={() => {
+                        setShowUserMenu(false);
+                        setShowThemeSubmenu(false);
+                        navigate("/users/me");
+                      }}
+                      className="w-full text-left px-3 py-2 rounded-lg text-[13.5px] text-[var(--sq-text-primary)] hover:bg-[var(--sq-bg-hover)] transition-colors border-0 bg-transparent cursor-pointer"
+                    >
+                      My Profile & API Keys
+                    </button>
+
+                    <button
+                      role="menuitem"
+                      onClick={handleLogout}
+                      className="w-full text-left px-3 py-2 rounded-lg text-[13.5px] text-rose-500 hover:bg-rose-500/10 transition-colors border-0 bg-transparent cursor-pointer"
+                    >
+                      Sign out
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
           </div>
-        </div>
+        </aside>
 
+        {/* Inline Deploy Sidebar */}
         {showSidebarInline && (
-          <div className="page-content-deploy-sidebar w-[220px] flex-shrink-0 overflow-hidden rounded-tl-md">
+          <div className="page-content-deploy-sidebar w-[224px] flex-shrink-0 overflow-hidden rounded-tl-2xl border-t border-l border-[var(--sq-border-hairline)]">
             <DeploySidebar />
           </div>
         )}
 
-        {isDeploySection && isProjectDetailPage && (
+        {/* Hover-intent Flyout Deploy Sidebar (pixel-aligned flush over the 224px sidebar edge) */}
+        {enableFlyout && (
           <div
-            className="sq-deploy-flyout absolute left-[72px] top-0 z-20 h-full w-[220px] overflow-hidden rounded-tl-md"
+            className="sq-deploy-flyout absolute left-[64px] top-0 z-20 h-full w-[224px] overflow-hidden rounded-tl-2xl border-t border-l border-[var(--sq-border-hairline)]"
             data-open={deployFlyout.open}
             aria-hidden={!deployFlyout.open}
             {...deployFlyout.handlers}
@@ -472,15 +571,23 @@ function App() {
           </div>
         )}
 
-        <div className={`page-content-right relative z-0 flex flex-1 flex-col min-h-0 bg-white overflow-hidden ${showSidebarInline ? '' : 'rounded-tl-md'}`}>
-          <div className="flex-1 min-h-0 overflow-y-auto">
-            <Routes>
-              {renderRoutes(routes)}
-            </Routes>
+        {/* Calm Workspace Canvas Plane */}
+        <div
+          className={[
+            "page-content-right relative z-0 flex flex-1 flex-col min-h-0 bg-[var(--sq-bg-canvas)] overflow-hidden border-t border-[var(--sq-border-hairline)]",
+            showSidebarInline ? "rounded-tl-none border-l-0" : "rounded-tl-2xl border-l",
+          ].join(" ")}
+        >
+          <div className="flex-1 min-h-0 overflow-y-auto [scrollbar-gutter:stable]">
+            <Suspense fallback={<PageFallback />}>
+              <Routes>
+                {renderRoutes(routes)}
+              </Routes>
+            </Suspense>
           </div>
         </div>
 
-        <div className="pointer-events-none absolute left-[72px] right-0 top-0 z-50">
+        <div className="pointer-events-none absolute left-[64px] right-0 top-0 z-50 h-[14px] overflow-hidden rounded-tl-2xl">
           <TopProgressBar />
         </div>
       </div>

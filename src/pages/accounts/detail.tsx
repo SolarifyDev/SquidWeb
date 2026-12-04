@@ -4,7 +4,7 @@ import type { MenuProps } from 'antd'
 import { KeyOutlined } from '@ant-design/icons'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import PageContainer from 'components/PageContainer'
-import { DetailHeader, EmptyState, ListSkeleton, StatusChip, confirmDelete } from 'components/listPage/ListPage'
+import { DetailHeader, DetailTabs as SharedDetailTabs, EmptyState, ListSkeleton, StatusChip, confirmDelete } from 'components/listPage/ListPage'
 import { SectionGroup } from 'pages/project-detail/step-editors/shared/SectionGroup'
 import { useSpace } from 'contexts/SpaceContext'
 import { getEnvironments, type EnvironmentDto } from 'pages/apis/environment'
@@ -103,15 +103,8 @@ function useAccountTests(account: DeploymentAccountDto | null, edit: AccountEdit
 }
 
 function DetailTabs({ active, onChange }: { active: ActiveTab; onChange: (tab: ActiveTab) => void }) {
-  return (
-    <div className="mb-4 flex gap-1 border-b border-slate-200" role="tablist">
-      {(Object.keys(TAB_LABELS) as ActiveTab[]).map((key) => (
-        <button key={key} type="button" role="tab" aria-selected={active === key} onClick={() => onChange(key)} className={`-mb-px cursor-pointer border-0 border-b-2 bg-transparent px-3 py-2.5 text-[13.5px] font-medium ${active === key ? 'border-squid-blue text-slate-900' : 'border-transparent text-slate-500 hover:text-slate-800'}`}>
-          {TAB_LABELS[key]}
-        </button>
-      ))}
-    </div>
-  )
+  const tabs = (Object.keys(TAB_LABELS) as ActiveTab[]).map((key) => ({ key, label: TAB_LABELS[key] }))
+  return <SharedDetailTabs tabs={tabs} active={active} onChange={onChange} label="Account sections" />
 }
 
 function AccountNotFound({ basePath }: { basePath: string }) {

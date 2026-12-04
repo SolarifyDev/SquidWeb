@@ -59,9 +59,12 @@ export function AddEnvironmentModal({ open, existingNames, onCancel, onAdd }: Ad
 function EnvironmentNameField({ value, error, onChange, onSubmit }: { value: string; error: string | null; onChange: (value: string) => void; onSubmit: () => void }) {
   return (
     <div>
-      <label htmlFor="environment-name" className="mb-1 block text-[13px] font-medium text-slate-700">Name</label>
+      <div className="mb-1.5 flex items-center gap-1 text-[13px] font-medium text-[#3f3f46]">
+        <label htmlFor="environment-name">Name</label>
+        <span className="text-[#d92d20] font-semibold" aria-hidden="true">*</span>
+      </div>
       <Input id="environment-name" autoFocus value={value} maxLength={ENVIRONMENT_NAME_MAX_LENGTH + 1} status={error ? 'error' : undefined} placeholder="e.g. Development, Test, Production" onChange={(event) => onChange(event.target.value)} onPressEnter={onSubmit} aria-invalid={Boolean(error)} aria-describedby="environment-name-help" />
-      <div id="environment-name-help" className={`mt-1 text-[12.5px] ${error ? 'text-red-600' : 'text-slate-500'}`}>
+      <div id="environment-name-help" className={`mt-1.5 text-[12px] ${error ? 'font-medium text-[#d92d20]' : 'text-[#71717a]'}`}>
         {error ?? 'A short, unique name. It shows on the dashboard and in every deployment to this environment.'}
       </div>
     </div>
@@ -80,7 +83,7 @@ function EnvironmentDescriptionField({ value, onChange }: { value: string; onCha
 function AddEnvironmentFooter({ adding, onCancel, onSubmit }: { adding: boolean; onCancel: () => void; onSubmit: () => void }) {
   return (
     <div className="flex justify-end gap-2">
-      <button type="button" className="sq-btn sq-btn-quiet" disabled={adding} onClick={onCancel}>Cancel</button>
+      <button type="button" className="sq-btn sq-btn-neutral" disabled={adding} onClick={onCancel}>Cancel</button>
       <button type="button" className={`sq-btn sq-btn-primary ${adding ? 'is-loading' : ''}`} aria-busy={adding} disabled={adding} onClick={onSubmit}>
         {adding ? <span className="sq-btn-spinner" aria-hidden /> : null}
         {adding ? 'Adding…' : 'Add Environment'}

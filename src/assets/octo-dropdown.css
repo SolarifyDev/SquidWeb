@@ -1,55 +1,23 @@
-/* Global Octopus-like dropdown style */
+/* Modern rounded form controls & macOS-inspired popover menus.
+ * Replaces legacy global underline-only input overrides so Ant Design & native controls
+ * stay cohesive across modals, forms, settings and sign-in pages.
+ */
 
-/* Ant Design Select: underline-only trigger */
+/* Ant Design Select & Input subtle refinement */
 .ant-select:not(.ant-select-customize-input) .ant-select-selector {
-  border: 0 !important;
-  border-bottom: 1px solid #94a3b8 !important;
-  border-radius: 0 !important;
-  box-shadow: none !important;
-  background: transparent !important;
-}
-
-.ant-select.ant-select-single:not(.ant-select-customize-input) .ant-select-selector {
-  min-height: 38px !important;
-  padding-left: 0 !important;
-  padding-right: 28px !important;
-}
-
-.ant-select.ant-select-single .ant-select-selection-item,
-.ant-select.ant-select-single .ant-select-selection-placeholder {
-  line-height: 36px !important;
-}
-
-.ant-select.ant-select-multiple:not(.ant-select-customize-input) .ant-select-selector {
-  min-height: 38px !important;
-  padding-left: 0 !important;
-  padding-right: 28px !important;
-  padding-top: 4px !important;
-  padding-bottom: 2px !important;
-}
-
-.ant-select.ant-select-multiple .ant-select-selection-placeholder {
-  margin-left: 0 !important;
+  transition: border-color 150ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 150ms cubic-bezier(0.2, 0.8, 0.2, 1) !important;
 }
 
 .ant-select.ant-select-multiple .ant-select-selection-item {
-  background: #f1f5f9 !important;
+  background: #f3f4f6 !important;
   border: 0 !important;
-  border-radius: 4px !important;
-  color: #334155 !important;
-}
-
-.ant-select-focused:not(.ant-select-disabled):not(.ant-select-customize-input) .ant-select-selector,
-.ant-select-open:not(.ant-select-disabled):not(.ant-select-customize-input) .ant-select-selector {
-  border-bottom-color: #0d80d8 !important;
+  border-radius: 6px !important;
+  color: #374151 !important;
+  font-size: 12.5px !important;
 }
 
 .ant-select-arrow {
-  color: #64748b !important;
-}
-
-.ant-select-clear {
-  inset-inline-end: 22px !important;
+  color: #6b7280 !important;
 }
 
 /* Kubernetes Container Package ID: keep caret/placeholder vertically aligned */
@@ -72,84 +40,99 @@
   inset-inline-end: 6px !important;
 }
 
-/* Ant Design Select popup menu */
+/* Ant Design Select popup menu — macOS inset rounded options */
 .ant-select-dropdown {
-  border: 1px solid #e2e8f0 !important;
-  border-radius: 6px !important;
-  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.12) !important;
-  padding: 4px 0 !important;
+  border: 1px solid rgba(15, 23, 42, 0.08) !important;
+  border-radius: 12px !important;
+  box-shadow: var(--sq-shadow-popover) !important;
+  padding: 5px !important;
 }
 
 .ant-select-item {
   min-height: 34px !important;
-  padding: 6px 12px !important;
-}
-
-.ant-select-item-option-state {
-  display: none !important;
+  padding: 6px 10px !important;
+  border-radius: 7px !important;
+  font-size: 13.5px !important;
+  transition: background-color 120ms ease !important;
 }
 
 .ant-select-item-option-active:not(.ant-select-item-option-disabled) {
-  background: #f8fafc !important;
+  background: rgba(15, 23, 42, 0.04) !important;
 }
 
 .ant-select-item-option-selected:not(.ant-select-item-option-disabled) {
-  background: #eff6ff !important;
-  color: #0d80d8 !important;
+  background: rgba(0, 113, 227, 0.09) !important;
+  color: #0071e3 !important;
   font-weight: 500 !important;
 }
 
-/* Ant Design Dropdown menu (actions/overflow) */
+/* Ant Design Dropdown menu (actions / overflow) */
 .ant-dropdown .ant-dropdown-menu {
-  border: 1px solid #e2e8f0 !important;
-  border-radius: 6px !important;
-  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.12) !important;
-  padding: 4px 0 !important;
+  border: 1px solid rgba(15, 23, 42, 0.08) !important;
+  border-radius: 12px !important;
+  box-shadow: var(--sq-shadow-popover) !important;
+  padding: 5px !important;
 }
 
 .ant-dropdown .ant-dropdown-menu .ant-dropdown-menu-item,
 .ant-dropdown .ant-dropdown-menu .ant-dropdown-menu-submenu-title {
   min-height: 34px !important;
-  padding: 6px 12px !important;
+  padding: 6px 10px !important;
+  border-radius: 7px !important;
+  font-size: 13.5px !important;
+  transition: background-color 120ms ease !important;
 }
 
 .ant-dropdown .ant-dropdown-menu .ant-dropdown-menu-item:hover,
 .ant-dropdown .ant-dropdown-menu .ant-dropdown-menu-submenu-title:hover {
-  background: #f8fafc !important;
+  background: rgba(15, 23, 42, 0.045) !important;
 }
 
 .ant-dropdown .ant-dropdown-menu .ant-dropdown-menu-item-danger:not(.ant-dropdown-menu-item-disabled),
 .ant-dropdown .ant-dropdown-menu .ant-dropdown-menu-item-danger:not(.ant-dropdown-menu-item-disabled) .ant-dropdown-menu-title-content {
-  color: #cf1322 !important;
+  color: #dc2626 !important;
 }
 
 .ant-dropdown .ant-dropdown-menu .ant-dropdown-menu-item-danger:not(.ant-dropdown-menu-item-disabled):hover {
-  background: #fff1f0 !important;
-  color: #cf1322 !important;
+  background: rgba(220, 38, 38, 0.08) !important;
+  color: #dc2626 !important;
 }
 
-/* Native select helper class (for places that still use <select>) */
+/* Native select helper class — modernized rounded control (suppresses duplicate browser arrow) */
+.octo-native-select,
+select.appearance-none {
+  -webkit-appearance: none !important;
+  -moz-appearance: none !important;
+  appearance: none !important;
+  background-image: none !important;
+}
+
 .octo-native-select {
   width: 100%;
-  min-height: 38px;
-  background: transparent;
-  border: 0;
-  border-bottom: 1px solid #94a3b8;
-  border-radius: 0;
-  padding: 0 1.75rem 0 0;
-  color: #334155;
-  appearance: none;
+  height: 36px;
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.15);
+  border-radius: 9px;
+  padding: 0 2rem 0 0.75rem;
+  color: #111827;
+  font-size: 13.5px;
   outline: none;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.octo-native-select:hover {
+  border-color: rgba(15, 23, 42, 0.28);
 }
 
 .octo-native-select:focus {
-  border-bottom-color: #0d80d8;
+  border-color: #0071e3;
+  box-shadow: 0 0 0 3px rgba(0, 113, 227, 0.14);
 }
 
-/* Octopus-like underline input (single-line text input) */
+/* Explicit opt-in underline input (kept only where specifically requested) */
 .octo-underline-input.ant-input {
   border: 0 !important;
-  border-bottom: 1px solid #94a3b8 !important;
+  border-bottom: 1px solid #cbd5e1 !important;
   border-radius: 0 !important;
   box-shadow: none !important;
   background: transparent !important;
@@ -157,50 +140,12 @@
   padding-right: 0 !important;
 }
 
-.octo-underline-input.ant-input:hover {
-  border-color: transparent !important;
-  border-bottom-color: #94a3b8 !important;
-}
-
 .octo-underline-input.ant-input:focus,
 .octo-underline-input.ant-input:focus-visible {
-  border-color: transparent !important;
-  border-bottom-color: #0d80d8 !important;
-  box-shadow: none !important;
+  border-bottom-color: #0071e3 !important;
 }
 
-/* Global Octopus-like input style (Ant Design Input / TextArea / InputNumber) */
-.ant-input,
-.ant-input-affix-wrapper,
-.ant-input-number {
-  border: 0 !important;
-  border-bottom: 1px solid #94a3b8 !important;
-  border-radius: 0 !important;
-  box-shadow: none !important;
-  background: transparent !important;
-}
-
-.ant-input,
-.ant-input-affix-wrapper {
-  padding-left: 0 !important;
-}
-
-.ant-input-affix-wrapper .ant-input {
-  border: 0 !important;
-  border-radius: 0 !important;
-  box-shadow: none !important;
-  background: transparent !important;
-  padding-left: 0 !important;
-}
-
-.ant-input-number-input {
-  padding-left: 0 !important;
-}
-
-/* Retention count + unit: two side-by-side cells, each a rounded bordered box. Both cells stretch
-   to the same height and their inner antd controls are borderless/transparent (the cell box is the
-   visible field), so count and unit stay aligned regardless of antd's per-control box model. The
-   shared height + line-height (below) put both labels on the same baseline; the spinner is hidden. */
+/* Retention count + unit: two side-by-side cells, each a rounded bordered box. */
 .retention-control {
   display: inline-flex;
   align-items: stretch;
@@ -210,30 +155,29 @@
 .retention-cell {
   display: inline-flex;
   align-items: center;
-  border: 1px solid #d9dde3;
-  border-radius: 6px;
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  border-radius: 9px;
   background: #fff;
   padding: 0 8px;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .retention-cell:hover {
-  border-color: #b9c0cc;
+  border-color: rgba(15, 23, 42, 0.26);
 }
 
 .retention-cell:focus-within {
-  border-color: #0d80d8;
-  box-shadow: 0 0 0 2px rgba(13, 128, 216, 0.12);
+  border-color: #0071e3;
+  box-shadow: 0 0 0 3px rgba(0, 113, 227, 0.14);
 }
 
-/* Inner controls are fully borderless/transparent — the cell box is the visible field. */
 .retention-cell .retention-count-input.ant-input-number,
 .retention-cell .ant-select:not(.ant-select-customize-input) .ant-select-selector {
   border: 0 !important;
+  box-shadow: none !important;
   background: transparent !important;
 }
 
-/* Centre the count in its (narrower) cell. */
 .retention-cell .retention-count-input.ant-input-number {
   width: 64px !important;
 }
@@ -242,8 +186,6 @@
   text-align: center;
 }
 
-/* Centre the unit label too (matching the count). Symmetric padding offsets the dropdown arrow's
-   reserved space so the label sits in the visual middle of the box rather than hugging the left. */
 .retention-cell .ant-select.ant-select-single:not(.ant-select-customize-input) .ant-select-selector {
   padding-left: 20px !important;
   padding-right: 20px !important;
@@ -253,8 +195,6 @@
   text-align: center;
 }
 
-/* Pin one shared height + line-height across both controls so "30" and "Days" sit on the exact
-   same baseline (antd's number input and select otherwise centre text with different metrics). */
 .retention-cell .retention-count-input .ant-input-number-input-wrap,
 .retention-cell .retention-count-input .ant-input-number-input,
 .retention-cell .ant-select.ant-select-single:not(.ant-select-customize-input) .ant-select-selector,
@@ -266,67 +206,4 @@
 
 .retention-control .ant-input-number-handler-wrap {
   display: none;
-}
-
-.ant-input:hover,
-.ant-input-affix-wrapper:hover,
-.ant-input-number:hover {
-  border-color: transparent !important;
-  border-bottom-color: #94a3b8 !important;
-}
-
-.ant-input:focus,
-.ant-input-focused,
-.ant-input-affix-wrapper:focus-within,
-.ant-input-affix-wrapper-focused,
-.ant-input-number-focused {
-  border-color: transparent !important;
-  border-bottom-color: #0d80d8 !important;
-  box-shadow: none !important;
-}
-
-.ant-input-status-error:not(.ant-input-disabled),
-.ant-input-affix-wrapper-status-error:not(.ant-input-affix-wrapper-disabled),
-.ant-input-number-status-error:not(.ant-input-number-disabled) {
-  border-bottom-color: #ef4444 !important;
-}
-
-.ant-input-status-warning:not(.ant-input-disabled),
-.ant-input-affix-wrapper-status-warning:not(.ant-input-affix-wrapper-disabled),
-.ant-input-number-status-warning:not(.ant-input-number-disabled) {
-  border-bottom-color: #f59e0b !important;
-}
-
-/* Global native text-like inputs (excluding special controls) */
-input[type='text']:not(.ant-input):not(.ant-select-selection-search-input):not([class*='visuallyHidden']),
-input[type='search']:not(.ant-input):not(.ant-select-selection-search-input):not([class*='visuallyHidden']),
-input[type='email']:not(.ant-input):not(.ant-select-selection-search-input):not([class*='visuallyHidden']),
-input[type='password']:not(.ant-input):not(.ant-select-selection-search-input):not([class*='visuallyHidden']),
-input[type='number']:not(.ant-input):not(.ant-select-selection-search-input):not([class*='visuallyHidden']),
-input[type='url']:not(.ant-input):not(.ant-select-selection-search-input):not([class*='visuallyHidden']),
-input[type='tel']:not(.ant-input):not(.ant-select-selection-search-input):not([class*='visuallyHidden']),
-textarea:not(.ant-input):not([class*='visuallyHidden']) {
-  border: 0;
-  border-bottom: 1px solid #94a3b8;
-  border-radius: 0;
-  box-shadow: none;
-  background: transparent;
-  outline: none;
-}
-
-input[type='text']:not(.ant-input):not(.ant-select-selection-search-input):not([class*='visuallyHidden']):focus,
-input[type='search']:not(.ant-input):not(.ant-select-selection-search-input):not([class*='visuallyHidden']):focus,
-input[type='email']:not(.ant-input):not(.ant-select-selection-search-input):not([class*='visuallyHidden']):focus,
-input[type='password']:not(.ant-input):not(.ant-select-selection-search-input):not([class*='visuallyHidden']):focus,
-input[type='number']:not(.ant-input):not(.ant-select-selection-search-input):not([class*='visuallyHidden']):focus,
-input[type='url']:not(.ant-input):not(.ant-select-selection-search-input):not([class*='visuallyHidden']):focus,
-input[type='tel']:not(.ant-input):not(.ant-select-selection-search-input):not([class*='visuallyHidden']):focus,
-textarea:not(.ant-input):not([class*='visuallyHidden']):focus {
-  border-bottom-color: #0d80d8;
-}
-
-/* If input explicitly opts out with Tailwind border-0, don't add underline */
-input[class*='border-0']:not(.ant-input),
-textarea[class*='border-0']:not(.ant-input) {
-  border-bottom: 0 !important;
 }

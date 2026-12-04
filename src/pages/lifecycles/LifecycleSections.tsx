@@ -3,6 +3,7 @@ import { Input } from 'antd'
 import { PlusOutlined, ThunderboltFilled } from '@ant-design/icons'
 import type { LifecyclePhaseDto } from 'pages/apis/lifecycle'
 import { CollapsibleSection } from 'pages/project-detail/step-editors/shared/CollapsibleSection'
+import { SectionGroup } from 'pages/project-detail/step-editors/shared/SectionGroup'
 import { LifecycleDraft, PhaseDraft, isAutomaticPhase, movePhase, nameError, phaseDisplayName, progressSummary, retentionSummary } from './lifecycleModel'
 import { EnvironmentOption, PhaseCard } from './PhaseCard'
 import { RetentionEditor } from './RetentionEditor'
@@ -21,10 +22,10 @@ export function LifecycleSettingsSections({ draft, onChange, isNew, showErrors }
   const error = showErrors ? nameError(draft) : undefined
 
   return (
-    <div className="space-y-3">
-      <CollapsibleSection title="Name" subtitle="A short, unique name for the lifecycle." summary={draft.name.trim() || 'Not set'} defaultOpen={isNew || !!error}>
+    <SectionGroup title="Lifecycle Details" description="Identity and retention rules">
+      <CollapsibleSection required error={error} title="Name" subtitle="A short, unique name for the lifecycle." summary={draft.name.trim() || 'Not set'} defaultOpen={isNew || !!error}>
         <Input aria-label="Lifecycle name" value={draft.name} status={error ? 'error' : undefined} placeholder="For example Default Lifecycle" autoFocus={isNew} onChange={(event) => onChange({ ...draft, name: event.target.value })} />
-        {error ? <div className="mt-1 text-xs text-red-600" role="alert">{error}</div> : null}
+        {error ? <div className="mt-1.5 text-xs font-medium text-[#d92d20]" role="alert">{error}</div> : null}
       </CollapsibleSection>
 
       <CollapsibleSection title="Description" subtitle="What this lifecycle is for. Optional." summary={draft.description.trim() || 'No description'} defaultOpen={isNew}>
@@ -38,7 +39,7 @@ export function LifecycleSettingsSections({ draft, onChange, isNew, showErrors }
       <CollapsibleSection title="Target file retention" subtitle="How long extracted packages and files stay on deployment targets." summary={retentionSummary(draft.fileRetention)}>
         <RetentionEditor label="Extracted packages and files" includeReleases={false} value={draft.fileRetention} onChange={(fileRetention) => onChange({ ...draft, fileRetention })} />
       </CollapsibleSection>
-    </div>
+    </SectionGroup>
   )
 }
 

@@ -13,7 +13,7 @@ export function FieldError({ error }: { error?: string }) {
 
 export function NameSection({ value, onChange, error, defaultOpen, slug }: { value: string; onChange: (value: string) => void; error?: string; defaultOpen: boolean; slug?: string }) {
   return (
-    <CollapsibleSection key={error ? 'error' : 'ok'} title="Name" subtitle="A short, memorable, unique name for this account." summary={plainSummary(value)} defaultOpen={defaultOpen || !!error}>
+    <CollapsibleSection required error={error} title="Name" subtitle="A short, memorable, unique name for this account." summary={plainSummary(value)} defaultOpen={defaultOpen || !!error}>
       <Input aria-label="Name" placeholder="Account name" value={value} onChange={(event) => onChange(event.target.value)} status={error ? 'error' : undefined} />
       <FieldError error={error} />
       {slug ? <div className="mt-1 text-xs text-slate-400">Slug: {slug}</div> : null}
@@ -76,7 +76,7 @@ export function EnvironmentsSection({ value, onChange, environments, loading, er
   const names = new Map(environments.map((environment) => [environment.id, environment.name]))
 
   return (
-    <CollapsibleSection key={error ? 'error' : 'ok'} title="Environments" subtitle="Limit which environments can use this account. Leave empty to allow any environment." summary={environmentSummary(value, names)} defaultOpen={defaultOpen || !!error}>
+    <CollapsibleSection error={error} title="Environments" subtitle="Limit which environments can use this account. Leave empty to allow any environment." summary={environmentSummary(value, names)} defaultOpen={defaultOpen || !!error}>
       <Select mode="multiple" aria-label="Environments" placeholder="Any environment" value={value} onChange={onChange} options={environments.map((environment) => ({ value: environment.id, label: environment.name }))} loading={loading} className="w-full" status={error ? 'error' : undefined} />
       <FieldError error={error} />
     </CollapsibleSection>
