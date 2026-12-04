@@ -72,7 +72,11 @@ const DEFAULT_EXPANDED_CARDS: Record<UserCardKey, boolean> = {
 }
 
 function ServiceAccountTag() {
-  return <Tag className="m-0 text-[10px] leading-4">Service account</Tag>
+  return (
+    <span className="inline-flex items-center rounded-full border border-[var(--sq-border-subtle)] bg-[var(--sq-bg-subtle)] px-2 py-0.5 text-[10.5px] font-medium leading-4 text-[var(--sq-text-secondary)]">
+      Service account
+    </span>
+  )
 }
 
 /** A user's own keys go through the `me` routes; anyone else's through that user's routes. */
@@ -721,15 +725,20 @@ export function UsersSettings({ canView, canEdit, canResetPassword, spaceId }: U
 
   return (
     <>
-      <div className="rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
-        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
-          <h1 className="m-0 text-2xl font-semibold text-slate-900">Users</h1>
-          <Button type="primary" onClick={openCreateDialog} disabled={!canEdit}>
+      <div className="rounded-[14px] border border-[var(--sq-border-hairline)] bg-[var(--sq-bg-surface)] shadow-card overflow-hidden sq-page-enter">
+        <div className="px-6 py-4 border-b border-[var(--sq-border-hairline)] flex items-center justify-between gap-3">
+          <div>
+            <h1 className="m-0 text-[22px] font-semibold tracking-[-0.02em] leading-tight text-[var(--sq-text-primary)]">Users</h1>
+            <p className="mt-1 mb-0 text-[13px] text-[var(--sq-text-tertiary)]">
+              Manage local users, service accounts, and team memberships.
+            </p>
+          </div>
+          <button type="button" className="sq-btn sq-btn-primary" onClick={openCreateDialog} disabled={!canEdit}>
             Add User
-          </Button>
+          </button>
         </div>
 
-        <div className="px-6 py-3 border-b border-slate-100">
+        <div className="px-6 py-3 border-b border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)]/60">
           <Input
             placeholder="Filter by username/display name..."
             value={keyword}
@@ -743,26 +752,26 @@ export function UsersSettings({ canView, canEdit, canResetPassword, spaceId }: U
           {loading ? (
             <div className="py-10 flex items-center justify-center"><Spin /></div>
           ) : filteredUsers.length === 0 ? (
-            <div className="rounded-lg border border-slate-200 bg-slate-50 p-5 text-sm text-slate-500">No users found.</div>
+            <div className="rounded-[10px] border border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)] p-5 text-sm text-[var(--sq-text-tertiary)]">No users found.</div>
           ) : (
-            <ul className="m-0 p-0 list-none divide-y divide-slate-100 border border-slate-200 rounded-lg overflow-hidden">
+            <ul className="m-0 p-0 list-none divide-y divide-[var(--sq-border-hairline)] border border-[var(--sq-border-hairline)] rounded-[12px] overflow-hidden">
               {filteredUsers.map((user) => (
-                <li key={user.id} className="px-4 py-3 flex items-center justify-between gap-4 hover:bg-slate-50 transition-colors">
+                <li key={user.id} className="px-4 py-3 flex items-center justify-between gap-4 hover:bg-[var(--sq-bg-hover)] transition-colors">
                   <button
                     type="button"
                     onClick={() => openUserDetail(user.id)}
-                    className="flex-1 min-w-0 text-left border-0 bg-transparent p-0"
+                    className="flex-1 min-w-0 text-left border-0 bg-transparent p-0 cursor-pointer"
                   >
                     <div className="min-w-0">
-                      <div className="text-sm font-semibold text-slate-900 flex items-center gap-2 flex-wrap">
+                      <div className="text-[14px] font-semibold text-[var(--sq-text-primary)] flex items-center gap-2 flex-wrap">
                         <span>{user.displayName || user.userName}</span>
                         {user.isService ? <ServiceAccountTag /> : null}
-                        <span className={user.isDisabled ? 'text-[10px] font-medium rounded-full px-2 py-0.5 bg-rose-100 text-rose-700' : 'text-[10px] font-medium rounded-full px-2 py-0.5 bg-emerald-100 text-emerald-700'}>
+                        <span className={user.isDisabled ? 'text-[10.5px] font-medium rounded-full border border-rose-200 px-2 py-0.5 bg-rose-50 text-rose-700' : 'text-[10.5px] font-medium rounded-full border border-emerald-200 px-2 py-0.5 bg-emerald-50 text-emerald-700'}>
                           {user.isDisabled ? 'Disabled' : 'Active'}
                         </span>
                       </div>
-                      <div className="text-xs text-slate-500">{user.userName}</div>
-                      {user.emailAddress ? <div className="text-xs text-slate-500">{user.emailAddress}</div> : null}
+                      <div className="text-xs text-[var(--sq-text-tertiary)] mt-0.5">{user.userName}</div>
+                      {user.emailAddress ? <div className="text-xs text-[var(--sq-text-tertiary)]">{user.emailAddress}</div> : null}
                     </div>
                   </button>
                 </li>

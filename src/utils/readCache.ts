@@ -14,6 +14,13 @@ const CACHEABLE_LOOKUP_PATHS = new Set([
   '/spaces',
   '/spaces/list',
   '/permissions/me',
+  '/v2/projects',
+  '/v2/project-groups',
+  '/v2/environments',
+  '/v2/lifecycles',
+  '/v2/channels',
+  '/v2/spaces',
+  '/v2/permissions/me',
 ])
 
 interface TimedEntry<T> {

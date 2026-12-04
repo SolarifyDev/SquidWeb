@@ -1,4 +1,3 @@
-import { Button } from 'antd'
 import { LeftOutlined, RightOutlined } from '@ant-design/icons'
 import { pagerText } from './apiKeyModel'
 
@@ -16,10 +15,28 @@ export function ApiKeyPager({ skip, take, shown, totalCount, onChange }: ApiKeyP
   const hasNext = skip + take < totalCount
 
   return (
-    <div className="flex items-center justify-end gap-2 text-sm text-slate-500">
+    <div className="flex items-center justify-end gap-2 text-[12.5px] text-[var(--sq-text-tertiary)]">
       <span className="tabular-nums" data-testid="api-key-pager-text">{pagerText(skip, shown, totalCount)}</span>
-      <Button size="small" icon={<LeftOutlined />} aria-label="Previous page" disabled={!hasPrevious} onClick={() => onChange(Math.max(0, skip - take))} />
-      <Button size="small" icon={<RightOutlined />} aria-label="Next page" disabled={!hasNext} onClick={() => onChange(skip + take)} />
+      <div className="inline-flex items-center gap-1">
+        <button
+          type="button"
+          className="sq-btn sq-btn-square !h-7 !w-7"
+          aria-label="Previous page"
+          disabled={!hasPrevious}
+          onClick={() => onChange(Math.max(0, skip - take))}
+        >
+          <LeftOutlined style={{ fontSize: 11 }} />
+        </button>
+        <button
+          type="button"
+          className="sq-btn sq-btn-square !h-7 !w-7"
+          aria-label="Next page"
+          disabled={!hasNext}
+          onClick={() => onChange(skip + take)}
+        >
+          <RightOutlined style={{ fontSize: 11 }} />
+        </button>
+      </div>
     </div>
   )
 }

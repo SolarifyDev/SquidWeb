@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Alert, Button, Input, Modal, message } from 'antd'
+import { Alert, Input, Modal, message } from 'antd'
 import { CheckOutlined, CopyOutlined } from '@ant-design/icons'
 
 const COPIED_FEEDBACK_MS = 2000
@@ -43,10 +43,10 @@ export function RevealApiKeyDialog({ apiKey, onClose }: RevealApiKeyDialogProps)
       transitionName=""
       maskTransitionName=""
       destroyOnHidden
-      footer={[<Button key="close" type="primary" onClick={onClose}>Close</Button>]}
+      footer={[<button key="close" type="button" className="sq-btn sq-btn-primary" onClick={onClose}><span>Close</span></button>]}
     >
       <div className="space-y-3 pt-1">
-        <div className="text-sm text-slate-700">Your new API key is:</div>
+        <div className="text-[13.5px] text-[var(--sq-text-secondary)]">Your new API key is:</div>
         <div className="flex items-center gap-2">
           <Input
             aria-label="New API key"
@@ -55,9 +55,10 @@ export function RevealApiKeyDialog({ apiKey, onClose }: RevealApiKeyDialogProps)
             className="font-mono"
             onFocus={(event) => event.target.select()}
           />
-          <Button icon={copied ? <CheckOutlined /> : <CopyOutlined />} onClick={() => void copy()}>
-            {copied ? 'Copied' : 'Copy'}
-          </Button>
+          <button type="button" className="sq-btn sq-btn-neutral flex-shrink-0" onClick={() => void copy()}>
+            {copied ? <CheckOutlined className="text-emerald-600" /> : <CopyOutlined />}
+            <span>{copied ? 'Copied' : 'Copy'}</span>
+          </button>
         </div>
         <Alert
           type="warning"

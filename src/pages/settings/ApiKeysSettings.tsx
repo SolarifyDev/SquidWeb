@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Alert, Button, Input, Select, Table, Tag, Tooltip } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
-import { DeleteOutlined, SearchOutlined } from '@ant-design/icons'
+import { DeleteOutlined, FilterOutlined, SearchOutlined } from '@ant-design/icons'
 import { ALL_API_KEYS, API_KEY_KIND_BOOTSTRAP, type ApiKeyFilter, type ApiKeyItem, type ApiKeyState } from 'pages/apis/apiKey'
 import { getUsers, type UserDto } from 'pages/apis/user'
 import { ApiKeyExpiryPill } from 'components/apiKeys/ApiKeyExpiryPill'
@@ -117,9 +117,9 @@ export function ApiKeysSettings({ spaceId, canEdit }: ApiKeysSettingsProps) {
         </span>
       ),
     },
-    { title: 'Hint', key: 'hint', width: COLUMN_WIDTHS.hint, render: (_, key) => <span className="whitespace-nowrap font-mono text-xs text-slate-600">{maskedHint(key.hint) ?? '-'}</span> },
-    { title: 'Created', key: 'created', width: COLUMN_WIDTHS.created, render: (_, key) => <abbr title={absoluteTime(key.createdDate)} className="cursor-help whitespace-nowrap text-[13px] no-underline">{relativeTime(key.createdDate)}</abbr> },
-    { title: 'Last used', key: 'lastUsed', width: COLUMN_WIDTHS.lastUsed, render: (_, key) => <span title={key.lastUsedAt ? absoluteTime(key.lastUsedAt) : undefined} className={key.lastUsedAt ? 'whitespace-nowrap text-[13px]' : 'whitespace-nowrap text-[13px] text-slate-400'}>{lastUsedText(key)}</span> },
+    { title: 'Hint', key: 'hint', width: COLUMN_WIDTHS.hint, render: (_, key) => <span className="whitespace-nowrap font-mono text-xs text-[var(--sq-text-secondary)]">{maskedHint(key.hint) ?? '-'}</span> },
+    { title: 'Created', key: 'created', width: COLUMN_WIDTHS.created, render: (_, key) => <abbr title={absoluteTime(key.createdDate)} className="cursor-help whitespace-nowrap text-[13px] text-[var(--sq-text-secondary)] no-underline">{relativeTime(key.createdDate)}</abbr> },
+    { title: 'Last used', key: 'lastUsed', width: COLUMN_WIDTHS.lastUsed, render: (_, key) => <span title={key.lastUsedAt ? absoluteTime(key.lastUsedAt) : undefined} className={key.lastUsedAt ? 'whitespace-nowrap text-[13px] text-[var(--sq-text-secondary)]' : 'whitespace-nowrap text-[13px] text-[var(--sq-text-quaternary)]'}>{lastUsedText(key)}</span> },
     { title: 'Expires', key: 'expires', width: COLUMN_WIDTHS.expires, render: (_, key) => <ApiKeyExpiryPill apiKey={key} compact /> },
     {
       title: '',
@@ -142,33 +142,49 @@ export function ApiKeysSettings({ spaceId, canEdit }: ApiKeysSettingsProps) {
   ]
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
-      <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
-        <h1 className="m-0 text-2xl font-semibold text-slate-900">API Keys</h1>
-        <Button onClick={() => navigate('/users/me?tab=api-keys')}>My API Keys</Button>
+    <div className="rounded-[14px] border border-[var(--sq-border-hairline)] bg-[var(--sq-bg-surface)] shadow-card overflow-hidden sq-page-enter">
+      <div className="px-6 py-4 border-b border-[var(--sq-border-hairline)] flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="m-0 text-[22px] font-semibold tracking-[-0.02em] leading-tight text-[var(--sq-text-primary)]">API Keys</h1>
+          <p className="mt-1 mb-0 text-[13px] text-[var(--sq-text-tertiary)]">
+            Review and revoke API keys across all users and service accounts.
+          </p>
+        </div>
+        <button
+          type="button"
+          className="sq-btn sq-btn-neutral"
+          onClick={() => navigate('/users/me?tab=api-keys')}
+        >
+          My API Keys
+        </button>
       </div>
 
-      <div className="px-6 py-3 border-b border-slate-100 space-y-3">
+      <div className="px-6 py-3 border-b border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)]/60 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
             <Input
               aria-label="Search by purpose"
               placeholder="Search by purpose"
-              prefix={<SearchOutlined className="text-slate-400" />}
+              prefix={<SearchOutlined className="text-[var(--sq-text-quaternary)]" />}
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               allowClear
-              className="max-w-[320px]"
+              className="w-[260px] max-w-[320px]"
             />
-            <Button type="link" className="px-0" onClick={() => setShowAdvanced((previous) => !previous)}>
-              {showAdvanced ? 'Hide advanced filters' : 'Show advanced filters'}
-            </Button>
+            <button
+              type="button"
+              className="sq-btn sq-btn-quiet sq-btn-sm"
+              onClick={() => setShowAdvanced((previous) => !previous)}
+            >
+              <FilterOutlined className="text-[11px]" aria-hidden="true" />
+              <span>{showAdvanced ? 'Hide advanced filters' : 'Show advanced filters'}</span>
+            </button>
           </div>
           <ApiKeyPager skip={skip} take={ALL_KEYS_PAGE_SIZE} shown={items.length} totalCount={totalCount} onChange={setSkip} />
         </div>
 
         {showAdvanced ? (
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
             <Select
               aria-label="User"
               placeholder="All users"
@@ -193,11 +209,22 @@ export function ApiKeysSettings({ spaceId, canEdit }: ApiKeysSettingsProps) {
         ) : null}
       </div>
 
-      <div className="px-6 py-5">
+      <div className="px-6 py-4">
         {error ? (
           <Alert type="warning" showIcon message={error} />
         ) : (
-          <Table<ApiKeyItem> rowKey="id" size="middle" tableLayout="fixed" scroll={{ x: TABLE_MIN_WIDTH }} columns={columns} dataSource={items} loading={loading} pagination={false} locale={{ emptyText: 'No API keys match.' }} />
+          <Table<ApiKeyItem>
+            className="sq-settings-table"
+            rowKey="id"
+            size="middle"
+            tableLayout="fixed"
+            scroll={{ x: TABLE_MIN_WIDTH }}
+            columns={columns}
+            dataSource={items}
+            loading={loading}
+            pagination={false}
+            locale={{ emptyText: 'No API keys match.' }}
+          />
         )}
       </div>
 

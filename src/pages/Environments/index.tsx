@@ -208,14 +208,14 @@ function HealthSummary({ row }: { row: EnvironmentRow }) {
 function EnvironmentTargets({ row, spaceSlug, onAddTarget }: { row: EnvironmentRow; spaceSlug: string; onAddTarget: () => void }) {
   if (row.total === 0) {
     return (
-      <div className="border-t border-slate-100 bg-slate-50/60 px-5 py-4 text-[13px] text-slate-500">
+      <div className="border-t border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)]/60 px-5 py-4 text-[13px] text-[var(--sq-text-tertiary)]">
         Nothing deploys here yet. <button type="button" className="sq-btn sq-btn-quiet sq-btn-sm" onClick={onAddTarget}>Add Deployment Target</button>
       </div>
     );
   }
 
   return (
-    <div className="border-t border-slate-100 bg-slate-50/60 pl-6">
+    <div className="border-t border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)]/60 pl-6">
       {row.groups.map((group) => (
         <ListGroup key={group.state} title={group.state} count={group.targets.length}>
           {group.targets.map((target) => <TargetRow key={target.id} target={target} spaceSlug={spaceSlug} />)}

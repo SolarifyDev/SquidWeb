@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Alert, Button, DatePicker, Form, Input, Modal, Radio, Select } from 'antd'
+import { Alert, DatePicker, Form, Input, Modal, Radio, Select } from 'antd'
 import type { DatePickerProps } from 'antd'
 import { API_KEY_KIND_USER, createApiKey, type ApiKeyOwnerSource } from 'pages/apis/apiKey'
 import { apiErrorCode, apiErrorMessage, fieldErrorFor, permissionDeniedMessage, readFieldErrors, unmatchedFieldErrors } from 'utils/apiErrors'
@@ -95,13 +95,14 @@ export function CreateApiKeyDialog({ open, source, onCancel, onCreated }: Create
       onCancel={cancel}
       destroyOnHidden
       footer={[
-        <Button key="cancel" onClick={cancel} disabled={submitting}>Cancel</Button>,
-        <Button key="generate" type="primary" className="!bg-green-700 hover:!bg-green-800 !border-green-700" loading={submitting} onClick={() => void submit()}>
+        <button key="cancel" type="button" className="sq-btn sq-btn-neutral" onClick={cancel} disabled={submitting}>Cancel</button>,
+        <button key="generate" type="button" className="sq-btn sq-btn-primary" disabled={submitting} aria-busy={submitting} onClick={() => void submit()}>
+          {submitting ? <span className="sq-btn-spinner" aria-hidden="true" /> : null}
           Generate New
-        </Button>,
+        </button>,
       ]}
     >
-      <p className="mt-1 mb-4 text-sm leading-6 text-slate-600">
+      <p className="mt-1 mb-4 text-[13.5px] leading-6 text-[var(--sq-text-secondary)]">
         An API key lets a script or tool act as this account without a password. Generate a separate key for each use, so each one can be
         revoked on its own when no longer needed.
       </p>
@@ -114,13 +115,24 @@ export function CreateApiKeyDialog({ open, source, onCancel, onCreated }: Create
         </Form.Item>
 
         <Form.Item label="Key type" extra={KEY_KIND_NOTE}>
-          <Radio.Group aria-label="Key type" value={kind} onChange={(event) => setKind(event.target.value)} className="grid gap-3">
-            {KEY_KIND_CHOICES.map((choice) => (
-              <div key={choice.value}>
-                <Radio value={choice.value}>{choice.label}</Radio>
-                <div className="mt-1 pl-6 text-sm text-slate-600">{choice.description}</div>
-              </div>
-            ))}
+          <Radio.Group aria-label="Key type" value={kind} onChange={(event) => setKind(event.target.value)} className="grid gap-2.5 w-full">
+            {KEY_KIND_CHOICES.map((choice) => {
+              const selected = kind === choice.value
+              return (
+                <div
+                  key={choice.value}
+                  onClick={() => setKind(choice.value)}
+                  className={`rounded-[10px] border px-3.5 py-2.5 transition-colors cursor-pointer ${
+                    selected
+                      ? 'border-[var(--sq-accent)] bg-[var(--sq-accent-soft)]'
+                      : 'border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)]/50 hover:border-[var(--sq-border-subtle)]'
+                  }`}
+                >
+                  <Radio value={choice.value} className="font-medium">{choice.label}</Radio>
+                  <div className="mt-1 pl-6 text-[12.5px] leading-5 text-[var(--sq-text-secondary)]">{choice.description}</div>
+                </div>
+              )
+            })}
           </Radio.Group>
         </Form.Item>
 

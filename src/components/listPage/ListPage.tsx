@@ -200,7 +200,7 @@ export function StatusDot({ tone, label }: { tone: StatusTone; label?: string })
 export function StatusChip({ tone, children, dot = true }: { tone: StatusTone; children: React.ReactNode; dot?: boolean }) {
   const style = TONE_STYLE[tone]
   return (
-    <span className="sq-chip" style={{ background: style.chip, color: style.text }}>
+    <span className="sq-chip" data-tone={tone} style={{ background: style.chip, color: style.text }}>
       {dot ? <span className="sq-dot" style={{ width: 6, height: 6, background: style.dot }} /> : null}
       {children}
     </span>
