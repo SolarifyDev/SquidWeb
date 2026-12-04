@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Alert, Button, Modal } from 'antd'
+import { Alert, Modal } from 'antd'
 import { deleteApiKey, type ApiKeyItem, type ApiKeySource } from 'pages/apis/apiKey'
 import { apiErrorCode, apiErrorMessage, permissionDeniedMessage } from 'utils/apiErrors'
 import { keyTitle } from './apiKeyModel'
@@ -52,12 +52,15 @@ export function DeleteApiKeyDialog({ apiKey, source, onCancel, onDeleted, onGone
       onCancel={close}
       destroyOnHidden
       footer={[
-        <Button key="cancel" onClick={close} disabled={deleting}>Cancel</Button>,
-        <Button key="delete" danger type="primary" loading={deleting} onClick={() => void confirm()}>Delete</Button>,
+        <button key="cancel" type="button" className="sq-btn sq-btn-neutral" onClick={close} disabled={deleting}>Cancel</button>,
+        <button key="delete" type="button" className="sq-btn sq-btn-destructive" disabled={deleting} aria-busy={deleting} onClick={() => void confirm()}>
+          {deleting ? <span className="sq-btn-spinner" aria-hidden="true" /> : null}
+          Delete
+        </button>,
       ]}
     >
-      <p className="mt-1 text-sm text-slate-700">
-        Are you sure you want to delete the API Key <strong>{apiKey ? keyTitle(apiKey) : ''}</strong>?
+      <p className="mt-1 text-[13.5px] leading-6 text-[var(--sq-text-secondary)]">
+        Are you sure you want to delete the API Key <strong className="text-[var(--sq-text-primary)]">{apiKey ? keyTitle(apiKey) : ''}</strong>?
       </p>
       {failure ? <Alert type="error" showIcon message={failure} /> : null}
     </Modal>

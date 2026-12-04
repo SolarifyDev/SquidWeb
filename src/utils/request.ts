@@ -384,8 +384,37 @@ export function isNotFound(error: unknown): boolean {
  * handle both kinds of route identically. Paths are relative to the `/api` base: `apiV2.get('/v2/api-keys')`.
  * `getOrNull` reads one resource whose missing answer (404) the legacy route gave as empty data, so callers still see `null`.
  */
+async function canonicalGet<T>(url: string, config?: RequestConfig): Promise<T> {
+  const canUseCache = isReadCacheEnabled() && !config?.noCache && !config?.signal && !config?.adapter
+  const normalizedPath = normalizeApiPath(url)
+  const cacheableLookup = canUseCache && isCacheableLookupPath(normalizedPath)
+  const cacheKey = canUseCache ? buildGetCacheKey(getCurrentSpaceId(), normalizedPath, config?.params) : ''
+
+  if (cacheableLookup) {
+    const cached = getLookupCache<T>(cacheKey)
+    if (cached !== undefined) return cached
+  }
+
+  if (canUseCache) {
+    const pending = getInFlightGet<T>(cacheKey)
+    if (pending) return pending
+  }
+
+  const requestPromise = canonical<T>(() => instance.get(url, config))
+    .then((data) => {
+      if (cacheableLookup) setLookupCache(cacheKey, data)
+      return data
+    })
+    .finally(() => {
+      if (canUseCache) clearInFlightGet(cacheKey)
+    })
+
+  if (canUseCache) setInFlightGet(cacheKey, requestPromise)
+  return requestPromise
+}
+
 export const apiV2 = {
-  get: <T = any>(url: string, config?: RequestConfig) => canonical<T>(() => instance.get(url, config)),
+  get: <T = any>(url: string, config?: RequestConfig) => canonicalGet<T>(url, config),
   getOrNull: <T = any>(url: string, config?: RequestConfig) => canonical<T>(() => instance.get(url, config)).catch((error) => { if (isNotFound(error)) return null; throw error }),
   post: <T = any, D = any>(url: string, data?: D, config?: RequestConfig<D>) => canonical<T>(() => instance.post(url, data, config)).then((res) => { invalidateMutationCaches(); return res }),
   put: <T = any, D = any>(url: string, data?: D, config?: RequestConfig<D>) => canonical<T>(() => instance.put(url, data, config)).then((res) => { invalidateMutationCaches(); return res }),

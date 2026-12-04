@@ -288,18 +288,16 @@ export default function PersonalSettingsPage() {
   )
 
   const renderApiKeysSection = () => (
-    <div className="space-y-5">
-      <section className="rounded-xl border border-slate-200 bg-white shadow-sm px-6 py-5">
-        <div className="text-sm leading-6 text-slate-600">
-          You can use an API key to connect automated tools to Squid, in place of a username and password. API keys are useful because they avoid the need to record
-          your personal password in configuration files and scripts. A unique API key can be created for each use,
-          and then individually revoked when no longer needed.
-        </div>
-      </section>
+    <div className="rounded-[14px] border border-[var(--sq-border-hairline)] bg-[var(--sq-bg-surface)] shadow-card overflow-hidden">
+      <div className="border-b border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)]/60 px-6 py-4 text-[13.5px] leading-6 text-[var(--sq-text-secondary)]">
+        You can use an API key to connect automated tools to Squid, in place of a username and password. API keys are useful because they avoid the need to record
+        your personal password in configuration files and scripts. A unique API key can be created for each use,
+        and then individually revoked when no longer needed.
+      </div>
 
-      <section className="rounded-xl border border-slate-200 bg-white shadow-sm px-6 py-5">
+      <div className="px-6 py-5">
         <ApiKeyList source={MY_API_KEYS} canCreate canDelete emptyText="No API keys created yet." />
-      </section>
+      </div>
     </div>
   )
 
