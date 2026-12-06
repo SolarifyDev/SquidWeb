@@ -19,6 +19,7 @@ import { clearAllReadCaches } from "utils/readCache";
 const SignInPage = lazy(() => import("pages/signin"));
 const ChangePasswordPage = lazy(() => import("pages/account/ChangePasswordPage"));
 const SecretSlotPage = lazy(() => import("pages/secrets"));
+const PackageUploadPage = lazy(() => import("pages/uploads"));
 const AddSpaceModal = lazy(() => import("./spaces/AddSpaceModal").then((m) => ({ default: m.AddSpaceModal })));
 
 interface RouteConfig {
@@ -179,6 +180,7 @@ function App() {
   const isChangePasswordRoute = location.pathname.startsWith("/users/change-password");
   const isPersonalSettingsRoute = location.pathname.startsWith("/users/me");
   const isSecretSlotRoute = Boolean(matchPath("/secrets/:slotId", location.pathname));
+  const isPackageUploadRoute = Boolean(matchPath("/uploads/:ticket", location.pathname));
   const isImportProjectsPage = Boolean(
     matchPath("/:spaceId/projects/import", location.pathname),
   );
@@ -301,6 +303,17 @@ function App() {
   const enableFlyout = isDeploySection && isProjectDetailPage;
   const deployFlyout = useDeployFlyout(enableFlyout, location.pathname);
   const currentPath = `${location.pathname}${location.search}${location.hash}`;
+
+  // The package upload page needs no sign-in (the ticket in its link is the credential) and stands alone, for a link an AI tool handed the person.
+  if (isPackageUploadRoute) {
+    return (
+      <Suspense fallback={null}>
+        <Routes>
+          <Route path="/uploads/:ticket" element={<PackageUploadPage />} />
+        </Routes>
+      </Suspense>
+    );
+  }
 
   if (!isAuthenticated) {
     const to = `/users/sign-in?redirect=${encodeURIComponent(currentPath)}`;
