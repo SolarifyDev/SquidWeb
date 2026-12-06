@@ -1,51 +1,78 @@
-/* Project deployments dashboard (release × environment grid). */
+/* Project Dashboard (classic Octopus × Squid release × environment progression matrix). */
 
 .sq-dash-head {
   position: sticky;
   top: 0;
-  z-index: 2;
-  padding: 10px 0;
-  border-bottom: 1px solid rgba(15, 23, 42, 0.08);
-  background: #fff;
+  z-index: 3;
+  border-bottom: 1px solid var(--sq-border-hairline);
+  background: var(--sq-bg-surface);
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: #64748b;
+  color: var(--sq-text-tertiary);
+}
+
+.sq-dash-sticky-col {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background: inherit;
+}
+
+.sq-dash-head .sq-dash-sticky-col {
+  z-index: 4;
+  background: var(--sq-bg-surface);
 }
 
 .sq-dash-row {
-  border-bottom: 1px solid rgba(15, 23, 42, 0.05);
-  transition: background-color 120ms ease;
+  background: var(--sq-bg-surface);
+  border-bottom: 1px solid var(--sq-border-hairline);
+  transition: background-color 140ms ease;
 }
 
 .sq-dash-row:hover {
-  background: #fbfaf8;
+  background: var(--sq-bg-hover);
 }
 
+/* Compact deployment cell — matches ProjectsGrid's restrained pill hover width & calm feel. */
 .sq-dash-cell {
-  transition: background-color 120ms ease, opacity 150ms ease;
+  display: flex;
+  width: 100%;
+  max-width: 224px;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  transition: background-color 150ms ease, box-shadow 150ms ease, opacity 150ms ease;
 }
 
 a:hover > .sq-dash-cell,
 a:focus-visible > .sq-dash-cell {
-  background: rgba(13, 128, 216, 0.06);
+  background: var(--sq-accent-soft);
+  box-shadow: inset 0 0 0 1px rgba(0, 113, 227, 0.16);
   opacity: 1 !important;
 }
 
-.sq-dash-skeleton {
-  height: 12px;
-  border-radius: 6px;
-  background: linear-gradient(90deg, #f1f5f9 0%, #e2e8f0 50%, #f1f5f9 100%);
-  background-size: 200% 100%;
-  animation: sq-dash-shimmer 1.2s ease-in-out infinite;
+a:hover > .sq-dash-cell .sq-dash-version,
+a:focus-visible > .sq-dash-cell .sq-dash-version {
+  color: var(--sq-accent-text);
 }
 
-@keyframes sq-dash-shimmer {
-  from { background-position: 200% 0; }
-  to { background-position: -200% 0; }
+.sq-dash-version {
+  color: var(--sq-text-primary);
+  transition: color 140ms ease;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .sq-dash-skeleton { animation: none; }
+.sq-dash-env-dot {
+  width: 6.5px;
+  height: 6.5px;
+  border-radius: 999px;
+  flex-shrink: 0;
 }
+
+.sq-dash-env-dot[data-tone='success'] { background: var(--sq-success); }
+.sq-dash-env-dot[data-tone='failed'] { background: var(--sq-danger); }
+.sq-dash-env-dot[data-tone='warning'] { background: var(--sq-warning); }
+.sq-dash-env-dot[data-tone='active'] { background: var(--sq-accent); }
+.sq-dash-env-dot[data-tone='idle'] { background: var(--sq-text-quaternary); }

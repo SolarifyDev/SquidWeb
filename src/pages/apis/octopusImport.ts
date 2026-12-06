@@ -1,7 +1,9 @@
 import { AxiosError } from "axios";
 import { axiosInstance, type RequestConfig } from "utils/request";
 
-const IMPORT_API_ROOT = "/octopus-import";
+// Canonical import routes; the two reads without a canonical route (resumable sessions, a server's project list) stay on the legacy root.
+const IMPORT_API_ROOT = "/v2/octopus-imports";
+const LEGACY_IMPORT_API_ROOT = "/octopus-import";
 const IMPORT_REQUEST_TIMEOUT_MS = 60 * 1000;
 const IMPORT_UPLOAD_TIMEOUT_MS = 5 * 60 * 1000;
 // Extracting a large export, or planning a project with thousands of releases, takes longer than an ordinary request.
@@ -739,11 +741,16 @@ export function isImportTerminalState(
   return value === 5 || value === 6 || value === 7;
 }
 
+// A canonical create (upload, connect) answers 201; callers read success as code 200, as the legacy routes answered.
+function successAs200(code: number) {
+  return code === 201 || code === 204 ? 200 : code;
+}
+
 function toEnvelope<T>(body: any, status: number): OctopusImportEnvelope<T> {
   if (body && typeof body === "object" && "code" in body && "data" in body) {
     return {
       msg: body.msg ?? null,
-      code: Number(body.code ?? status) || status,
+      code: successAs200(Number(body.code ?? status) || status),
       data: (body.data ?? null) as T | null,
       errorKind: body.errorKind ?? null,
     };
@@ -760,7 +767,7 @@ function toEnvelope<T>(body: any, status: number): OctopusImportEnvelope<T> {
 
   return {
     msg: null,
-    code: status,
+    code: successAs200(status),
     data: body as T | null,
   };
 }
@@ -768,7 +775,7 @@ function toEnvelope<T>(body: any, status: number): OctopusImportEnvelope<T> {
 async function requestImport<T>(
   path: string,
   options: {
-    method: "GET" | "POST" | "PUT";
+    method: "GET" | "POST";
     spaceId: number;
     query?: Record<string, QueryValue>;
     body?: BodyInit | null;
@@ -779,7 +786,7 @@ async function requestImport<T>(
 ): Promise<OctopusImportEnvelope<T>> {
   try {
     const response = await axiosInstance.request<OctopusImportEnvelope<T>>({
-      url: `${IMPORT_API_ROOT}${path}`,
+      url: path,
       method: options.method,
       params: options.query,
       data: options.body ?? undefined,
@@ -811,7 +818,7 @@ export function uploadOctopusImport(
   form.append("spaceId", String(spaceId));
   form.append("password", password);
 
-  return requestImport<OctopusImportUploadResponseData>("/upload", {
+  return requestImport<OctopusImportUploadResponseData>(`${IMPORT_API_ROOT}/uploads`, {
     method: "POST",
     spaceId,
     body: form,
@@ -826,7 +833,7 @@ export function extractOctopusImport(
   signal?: AbortSignal,
 ) {
   return requestImport<OctopusImportExtractResponseData>(
-    `/${sessionId}/extract`,
+    `${IMPORT_API_ROOT}/${sessionId}/extraction`,
     {
       method: "POST",
       spaceId,
@@ -843,7 +850,7 @@ export function previewOctopusImport(
   signal?: AbortSignal,
 ) {
   return requestImport<OctopusImportPreviewResponseData>(
-    `/${sessionId}/preview`,
+    `${IMPORT_API_ROOT}/${sessionId}/preview`,
     {
       method: "GET",
       spaceId,
@@ -861,7 +868,7 @@ export function validateOctopusImport(
   signal?: AbortSignal,
 ) {
   return requestImport<OctopusImportValidateResponseData>(
-    `/${sessionId}/validate`,
+    `${IMPORT_API_ROOT}/${sessionId}/validation`,
     {
       method: "POST",
       spaceId,
@@ -881,7 +888,7 @@ export function confirmOctopusImport(
   runInBackground = false,
 ) {
   return requestImport<OctopusImportConfirmResponseData>(
-    `/${sessionId}/confirm`,
+    `${IMPORT_API_ROOT}/${sessionId}/confirmation`,
     {
       method: "POST",
       spaceId,
@@ -897,7 +904,7 @@ export function probeOctopusServer(
   spaceId: number,
   signal?: AbortSignal,
 ) {
-  return requestImport<OctopusServerProbe>("/history/probe", {
+  return requestImport<OctopusServerProbe>(`${IMPORT_API_ROOT}/server-probes`, {
     method: "POST",
     spaceId,
     body: JSON.stringify({ spaceId, ...connection }),
@@ -912,7 +919,7 @@ export function connectOctopusImport(
   target: OctopusServerTarget | null,
   signal?: AbortSignal,
 ) {
-  return requestImport<OctopusImportConnectResponseData>("/connect", {
+  return requestImport<OctopusImportConnectResponseData>(`${IMPORT_API_ROOT}/connections`, {
     method: "POST",
     spaceId,
     body: JSON.stringify({ spaceId, ...(target ?? {}) }),
@@ -929,7 +936,7 @@ export function fetchOctopusImportHistory(
   signal?: AbortSignal,
 ) {
   return requestImport<OctopusHistoryFetchProgress>(
-    `/${sessionId}/history/fetch`,
+    `${IMPORT_API_ROOT}/${sessionId}/history-fetch`,
     {
       method: "POST",
       spaceId,
@@ -947,7 +954,7 @@ export function getOctopusImportStatus(
   signal?: AbortSignal,
 ) {
   return requestImport<OctopusImportStatusResponseData>(
-    `/${sessionId}/status`,
+    `${IMPORT_API_ROOT}/${sessionId}`,
     {
       method: "GET",
       spaceId,
@@ -959,7 +966,7 @@ export function getOctopusImportStatus(
 
 // The current user's import sessions in the space that a reloaded page can continue, newest first.
 export function listOctopusImportSessions(spaceId: number, signal?: AbortSignal) {
-  return requestImport<OctopusImportResumableSession[]>("/sessions", {
+  return requestImport<OctopusImportResumableSession[]>(`${LEGACY_IMPORT_API_ROOT}/sessions`, {
     method: "GET",
     spaceId,
     query: { spaceId },
@@ -974,7 +981,7 @@ export function listOctopusServerProjects(
   spaceId: number,
   signal?: AbortSignal,
 ) {
-  return requestImport<OctopusImportProjectList>("/history/projects", {
+  return requestImport<OctopusImportProjectList>(`${LEGACY_IMPORT_API_ROOT}/history/projects`, {
     method: "POST",
     spaceId,
     body: JSON.stringify({ spaceId, ...connection, octopusSpaceId }),
@@ -989,7 +996,7 @@ export function getOctopusImportProjects(
   spaceId: number,
   signal?: AbortSignal,
 ) {
-  return requestImport<OctopusImportProjectList>(`/${sessionId}/projects`, {
+  return requestImport<OctopusImportProjectList>(`${IMPORT_API_ROOT}/${sessionId}/projects`, {
     method: "GET",
     spaceId,
     query: { spaceId },
@@ -1005,9 +1012,9 @@ export function selectOctopusImportProjects(
   signal?: AbortSignal,
 ) {
   return requestImport<OctopusImportSession>(
-    `/${sessionId}/projects/selection`,
+    `${IMPORT_API_ROOT}/${sessionId}/project-selection`,
     {
-      method: "PUT",
+      method: "POST",
       spaceId,
       query: { spaceId },
       body: JSON.stringify({ spaceId, projectIds }),

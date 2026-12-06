@@ -9,6 +9,7 @@ import { getEnvironments, type EnvironmentDto } from 'pages/apis/environment';
 import { deleteCertificates, getCertificates, type CertificateDto } from 'pages/apis/certificate';
 import { showDeleteFailure } from 'components/deleteFailure';
 import { useSpace } from 'contexts/SpaceContext';
+import { peekViewCache, writeViewCache } from 'utils/readCache';
 import CertificateCreate from './CertificateCreate';
 import CertificateDetail from './CertificateDetail';
 import { certificateMatches, certificateSummary, expiryStatus, mapCertificateDto, sortCertificates, type CertificateItem } from './certificatesModel';
@@ -16,16 +17,33 @@ import { certificateMatches, certificateSummary, expiryStatus, mapCertificateDto
 // One route: the list, "?certificate=new" for the add form and "?certificate=<id>" for a certificate's detail.
 const VIEW_PARAM = 'certificate';
 
-function useCertificates() {
-  const [loading, setLoading] = useState(true);
-  const [certificates, setCertificates] = useState<CertificateItem[]>([]);
+function useCertificates(spaceId: number) {
+  const cacheKey = `certificates:${spaceId}`;
+  const cached = peekViewCache<CertificateItem[]>(cacheKey);
+  const [loading, setLoading] = useState(() => !cached);
+  const [certificates, setCertificates] = useState<CertificateItem[]>(() => cached ?? []);
 
   const reload = () => getCertificates({ pageSize: 1000 })
-    .then((res) => setCertificates(sortCertificates((res.certificates ?? []).map(mapCertificateDto))))
-    .catch((error) => message.error(error instanceof Error ? error.message : 'Certificates could not be loaded'))
+    .then((res) => {
+      const next = sortCertificates((res.certificates ?? []).map(mapCertificateDto));
+      writeViewCache(cacheKey, next);
+      setCertificates(next);
+    })
+    .catch((error) => {
+      if (!peekViewCache<CertificateItem[]>(cacheKey)) {
+        message.error(error instanceof Error ? error.message : 'Certificates could not be loaded');
+      }
+    })
     .finally(() => setLoading(false));
 
-  useEffect(() => { void reload(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const warm = peekViewCache<CertificateItem[]>(cacheKey);
+    if (warm) {
+      setCertificates(warm);
+      setLoading(false);
+    }
+    void reload();
+  }, [cacheKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const add = (dto: CertificateDto) => setCertificates((prev) => sortCertificates([...prev, mapCertificateDto(dto)]));
 
@@ -77,7 +95,7 @@ const CertificatesPage: React.FC = () => {
   const [searchParams] = useSearchParams();
   const view = searchParams.get(VIEW_PARAM);
 
-  const { loading, certificates, reload, add } = useCertificates();
+  const { loading, certificates, reload, add } = useCertificates(space.id);
   const environments = useEnvironmentList(space.id);
   const list = useClientList(certificates, certificateMatches);
   const now = new Date();

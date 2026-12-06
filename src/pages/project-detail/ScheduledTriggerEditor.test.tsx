@@ -39,23 +39,23 @@ beforeEach(() => {
     let data: unknown
     let code = 200
     switch (config.url) {
-      case '/projects/list':
-        data = { projects: [{ id: 17, slug: 'web', spaceId: 1, lifecycleId: 12 }] }
+      case '/v2/projects':
+        data = { totalCount: 1, items: [{ id: 17, slug: 'web', spaceId: 1, lifecycleId: 12 }] }
         break
       case base + '/types':
         data = { items: supportedActions.map((actionType) => ({ triggerType: 'Scheduled', actionType })) }
         break
-      case '/channels/list':
+      case '/v2/channels':
         code = channelListCode
-        data = config.params.pageIndex === 1
-          ? { count: 101, channels: [{ id: 4, lifecycleId: null, name: 'Default' }] }
-          : { count: 101, channels: [{ id: 5, lifecycleId: 13, name: 'Hotfix' }] }
+        data = config.params.skip === 0
+          ? { totalCount: 101, items: [{ id: 4, lifecycleId: null, name: 'Default' }] }
+          : { totalCount: 101, items: [{ id: 5, lifecycleId: 13, name: 'Hotfix' }] }
         break
-      case '/environments/list':
-        data = { count: 2, environments: [{ id: 8, name: 'Test' }, { id: 9, name: 'Production' }] }
+      case '/v2/environments':
+        data = { totalCount: 2, items: [{ id: 8, name: 'Test' }, { id: 9, name: 'Production' }] }
         break
-      case '/lifecycles/list':
-        data = { count: 2, lifeCycles: [
+      case '/v2/lifecycles':
+        data = { totalCount: 2, items: [
           { lifecycle: { id: 12 }, phases: [
             { id: 2, sortOrder: 0, automaticDeploymentTargetIds: [9] },
             { id: 1, sortOrder: 0, optionalDeploymentTargetIds: [8, 10] },
@@ -95,9 +95,10 @@ function openPage(path: string) {
   </MemoryRouter>)
 }
 
-async function select(label: string, value: string) {
+async function select(label: string, value: string, search?: string) {
   const input = await screen.findByRole('combobox', { name: label })
   fireEvent.mouseDown(input)
+  if (search) fireEvent.change(input, { target: { value: search } })
   const dropdown = input.getAttribute('aria-controls')
   const list = document.getElementById(dropdown!)!.closest('.ant-select-dropdown') as HTMLElement
   fireEvent.click(within(list).getByText(value, { selector: '.ant-select-item-option-content' }))
@@ -186,7 +187,7 @@ it('allows deployment across channels when channel lookup is forbidden', async (
   fireEvent.change(screen.getByLabelText('Name', { selector: 'input' }), { target: { value: 'Promote across channels' } })
   await select('Source environment', 'Test')
   await select('Destination environment', 'Production')
-  await select('Time zone', zone.displayName)
+  await select('Time zone', zone.displayName, zone.id)
   fireEvent.click(screen.getByRole('radio', { name: 'Deploy new release' }))
   expect(submit).toBeDisabled()
   fireEvent.click(screen.getByRole('radio', { name: 'Deploy latest release' }))

@@ -184,7 +184,7 @@ export function StepConditionsSection({
         title='Environments'
         subtitle='Choose which environments this step applies to.'
         summary={summarizeEnvironments(value.environmentMode, value.environmentIds, environments)}
-        defaultOpen
+        defaultOpen={false}
       >
         {loading ? (
           <div className='flex items-center gap-2 text-xs text-slate-500'>
@@ -267,7 +267,7 @@ export function StepConditionsSection({
           title='Channels'
           subtitle='Choose which channels this step applies to.'
           summary={summarizeChannels(value.channelIds, channels)}
-          defaultOpen
+          defaultOpen={false}
         >
           {loading ? (
             <div className='flex items-center gap-2 text-xs text-slate-500'>
@@ -303,7 +303,7 @@ export function StepConditionsSection({
         title='Run Condition'
         subtitle='Limit when this step runs by setting a condition.'
         summary={summarizeRunCondition(value.runCondition, value.conditionExpression)}
-        defaultOpen
+        defaultOpen={false}
       >
         <Radio.Group
           value={value.runCondition}
@@ -352,7 +352,7 @@ export function StepConditionsSection({
         title='Required'
         subtitle='Required steps cannot be skipped when deploying a release.'
         summary={summarizeRequired(requiredLocked || value.required)}
-        defaultOpen
+        defaultOpen={false}
       >
         {requiredLockedReason ? <p className='text-xs text-slate-500 m-0'>{requiredLockedReason}</p> : null}
         <Checkbox
@@ -369,7 +369,7 @@ export function StepConditionsSection({
           title='Disabled'
           subtitle='Disabled steps are skipped during deployment.'
           summary={summarizeDisabled(value.disabled)}
-          defaultOpen
+          defaultOpen={false}
         >
           <Checkbox
             checked={value.disabled}
@@ -388,7 +388,7 @@ export function StepConditionsSection({
     <CollapsibleSection
       title='Conditions'
       subtitle='Configure when and where this step should run.'
-      defaultOpen
+      defaultOpen={false}
       fullWidth
     >
       {body}

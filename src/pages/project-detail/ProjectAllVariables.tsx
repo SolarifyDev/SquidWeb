@@ -1,12 +1,15 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { Button, Input, Spin } from 'antd'
-import { FilterOutlined, SearchOutlined } from '@ant-design/icons'
+import { Input } from 'antd'
+import { SearchOutlined } from '@ant-design/icons'
 import { Link as RouterLink, useParams } from 'react-router-dom'
+import { CalmLoadingPlaceholder } from 'components/ui/SmoothLoading'
 import { getChannels, type ChannelDto } from 'pages/apis/channel'
 import { getDeploymentSteps, type DeploymentStepDto } from 'pages/apis/deploymentProcess'
 import { getEnvironments, type EnvironmentDto } from 'pages/apis/environment'
 import { getMachines, type MachineDto } from 'pages/apis/machine'
-import { getProjects, type ProjectDto } from 'pages/apis/project'
+import { type ProjectDto } from 'pages/apis/project'
+import { resolveActiveProject, useProjectContext } from './ProjectContext'
+import { ProjectPageHeader } from './ProjectPageHeader'
 import {
   GetVariableSet,
   GetVariableSets,
@@ -91,21 +94,17 @@ const sanitizeVariables = (
 }
 
 const ScopeChip: React.FC<{ label: string }> = ({ label }) => (
-  <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-100 px-1.5 py-0.5 text-xs text-slate-700 max-w-full">
-    <span className="mr-1 inline-flex h-4 w-4 items-center justify-center rounded-full bg-slate-300 text-slate-700">
-      <svg className="h-3 w-3 fill-current" viewBox="0 0 200 200" aria-hidden="true">
-        <path d="M14 30v35h172V30zm26 26H23V39h17zM14 83v35h95V83zm26 26H23V92h17zM14 134v35h172v-35zm26 26H23v-17h17z" />
-      </svg>
-    </span>
+  <span className="inline-flex items-center gap-1 rounded-full border border-[var(--sq-border-subtle)] bg-[var(--sq-accent-soft)] px-2 py-0.5 text-[11.5px] font-medium text-[var(--sq-accent-text)] max-w-full">
     <span className="break-all">{label}</span>
   </span>
 )
 
 const ProjectAllVariables: React.FC = () => {
   const { projectName, spaceId } = useParams<{ projectName: string; spaceId: string }>()
+  const { project: contextProject } = useProjectContext()
 
   const [loading, setLoading] = useState(false)
-  const [project, setProject] = useState<ProjectDto | null>(null)
+  const [project, setProject] = useState<ProjectDto | null>(() => contextProject ?? null)
   const [channels, setChannels] = useState<ChannelDto[]>([])
   const [environments, setEnvironments] = useState<EnvironmentDto[]>([])
   const [steps, setSteps] = useState<DeploymentStepDto[]>([])
@@ -119,9 +118,7 @@ const ProjectAllVariables: React.FC = () => {
 
     ;(async () => {
       try {
-        const projectRes = await getProjects({ pageSize: 1000, keyword: projectName })
-        const foundProject =
-          projectRes.projects.find((p) => p.slug === projectName || p.name === projectName) ?? null
+        const foundProject = await resolveActiveProject(projectName, contextProject)
         setProject(foundProject)
 
         if (!foundProject) {
@@ -333,89 +330,92 @@ const ProjectAllVariables: React.FC = () => {
   ])
 
   return (
-    <div className="rounded-xl border border-slate-200 overflow-hidden flex flex-col min-h-full p-6 gap-4 bg-white">
-      <div className="rounded-lg border border-slate-200 bg-white px-5 py-4">
-        <h1 className="text-2xl font-semibold text-slate-800 m-0">All Variables</h1>
+    <div className="flex min-h-full flex-col sq-page-enter">
+      <ProjectPageHeader
+        title="All Variables"
+        description="Combined view of project variables and all included library variable sets."
+      />
+
+      <div className="flex flex-wrap items-center gap-3 border-b border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)]/40 px-6 py-3">
+        <Input
+          value={searchText}
+          onChange={(e) => setSearchText(e.target.value)}
+          placeholder="Filter by variable name, value, scope or source…"
+          prefix={<SearchOutlined className="text-[var(--sq-text-quaternary)]" />}
+          allowClear
+          className="!w-[320px]"
+        />
+        <span className="ml-auto text-xs font-medium tabular-nums text-[var(--sq-text-tertiary)]">
+          {filteredRows.length === rows.length
+            ? `${rows.length} ${rows.length === 1 ? 'variable' : 'variables'}`
+            : `${filteredRows.length} of ${rows.length} variables`}
+        </span>
       </div>
 
-      <div className="rounded-lg border border-slate-200 bg-white p-4">
-        <div className="flex flex-wrap items-center gap-3">
-          <Input
-            value={searchText}
-            onChange={(e) => setSearchText(e.target.value)}
-            placeholder="By variable name"
-            prefix={<SearchOutlined className="text-slate-400" />}
-            allowClear
-            className="w-[300px]"
-          />
-          <Button icon={<FilterOutlined />} type="text" className="!text-slate-600 hover:!text-slate-900">
-            Show advanced filters
-          </Button>
+      <div className="flex-1">
+        <div className="grid grid-cols-[24%_38%_23%_15%] border-b border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)]/40 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--sq-text-tertiary)]">
+          <div className="px-6 py-2.5">Name</div>
+          <div className="px-4 py-2.5">Value</div>
+          <div className="px-4 py-2.5">Scope</div>
+          <div className="px-6 py-2.5">Source</div>
         </div>
-      </div>
 
-      <div className="rounded-lg border border-slate-200 bg-white overflow-hidden">
-        <Spin spinning={loading}>
-          <div className="grid grid-cols-[24%_38%_23%_15%] border-b border-slate-200 bg-white text-sm font-semibold text-slate-700">
-            <div className="px-3 py-2">Name</div>
-            <div className="px-3 py-2">Value</div>
-            <div className="px-3 py-2">Scope</div>
-            <div className="px-3 py-2">Source</div>
+        {loading && rows.length === 0 ? (
+          <div className="px-6 py-5">
+            <CalmLoadingPlaceholder rows={3} minHeight={164} label="Loading variables" variant="grid" />
           </div>
-
-          {!project ? (
-            <div className="py-12 text-center text-sm text-slate-400">Project not found.</div>
-          ) : filteredRows.length === 0 ? (
-            <div className="py-12 text-center text-sm text-slate-400">
-              {rows.length === 0 ? 'No variables found.' : 'No variables match the current filter.'}
-            </div>
-          ) : (
-            <div>
-              {filteredRows.map((row, rowIndex) => {
-                const showName = rowIndex === 0 || filteredRows[rowIndex - 1].name !== row.name
-                return (
-                  <div
-                    key={row.key}
-                    className="grid grid-cols-[24%_38%_23%_15%] border-b border-gray-100 last:border-b-0 text-sm min-h-[48px]"
-                  >
-                    <div className="px-3 py-2 font-mono text-slate-700 break-all flex items-center">
-                      <div className="w-full">
-                        {showName ? (row.name || '-') : <div className="h-5" />}
-                      </div>
-                    </div>
-                    <div className="px-3 py-2 font-mono text-slate-700 break-all flex items-center">
-                      <div className="w-full">{row.isSensitive ? '********' : (row.value || '-')}</div>
-                    </div>
-                    <div className="px-3 py-2 text-slate-600 break-all flex items-center">
-                      <div className="w-full">
-                        {row.scopes.length > 0 ? (
-                          <div className="flex flex-wrap gap-1">
-                            {row.scopes.map((scope, scopeIndex) => (
-                              <ScopeChip key={`${row.key}-scope-${scope.scopeType}-${scope.scopeValue}-${scopeIndex}`} label={resolveScopeLabel(scope)} />
-                            ))}
-                          </div>
-                        ) : (
-                          '-'
-                        )}
-                      </div>
-                    </div>
-                    <div className="px-3 py-2 text-slate-500 break-all flex items-center">
-                      <div className="w-full">
-                        {row.sourceHref ? (
-                          <RouterLink className="text-squid-blue hover:underline" to={row.sourceHref} target="_self">
-                            {row.sourceLabel}
-                          </RouterLink>
-                        ) : (
-                          row.sourceLabel
-                        )}
-                      </div>
+        ) : !project ? (
+          <div className="sq-data-enter py-16 text-center text-sm text-[var(--sq-text-tertiary)]">Project not found.</div>
+        ) : filteredRows.length === 0 ? (
+          <div className="sq-data-enter py-16 text-center text-sm text-[var(--sq-text-tertiary)]">
+            {rows.length === 0 ? 'No variables found.' : 'No variables match the current filter.'}
+          </div>
+        ) : (
+          <div className="sq-data-enter">
+            {filteredRows.map((row, rowIndex) => {
+              const showName = rowIndex === 0 || filteredRows[rowIndex - 1].name !== row.name
+              return (
+                <div
+                  key={row.key}
+                  className="grid grid-cols-[24%_38%_23%_15%] border-b border-[var(--sq-border-hairline)] last:border-b-0 text-[13px] min-h-[48px] transition-colors hover:bg-[var(--sq-bg-hover)]"
+                >
+                  <div className="px-6 py-2.5 font-mono text-[var(--sq-text-primary)] break-words flex items-center">
+                    <div className="w-full">
+                      {showName ? (row.name || '-') : <div className="h-5" />}
                     </div>
                   </div>
-                )
-              })}
-            </div>
-          )}
-        </Spin>
+                  <div className="px-4 py-2.5 font-mono text-[var(--sq-text-secondary)] break-words flex items-center">
+                    <div className="w-full">{row.isSensitive ? '••••••••' : (row.value || '—')}</div>
+                  </div>
+                  <div className="px-4 py-2.5 text-[var(--sq-text-secondary)] break-words flex items-center">
+                    <div className="w-full">
+                      {row.scopes.length > 0 ? (
+                        <div className="flex flex-wrap gap-1">
+                          {row.scopes.map((scope, scopeIndex) => (
+                            <ScopeChip key={`${row.key}-scope-${scope.scopeType}-${scope.scopeValue}-${scopeIndex}`} label={resolveScopeLabel(scope)} />
+                          ))}
+                        </div>
+                      ) : (
+                        <span className="text-[var(--sq-text-quaternary)]">—</span>
+                      )}
+                    </div>
+                  </div>
+                  <div className="px-6 py-2.5 text-[var(--sq-text-tertiary)] break-words flex items-center">
+                    <div className="w-full">
+                      {row.sourceHref ? (
+                        <RouterLink className="text-[var(--sq-accent-text)] font-medium no-underline hover:underline" to={row.sourceHref} target="_self">
+                          {row.sourceLabel}
+                        </RouterLink>
+                      ) : (
+                        row.sourceLabel
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        )}
       </div>
     </div>
   )

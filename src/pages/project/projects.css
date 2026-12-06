@@ -1,18 +1,27 @@
-/* Projects page: one card per project group, a project × environment grid inside. */
+/* Projects page: Executive Apple × Octopus minimalist matrix with calm monochrome project emblems. */
 
-.sq-projects-group { animation: sq-projects-enter 240ms cubic-bezier(0.2, 0, 0, 1) backwards; }
+.sq-projects-group {
+  animation: sq-projects-enter 250ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
 
 @keyframes sq-projects-enter {
-  from { opacity: 0; transform: translateY(4px); }
-  to { opacity: 1; transform: none; }
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 .sq-projects-group-head {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 10px 12px 10px 8px;
-  border-bottom: 1px solid rgba(15, 23, 42, 0.06);
+  gap: 9px;
+  padding: 13px 16px 13px 12px;
+  background: #ffffff;
+  border-bottom: 1px solid rgba(24, 24, 27, 0.06);
 }
 
 .sq-projects-chevron {
@@ -22,14 +31,21 @@
   align-items: center;
   justify-content: center;
   border: 0;
-  border-radius: 6px;
+  border-radius: 7px;
   background: transparent;
-  color: #94a3b8;
+  color: #9ca3af;
   cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
 }
 
-.sq-projects-chevron svg { transition: transform 180ms cubic-bezier(0.4, 0, 0.2, 1); }
-.sq-projects-chevron:hover { background: #f1f5f9; color: #475569; }
+.sq-projects-chevron svg {
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sq-projects-chevron:hover {
+  background: rgba(24, 24, 27, 0.045);
+  color: #3f3f46;
+}
 
 .sq-projects-group-name {
   min-width: 0;
@@ -39,85 +55,155 @@
   background: transparent;
   font-size: 14.5px;
   font-weight: 600;
-  color: #0f172a;
+  letter-spacing: -0.015em;
+  color: #18181b;
   text-overflow: ellipsis;
   white-space: nowrap;
   cursor: pointer;
-  transition: color 120ms ease;
+  transition: color 140ms ease;
 }
 
-.sq-projects-group-name:hover { color: #0d80d8; }
+.sq-projects-group-name:hover {
+  color: var(--sq-accent, #0071e3);
+}
 
 .sq-projects-count {
   display: inline-flex;
-  min-width: 20px;
-  height: 20px;
+  min-width: 22px;
+  height: 21px;
   align-items: center;
   justify-content: center;
-  padding: 0 6px;
+  padding: 0 7px;
   border-radius: 999px;
-  background: #f1f5f9;
+  background: #f4f4f5;
   font-size: 11.5px;
   font-weight: 600;
-  color: #475569;
+  color: #52525b;
   font-variant-numeric: tabular-nums;
 }
 
 .sq-projects-edit {
-  width: 28px;
-  height: 28px;
   opacity: 0;
-  transition: opacity 120ms ease, background-color 120ms ease;
+  transition: opacity 150ms ease, background-color 140ms ease, color 140ms ease;
 }
 
 .group:hover .sq-projects-edit,
-.sq-projects-edit:focus-visible { opacity: 1; }
+.sq-projects-edit:focus-visible {
+  opacity: 1;
+}
 
 .sq-projects-head {
-  padding: 8px 0;
-  border-bottom: 1px solid rgba(15, 23, 42, 0.06);
+  padding: 9px 0;
+  border-bottom: 1px solid rgba(24, 24, 27, 0.06);
+  background: #fafaf8;
   font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.07em;
   text-transform: uppercase;
-  color: #64748b;
+  color: #71717a;
+}
+
+.sq-projects-sticky-head {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background: #fafaf8;
+  box-shadow: 1px 0 0 rgba(24, 24, 27, 0.06);
 }
 
 .sq-projects-row {
-  border-bottom: 1px solid rgba(15, 23, 42, 0.05);
-  transition: background-color 120ms ease;
+  min-height: 68px;
+  border-bottom: 1px solid rgba(24, 24, 27, 0.055);
+  background: #ffffff;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 68px;
+  transition: background-color 150ms ease;
 }
 
-.sq-projects-row:last-child { border-bottom: 0; }
-.sq-projects-row:hover { background: #fbfaf8; }
-.sq-projects-row[data-disabled] .sq-projects-name { opacity: 0.55; }
+.sq-projects-row:last-child {
+  border-bottom: 0;
+}
+
+.sq-projects-row:hover {
+  background: #fafbfd;
+}
+
+.sq-projects-row:hover .sq-projects-sticky-col {
+  background: #fafbfd;
+}
+
+.sq-projects-row[data-disabled] .sq-projects-name {
+  opacity: 0.56;
+}
+
+.sq-projects-sticky-col {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: #ffffff;
+  box-shadow: 1px 0 0 rgba(24, 24, 27, 0.055);
+  transition: background-color 150ms ease;
+}
 
 .sq-projects-name {
-  font-size: 14px;
-  font-weight: 500;
-  color: #1e293b;
+  color: #18181b;
   text-decoration: none;
-  transition: color 120ms ease;
 }
 
-.sq-projects-name:hover { color: #0d80d8; }
+.sq-projects-title {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: #18181b;
+  transition: color 140ms ease;
+}
+
+.sq-projects-name:hover .sq-projects-title {
+  color: var(--sq-accent, #0071e3);
+}
+
+.sq-projects-row-arrow {
+  color: #cbd5e1;
+  opacity: 0;
+  transform: translateX(-3px);
+  transition: opacity 150ms ease, transform 160ms cubic-bezier(0.22, 1, 0.36, 1), color 140ms ease;
+}
+
+.sq-projects-name:hover .sq-projects-row-arrow {
+  opacity: 1;
+  transform: translateX(0);
+  color: var(--sq-accent, #0071e3);
+}
 
 .sq-projects-name:focus-visible,
 .sq-projects-cell:focus-visible {
   outline: none;
-  box-shadow: inset 0 0 0 2px rgba(13, 128, 216, 0.35);
-  border-radius: 8px;
+  box-shadow: inset 0 0 0 2px rgba(0, 113, 227, 0.3);
+  border-radius: 9px;
 }
 
+/* Unified monochrome architectural Project Emblem */
 .sq-projects-avatar {
   display: inline-flex;
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
-  border-radius: 8px;
-  font-size: 11.5px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
+  border-radius: 10px;
+  color: #475569;
+  background: linear-gradient(180deg, #fbfcfd 0%, #f1f4f8 100%);
+  box-shadow:
+    inset 0 0 0 1px rgba(15, 23, 42, 0.085),
+    0 1px 2px rgba(15, 23, 42, 0.04);
+  transition: color 160ms ease, background 160ms ease, box-shadow 160ms ease, transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sq-projects-name:hover .sq-projects-avatar,
+.group:hover .sq-projects-avatar {
+  color: var(--sq-accent, #0071e3);
+  background: linear-gradient(180deg, #f5faff 0%, #eaf3fe 100%);
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 113, 227, 0.22),
+    0 2px 6px -2px rgba(0, 113, 227, 0.16);
 }
 
 .sq-projects-cell {
@@ -125,48 +211,65 @@
   min-width: 0;
   align-items: center;
   gap: 10px;
-  padding: 6px 8px;
-  border-radius: 8px;
+  padding: 7px 10px;
+  border-radius: 10px;
   color: inherit;
   text-decoration: none;
-  transition: background-color 120ms ease;
+  transition: background-color 150ms ease, box-shadow 150ms ease;
 }
 
-a.sq-projects-cell:hover { background: rgba(13, 128, 216, 0.06); }
-a.sq-projects-cell:hover .sq-projects-version { color: #0d80d8; }
+a.sq-projects-cell:hover {
+  background: rgba(0, 113, 227, 0.065);
+  box-shadow: inset 0 0 0 1px rgba(0, 113, 227, 0.12);
+}
+
+a.sq-projects-cell:hover .sq-projects-version {
+  color: var(--sq-accent, #0071e3);
+}
 
 .sq-projects-version {
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 600;
-  line-height: 1.35;
-  color: #1e293b;
-  transition: color 120ms ease;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+  color: #18181b;
+  transition: color 140ms ease;
 }
 
 .sq-projects-live {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(0, 113, 227, 0.08);
   font-size: 12px;
-  color: #64748b;
+  font-weight: 500;
+  color: #005bb5;
 }
 
 .sq-projects-live-dot {
-  width: 7px;
-  height: 7px;
+  width: 6.5px;
+  height: 6.5px;
   border-radius: 999px;
-  background: #0d80d8;
-  box-shadow: 0 0 0 0 rgba(13, 128, 216, 0.5);
+  background: var(--sq-accent, #0071e3);
+  box-shadow: 0 0 0 0 rgba(0, 113, 227, 0.45);
   animation: sq-projects-pulse 1.6s ease-out infinite;
 }
 
 @keyframes sq-projects-pulse {
-  0% { box-shadow: 0 0 0 0 rgba(13, 128, 216, 0.45); }
-  100% { box-shadow: 0 0 0 7px rgba(13, 128, 216, 0); }
+  0% { box-shadow: 0 0 0 0 rgba(0, 113, 227, 0.45); }
+  100% { box-shadow: 0 0 0 7px rgba(0, 113, 227, 0); }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .sq-projects-group,
-  .sq-projects-live-dot { animation: none; }
-  .sq-projects-chevron svg { transition: none; }
+  .sq-projects-live-dot {
+    animation: none;
+  }
+  .sq-projects-chevron svg,
+  .sq-projects-row-arrow,
+  .sq-projects-avatar {
+    transition: none;
+  }
 }

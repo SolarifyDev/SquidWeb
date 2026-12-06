@@ -1,14 +1,16 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { message } from 'antd';
-import { ClusterOutlined, DownOutlined, PlusOutlined } from '@ant-design/icons';
+import { ClusterOutlined, DownOutlined, LockOutlined, PlusOutlined } from '@ant-design/icons';
 import { EmptyState, ListGroup, ListPage, ListRows, ListSearch, ListSkeleton, NoMatches, ResourceRow, RowMenu, StatusChip, StatusDot, type StatusTone } from 'components/listPage/ListPage';
 import { createEnvironment, getEnvironments, type EnvironmentDto } from 'pages/apis/environment';
 import { getMachines, type MachineDto } from 'pages/apis/machine';
 import { useSpace } from 'contexts/SpaceContext';
 import { resolveMachineHealthState } from 'pages/deploymentTargets';
+import { peekViewCache, writeViewCache } from 'utils/readCache';
 import { AddEnvironmentModal, type NewEnvironment } from './AddEnvironmentModal';
-import { allExpanded, buildEnvironmentRows, environmentMatches, nextSortOrder, targetCountLabel, toEnvironmentSlug, toggleKey, type EnvironmentRow, type EnvironmentTarget, type HealthState } from './environmentsModel';
+import { ProtectedEnvironmentSwitch } from './ProtectedEnvironmentSwitch';
+import { allExpanded, buildEnvironmentRows, environmentMatches, nextSortOrder, replaceEnvironment, targetCountLabel, toEnvironmentSlug, toggleKey, type EnvironmentRow, type EnvironmentTarget, type HealthState } from './environmentsModel';
 
 const HEALTH_TONE: Record<HealthState, StatusTone> = {
   Healthy: 'success',
@@ -34,34 +36,55 @@ async function loadMachinesOrEmpty(spaceId: number): Promise<MachineDto[]> {
   }
 }
 
-// Loads environments + targets; previous data stays on screen while it refreshes.
+// Loads environments + targets; hydrates instantly from SWR cache on revisit and refreshes quietly.
 function useEnvironmentData(spaceId: number | undefined) {
-  const [data, setData] = useState<LoadedData | null>(null);
+  const cacheKey = spaceId ? `environments:${spaceId}` : '';
+  const [data, setData] = useState<LoadedData | null>(() => (cacheKey ? peekViewCache<LoadedData>(cacheKey) ?? null : null));
 
-  const reload = useCallback(async () => {
+  const reload = useCallback(async (silent = false) => {
     if (!spaceId) return;
 
     try {
-      const [environmentResponse, machines] = await Promise.all([getEnvironments({ pageSize: 1000, spaceId }), loadMachinesOrEmpty(spaceId)]);
-      setData({ environments: environmentResponse.environments ?? [], machines });
+      const [environmentResponse, machines] = await Promise.all([
+        getEnvironments({ pageSize: 1000, spaceId }, silent ? { silentLoading: true } : undefined),
+        loadMachinesOrEmpty(spaceId),
+      ]);
+      const fresh: LoadedData = { environments: environmentResponse.environments ?? [], machines };
+      if (cacheKey) writeViewCache(cacheKey, fresh);
+      setData(fresh);
     } catch (error) {
       console.error('Failed to load environments', error);
       message.error(error instanceof Error ? error.message : 'Failed to load environments');
       setData((previous) => previous ?? { environments: [], machines: [] });
     }
-  }, [spaceId]);
+  }, [spaceId, cacheKey]);
 
   useEffect(() => {
-    void reload();
-  }, [reload]);
+    const warm = cacheKey ? peekViewCache<LoadedData>(cacheKey) : undefined;
+    if (warm) {
+      setData(warm);
+      void reload(true);
+    } else {
+      void reload(false);
+    }
+  }, [reload, cacheKey]);
 
-  return { data, reload };
+  const updateEnvironment = useCallback((changed: EnvironmentDto) => {
+    setData((previous) => {
+      if (!previous) return previous;
+      const next = { ...previous, environments: replaceEnvironment(previous.environments, changed) };
+      if (cacheKey) writeViewCache(cacheKey, next);
+      return next;
+    });
+  }, [cacheKey]);
+
+  return { data, reload: () => reload(false), updateEnvironment };
 }
 
 const Environments = () => {
   const navigate = useNavigate();
   const { space } = useSpace();
-  const { data, reload } = useEnvironmentData(space?.id);
+  const { data, reload, updateEnvironment } = useEnvironmentData(space?.id);
   const [query, setQuery] = useState('');
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [adding, setAdding] = useState(false);
@@ -111,7 +134,7 @@ const Environments = () => {
     return (
       <ListRows>
         {visibleRows.map((row) => (
-          <EnvironmentItem key={row.key} row={row} open={expanded.has(row.key)} spaceSlug={space.slug} onToggle={() => setExpanded((previous) => toggleKey(previous, row.key))} onAddTarget={() => navigate(addTargetPath)} />
+          <EnvironmentItem key={row.key} row={row} open={expanded.has(row.key)} spaceSlug={space.slug} onToggle={() => setExpanded((previous) => toggleKey(previous, row.key))} onAddTarget={() => navigate(addTargetPath)} onProtectionChanged={updateEnvironment} />
         ))}
       </ListRows>
     );
@@ -136,9 +159,10 @@ interface EnvironmentItemProps {
   spaceSlug: string;
   onToggle: () => void;
   onAddTarget: () => void;
+  onProtectionChanged: (environment: EnvironmentDto) => void;
 }
 
-function EnvironmentItem({ row, open, spaceSlug, onToggle, onAddTarget }: EnvironmentItemProps) {
+function EnvironmentItem({ row, open, spaceSlug, onToggle, onAddTarget, onProtectionChanged }: EnvironmentItemProps) {
   const menu = [{ key: 'add-target', label: 'Add Deployment Target', onClick: onAddTarget }];
 
   const actions = (
@@ -150,10 +174,17 @@ function EnvironmentItem({ row, open, spaceSlug, onToggle, onAddTarget }: Enviro
     </>
   );
 
+  const badges = row.isProtected ? <StatusChip tone="neutral" dot={false}><LockOutlined aria-hidden />Protected</StatusChip> : undefined;
+
   return (
     <div>
-      <ResourceRow onClick={onToggle} icon={<ClusterOutlined />} title={row.name} description={row.description || targetCountLabel(row.total)} meta={<HealthSummary row={row} />} actions={actions} />
-      {open ? <EnvironmentTargets row={row} spaceSlug={spaceSlug} onAddTarget={onAddTarget} /> : null}
+      <ResourceRow onClick={onToggle} icon={<ClusterOutlined />} title={row.name} badges={badges} description={row.description || targetCountLabel(row.total)} meta={<HealthSummary row={row} />} actions={actions} />
+      {open ? (
+        <>
+          <ProtectedEnvironmentSwitch environment={row} onChanged={onProtectionChanged} />
+          <EnvironmentTargets row={row} spaceSlug={spaceSlug} onAddTarget={onAddTarget} />
+        </>
+      ) : null}
     </div>
   );
 }
@@ -177,14 +208,14 @@ function HealthSummary({ row }: { row: EnvironmentRow }) {
 function EnvironmentTargets({ row, spaceSlug, onAddTarget }: { row: EnvironmentRow; spaceSlug: string; onAddTarget: () => void }) {
   if (row.total === 0) {
     return (
-      <div className="border-t border-slate-100 bg-slate-50/60 px-5 py-4 text-[13px] text-slate-500">
+      <div className="border-t border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)]/60 px-5 py-4 text-[13px] text-[var(--sq-text-tertiary)]">
         Nothing deploys here yet. <button type="button" className="sq-btn sq-btn-quiet sq-btn-sm" onClick={onAddTarget}>Add Deployment Target</button>
       </div>
     );
   }
 
   return (
-    <div className="border-t border-slate-100 bg-slate-50/60 pl-6">
+    <div className="border-t border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)]/60 pl-6">
       {row.groups.map((group) => (
         <ListGroup key={group.state} title={group.state} count={group.targets.length}>
           {group.targets.map((target) => <TargetRow key={target.id} target={target} spaceSlug={spaceSlug} />)}

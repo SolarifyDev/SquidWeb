@@ -1,10 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { CheckOutlined, DownOutlined, ExclamationCircleFilled, FilterOutlined, LoadingOutlined } from '@ant-design/icons'
-import { Spin } from 'antd'
+import { CheckOutlined, ExclamationCircleFilled, FilterOutlined, LoadingOutlined, SearchOutlined } from '@ant-design/icons'
+import { Input, Select } from 'antd'
 import { getEnvironments } from 'pages/apis/environment'
-import { getProjects, type ProjectDto } from 'pages/apis/project'
+import { type ProjectDto } from 'pages/apis/project'
 import { getServerTaskList, type ServerTaskListItemDto, type ServerTaskStateValue } from 'pages/apis/serverTask'
+import { CalmLoadingPlaceholder } from 'components/ui/SmoothLoading'
 import { useParams } from 'react-router-dom'
+import { resolveActiveProject, useProjectContext } from './ProjectContext'
+import { ProjectPageHeader } from './ProjectPageHeader'
 
 type TabKey = 'all' | 'running' | 'waiting' | 'needsApproval' | 'completed'
 
@@ -137,6 +140,7 @@ const ProjectTasks: React.FC = () => {
   const [loading, setLoading] = useState(false)
   const [rows, setRows] = useState<ProjectTaskRow[]>([])
   const [totalCount, setTotalCount] = useState(0)
+  const { project: contextProject } = useProjectContext()
   const [activeTab, setActiveTab] = useState<TabKey>('all')
   const [selectedState, setSelectedState] = useState<'all' | ServerTaskStateValue>('all')
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false)
@@ -159,8 +163,7 @@ const ProjectTasks: React.FC = () => {
 
     ;(async () => {
       try {
-        const projectsRes = await getProjects({ pageSize: 1000, keyword: projectName })
-        const foundProject = projectsRes.projects.find((item) => item.slug === projectName || item.name === projectName) ?? null
+        const foundProject = await resolveActiveProject(projectName, contextProject)
         if (cancelled) return
 
         setProject(foundProject)
@@ -288,13 +291,11 @@ const ProjectTasks: React.FC = () => {
   ]
 
   return (
-    <div className="rounded-xl border border-slate-200 overflow-hidden flex flex-col min-h-full p-6 gap-4 bg-white">
-      <div className="rounded-lg border border-slate-200 bg-white px-5 py-4">
-        <h1 className="text-2xl font-semibold text-slate-800 m-0">Tasks</h1>
-      </div>
+    <div className="flex min-h-full flex-col sq-page-enter">
+      <ProjectPageHeader title="Tasks" />
 
-      <div className="rounded-lg border border-slate-200 bg-white px-3">
-        <div className="flex items-center overflow-x-auto">
+      <div className="flex-1 overflow-hidden">
+        <div className="flex items-center overflow-x-auto border-b border-[var(--sq-border-hairline)] px-4">
           {tabs.map((tab) => {
             const active = activeTab === tab.key
             return (
@@ -303,105 +304,87 @@ const ProjectTasks: React.FC = () => {
                 type="button"
                 onClick={() => setActiveTab(tab.key)}
                 className={[
-                  'relative min-w-[7.23rem] px-3 py-3 text-sm font-medium whitespace-nowrap transition-colors',
-                  active ? 'text-squid-blue' : 'text-slate-700 hover:text-squid-blue',
+                  'relative px-3.5 py-3 text-[13.5px] whitespace-nowrap border-0 bg-transparent transition-colors cursor-pointer',
+                  active ? 'font-semibold text-squid-blue' : 'font-medium text-[#71717a] hover:text-[#18181b]',
                 ].join(' ')}
               >
                 {tab.label}
-                {active ? <span className="absolute left-0 right-0 bottom-0 h-0.5 bg-squid-blue" /> : null}
+                {active ? <span className="absolute left-3 right-3 bottom-0 h-0.5 rounded-full bg-squid-blue" /> : null}
               </button>
             )
           })}
         </div>
-      </div>
 
-      <div className="rounded-lg border border-slate-200 bg-white p-4">
-        <div className="flex flex-wrap items-end gap-3">
-          <label className="flex flex-col gap-1 text-xs text-slate-500 min-w-[260px]">
-            <span>Filter by task state</span>
-            <div className="relative">
-              <select
-                className="octo-native-select text-sm"
-                value={selectedState}
-                onChange={(event) => setSelectedState(event.target.value as 'all' | ServerTaskStateValue)}
-              >
-                {TASK_STATE_OPTIONS.map((state) => (
-                  <option key={state} value={state}>
-                    {state === 'all' ? 'All task states' : state}
-                  </option>
-                ))}
-              </select>
-              <DownOutlined className="pointer-events-none absolute right-1 top-1/2 -translate-y-1/2 text-xs text-slate-500" />
-            </div>
-          </label>
+        <div className="border-b border-black/[0.06] bg-[#fafaf9] px-5 py-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <Select
+              aria-label="Filter by task state"
+              className="w-full sm:w-[220px]"
+              value={selectedState}
+              onChange={(value) => setSelectedState(value as 'all' | ServerTaskStateValue)}
+              options={TASK_STATE_OPTIONS.map((state) => ({
+                value: state,
+                label: state === 'all' ? 'All task states' : state,
+              }))}
+            />
 
-          <button
-            type="button"
-            className="inline-flex items-center gap-1 text-sm text-squid-blue hover:text-blue-800 transition-colors"
-            onClick={() => setShowAdvancedFilters((open) => !open)}
-          >
-            <FilterOutlined />
-            {showAdvancedFilters ? 'Hide advanced filters' : 'Show advanced filters'}
-          </button>
-        </div>
+            <button
+              type="button"
+              className="sq-btn sq-btn-quiet sq-btn-sm"
+              onClick={() => setShowAdvancedFilters((open) => !open)}
+            >
+              <FilterOutlined />
+              <span>{showAdvancedFilters ? 'Hide filters' : 'More filters'}</span>
+            </button>
+          </div>
 
-        {showAdvancedFilters ? (
-          <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-            <label className="flex flex-col gap-1 text-xs text-slate-500">
-              <span>By environment</span>
-              <div className="relative">
-                <select
-                  className="octo-native-select text-sm"
-                  value={selectedEnvironment === 'all' ? 'all' : String(selectedEnvironment)}
-                  onChange={(event) => setSelectedEnvironment(event.target.value === 'all' ? 'all' : Number(event.target.value))}
-                >
-                  {environmentOptions.map((option) => (
-                    <option key={String(option.value)} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-                <DownOutlined className="pointer-events-none absolute right-1 top-1/2 -translate-y-1/2 text-xs text-slate-500" />
-              </div>
-            </label>
+          {showAdvancedFilters ? (
+            <div className="mt-3 grid gap-3 md:grid-cols-3 items-center">
+              <Select
+                aria-label="By environment"
+                value={selectedEnvironment === 'all' ? 'all' : String(selectedEnvironment)}
+                onChange={(val) => setSelectedEnvironment(val === 'all' ? 'all' : Number(val))}
+                options={environmentOptions.map((option) => ({
+                  value: String(option.value),
+                  label: option.label,
+                }))}
+              />
 
-            <label className="flex flex-col gap-1 text-xs text-slate-500 md:col-span-2">
-              <span>Search</span>
-              <input
-                type="search"
+              <Input
                 value={searchText}
                 onChange={(event) => setSearchText(event.target.value)}
-                placeholder="By task name or description"
-                className="h-[38px] px-0 text-sm text-slate-700"
+                placeholder="Search by task name or description…"
+                prefix={<SearchOutlined className="text-[#a1a1aa]" />}
+                allowClear
               />
-            </label>
 
-            <label className="inline-flex items-center gap-2 text-sm text-slate-700 md:col-span-2">
-              <input type="checkbox" checked={warningsOnly} onChange={(event) => setWarningsOnly(event.target.checked)} />
-              Has warnings or errors
-            </label>
-          </div>
-        ) : null}
-      </div>
+              <label className="inline-flex items-center gap-2 text-[13px] text-[#3f3f46] cursor-pointer">
+                <input type="checkbox" checked={warningsOnly} onChange={(event) => setWarningsOnly(event.target.checked)} />
+                Has warnings or errors
+              </label>
+            </div>
+          ) : null}
+        </div>
 
-      <div className="rounded-lg border border-slate-200 bg-white overflow-hidden flex-1 min-h-[520px]">
-        <Spin spinning={loading}>
-          <div className="flex flex-col min-h-[520px]">
-            <div className="overflow-auto">
-              <table aria-label="Tasks" className="w-full min-w-[980px] text-sm">
-                <thead className="bg-slate-50 text-left text-slate-700">
-                  <tr>
-                    <th className="px-3 py-2 font-semibold border-b border-slate-200">State</th>
-                    <th className="px-3 py-2 font-semibold border-b border-slate-200">Task</th>
-                    <th className="px-3 py-2 font-semibold border-b border-slate-200">Start Time</th>
-                    <th className="px-3 py-2 font-semibold border-b border-slate-200">Completed Time</th>
-                    <th className="px-3 py-2 font-semibold border-b border-slate-200">Duration</th>
+        {loading && rows.length === 0 ? (
+          <CalmLoadingPlaceholder rows={3} minHeight={180} label="Loading tasks" variant="grid" />
+        ) : (
+          <div className="sq-data-enter flex flex-col">
+            <div className="overflow-x-auto">
+              <table aria-label="Tasks" className="w-full min-w-[820px] text-[13px] border-collapse">
+                <thead className="bg-[#fafaf9] text-left text-[#71717a]">
+                  <tr className="border-b border-black/[0.06]">
+                    <th className="px-4 py-2.5 text-[11.5px] font-semibold uppercase tracking-[0.06em]">State</th>
+                    <th className="px-4 py-2.5 text-[11.5px] font-semibold uppercase tracking-[0.06em]">Task</th>
+                    <th className="px-4 py-2.5 text-[11.5px] font-semibold uppercase tracking-[0.06em]">Start Time</th>
+                    <th className="px-4 py-2.5 text-[11.5px] font-semibold uppercase tracking-[0.06em]">Completed</th>
+                    <th className="px-4 py-2.5 text-[11.5px] font-semibold uppercase tracking-[0.06em]">Duration</th>
                   </tr>
                 </thead>
                 <tbody>
                   {pagedRows.length === 0 ? (
                     <tr>
-                      <td className="px-3 py-10 text-center text-slate-400" colSpan={5}>
+                      <td className="px-4 py-14 text-center text-[#71717a]" colSpan={5}>
                         No tasks found.
                       </td>
                     </tr>
@@ -409,10 +392,10 @@ const ProjectTasks: React.FC = () => {
                     pagedRows.map((row) => {
                       const stateStyles = getStatusStyles(row.state, row.hasWarningsOrErrors)
                       return (
-                        <tr key={row.id} className="border-b border-slate-200 last:border-b-0 hover:bg-slate-50/70">
-                          <td className="px-3 py-2 align-middle">
+                        <tr key={row.id} className="border-b border-black/[0.05] last:border-b-0 hover:bg-[#fafaf9] transition-colors">
+                          <td className="px-4 py-3 align-middle">
                             <span className={['inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium', stateStyles.badgeClass].join(' ')}>
-                              <span className={['inline-block h-2 w-2 rounded-full', stateStyles.dotClass].join(' ')} />
+                              <span className={['inline-block h-1.5 w-1.5 rounded-full', stateStyles.dotClass].join(' ')} />
                               <span>{stateStyles.text}</span>
                               {row.hasWarningsOrErrors ? (
                                 <span className="inline-flex items-center text-amber-600" aria-label="Has warnings">
@@ -429,15 +412,15 @@ const ProjectTasks: React.FC = () => {
                               ) : null}
                             </span>
                           </td>
-                          <td className="px-3 py-2 align-top">
+                          <td className="px-4 py-3 align-top">
                             <div className="flex flex-col gap-0.5">
-                              <span className="text-sm text-slate-800 leading-snug">{row.description}</span>
-                              <span className="text-xs text-slate-500">{formatTaskDate(row.queueTime)}</span>
+                              <span className="text-[13.5px] font-medium text-[#18181b] leading-snug">{row.description}</span>
+                              <span className="text-[12px] text-[#71717a]">{formatTaskDate(row.queueTime)}</span>
                             </div>
                           </td>
-                          <td className="px-3 py-2 align-top text-slate-700">{formatLongDateTime(row.startTime ?? row.queueTime)}</td>
-                          <td className="px-3 py-2 align-top text-slate-700">{formatLongDateTime(row.completedTime)}</td>
-                          <td className="px-3 py-2 align-top text-slate-700">{formatDuration(row.durationSeconds)}</td>
+                          <td className="px-4 py-3 align-top text-[#52525b]">{formatLongDateTime(row.startTime ?? row.queueTime)}</td>
+                          <td className="px-4 py-3 align-top text-[#52525b]">{formatLongDateTime(row.completedTime)}</td>
+                          <td className="px-4 py-3 align-top text-[#52525b] tabular-nums">{formatDuration(row.durationSeconds)}</td>
                         </tr>
                       )
                     })
@@ -446,55 +429,51 @@ const ProjectTasks: React.FC = () => {
               </table>
             </div>
 
-            <div className="mt-auto border-t border-slate-200 px-3 py-2">
-              <div className="flex items-center justify-center gap-1">
-                <button
-                  type="button"
-                  className="h-7 min-w-7 px-2 rounded border border-slate-300 text-xs text-slate-700 disabled:opacity-40 disabled:cursor-not-allowed"
-                  onClick={() => setPage(1)}
-                  disabled={currentPage === 1 || hasLocalFilter}
-                  title="<<"
-                >
-                  {'<<'}
-                </button>
-
-                {pageNumbers.map((pageNumber) => (
+            {totalPages > 1 ? (
+              <div className="border-t border-black/[0.06] px-4 py-3">
+                <div className="flex items-center justify-center gap-1">
                   <button
-                    key={pageNumber}
                     type="button"
-                    className={[
-                      'h-7 min-w-7 px-2 rounded border text-xs',
-                      pageNumber === currentPage
-                        ? 'border-squid-blue bg-squid-blue text-white'
-                        : 'border-slate-300 text-slate-700 hover:bg-slate-50',
-                    ].join(' ')}
-                    onClick={() => setPage(pageNumber)}
-                    title={String(pageNumber)}
-                    disabled={hasLocalFilter}
+                    className="h-7 min-w-7 px-2 rounded-lg border border-black/[0.1] bg-white text-xs text-[#3f3f46] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                    onClick={() => setPage(1)}
+                    disabled={currentPage === 1 || hasLocalFilter}
+                    title="First page"
                   >
-                    {pageNumber}
+                    {'<<'}
                   </button>
-                ))}
 
-                {totalPages > pageNumbers[pageNumbers.length - 1] ? (
-                  <button type="button" className="h-7 min-w-7 px-2 rounded border border-slate-300 text-xs text-slate-700 cursor-default" title="...">
-                    ...
+                  {pageNumbers.map((pageNumber) => (
+                    <button
+                      key={pageNumber}
+                      type="button"
+                      className={[
+                        'h-7 min-w-7 px-2 rounded-lg border text-xs cursor-pointer transition-colors',
+                        pageNumber === currentPage
+                          ? 'border-squid-blue bg-squid-blue text-white font-medium'
+                          : 'border-black/[0.1] bg-white text-[#3f3f46] hover:bg-[#fafaf9]',
+                      ].join(' ')}
+                      onClick={() => setPage(pageNumber)}
+                      title={String(pageNumber)}
+                      disabled={hasLocalFilter}
+                    >
+                      {pageNumber}
+                    </button>
+                  ))}
+
+                  <button
+                    type="button"
+                    className="h-7 min-w-7 px-2 rounded-lg border border-black/[0.1] bg-white text-xs text-[#3f3f46] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                    onClick={() => setPage(totalPages)}
+                    disabled={currentPage === totalPages || hasLocalFilter}
+                    title="Last page"
+                  >
+                    {'>>'}
                   </button>
-                ) : null}
-
-                <button
-                  type="button"
-                  className="h-7 min-w-7 px-2 rounded border border-slate-300 text-xs text-slate-700 disabled:opacity-40 disabled:cursor-not-allowed"
-                  onClick={() => setPage(totalPages)}
-                  disabled={currentPage === totalPages || hasLocalFilter}
-                  title=">>"
-                >
-                  {'>>'}
-                </button>
+                </div>
               </div>
-            </div>
+            ) : null}
           </div>
-        </Spin>
+        )}
       </div>
     </div>
   )

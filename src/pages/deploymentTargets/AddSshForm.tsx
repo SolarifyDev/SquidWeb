@@ -5,7 +5,8 @@ import { DeploymentAccountType } from 'pages/apis/deploymentAccount'
 import { EndpointResourceType, registerSshConnection, type RegisterSshConnectionCommand } from 'pages/apis/machine'
 import { ActionButton, ExpandableFormCard, FormField, NoteBlock, SectionHeading, SelectField } from './targetFormFields'
 import { AddFormFrame, TargetBasicsSections, useSectionToggles } from './AddTargetFormParts'
-import { basicsProblem, parsePort, parsePositiveId, type AddTargetFormProps } from './addTargetModel'
+import { SSH_FINGERPRINT_HELP, SSH_FINGERPRINT_PLACEHOLDER } from './detailModel'
+import { basicsProblem,parsePort, parsePositiveId, type AddTargetFormProps } from './addTargetModel'
 import { useDeploymentAccountOptions, useEnvironmentOptions, useTargetTagOptions } from './useTargetFormOptions'
 
 interface SshDraft {
@@ -103,7 +104,7 @@ export default function AddSshForm({ spaceId, spaceSlug, onCancel, onCreated }: 
       <ExpandableFormCard title="SSH Details" subtitle="Configure host and endpoint details for this SSH target." summary={sshSummary(draft)} expanded={toggles.expanded.sshDetails} onToggle={() => toggles.toggle('sshDetails')}>
         <FormField label="Host" value={draft.host} onChange={(host) => set({ host })} placeholder="10.0.0.1 or server.example.com" />
         <FormField label="Port" value={draft.portText} onChange={(portText) => set({ portText })} placeholder="22" />
-        <FormField label="Fingerprint" value={draft.fingerprint} onChange={(fingerprint) => set({ fingerprint })} placeholder="SHA256:xxxx / MD5:xx:xx:xx" helper="Optional. Leave empty to skip host fingerprint validation (recommended only for testing)." />
+        <FormField label="Fingerprint" value={draft.fingerprint} onChange={(fingerprint) => set({ fingerprint })} placeholder={SSH_FINGERPRINT_PLACEHOLDER} helper={SSH_FINGERPRINT_HELP} />
         <FormField label="Remote Working Directory" value={draft.remoteWorkingDirectory} onChange={(remoteWorkingDirectory) => set({ remoteWorkingDirectory })} placeholder="/tmp" helper="Optional. Leave empty to use /tmp and append squid-{serverTaskId} automatically." />
       </ExpandableFormCard>
     </AddFormFrame>

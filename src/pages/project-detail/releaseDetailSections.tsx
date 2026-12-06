@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
+import { useDelayedLoading } from 'components/ui/SmoothLoading'
 import { Link } from 'react-router-dom'
 import { CheckOutlined, DownOutlined, SearchOutlined } from '@ant-design/icons'
 import type { ExternalFeedPackageNotesItem } from 'pages/apis/externalFeed'
@@ -48,16 +49,28 @@ function SkeletonSection({ lines }: { lines: string[] }) {
 }
 
 export function ReleaseDetailSkeleton() {
+  const revealed = useDelayedLoading(true, 150)
+
   return (
-    <div aria-busy="true" aria-label="Loading release" className="mx-auto w-full max-w-7xl overflow-hidden rounded-xl border border-slate-200/70 bg-white shadow-card">
+    <div
+      aria-busy="true"
+      aria-label="Loading release"
+      className="relative mx-auto w-full max-w-[1280px] min-h-[320px] overflow-hidden rounded-[14px] transition-opacity duration-300 ease-out"
+      style={{
+        opacity: revealed ? 1 : 0,
+        background: revealed ? 'var(--sq-bg-surface)' : 'transparent',
+        border: revealed ? '1px solid var(--sq-border-hairline)' : '1px solid transparent',
+        boxShadow: revealed ? 'var(--sq-shadow-card)' : 'none',
+      }}
+    >
+      <div className="sq-loading-sheen" style={{ opacity: revealed ? 1 : 0 }} aria-hidden="true" />
       <div className="space-y-3 px-6 pb-5 pt-5">
         <SkeletonBar className="h-3 w-24" />
         <SkeletonBar className="h-7 w-56" />
         <SkeletonBar className="h-3 w-40" />
       </div>
-      <SkeletonSection lines={['w-64', 'w-full', 'w-full', 'w-3/4']} />
+      <SkeletonSection lines={['w-64', 'w-full', 'w-3/4']} />
       <SkeletonSection lines={['w-2/3', 'w-1/2']} />
-      <SkeletonSection lines={['w-3/4']} />
     </div>
   )
 }
@@ -117,7 +130,7 @@ export function DeployMenu({ environmentIds, environmentName, disabledReason, on
 
   return (
     <div ref={ref} className="relative">
-      <button type="button" className="sq-btn sq-btn-primary" aria-haspopup="menu" aria-expanded={open} disabled={environmentIds.length === 0 || disabledReason != null} title={disabledReason} onClick={() => (open ? close() : setOpen(true))}>
+      <button type="button" className="sq-btn sq-btn-secondary" aria-haspopup="menu" aria-expanded={open} disabled={environmentIds.length === 0 || disabledReason != null} title={disabledReason} onClick={() => (open ? close() : setOpen(true))}>
         Deploy to…
         <DownOutlined className={`text-[10px] transition-transform duration-150 ${open ? 'rotate-180' : ''}`} />
       </button>
