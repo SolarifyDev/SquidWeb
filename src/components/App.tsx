@@ -18,6 +18,7 @@ import { clearAllReadCaches } from "utils/readCache";
 
 const SignInPage = lazy(() => import("pages/signin"));
 const ChangePasswordPage = lazy(() => import("pages/account/ChangePasswordPage"));
+const SecretSlotPage = lazy(() => import("pages/secrets"));
 const AddSpaceModal = lazy(() => import("./spaces/AddSpaceModal").then((m) => ({ default: m.AddSpaceModal })));
 
 interface RouteConfig {
@@ -177,6 +178,7 @@ function App() {
   const isSignInRoute = location.pathname.startsWith("/users/sign-in");
   const isChangePasswordRoute = location.pathname.startsWith("/users/change-password");
   const isPersonalSettingsRoute = location.pathname.startsWith("/users/me");
+  const isSecretSlotRoute = Boolean(matchPath("/secrets/:slotId", location.pathname));
   const isImportProjectsPage = Boolean(
     matchPath("/:spaceId/projects/import", location.pathname),
   );
@@ -326,6 +328,17 @@ function App() {
     return (
       <Suspense fallback={null}>
         <ChangePasswordPage />
+      </Suspense>
+    );
+  }
+
+  // A secret slot's page stands alone, without the space shell: it does one thing, for a link an AI tool handed the person.
+  if (isSecretSlotRoute) {
+    return (
+      <Suspense fallback={null}>
+        <Routes>
+          <Route path="/secrets/:slotId" element={<SecretSlotPage />} />
+        </Routes>
       </Suspense>
     );
   }
