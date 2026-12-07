@@ -65,7 +65,7 @@ function eventLabels(categories: string[]) {
 export function DeploymentTargetTriggerSummary({ configuration }: { configuration: Record<string, unknown> }) {
   const filters = readFilters(configuration)
   return (
-    <Descriptions title="Configuration" size="small" column={{ xs: 1, sm: 2 }}>
+    <Descriptions size="small" column={{ xs: 1, sm: 2 }}>
       <Descriptions.Item label="Events">{eventLabels(filters.eventCategories).join(', ')}</Descriptions.Item>
       <Descriptions.Item label="Environments">
         {filters.environmentIds.map((id) => `Environment #${id}`).join(', ') || 'All eligible environments'}
@@ -120,7 +120,7 @@ export function DeploymentTargetTriggerActionSummary({ trigger }: { trigger: Pro
   const tagClass = '!m-0 !rounded-full'
 
   return (
-    <div className="flex max-w-2xl flex-wrap items-center gap-x-2 gap-y-1 text-sm text-slate-600">
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
       <span>Automatically deploy when</span>
       {eventLabels(filters.eventCategories).map((event) => (
         <Tag key={event} color="blue" className={tagClass}>{event}</Tag>
@@ -248,20 +248,20 @@ export default function DeploymentTargetTriggerEditor({ scope, trigger, cancelPa
       hint: 'Use a short, memorable name for this trigger.',
       content: (
         <Form.Item
-          label="Name"
           name="name"
           rules={[{ required: true, whitespace: true, message: 'Enter a name.' }, { max: 200 }]}
         >
-          <Input maxLength={200} />
+          <Input aria-label="Name" placeholder="Trigger name" maxLength={200} />
         </Form.Item>
       ),
     },
     {
       title: 'Description',
       hint: 'An optional note about this trigger.',
+      defaultOpen: !!initial.description?.trim(),
       content: (
-        <Form.Item label="Description" name="description">
-          <Input.TextArea rows={3} />
+        <Form.Item name="description">
+          <Input.TextArea aria-label="Description" placeholder="Trigger description" autoSize={{ minRows: 2, maxRows: 6 }} />
         </Form.Item>
       ),
     },

@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react'
 import { Checkbox, Input, Select, message } from 'antd'
 import { CopyOutlined, EditOutlined } from '@ant-design/icons'
 import { Link, useParams } from 'react-router-dom'
-import { SettingsDetailPanel } from 'pages/settings/components/DetailFormTemplate'
+import { SettingsDetailFormHeader, SettingsDetailPanel } from 'pages/settings/components/DetailFormTemplate'
 import { useSaveShortcut, useUnsavedLeaveWarning } from 'components/ui/useSaveShortcut'
 import { CalmLoadingPlaceholder } from 'components/ui/SmoothLoading'
 import { type ProjectDto } from 'pages/apis/project'
@@ -207,61 +207,25 @@ const ChannelDetail: React.FC = () => {
 
   return (
     <div className="flex min-h-full flex-col sq-page-enter">
-      <div className="border-b border-black/[0.07] px-6 pb-4 pt-4">
-        <nav className="mb-1.5" aria-label="Breadcrumb">
-          <ol className="m-0 flex list-none items-center gap-1 p-0 text-[13px]">
-            <li>
-              <Link to={channelsPath} className="text-squid-blue hover:underline">
-                Channels
-              </Link>
-            </li>
-          </ol>
-        </nav>
-
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <h1 className="m-0 truncate text-[22px] font-semibold tracking-[-0.02em] text-[#18181b]">
-              {form.name || channel.name || 'Channel'}
-            </h1>
-            {isDirty ? (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200/90 bg-amber-50 px-2.5 py-0.5 text-[11.5px] font-medium text-amber-700 animate-fade-in">
-                <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
-                Unsaved
-              </span>
-            ) : null}
-          </div>
-
-          <div className="flex items-center gap-2">
-            <div className="inline-flex items-center rounded-lg border border-black/[0.08] bg-[#fafaf9] p-0.5 mr-1">
-              <button
-                type="button"
-                className="rounded-[6px] border-0 bg-transparent px-2.5 py-1 text-[11.5px] font-medium text-[#52525b] hover:bg-white hover:text-[#18181b] cursor-pointer"
-                onClick={() => setExpanded({ name: true, description: true, lifecycle: true, default: true })}
-              >
-                Expand all
-              </button>
-              <span className="h-3 w-px bg-black/[0.08]" aria-hidden />
-              <button
-                type="button"
-                className="rounded-[6px] border-0 bg-transparent px-2.5 py-1 text-[11.5px] font-medium text-[#52525b] hover:bg-white hover:text-[#18181b] cursor-pointer"
-                onClick={() => setExpanded({ name: false, description: false, lifecycle: false, default: false })}
-              >
-                Collapse all
-              </button>
-            </div>
-            <button
-              type="button"
-              title="Save (⌘S)"
-              className="sq-btn sq-btn-primary min-w-[76px]"
-              disabled={!isDirty || saving}
-              aria-busy={saving}
-              onClick={handleSave}
-            >
-              {saving ? <><span className="sq-btn-spinner" aria-hidden />Saving…</> : 'Save'}
-            </button>
-          </div>
-        </div>
-      </div>
+      <SettingsDetailFormHeader
+        title={form.name || channel.name || 'Channel'}
+        backTo={channelsPath}
+        backLabel="Channels"
+        dirty={isDirty}
+        onExpandChange={(open) => setExpanded({ name: open, description: open, lifecycle: open, default: open })}
+        saveButton={
+          <button
+            type="button"
+            title="Save (⌘S)"
+            className="sq-btn sq-btn-primary min-w-[76px]"
+            disabled={!isDirty || saving}
+            aria-busy={saving}
+            onClick={handleSave}
+          >
+            {saving ? <><span className="sq-btn-spinner" aria-hidden />Saving…</> : 'Save'}
+          </button>
+        }
+      />
 
       <SettingsDetailPanel
         title="Name"

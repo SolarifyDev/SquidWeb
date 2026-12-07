@@ -104,11 +104,25 @@ async function select(label: string, value: string, search?: string) {
   fireEvent.click(within(list).getByText(value, { selector: '.ant-select-item-option-content' }))
 }
 
+it('shows the saved schedule on the details page and opens it for editing', async () => {
+  openPage('31')
+  expect(await screen.findByRole('heading', { name: trigger.name })).toBeInTheDocument()
+  expect(within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByRole('link', { name: 'Triggers' }))
+    .toHaveAttribute('href', '/Spaces-1/projects/web/triggers')
+  expect(within(screen.getByRole('region', { name: 'Overview' })).getByText(trigger.description)).toBeVisible()
+  expect(within(screen.getByRole('region', { name: 'Configuration' })).getByText(zone.id)).toBeVisible()
+  expect(within(screen.getByRole('region', { name: 'Run history' })).getByRole('button', { name: 'Refresh history' })).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+  expect(await screen.findByRole('heading', { name: `Edit ${trigger.name}` })).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('link', { name: 'Trigger details' }))
+  expect(await screen.findByRole('heading', { name: trigger.name })).toBeInTheDocument()
+})
+
 it('creates a scheduled deployment with first-phase targets and clears an invalid target on channel change', async () => {
   openPage('new')
-  const entry = await screen.findByRole('link', { name: /Scheduled trigger/ })
-  expect(screen.getAllByRole('listitem')).toHaveLength(1)
-  fireEvent.click(entry)
+  expect(await screen.findByRole('radio', { name: 'Scheduled' })).toBeChecked()
+  expect(screen.getAllByRole('radio')).toHaveLength(1)
+  fireEvent.click(screen.getByRole('link', { name: 'Configure trigger' }))
   const submit = await screen.findByRole('button', { name: 'Create Trigger' })
   await waitFor(() => expect(submit).toBeEnabled())
   fireEvent.change(screen.getByLabelText('Name', { selector: 'input' }), { target: { value: 'Weekday deployment' } })
@@ -139,6 +153,8 @@ it('initializes the form with an available action when only one is supported', a
   await waitFor(() => expect(submit).toBeEnabled())
   expect(screen.getByText('Deploy new release')).toBeVisible()
   expect(screen.queryByRole('combobox', { name: 'Source environment' })).toBeNull()
+  fireEvent.click(screen.getByRole('link', { name: 'Choose a type' }))
+  expect(await screen.findByRole('radio', { name: 'Scheduled' })).toBeChecked()
 })
 
 it('preserves local edits after a conflict and submits only the selected action and schedule fields', async () => {
@@ -175,6 +191,11 @@ it('keeps the stored execution configuration when only the name changes', async 
   const submit = await screen.findByRole('button', { name: 'Save changes' })
   await waitFor(() => expect(submit).toBeEnabled())
   fireEvent.change(screen.getByLabelText('Name', { selector: 'input' }), { target: { value: 'Monday deployment' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Collapse all' }))
+  expect(screen.getByRole('button', { name: 'Expand Trigger schedule' })).toHaveAttribute('aria-expanded', 'false')
+  fireEvent.click(screen.getByRole('button', { name: 'Expand all' }))
+  expect(screen.getByRole('button', { name: 'Collapse Trigger schedule' })).toHaveAttribute('aria-expanded', 'true')
+  expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Monday deployment')
   fireEvent.click(submit)
   await waitFor(() => expect(writes).toHaveBeenCalledWith(expect.objectContaining({ name: 'Monday deployment', configuration })))
 })

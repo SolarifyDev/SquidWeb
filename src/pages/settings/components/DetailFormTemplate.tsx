@@ -1,5 +1,68 @@
 import type { ReactNode } from 'react'
+import { Link } from 'react-router-dom'
 import { DownOutlined } from '@ant-design/icons'
+
+interface SettingsDetailFormHeaderProps {
+  title: string
+  backTo: string
+  backLabel: string
+  dirty?: boolean
+  onExpandChange: (expanded: boolean) => void
+  saveButton: ReactNode
+}
+
+export function SettingsDetailFormHeader({
+  title, backTo, backLabel, dirty, onExpandChange, saveButton,
+}: SettingsDetailFormHeaderProps) {
+  return (
+    <div className="border-b border-black/[0.07] px-6 pb-4 pt-4">
+      <nav className="mb-1.5" aria-label="Breadcrumb">
+        <ol className="m-0 flex list-none items-center gap-1 p-0 text-[13px]">
+          <li>
+            <Link to={backTo} className="text-squid-blue hover:underline">
+              {backLabel}
+            </Link>
+          </li>
+        </ol>
+      </nav>
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <h1 className="m-0 truncate text-[22px] font-semibold tracking-[-0.02em] text-[#18181b]">
+            {title}
+          </h1>
+          {dirty ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200/90 bg-amber-50 px-2.5 py-0.5 text-[11.5px] font-medium text-amber-700 animate-fade-in">
+              <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+              Unsaved
+            </span>
+          ) : null}
+        </div>
+
+        <div className="flex items-center gap-2">
+          <div className="inline-flex items-center rounded-lg border border-black/[0.08] bg-[#fafaf9] p-0.5 mr-1">
+            <button
+              type="button"
+              className="rounded-[6px] border-0 bg-transparent px-2.5 py-1 text-[11.5px] font-medium text-[#52525b] hover:bg-white hover:text-[#18181b] cursor-pointer"
+              onClick={() => onExpandChange(true)}
+            >
+              Expand all
+            </button>
+            <span className="h-3 w-px bg-black/[0.08]" aria-hidden />
+            <button
+              type="button"
+              className="rounded-[6px] border-0 bg-transparent px-2.5 py-1 text-[11.5px] font-medium text-[#52525b] hover:bg-white hover:text-[#18181b] cursor-pointer"
+              onClick={() => onExpandChange(false)}
+            >
+              Collapse all
+            </button>
+          </div>
+          {saveButton}
+        </div>
+      </div>
+    </div>
+  )
+}
 
 interface SettingsDetailPanelProps {
   title: string

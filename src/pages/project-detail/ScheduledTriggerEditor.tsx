@@ -74,7 +74,7 @@ export function ScheduledTriggerActionSummary({ trigger }: { trigger: ProjectTri
   if (!summary) return <span>{scheduledActions.find((item) => item.actionType === trigger.actionType)?.label ?? trigger.actionType}</span>
   const tagClass = '!m-0 !rounded-full'
   return (
-    <div className="flex max-w-3xl flex-wrap items-center gap-x-2 gap-y-1 text-sm text-slate-600">
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
       <span>{summary.action} in</span>
       <Tag color="blue" className={tagClass}>{summary.channel}</Tag>
       {summary.source && <><span>from</span><Tag className={tagClass}>{summary.source}</Tag></>}
@@ -85,10 +85,10 @@ export function ScheduledTriggerActionSummary({ trigger }: { trigger: ProjectTri
   )
 }
 
-export function ScheduledTriggerSummary({ configuration }: { configuration: Record<string, unknown> }) {
+export function ScheduledTriggerSummary({ configuration, title }: { configuration: Record<string, unknown>; title?: string }) {
   const { channelId, destinationEnvironmentId, sourceEnvironmentId, shouldRedeploy, timeZoneId, schedule } = configuration
   return (
-    <Descriptions title="Configuration" size="small" column={{ xs: 1, sm: 2 }}>
+    <Descriptions title={title} size="small" column={{ xs: 1, sm: 2 }}>
       <Descriptions.Item label="Channel">{channelId == null ? 'Any channel' : `Channel #${channelId}`}</Descriptions.Item>
       {sourceEnvironmentId != null && <Descriptions.Item label="Source environment">Environment #{String(sourceEnvironmentId)}</Descriptions.Item>}
       <Descriptions.Item label="Destination environment">Environment #{String(destinationEnvironmentId)}</Descriptions.Item>
@@ -213,12 +213,21 @@ export default function ScheduledTriggerEditor({
     {
       title: 'Name',
       hint: 'Use a short, memorable name for this trigger.',
-      content: <Form.Item label="Name" name="name" rules={[{ required: true, whitespace: true }, { max: 200 }]}><Input maxLength={200} /></Form.Item>,
+      content: (
+        <Form.Item name="name" rules={[{ required: true, whitespace: true }, { max: 200 }]}>
+          <Input aria-label="Name" placeholder="Trigger name" maxLength={200} />
+        </Form.Item>
+      ),
     },
     {
       title: 'Description',
       hint: 'An optional note about this trigger.',
-      content: <Form.Item label="Description" name="description"><Input.TextArea rows={3} /></Form.Item>,
+      defaultOpen: !!initial.description?.trim(),
+      content: (
+        <Form.Item name="description">
+          <Input.TextArea aria-label="Description" placeholder="Trigger description" autoSize={{ minRows: 2, maxRows: 6 }} />
+        </Form.Item>
+      ),
     },
     {
       title: 'Trigger action',
@@ -296,7 +305,7 @@ export default function ScheduledTriggerEditor({
 
   return (
     <TriggerEditorForm form={form} initial={initial} title={trigger ? `Edit ${trigger.name}` : 'Create scheduled trigger'}
-      editing={!!trigger} cancelPath={cancelPath} saving={saving} saveDisabled={saveDisabled} onFinish={save} sections={sections} showSectionControls>
+      editing={!!trigger} cancelPath={cancelPath} saving={saving} saveDisabled={saveDisabled} onFinish={save} sections={sections}>
       {optionsError && <Alert type="error" showIcon message={optionsError} action={<Button onClick={retry}>Retry</Button>} />}
       {options && !available && <Alert type="warning" showIcon message="This action is unavailable." />}
       {conflict && (
@@ -304,7 +313,7 @@ export default function ScheduledTriggerEditor({
           <>
             <p>Review revision {latest.revision} before saving your edits.</p>
             <p>{latest.name} · {latest.actionType}{latest.description && ` · ${latest.description}`}</p>
-            {editable && latest.configuration ? <ScheduledTriggerSummary configuration={latest.configuration} /> : 'This trigger can no longer be edited.'}
+            {editable && latest.configuration ? <ScheduledTriggerSummary title="Configuration" configuration={latest.configuration} /> : 'This trigger can no longer be edited.'}
           </>
         ) : 'Load the latest revision to review your edits.'}
           action={!latest && <Button disabled={saving} onClick={readLatest}>Reload revision</Button>} />

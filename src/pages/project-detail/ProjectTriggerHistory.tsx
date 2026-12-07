@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { Alert, Button, Table, Tag, type TableColumnsType } from 'antd'
+import { Alert, ConfigProvider, Table, Tag, type TableColumnsType } from 'antd'
 import { usePermissions } from 'contexts/PermissionContext'
 import { useSpace } from 'contexts/SpaceContext'
 import {
@@ -10,6 +10,7 @@ import {
   type ProjectTriggerRun,
 } from 'pages/apis/projectTrigger'
 import { formatTriggerDate, triggerErrorMessage, TRIGGER_PAGE_SIZE } from './projectTriggerUi'
+import { ProjectDetailSection } from './ProjectDetailLayout'
 import { useTriggerTargets } from './useTriggerTargets'
 
 const runStates: Record<string, { label: string; color?: string }> = {
@@ -107,32 +108,40 @@ export default function ProjectTriggerHistory({ projectId, spaceId, triggerId }:
   }, [projectId, spaceId, triggerId, pageIndex, reload])
 
   return (
-    <section aria-labelledby="trigger-history-heading" className="overflow-hidden rounded-lg border border-slate-200 bg-white">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
-        <h2 id="trigger-history-heading" className="m-0 text-lg font-semibold text-slate-800">Run history</h2>
-        <Button onClick={() => setReload((value) => value + 1)} loading={loading}>Refresh history</Button>
-      </div>
+    <ProjectDetailSection
+      title="Run history" headingId="trigger-history-heading" delayMs={120}
+      actions={
+        <button type="button" className="sq-btn sq-btn-quiet sq-btn-sm" disabled={loading} aria-busy={loading} onClick={() => setReload((value) => value + 1)}>
+          Refresh history
+        </button>
+      }
+    >
       {error ? (
-        <Alert className="m-4" type="error" showIcon message={error} />
+        <Alert className="mx-6 my-4" type="error" showIcon message={error} />
+      ) : !loading && result.items.length === 0 && result.totalCount === 0 ? (
+        <p className="m-0 px-6 py-5 text-sm text-slate-500">No trigger runs yet.</p>
       ) : (
-        <Table<ProjectTriggerRun>
-          rowKey="id"
-          columns={columns}
-          dataSource={result.items}
-          loading={loading}
-          scroll={{ x: 'max-content' }}
-          locale={{ emptyText: <div className="py-6">No trigger runs yet.</div> }}
-          pagination={{
-            current: pageIndex,
-            pageSize: TRIGGER_PAGE_SIZE,
-            total: result.totalCount,
-            showSizeChanger: false,
-            hideOnSinglePage: true,
-            className: 'px-4',
-            onChange: setPageIndex,
-          }}
-        />
+        <ConfigProvider theme={{ components: { Table: { headerBorderRadius: 0 } } }}>
+          <Table<ProjectTriggerRun>
+            className="[&_.ant-table-cell:first-child]:!ps-6"
+            size="small"
+            rowKey="id"
+            columns={columns}
+            dataSource={result.items}
+            loading={loading}
+            scroll={{ x: 'max-content' }}
+            locale={{ emptyText: <div className="py-6">No trigger runs yet.</div> }}
+            pagination={{
+              current: pageIndex,
+              pageSize: TRIGGER_PAGE_SIZE,
+              total: result.totalCount,
+              showSizeChanger: false,
+              hideOnSinglePage: true,
+              onChange: setPageIndex,
+            }}
+          />
+        </ConfigProvider>
       )}
-    </section>
+    </ProjectDetailSection>
   )
 }

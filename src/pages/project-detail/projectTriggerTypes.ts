@@ -1,4 +1,5 @@
 import type { ComponentType } from 'react'
+import { ClockCircleOutlined, CloudServerOutlined } from '@ant-design/icons'
 import ScheduledTriggerEditor, { ScheduledTriggerActionSummary, ScheduledTriggerSummary } from './ScheduledTriggerEditor'
 import { scheduledActions } from './scheduledTrigger'
 import DeploymentTargetTriggerEditor, {
@@ -31,6 +32,8 @@ interface ProjectTriggerRegistration {
   id: string
   label: string
   description: string
+  example: { when: string; then: string }
+  Icon: typeof ClockCircleOutlined
   Editor: ComponentType<ProjectTriggerEditorProps>
   Summary?: ComponentType<{ configuration: Record<string, unknown> }>
   ActionSummary?: ComponentType<{ trigger: ProjectTriggerSummary }>
@@ -43,6 +46,8 @@ export const projectTriggerTypes: ProjectTriggerRegistration[] = [
     id: 'deployment-target-auto-deploy',
     label: deploymentTargetAutoDeployLabel,
     description: 'Deploy the latest successful full deployment in each matching environment when a target becomes available.',
+    example: { when: 'A web server becomes healthy in TEST.', then: 'Deploy to that server.' },
+    Icon: CloudServerOutlined,
     Editor: DeploymentTargetTriggerEditor,
     Summary: DeploymentTargetTriggerSummary,
     ActionSummary: DeploymentTargetTriggerActionSummary,
@@ -53,6 +58,8 @@ export const projectTriggerTypes: ProjectTriggerRegistration[] = [
     actionTypes: scheduledActions.map((action) => action.actionType),
     label: 'Scheduled trigger',
     description: 'Deploy a release to an environment on a schedule.',
+    example: { when: 'Every weekday at 09:00.', then: 'Deploy the latest release to TEST.' },
+    Icon: ClockCircleOutlined,
     Editor: ScheduledTriggerEditor,
     Summary: ScheduledTriggerSummary,
     ActionSummary: ScheduledTriggerActionSummary,

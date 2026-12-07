@@ -65,6 +65,12 @@ const ReleasesIcon = () => (
   </NavSvg>
 );
 
+const TriggersIcon = () => (
+  <NavSvg>
+    <path d="M11.5 2.5 4 11h5.5l-1 6.5L16 9h-5.5l1-6.5Z" />
+  </NavSvg>
+);
+
 const SlidersIcon = () => (
   <NavSvg>
     <path d="M3.5 6h13M3.5 10h13M3.5 14h13" />
@@ -141,6 +147,7 @@ const navSections: NavSectionDef[] = [
       { label: "Process", path: "deployments/process", icon: <ProcessIcon /> },
       { label: "Channels", path: "deployments/channels", icon: <ChannelsIcon /> },
       { label: "Releases", path: "releases", icon: <ReleasesIcon /> },
+      { label: "Triggers", path: "triggers", icon: <TriggersIcon /> },
       { label: "Settings", path: "deployments/settings", icon: <SlidersIcon /> },
     ],
   },
