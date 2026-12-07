@@ -1,4 +1,4 @@
-import { get, post, type RequestConfig } from 'utils/request'
+import { apiV2, deleteEach, getPage, pageWindow, type RequestConfig } from 'utils/request'
 
 export type RetentionPolicyUnit = 0 | 1 | 2 | 3 | 4
 
@@ -61,20 +61,13 @@ export interface GetLifecyclesResponseData {
 export interface GetLifecyclesRequest {
   pageIndex?: number
   pageSize?: number
-  keyword?: string
 }
 
 export function getLifecycles(params?: GetLifecyclesRequest, config?: RequestConfig) {
-  const query = {
-    pageIndex: params?.pageIndex ?? 1,
-    pageSize: params?.pageSize ?? 100,
-    ...(params?.keyword ? { keyword: params.keyword } : {}),
-  }
-
-  return get<{ count: number; lifeCycles: LifecycleDetailDto[] }>('/lifecycles/list', { params: query, ...config })
+  return getPage<LifecycleDetailDto>('/v2/lifecycles', pageWindow(params?.pageIndex ?? 1, params?.pageSize ?? 100), {}, config)
     .then((res) => ({
-      count: res.count ?? 0,
-      lifecycles: (res.lifeCycles ?? []).map((item) => {
+      count: res.totalCount ?? 0,
+      lifecycles: (res.items ?? []).map((item) => {
         const phases = item.phases ?? []
         return {
           id: item.lifecycle?.id ?? 0,
@@ -104,7 +97,7 @@ export interface CreateLifecycleCommand {
 }
 
 export function createLifecycle(command: CreateLifecycleCommand) {
-  return post<{ lifecyclePhase: LifecycleDetailDto }>('/lifecycles/create', command)
+  return apiV2.post<{ lifecyclePhase: LifecycleDetailDto }>('/v2/lifecycles', command)
     .then((res) => res.lifecyclePhase)
 }
 
@@ -114,11 +107,11 @@ export interface UpdateLifecycleCommand {
 }
 
 export function updateLifecycle(command: UpdateLifecycleCommand) {
-  return post<{ lifecyclePhase: LifecycleDetailDto }>('/lifecycles/update', command)
+  return apiV2.put<{ lifecyclePhase: LifecycleDetailDto }>(`/v2/lifecycles/${command.id}`, command)
     .then((res) => res.lifecyclePhase)
 }
 
+/** One canonical DELETE per id; the ids the server did not find are returned, as the legacy bulk delete answered. */
 export function deleteLifecycles(ids: number[]) {
-  return post<{ failIds: number[] }>('/lifecycles/delete', { ids })
-    .then((res) => res.failIds ?? [])
+  return deleteEach(ids, (id) => `/v2/lifecycles/${id}`).then((res) => res.failIds)
 }

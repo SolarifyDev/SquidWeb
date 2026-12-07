@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
+import { useDelayedLoading } from 'components/ui/SmoothLoading'
 import { Link } from 'react-router-dom'
 import { CheckOutlined, DownOutlined, SearchOutlined } from '@ant-design/icons'
 import type { ExternalFeedPackageNotesItem } from 'pages/apis/externalFeed'
@@ -10,17 +11,6 @@ import { deployAllLabel, formatDuration, formatShortDateTime, formatTaskSummaryD
 
 const BAND = 'bg-[#fbfaf8] shadow-[inset_0_-1px_0_rgba(15,23,42,0.07)]'
 const ROW_RULE = 'border-t border-slate-900/[0.06]'
-
-export function ReleaseSection({ title, delayMs, children }: { title: string; delayMs: number; children: React.ReactNode }) {
-  const headingId = `release-section-${title.toLowerCase().replace(/\s+/g, '-')}`
-
-  return (
-    <section aria-labelledby={headingId} className="animate-step-enter border-t border-slate-200/70" style={{ animationDelay: `${delayMs}ms` }}>
-      <h2 id={headingId} className={`m-0 px-6 py-2.5 text-[13px] font-semibold text-slate-800 ${BAND}`}>{title}</h2>
-      {children}
-    </section>
-  )
-}
 
 export function EmptyNote({ children }: { children: React.ReactNode }) {
   return <p className="m-0 px-6 py-5 text-sm text-slate-500">{children}</p>
@@ -48,16 +38,28 @@ function SkeletonSection({ lines }: { lines: string[] }) {
 }
 
 export function ReleaseDetailSkeleton() {
+  const revealed = useDelayedLoading(true, 150)
+
   return (
-    <div aria-busy="true" aria-label="Loading release" className="mx-auto w-full max-w-7xl overflow-hidden rounded-xl border border-slate-200/70 bg-white shadow-card">
+    <div
+      aria-busy="true"
+      aria-label="Loading release"
+      className="relative mx-auto w-full max-w-[1280px] min-h-[320px] overflow-hidden rounded-[14px] transition-opacity duration-300 ease-out"
+      style={{
+        opacity: revealed ? 1 : 0,
+        background: revealed ? 'var(--sq-bg-surface)' : 'transparent',
+        border: revealed ? '1px solid var(--sq-border-hairline)' : '1px solid transparent',
+        boxShadow: revealed ? 'var(--sq-shadow-card)' : 'none',
+      }}
+    >
+      <div className="sq-loading-sheen" style={{ opacity: revealed ? 1 : 0 }} aria-hidden="true" />
       <div className="space-y-3 px-6 pb-5 pt-5">
         <SkeletonBar className="h-3 w-24" />
         <SkeletonBar className="h-7 w-56" />
         <SkeletonBar className="h-3 w-40" />
       </div>
-      <SkeletonSection lines={['w-64', 'w-full', 'w-full', 'w-3/4']} />
+      <SkeletonSection lines={['w-64', 'w-full', 'w-3/4']} />
       <SkeletonSection lines={['w-2/3', 'w-1/2']} />
-      <SkeletonSection lines={['w-3/4']} />
     </div>
   )
 }
@@ -117,7 +119,7 @@ export function DeployMenu({ environmentIds, environmentName, disabledReason, on
 
   return (
     <div ref={ref} className="relative">
-      <button type="button" className="sq-btn sq-btn-primary" aria-haspopup="menu" aria-expanded={open} disabled={environmentIds.length === 0 || disabledReason != null} title={disabledReason} onClick={() => (open ? close() : setOpen(true))}>
+      <button type="button" className="sq-btn sq-btn-secondary" aria-haspopup="menu" aria-expanded={open} disabled={environmentIds.length === 0 || disabledReason != null} title={disabledReason} onClick={() => (open ? close() : setOpen(true))}>
         Deploy to…
         <DownOutlined className={`text-[10px] transition-transform duration-150 ${open ? 'rotate-180' : ''}`} />
       </button>

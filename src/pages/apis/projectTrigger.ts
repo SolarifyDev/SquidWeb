@@ -44,6 +44,7 @@ export interface ProjectTriggerRun extends ProjectTriggerType {
   triggerId: number
   revision: number
   executionUserId: number
+  scheduledAt?: string | null
   observedAt: string
   completedAt: string | null
   status: string

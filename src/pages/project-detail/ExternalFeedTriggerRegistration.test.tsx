@@ -131,10 +131,11 @@ it('shares pending summary requests but reloads resources after they settle', as
 
 it('offers a Container Image and a Helm Chart creation entry for the External Feed capability', async () => {
   renderAt('new')
-  expect(await screen.findByRole('link', { name: /External Feed - Container Image/ })).toBeInTheDocument()
-  expect(screen.getByRole('link', { name: /External Feed - Helm Chart/ })).toBeInTheDocument()
+  expect(await screen.findByRole('radio', { name: /External Feed - Container Image/ })).toBeInTheDocument()
+  expect(screen.getByRole('radio', { name: /External Feed - Helm Chart/ })).toBeInTheDocument()
 
-  fireEvent.click(screen.getByRole('link', { name: /External Feed - Container Image/ }))
+  fireEvent.click(screen.getByRole('radio', { name: /External Feed - Container Image/ }))
+  fireEvent.click(screen.getByRole('link', { name: /Configure trigger/ }))
   expect(await screen.findByRole('heading', { name: 'Create External Feed Trigger' })).toBeInTheDocument()
 })
 
@@ -149,7 +150,7 @@ it('summarizes the channel and the monitored container and Helm packages in the 
 it('allows repairing an available External Feed trigger with null configuration', async () => {
   vi.mocked(getProjectTrigger).mockResolvedValue({ ...detail, configuration: null })
   renderAt('31')
-  expect(await screen.findByText('This trigger has no usable configuration.')).toBeInTheDocument()
+  expect(await screen.findByText(/This trigger has no usable configuration/)).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
   expect(await screen.findByRole('heading', { name: 'Edit Release monitor' })).toBeInTheDocument()
   expect(await screen.findByText(/Select a channel and package references to replace it/)).toBeInTheDocument()
@@ -170,7 +171,7 @@ it('explains a detail 404 and provides a link back to the list', async () => {
   }))
   renderAt('31')
   expect(await screen.findByText('Trigger not found in this project or space. Return to All triggers to select another trigger.')).toBeInTheDocument()
-  expect(screen.getByRole('link', { name: 'All triggers' })).toHaveAttribute('href', '/Spaces-1/projects/web/triggers')
+  expect(screen.getByRole('link', { name: 'Triggers' })).toHaveAttribute('href', '/Spaces-1/projects/web/triggers')
 })
 
 it('refreshes detail scheduling and outcome after changing state and uses the new revision', async () => {
@@ -179,13 +180,15 @@ it('refreshes detail scheduling and outcome after changing state and uses the ne
     .mockResolvedValueOnce(detail)
     .mockResolvedValue({ ...detail, revision: 3, isDisabled: true, lastOutcome: 'Disabled on server', nextDueAt: '2026-12-03T00:00:00Z' })
   renderAt('31')
-  fireEvent.click(await screen.findByRole('button', { name: 'Disable' }))
+  fireEvent.click(await screen.findByRole('button', { name: /Actions/ }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Disable' }))
   const confirmation = await screen.findByRole('dialog', { name: 'Disable trigger' })
   fireEvent.click(within(confirmation).getByRole('button', { name: 'Disable' }))
   expect(await screen.findByText('Disabled on server')).toBeInTheDocument()
   expect(screen.getByText('Next due')).toBeInTheDocument()
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Disable trigger' })).toBeNull())
-  fireEvent.click(await screen.findByRole('button', { name: 'Enable' }))
+  fireEvent.click(await screen.findByRole('button', { name: /Actions/ }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Enable' }))
   const enableConfirmation = await screen.findByRole('dialog', { name: 'Enable trigger' })
   fireEvent.click(within(enableConfirmation).getByRole('button', { name: /Enable$/ }))
   await waitFor(() => expect(changeProjectTrigger).toHaveBeenLastCalledWith('enable', {
@@ -195,7 +198,7 @@ it('refreshes detail scheduling and outcome after changing state and uses the ne
 
 it('shows the stored package references on the trigger detail page', async () => {
   renderAt('31')
-  expect(await screen.findByText('Configuration')).toBeInTheDocument()
+  expect(await screen.findByRole('heading', { name: 'Configuration' })).toBeInTheDocument()
   expect(await screen.findByText('Production')).toBeInTheDocument()
   expect(screen.getByText('Deploy API')).toBeInTheDocument()
   expect(screen.getByText('Docker Hub')).toBeInTheDocument()

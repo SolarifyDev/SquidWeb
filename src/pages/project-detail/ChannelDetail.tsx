@@ -1,12 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { Button, Checkbox, Dropdown, Input, Select, Spin, message } from 'antd'
-import type { MenuProps } from 'antd'
-import { CopyOutlined, DownOutlined, EditOutlined, MoreOutlined } from '@ant-design/icons'
+import { Checkbox, Input, Select, message } from 'antd'
+import { CopyOutlined, EditOutlined } from '@ant-design/icons'
 import { Link, useParams } from 'react-router-dom'
-import PageContainer from 'components/PageContainer'
-import { getProjects, type ProjectDto } from 'pages/apis/project'
+import { SettingsDetailFormHeader, SettingsDetailPanel } from 'pages/settings/components/DetailFormTemplate'
+import { useSaveShortcut, useUnsavedLeaveWarning } from 'components/ui/useSaveShortcut'
+import { CalmLoadingPlaceholder } from 'components/ui/SmoothLoading'
+import { type ProjectDto } from 'pages/apis/project'
 import { getChannels, updateChannel, type ChannelDto } from 'pages/apis/channel'
 import { getLifecycles, type LifecycleDto } from 'pages/apis/lifecycle'
+import { resolveActiveProject, useProjectContext } from './ProjectContext'
 
 type SectionKey = 'name' | 'description' | 'lifecycle' | 'default'
 
@@ -16,50 +18,6 @@ interface ChannelFormState {
   description: string
   lifecycleId: number | null
   isDefault: boolean
-}
-
-interface DetailPanelProps {
-  title: string
-  subtitle?: React.ReactNode
-  subtitlePlaceholder?: boolean
-  isOpen: boolean
-  onToggle: () => void
-  children?: React.ReactNode
-}
-
-function DetailPanel({
-  title,
-  subtitle,
-  subtitlePlaceholder = false,
-  isOpen,
-  onToggle,
-  children,
-}: DetailPanelProps) {
-  return (
-    <div className="border-b border-gray-200">
-      <div
-        className="grid items-start py-4 pl-6 pr-6 cursor-pointer select-none"
-        style={{ gridTemplateColumns: '260px 1fr auto' }}
-        onClick={onToggle}
-      >
-        <div className="text-base font-bold text-gray-900 pt-0.5">{title}</div>
-        <div className={subtitlePlaceholder ? 'text-sm text-gray-400 pt-0.5' : 'text-sm text-gray-500 pt-0.5'}>{subtitle}</div>
-        <button
-          type="button"
-          aria-label={isOpen ? `Collapse ${title}` : `Expand ${title}`}
-          className="text-gray-400 hover:text-gray-600 transition-colors"
-        >
-          <DownOutlined className={`transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`} style={{ fontSize: 12 }} />
-        </button>
-      </div>
-      {isOpen && (
-        <div className="grid pl-6 pr-6 pb-5" style={{ gridTemplateColumns: '260px 1fr' }}>
-          <div />
-          <div>{children}</div>
-        </div>
-      )}
-    </div>
-  )
 }
 
 function toFormState(channel: ChannelDto): ChannelFormState {
@@ -74,10 +32,11 @@ function toFormState(channel: ChannelDto): ChannelFormState {
 
 const ChannelDetail: React.FC = () => {
   const { spaceId, projectName, channelId } = useParams<{ spaceId: string; projectName: string; channelId: string }>()
+  const { project: contextProject } = useProjectContext()
 
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [project, setProject] = useState<ProjectDto | null>(null)
+  const [project, setProject] = useState<ProjectDto | null>(() => contextProject ?? null)
   const [channel, setChannel] = useState<ChannelDto | null>(null)
   const [lifecycles, setLifecycles] = useState<LifecycleDto[]>([])
 
@@ -112,9 +71,7 @@ const ChannelDetail: React.FC = () => {
 
     ;(async () => {
       try {
-        const projectRes = await getProjects({ pageSize: 1000, keyword: projectName })
-        const foundProject =
-          projectRes.projects.find((p) => p.slug === projectName || p.name === projectName) ?? null
+        const foundProject = await resolveActiveProject(projectName, contextProject)
         setProject(foundProject)
 
         if (!foundProject) {
@@ -132,9 +89,7 @@ const ChannelDetail: React.FC = () => {
         setChannel(foundChannel)
         setLifecycles(lifecycleRes.lifecycles ?? [])
 
-        if (!foundChannel) {
-          return
-        }
+        if (!foundChannel) return
 
         const nextForm = toFormState(foundChannel)
         setForm(nextForm)
@@ -158,24 +113,6 @@ const ChannelDetail: React.FC = () => {
 
   const channelsPath = `/${spaceId}/projects/${projectName}/deployments/channels`
   const lifecyclePath = `/${spaceId}/lifecycles`
-
-  const overflowMenuItems: MenuProps['items'] = useMemo(
-    () => [
-      { key: 'disable', label: 'Disable Channel' },
-      { key: 'delete', label: 'Delete Channel', danger: true },
-      { type: 'divider' },
-      { key: 'audit', label: 'Audit Trail' },
-    ],
-    [],
-  )
-
-  const handleOverflowClick: MenuProps['onClick'] = ({ key }) => {
-    if (key === 'audit') {
-      message.info('Audit trail is not available yet.')
-      return
-    }
-    message.info(`${String(key)} is not implemented yet.`)
-  }
 
   const isDirty = useMemo(() => {
     if (!initialForm) return false
@@ -235,6 +172,9 @@ const ChannelDetail: React.FC = () => {
     }
   }
 
+  useSaveShortcut(isDirty && !saving ? handleSave : undefined)
+  useUnsavedLeaveWarning(isDirty)
+
   const handleCopySlug = async () => {
     const value = form.slug.trim()
     if (!value) return
@@ -251,200 +191,144 @@ const ChannelDetail: React.FC = () => {
 
   if (loading) {
     return (
-      <PageContainer>
-        <div className="border border-slate-200/70 rounded-xl bg-white overflow-hidden shadow-card">
-          <div className="flex items-center justify-center py-16">
-            <Spin tip="Loading channel..." />
-          </div>
-        </div>
-      </PageContainer>
+      <div className="min-h-full bg-[var(--sq-bg-surface)]">
+        <CalmLoadingPlaceholder rows={3} minHeight={260} label="Loading channel" variant="detail" />
+      </div>
     )
   }
 
   if (!project || !channel) {
     return (
-      <PageContainer>
-        <div className="border border-slate-200/70 rounded-xl bg-white overflow-hidden shadow-card px-6 py-14 text-center text-gray-400 text-sm">
-          Channel not found.
-        </div>
-      </PageContainer>
+      <div className="px-6 py-16 text-center text-[13.5px] text-[var(--sq-text-tertiary)]">
+        Channel not found.
+      </div>
     )
   }
 
   return (
-    <PageContainer>
-        <div className="border border-slate-200/70 rounded-xl bg-white overflow-hidden shadow-card">
-          <div className="px-6 pt-4 pb-3 border-b border-gray-200">
-            <nav className="mb-2">
-              <ol className="flex items-center gap-1 text-sm">
-                <li>
-                  <Link to={channelsPath} className="text-squid-blue hover:underline">
-                    Channels
-                  </Link>
-                </li>
-              </ol>
-            </nav>
+    <div className="flex min-h-full flex-col sq-page-enter">
+      <SettingsDetailFormHeader
+        title={form.name || channel.name || 'Channel'}
+        backTo={channelsPath}
+        backLabel="Channels"
+        dirty={isDirty}
+        onExpandChange={(open) => setExpanded({ name: open, description: open, lifecycle: open, default: open })}
+        saveButton={
+          <button
+            type="button"
+            title="Save (⌘S)"
+            className="sq-btn sq-btn-primary min-w-[76px]"
+            disabled={!isDirty || saving}
+            aria-busy={saving}
+            onClick={handleSave}
+          >
+            {saving ? <><span className="sq-btn-spinner" aria-hidden />Saving…</> : 'Save'}
+          </button>
+        }
+      />
 
-            <div className="flex items-center justify-between gap-3">
-              <h1 className="text-2xl font-semibold text-gray-900 m-0">{form.name || channel.name || 'Channel'}</h1>
-              <div className="flex items-center gap-2">
-                <Button
-                  type="primary"
-                  className="!bg-green-700 hover:!bg-green-800 !border-green-700 disabled:!bg-gray-300 disabled:!border-gray-300 disabled:!text-white"
-                  disabled={!isDirty || saving}
-                  loading={saving}
-                  onClick={handleSave}
-                >
-                  Save
-                </Button>
-                <Dropdown menu={{ items: overflowMenuItems, onClick: handleOverflowClick }} trigger={['click']}>
-                  <Button icon={<MoreOutlined />} aria-label="Overflow Menu Button" />
-                </Dropdown>
-              </div>
-            </div>
+      <SettingsDetailPanel
+        title="Name"
+        subtitle="Enter a name and unique slug for this channel."
+        isOpen={expanded.name}
+        onToggle={() => setExpanded((prev) => ({ ...prev, name: !prev.name }))}
+      >
+        <div className="max-w-[640px] space-y-3">
+          <Input
+            value={form.name}
+            onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
+            placeholder="Channel name"
+          />
+
+          <div className="text-[12.5px] text-[#71717a]">
+            A short, memorable name for this channel. Example: <em>1.x Stable, 2.x Beta</em>
           </div>
 
-          <div className="px-6 pt-2 pb-1">
-            <div className="flex items-center justify-end gap-4">
+          <div className="grid grid-cols-[1fr_auto] gap-2 items-center">
+            <Input
+              value={form.slug}
+              onChange={(e) => setForm((prev) => ({ ...prev, slug: e.target.value }))}
+              placeholder="Channel slug"
+              disabled={!slugEditable}
+            />
+            <div className="flex items-center gap-1">
               <button
                 type="button"
-                className="text-xs text-gray-500 hover:text-gray-700 uppercase font-semibold tracking-wide bg-transparent border-0 cursor-pointer"
-                onClick={() => setExpanded({ name: true, description: true, lifecycle: true, default: true })}
+                className="sq-btn sq-btn-icon"
+                title="Change slug"
+                aria-label="Change slug"
+                onClick={() => setSlugEditable((prev) => !prev)}
               >
-                Expand All
+                <EditOutlined />
               </button>
               <button
                 type="button"
-                className="text-xs text-gray-500 hover:text-gray-700 uppercase font-semibold tracking-wide bg-transparent border-0 cursor-pointer"
-                onClick={() => setExpanded({ name: false, description: false, lifecycle: false, default: false })}
+                className="sq-btn sq-btn-icon"
+                title="Copy slug"
+                aria-label="Copy slug"
+                onClick={handleCopySlug}
               >
-                Collapse All
+                <CopyOutlined />
               </button>
-            </div>
-          </div>
-
-          <div className="pt-1">
-            <DetailPanel
-              title="Name"
-              subtitle="Enter a name for your channel."
-              isOpen={expanded.name}
-              onToggle={() => setExpanded((prev) => ({ ...prev, name: !prev.name }))}
-            >
-              <div className="space-y-3">
-                <Input
-                  value={form.name}
-                  onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
-                  placeholder="Channel name"
-                />
-
-                <div className="text-sm text-gray-500">
-                  A short, memorable, unique name for this channel. Example: <em>1.x Normal, 2.x Beta</em>
-                </div>
-
-                <div className="grid grid-cols-[1fr_auto] gap-2 items-start">
-                  <Input
-                    value={form.slug}
-                    onChange={(e) => setForm((prev) => ({ ...prev, slug: e.target.value }))}
-                    placeholder="Channel slug"
-                    disabled={!slugEditable}
-                  />
-                  <div className="flex items-center gap-1">
-                    <Button
-                      type="text"
-                      icon={<EditOutlined />}
-                      title="Change slug"
-                      onClick={() => setSlugEditable((prev) => !prev)}
-                    />
-                    <Button type="text" icon={<CopyOutlined />} title="Copy slug" onClick={handleCopySlug} />
-                  </div>
-                </div>
-              </div>
-            </DetailPanel>
-
-            <DetailPanel
-              title="Description"
-              subtitle={form.description.trim() ? form.description : 'No channel description provided'}
-              subtitlePlaceholder={!form.description.trim()}
-              isOpen={expanded.description}
-              onToggle={() => setExpanded((prev) => ({ ...prev, description: !prev.description }))}
-            >
-              <Input.TextArea
-                value={form.description}
-                onChange={(e) => setForm((prev) => ({ ...prev, description: e.target.value }))}
-                placeholder="Channel description"
-                autoSize={{ minRows: 1, maxRows: 6 }}
-              />
-            </DetailPanel>
-
-            <DetailPanel
-              title="Lifecycle"
-              subtitle="Select a lifecycle for your channel."
-              isOpen={expanded.lifecycle}
-              onToggle={() => setExpanded((prev) => ({ ...prev, lifecycle: !prev.lifecycle }))}
-            >
-              <div className="space-y-3">
-                <Select
-                  className="w-full"
-                  value={form.lifecycleId ?? -1}
-                  onChange={(value) => setForm((prev) => ({ ...prev, lifecycleId: value === -1 ? null : value }))}
-                  options={[
-                    { value: -1, label: 'Use project default lifecycle' },
-                    ...lifecycles.map((lifecycle) => ({ value: lifecycle.id, label: lifecycle.name })),
-                  ]}
-                />
-
-                <div className="text-sm text-gray-500 leading-relaxed">
-                  The lifecycle defines how releases can be promoted between environments. Lifecycles can be defined{' '}
-                  <Link to={lifecyclePath} className="text-squid-blue hover:underline">here</Link>. If no lifecycle is selected,
-                  the default lifecycle for the project will be used.
-                </div>
-              </div>
-            </DetailPanel>
-
-            <DetailPanel
-              title="Is Default Channel"
-              subtitle="This channel will be selected by default when creating releases."
-              isOpen={expanded.default}
-              onToggle={() => setExpanded((prev) => ({ ...prev, default: !prev.default }))}
-            >
-              <Checkbox
-                checked={form.isDefault}
-                onChange={(e) => setForm((prev) => ({ ...prev, isDefault: e.target.checked }))}
-              >
-                Default channel
-              </Checkbox>
-            </DetailPanel>
-          </div>
-
-          <div className="px-6 pt-4 pb-0">
-            <div className="text-base font-semibold text-gray-900">Package Version Rules</div>
-          </div>
-          <div className="px-6 pt-3 pb-4">
-            <div className="border border-gray-200 rounded-md bg-white overflow-hidden">
-              <div className="px-5 py-4 flex items-start justify-between gap-4">
-                <div className="text-sm text-gray-600">
-                  Use package version rules to restrict which versions of packages can be used on steps when creating releases in this channel.
-                </div>
-                <Button type="primary">Add rule</Button>
-              </div>
-            </div>
-          </div>
-
-          <div className="px-6 pt-1 pb-0">
-            <div className="text-base font-semibold text-gray-900">Git Protection Rules</div>
-          </div>
-          <div className="px-6 pt-3 pb-6">
-            <div className="border border-gray-200 rounded-md bg-white overflow-hidden">
-              <div className="px-5 py-4 flex items-start justify-between gap-4">
-                <div className="text-sm text-gray-600">
-                  Add rules to restrict which branches and tags can be used for steps that source files from a Git repository.
-                </div>
-                <Button type="primary">Add rule</Button>
-              </div>
             </div>
           </div>
         </div>
-    </PageContainer>
+      </SettingsDetailPanel>
+
+      <SettingsDetailPanel
+        title="Description"
+        subtitle={form.description.trim() ? form.description : 'No channel description provided'}
+        isOpen={expanded.description}
+        onToggle={() => setExpanded((prev) => ({ ...prev, description: !prev.description }))}
+      >
+        <Input.TextArea
+          className="max-w-[640px]"
+          value={form.description}
+          onChange={(e) => setForm((prev) => ({ ...prev, description: e.target.value }))}
+          placeholder="Channel description"
+          autoSize={{ minRows: 2, maxRows: 6 }}
+        />
+      </SettingsDetailPanel>
+
+      <SettingsDetailPanel
+        title="Lifecycle"
+        subtitle="Choose how releases in this channel progress through environments."
+        isOpen={expanded.lifecycle}
+        onToggle={() => setExpanded((prev) => ({ ...prev, lifecycle: !prev.lifecycle }))}
+      >
+        <div className="max-w-[420px] space-y-2.5">
+          <Select
+            className="w-full"
+            value={form.lifecycleId ?? -1}
+            onChange={(value) => setForm((prev) => ({ ...prev, lifecycleId: value === -1 ? null : value }))}
+            options={[
+              { value: -1, label: 'Use project default lifecycle' },
+              ...lifecycles.map((lifecycle) => ({ value: lifecycle.id, label: lifecycle.name })),
+            ]}
+          />
+
+          <div className="text-[12.5px] text-[#71717a] leading-relaxed">
+            Lifecycles define promotion phases across environments. Manage them in{' '}
+            <Link to={lifecyclePath} className="text-squid-blue hover:underline font-medium">Lifecycles</Link>.
+          </div>
+        </div>
+      </SettingsDetailPanel>
+
+      <SettingsDetailPanel
+        title="Default Channel"
+        subtitle="Automatically selected when creating new releases."
+        isOpen={expanded.default}
+        onToggle={() => setExpanded((prev) => ({ ...prev, default: !prev.default }))}
+        hasBorder={false}
+      >
+        <Checkbox
+          checked={form.isDefault}
+          onChange={(e) => setForm((prev) => ({ ...prev, isDefault: e.target.checked }))}
+        >
+          <span className="text-[13.5px] text-[#18181b]">Use as default channel</span>
+        </Checkbox>
+      </SettingsDetailPanel>
+    </div>
   )
 }
 

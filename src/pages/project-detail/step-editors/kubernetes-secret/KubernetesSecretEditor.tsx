@@ -9,7 +9,9 @@ import { SecretSection } from '../kubernetes-containers/sections/SecretSection'
 import { ConditionsSection } from '../kubernetes-containers/sections/ConditionsSection'
 import type { StepEditorHandle, StepEditorProps } from '../shared/StepEditorTypes'
 import { StepFormBody } from '../shared/StepFormBody'
+import { SectionGroup } from '../shared/SectionGroup'
 import { StepIcon } from '../shared/StepIcon'
+import { useStepValidation, type StepFieldIssue } from '../shared/StepValidation'
 
 const ACTION_TYPE = 'Squid.KubernetesDeploySecret'
 
@@ -17,27 +19,30 @@ export const KubernetesSecretEditor = forwardRef<StepEditorHandle, StepEditorPro
   function KubernetesSecretEditor({ step, processId, projectId, spaceId, stepIndex, onSave, onStepNameChange }, ref) {
     const { state, updateField } = useContainersEditorState(step)
     const [saving, setSaving] = useState(false)
+    const validation = useStepValidation()
 
     useEffect(() => {
       onStepNameChange?.(state.stepName)
+      if (state.stepName.trim()) validation.clearField('step-name')
     }, [state.stepName])
 
-    const handleSave = async () => {
+    const handleSave = async (): Promise<boolean> => {
+      const issues: StepFieldIssue[] = []
       if (!state.stepName.trim()) {
-        message.warning('Step name is required')
-        return
+        issues.push({ sectionId: 'step-name', fieldId: 'step-name', label: 'Step Name', message: 'Enter a clear name for this step' })
       }
-
       if (!state.secretName.trim()) {
-        message.warning('Secret name is required')
-        return
+        issues.push({ sectionId: 'secret', fieldId: 'secret-name', label: 'Secret Name', message: 'Enter the Secret name' })
       }
-
       const hasSecretItems = state.secretValues.some((item) => item.key.trim())
       if (!hasSecretItems) {
-        message.warning('At least one secret item is required')
-        return
+        issues.push({ sectionId: 'secret', fieldId: 'secret-items', label: 'Secret Values', message: 'Add at least one secret key-value item' })
       }
+      if (issues.length > 0) {
+        validation.reportIssues(issues)
+        return false
+      }
+      validation.clearAll()
 
       setSaving(true)
       try {
@@ -52,8 +57,10 @@ export const KubernetesSecretEditor = forwardRef<StepEditorHandle, StepEditorPro
 
         message.success(step ? 'Step updated' : 'Step created')
         onSave(saved)
+        return true
       } catch {
         message.error('Failed to save step')
+        return false
       } finally {
         setSaving(false)
       }
@@ -86,10 +93,14 @@ export const KubernetesSecretEditor = forwardRef<StepEditorHandle, StepEditorPro
           </div>
         </div>
 
-        <StepFormBody>
-          <StepNameSection state={state} updateField={updateField} />
-          <TargetTagsSection state={state} updateField={updateField} />
-          <SecretSection state={state} updateField={updateField} showNamespaceSection />
+        <StepFormBody validation={validation.contextValue}>
+          <SectionGroup title="Essentials" description="Name and cluster targeting">
+            <StepNameSection state={state} updateField={updateField} />
+            <TargetTagsSection state={state} updateField={updateField} />
+          </SectionGroup>
+          <div data-section-id="secret">
+            <SecretSection state={state} updateField={updateField} showNamespaceSection />
+          </div>
           <ConditionsSection state={state} updateField={updateField} projectId={projectId} />
         </StepFormBody>
       </div>

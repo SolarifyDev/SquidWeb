@@ -106,6 +106,7 @@ function renderEditor(props?: { trigger?: ProjectTriggerDetail; variant?: (typeo
         trigger={props?.trigger}
         variant={props?.variant}
         cancelPath="/triggers"
+        onNotFound={vi.fn()}
         onSaved={onSaved}
       />
     </MemoryRouter>,

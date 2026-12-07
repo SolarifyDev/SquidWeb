@@ -4,7 +4,7 @@ import { message } from 'antd';
 import { useSpace } from 'contexts/SpaceContext';
 import { VARIABLES_TABS, VariablesTab, VariablesWorkspace } from 'components/variables/VariablesWorkspace';
 import { ScopeDimension, ScopeOption, uniqueScopeOptions } from 'components/variables/variableModel';
-import { getProjects } from 'pages/apis/project';
+import { useProjectContext } from './ProjectContext';
 import { getChannels } from 'pages/apis/channel';
 import { getEnvironments } from 'pages/apis/environment';
 import { getDeploymentSteps } from 'pages/apis/deploymentProcess';
@@ -75,16 +75,44 @@ function buildDimensions(options: ProjectScopeOptions): ScopeDimension[] {
 }
 
 function useProjectScope(projectName: string | undefined): ProjectScopeContext | null {
-  const [project, setProject] = useState<ProjectScopeContext | null>(null);
+  const { project: contextProject } = useProjectContext();
+  const [project, setProject] = useState<ProjectScopeContext | null>(() => {
+    if (contextProject && projectName && (contextProject.slug === projectName || contextProject.name === projectName)) {
+      return {
+        id: contextProject.id,
+        name: contextProject.name,
+        variableSetId: contextProject.variableSetId,
+        deploymentProcessId: contextProject.deploymentProcessId,
+      };
+    }
+    return null;
+  });
 
   useEffect(() => {
     if (!projectName) return;
+    if (contextProject && (contextProject.slug === projectName || contextProject.name === projectName)) {
+      setProject({
+        id: contextProject.id,
+        name: contextProject.name,
+        variableSetId: contextProject.variableSetId,
+        deploymentProcessId: contextProject.deploymentProcessId,
+      });
+      return;
+    }
 
-    getProjects({ pageSize: 500 }).then((res) => {
-      const match = res.projects.find((p) => p.slug === projectName || p.name === projectName);
-      setProject(match ? { id: match.id, name: match.name, variableSetId: match.variableSetId, deploymentProcessId: match.deploymentProcessId } : null);
-    }).catch(() => setProject(null));
-  }, [projectName]);
+    let cancelled = false;
+    import('pages/apis/project').then(({ getProjects }) =>
+      getProjects({ pageSize: 500 }).then((res) => {
+        if (cancelled) return;
+        const match = res.projects.find((p) => p.slug === projectName || p.name === projectName);
+        setProject(match ? { id: match.id, name: match.name, variableSetId: match.variableSetId, deploymentProcessId: match.deploymentProcessId } : null);
+      }),
+    ).catch(() => { if (!cancelled) setProject(null); });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [projectName, contextProject]);
 
   return project;
 }
@@ -109,7 +137,27 @@ const ProjectVariables: React.FC = () => {
 
   const changeTab = (key: VariablesTab) => navigate(`/${space.slug}/projects/${encodeURIComponent(projectName ?? '')}/variables${key === 'variables' ? '' : `/${key}`}`, { replace: true });
 
-  return <VariablesWorkspace variableSetId={project?.variableSetId ?? null} title="Project Variables" dimensions={dimensions} scopeOptionsLoading={optionsLoading} activeTab={activeTab} onTabChange={changeTab} />;
+  return (
+    <VariablesWorkspace
+      variableSetId={project?.variableSetId ?? null}
+      title="Project Variables"
+      subtitle="Scoped values injected into deployment steps and configuration files."
+      embedded
+      headerExtra={
+        <button
+          type="button"
+          className="sq-btn sq-btn-secondary"
+          onClick={() => navigate(`/${space.slug}/projects/${encodeURIComponent(projectName ?? '')}/variables/preview`)}
+        >
+          Preview
+        </button>
+      }
+      dimensions={dimensions}
+      scopeOptionsLoading={optionsLoading}
+      activeTab={activeTab}
+      onTabChange={changeTab}
+    />
+  );
 };
 
 export default ProjectVariables;

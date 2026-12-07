@@ -1,4 +1,4 @@
-import { get, post, type RequestConfig } from 'utils/request'
+import { apiV2, getPage, type PageWindow, type RequestConfig } from 'utils/request'
 
 export type HealthCheckScheduleType = 'Interval' | 'Never' | 'Cron'
 export type PolicyHealthCheckType = 'RunScript' | 'OnlyConnectivity'
@@ -74,18 +74,28 @@ export interface DeleteMachinePolicyCommand {
   spaceId?: number
 }
 
-export function getMachinePolicies(config?: RequestConfig) {
-  return get<GetMachinePoliciesResponseData>('/machine-policies/list', config)
+// The legacy list answered every policy at once; the canonical list pages, so read pages until one comes back short.
+const EVERY_POLICY: PageWindow = { skip: 0, take: Number.MAX_SAFE_INTEGER }
+
+export async function getMachinePolicies(config?: RequestConfig): Promise<GetMachinePoliciesResponseData> {
+  const page = await getPage<MachinePolicyDto>('/v2/machine-policies', EVERY_POLICY, {}, config)
+
+  return { machinePolicies: page.items }
 }
 
 export function getMachinePolicy(id: number) {
-  return get<MachinePolicyDto>(`/machine-policies/${id}`)
+  return apiV2.get<MachinePolicyDto>(`/v2/machine-policies/${id}`)
 }
 
+/** Saves as the legacy save did: a policy with an id updates it (PUT), one without creates it (POST). */
 export function saveMachinePolicy(command: SaveMachinePolicyCommand) {
-  return post<MachinePolicyDto>('/machine-policies/save', command)
+  const id = command.machinePolicy.id
+
+  if (id != null && id > 0) return apiV2.put<MachinePolicyDto>(`/v2/machine-policies/${id}`, { id, machinePolicy: command.machinePolicy })
+
+  return apiV2.post<MachinePolicyDto>('/v2/machine-policies', command)
 }
 
 export function deleteMachinePolicy(command: DeleteMachinePolicyCommand) {
-  return post<void>('/machine-policies/delete', command)
+  return apiV2.delete<void>(`/v2/machine-policies/${command.id}`)
 }

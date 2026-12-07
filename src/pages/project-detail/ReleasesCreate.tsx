@@ -1,7 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Button, Checkbox, Input, Modal, Spin, message } from 'antd'
-import { DownOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons'
+import { Button, Checkbox, Input, Modal, Select, message } from 'antd'
+import { CalmLoadingPlaceholder } from 'components/ui/SmoothLoading'
+import { resolveActiveProject, useProjectContext } from './ProjectContext'
+import { ReloadOutlined, SearchOutlined } from '@ant-design/icons'
 import { Link, useNavigate, useParams } from 'react-router-dom'
+import { SettingsDetailPanel } from 'pages/settings/components/DetailFormTemplate'
 import { getProjects, type ProjectDto } from 'pages/apis/project'
 import { getChannel, getChannelVersionRules, getChannels, type ChannelDto } from 'pages/apis/channel'
 import {
@@ -69,28 +72,15 @@ function FormPanel({
   children,
 }: FormPanelProps) {
   return (
-    <div style={hasBorder ? { borderBottom: '1px solid #e5e7eb' } : {}}>
-      <div
-        className="grid items-start py-4 pl-6 pr-10 cursor-pointer select-none"
-        style={{ gridTemplateColumns: '240px 1fr' }}
-        onClick={onToggle}
-      >
-        <div className="text-base font-bold text-gray-900 pt-0.5">{title}</div>
-        <div className="flex items-start justify-between gap-4">
-          {description && <div className="text-sm text-gray-500 flex-1">{description}</div>}
-          <DownOutlined
-            style={{ fontSize: 11 }}
-            className={`text-gray-400 flex-shrink-0 mt-1 transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`}
-          />
-        </div>
-      </div>
-      {isOpen ? (
-        <div className="grid pl-6 pr-10 pb-5" style={{ gridTemplateColumns: '240px 1fr' }}>
-          <div />
-          <div>{children}</div>
-        </div>
-      ) : null}
-    </div>
+    <SettingsDetailPanel
+      title={title}
+      subtitle={description}
+      isOpen={isOpen}
+      onToggle={onToggle}
+      hasBorder={hasBorder}
+    >
+      {children}
+    </SettingsDetailPanel>
   )
 }
 
@@ -430,6 +420,7 @@ const ReleasesCreate: React.FC = () => {
   const [versionSearchText, setVersionSearchText] = useState('')
   const channelMenuRef = useRef<HTMLDivElement | null>(null)
 
+  const { project: contextProject } = useProjectContext()
   const basePath = `/${spaceId}/projects/${projectName}/releases`
 
   useEffect(() => {
@@ -439,8 +430,7 @@ const ReleasesCreate: React.FC = () => {
     ;(async () => {
       try {
         const findProject = (items: ProjectDto[]) => items.find((p) => p.slug === projectName || p.name === projectName)
-        const projectRes = await getProjects({ pageSize: 500 })
-        let foundProject = findProject(projectRes.projects) ?? null
+        let foundProject = await resolveActiveProject(projectName, contextProject)
         if (!foundProject) {
           const fallbackRes = await getProjects({ pageSize: 100, keyword: projectName }).catch(() => null)
           foundProject = fallbackRes ? findProject(fallbackRes.projects) ?? null : null
@@ -932,114 +922,89 @@ const ReleasesCreate: React.FC = () => {
   }
 
   return (
-    <div className="rounded-xl border border-slate-200 overflow-hidden min-h-full bg-white">
-      <div className="max-w-[1320px] mx-auto px-4 lg:px-8 py-4">
-        <div className="border border-gray-200 rounded-md overflow-hidden bg-white">
-          <div className="sticky top-0 z-10 bg-white border-b border-gray-200 px-6 pt-4 pb-2">
-            <Link to={basePath} className="inline-flex items-center text-sm text-squid-blue hover:underline mb-2">
+    <div className="mx-auto w-full max-w-[1160px] sq-page-enter">
+      <div className="overflow-hidden rounded-[14px] border border-black/[0.08] bg-white shadow-card">
+          <div className="sticky top-0 z-10 border-b border-black/[0.07] bg-white/95 px-6 pb-3.5 pt-4 backdrop-blur-md">
+            <Link to={basePath} className="mb-1.5 inline-flex items-center text-[13px] text-squid-blue hover:underline">
               Releases
             </Link>
-            <div className="flex items-center justify-between gap-3 mb-2">
-              <h1 className="text-2xl font-semibold text-gray-900 m-0">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h1 className="m-0 text-[22px] font-semibold tracking-[-0.02em] text-[#18181b]">
                 Create release for {project?.name || projectName}
               </h1>
-              <Button
-                type="primary"
-                className="!bg-green-700 hover:!bg-green-800 !border-green-700"
-                loading={saving}
-                disabled={isSaveBlockedByChannelRules}
-                onClick={handleSave}
-              >
-                Save
-              </Button>
-            </div>
-            <div className="flex justify-end pb-1">
-              <button
-                type="button"
-                className="text-xs text-gray-500 hover:text-gray-700 uppercase font-semibold tracking-wide bg-transparent border-0 cursor-pointer"
-                onClick={() => {
-                  const next = !allExpanded
-                  setExpanded({
-                    channel: next,
-                    version: next,
-                    packages: next,
-                    notes: next,
-                  })
-                }}
-              >
-                {allExpanded ? 'COLLAPSE ALL' : 'EXPAND ALL'}
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  className="sq-btn sq-btn-quiet sq-btn-sm"
+                  onClick={() => {
+                    const next = !allExpanded
+                    setExpanded({
+                      channel: next,
+                      version: next,
+                      packages: next,
+                      notes: next,
+                    })
+                  }}
+                >
+                  {allExpanded ? 'Collapse all' : 'Expand all'}
+                </button>
+                <button
+                  type="button"
+                  className="sq-btn sq-btn-primary min-w-[78px]"
+                  disabled={saving || isSaveBlockedByChannelRules}
+                  aria-busy={saving}
+                  onClick={handleSave}
+                >
+                  {saving ? <><span className="sq-btn-spinner" aria-hidden />Saving…</> : 'Save'}
+                </button>
+              </div>
             </div>
           </div>
 
-          <Spin spinning={loading}>
-            <FormPanel
+          {loading ? (
+            <CalmLoadingPlaceholder rows={3} minHeight={260} label="Loading release setup" variant="detail" />
+          ) : (
+            <div className="sq-data-enter">
+              <FormPanel
               title="Channel"
-              description="Select a channel for this release"
+              description="Select a channel for this release."
               isOpen={expanded.channel}
               onToggle={() => setExpanded((p) => ({ ...p, channel: !p.channel }))}
             >
-              <label className="block text-sm text-gray-700 mb-1.5">Channel</label>
-              <div ref={channelMenuRef} className="relative w-full max-w-[360px]">
-                <button
-                  type="button"
-                  className="w-full h-10 bg-transparent border-0 border-b border-slate-400 rounded-none pl-0 pr-8 text-sm text-slate-700 text-left flex items-center justify-between focus:outline-none focus:border-squid-blue disabled:opacity-50"
-                  onClick={() => setIsChannelMenuOpen((open) => !open)}
+              <label className="mb-1.5 block text-[12.5px] font-medium text-[#52525b]">Channel</label>
+              <div ref={channelMenuRef} className="w-full max-w-[360px]">
+                <Select
+                  className="w-full"
+                  aria-label="Channel"
+                  value={selectedChannelId ?? undefined}
                   disabled={loading || channels.length === 0}
-                  aria-haspopup="listbox"
-                  aria-expanded={isChannelMenuOpen}
-                >
-                  <span className="truncate">{selectedChannelLabel || 'Select a channel'}</span>
-                  <DownOutlined className={`text-xs text-slate-500 transition-transform ${isChannelMenuOpen ? 'rotate-180' : ''}`} />
-                </button>
-
-                {isChannelMenuOpen ? (
-                  <div className="absolute left-0 top-full mt-1 z-30 w-[600px] max-w-[calc(100vw-6rem)] bg-white border border-slate-200 rounded shadow-lg">
-                    <div className="max-h-64 overflow-auto py-1" role="listbox" aria-label="Channel options">
-                      {channels.map((channel) => {
-                        const selected = channel.id === selectedChannelId
-                        return (
-                          <button
-                            key={channel.id}
-                            type="button"
-                            className={[
-                              'w-full text-left px-4 py-2 text-sm transition-colors',
-                              selected
-                                ? 'bg-blue-50 text-squid-blue font-medium'
-                                : 'text-slate-700 hover:bg-slate-50',
-                            ].join(' ')}
-                            onClick={() => {
-                              setSelectedChannelId(channel.id)
-                              setVersionTouched(false)
-                              setIgnoreChannelRules(false)
-                              setIsChannelMenuOpen(false)
-                            }}
-                          >
-                            {channel.name}
-                          </button>
-                        )
-                      })}
-                    </div>
-                  </div>
-                ) : null}
+                  placeholder="Select a channel"
+                  options={channels.map((channel) => ({ value: channel.id, label: channel.name }))}
+                  onChange={(channelId) => {
+                    setSelectedChannelId(channelId)
+                    setVersionTouched(false)
+                    setIgnoreChannelRules(false)
+                    setIsChannelMenuOpen(false)
+                  }}
+                />
               </div>
             </FormPanel>
 
             <FormPanel
               title="Version"
-              description="Enter a unique version number for this release with at least two parts."
+              description="Enter a unique version number for this release (e.g. 1.0.0)."
               isOpen={expanded.version}
               onToggle={() => setExpanded((p) => ({ ...p, version: !p.version }))}
             >
-              <label className="block text-sm text-gray-700 mb-1.5">Version</label>
+              <label className="mb-1.5 block text-[12.5px] font-medium text-[#52525b]">Version</label>
               <Input
                 value={version}
                 onChange={(e) => {
                   setVersion(e.target.value)
                   setVersionTouched(true)
                 }}
-                placeholder="Version"
-                className="max-w-[360px] octo-underline-input"
+                placeholder="e.g. 1.0.0"
+                className="max-w-[360px]"
               />
               {latestRelease ? (
                 <div className="mt-3 text-sm text-slate-600">
@@ -1271,9 +1236,9 @@ const ReleasesCreate: React.FC = () => {
                 className="max-w-[760px]"
               />
             </FormPanel>
-          </Spin>
+            </div>
+          )}
         </div>
-      </div>
 
       <Modal
         title={versionPickerTarget ? `${versionPickerTarget.packageId} previous versions` : 'Select package version'}

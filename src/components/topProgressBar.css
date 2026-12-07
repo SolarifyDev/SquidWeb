@@ -1,0 +1,119 @@
+/* Top navigation loading indicator — Apple / Linear optical filament
+ * Strictly contained inside the workspace sheet's 16px rounded-tl-2xl corner tangent
+ * so it never protrudes past the curved corner or bleeds upward into the header bar.
+ */
+
+.sq-progress-track {
+  position: absolute;
+  top: 0;
+  left: 16px;
+  right: 0;
+  height: 14px;
+  pointer-events: none;
+  /* Feather the leading left origin softly out of the 16px corner tangent (zero blunt cutoff). */
+  -webkit-mask-image: linear-gradient(90deg, transparent 0px, rgba(0, 0, 0, 0.65) 8px, #000 18px, #000 100%);
+  mask-image: linear-gradient(90deg, transparent 0px, rgba(0, 0, 0, 0.65) 8px, #000 18px, #000 100%);
+  transition: opacity 340ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sq-progress-rail {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: rgba(0, 113, 227, 0.065);
+}
+
+.sq-progress-beam-wrap {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 14px;
+  overflow: visible;
+  will-change: width;
+}
+
+.sq-progress-beam {
+  position: relative;
+  height: 2px;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 0 999px 999px 0;
+  background: linear-gradient(
+    90deg,
+    rgba(0, 113, 227, 0.42) 0%,
+    #0071e3 44%,
+    #2997ff 84%,
+    #7dd3fc 96%,
+    #f0f9ff 100%
+  );
+  box-shadow: 0 1px 6px rgba(0, 113, 227, 0.24);
+}
+
+.sq-progress-sheen {
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.14) 25%,
+    rgba(255, 255, 255, 0.72) 50%,
+    rgba(255, 255, 255, 0.14) 75%,
+    transparent 100%
+  );
+  animation: sq-progress-glide 1.9s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.sq-progress-sheen[data-slow='true'] {
+  animation-duration: 1.25s;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.24) 25%,
+    rgba(255, 255, 255, 0.88) 50%,
+    rgba(255, 255, 255, 0.24) 75%,
+    transparent 100%
+  );
+}
+
+/* Symmetrical airbrushed specular halo centered cleanly on the leading tip (zero edge clipping). */
+.sq-progress-bloom {
+  position: absolute;
+  top: 0;
+  right: -28px;
+  width: 56px;
+  height: 9px;
+  background: radial-gradient(
+    ellipse 50% 100% at 50% 0%,
+    rgba(56, 189, 248, 0.34) 0%,
+    rgba(0, 113, 227, 0.12) 50%,
+    transparent 100%
+  );
+  transition: opacity 220ms ease;
+}
+
+/* Crystalline specular point right at the tip of the 2px filament. */
+.sq-progress-head {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 22px;
+  height: 2px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.94) 100%);
+  transition: opacity 220ms ease;
+}
+
+@keyframes sq-progress-glide {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(220%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sq-progress-sheen {
+    animation: none;
+    opacity: 0;
+  }
+}

@@ -1,12 +1,15 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { Checkbox, Input, Select, Spin } from 'antd'
+import { Checkbox, Input, Select } from 'antd'
 import { SearchOutlined } from '@ant-design/icons'
 import { useParams } from 'react-router-dom'
+import { CalmLoadingPlaceholder } from 'components/ui/SmoothLoading'
 import { getChannels, type ChannelDto } from 'pages/apis/channel'
 import { getDeploymentSteps, type DeploymentStepDto } from 'pages/apis/deploymentProcess'
 import { getEnvironments, type EnvironmentDto } from 'pages/apis/environment'
 import { getMachines, type MachineDto } from 'pages/apis/machine'
-import { getProjects, type ProjectDto } from 'pages/apis/project'
+import { type ProjectDto } from 'pages/apis/project'
+import { resolveActiveProject, useProjectContext } from './ProjectContext'
+import { ProjectPageHeader } from './ProjectPageHeader'
 import {
   GetVariableSet,
   GetVariableSets,
@@ -72,12 +75,7 @@ const toIdFromScope = (scopeValue: string): number | null => {
 const summaryChipClass = 'inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-xs text-slate-700'
 
 const ScopeChip: React.FC<{ label: string }> = ({ label }) => (
-  <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-100 px-1.5 py-0.5 text-xs text-slate-700 max-w-full">
-    <span className="mr-1 inline-flex h-4 w-4 items-center justify-center rounded-full bg-slate-300 text-slate-700">
-      <svg className="h-3 w-3 fill-current" viewBox="0 0 200 200" aria-hidden="true">
-        <path d="M14 30v35h172V30zm26 26H23V39h17zM14 83v35h95V83zm26 26H23V92h17zM14 134v35h172v-35zm26 26H23v-17h17z" />
-      </svg>
-    </span>
+  <span className="inline-flex items-center gap-1 rounded-full border border-[var(--sq-border-subtle)] bg-[var(--sq-accent-soft)] px-2 py-0.5 text-[11.5px] font-medium text-[var(--sq-accent-text)] max-w-full">
     <span className="break-all">{label}</span>
   </span>
 )
@@ -98,9 +96,10 @@ function formatActionScopeLabel(stepOrder: number, stepName: string, actionName:
 
 const ProjectVariablePreview: React.FC = () => {
   const { projectName } = useParams<{ projectName: string }>()
+  const { project: contextProject } = useProjectContext()
 
   const [loading, setLoading] = useState(false)
-  const [project, setProject] = useState<ProjectDto | null>(null)
+  const [project, setProject] = useState<ProjectDto | null>(() => contextProject ?? null)
   const [channels, setChannels] = useState<ChannelDto[]>([])
   const [environments, setEnvironments] = useState<EnvironmentDto[]>([])
   const [steps, setSteps] = useState<DeploymentStepDto[]>([])
@@ -121,9 +120,7 @@ const ProjectVariablePreview: React.FC = () => {
     setLoading(true)
     ;(async () => {
       try {
-        const projectRes = await getProjects({ pageSize: 1000, keyword: projectName })
-        const foundProject =
-          projectRes.projects.find((p) => p.slug === projectName || p.name === projectName) ?? null
+        const foundProject = await resolveActiveProject(projectName, contextProject)
         setProject(foundProject)
 
         if (!foundProject) {
@@ -402,36 +399,37 @@ const ProjectVariablePreview: React.FC = () => {
   const summaryEnvironmentLabel = selectedEnvironment?.name || 'None'
 
   return (
-    <div className="rounded-xl border border-slate-200 overflow-hidden flex flex-col min-h-full p-6 gap-4 bg-white">
-      <div className="rounded-lg border border-slate-200 bg-white px-5 py-4">
-        <h1 className="text-2xl font-semibold text-slate-800 m-0">Variable Preview</h1>
+    <div className="flex min-h-full flex-col sq-page-enter">
+      <ProjectPageHeader
+        title="Variable Preview"
+        description="Simulate which variable values resolve for a specific environment, step, and channel."
+      />
+
+      <div className="border-b border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)]/40 px-6 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="w-full max-w-[320px]">
+            <Input
+              value={searchText}
+              onChange={(event) => setSearchText(event.target.value)}
+              placeholder="Filter by variable name…"
+              prefix={<SearchOutlined className="text-[var(--sq-text-quaternary)]" />}
+              allowClear
+            />
+          </div>
+          <div className="text-[12.5px] text-[var(--sq-text-secondary)] leading-6">
+            Showing values for{' '}
+            <span className={summaryChipClass}>{summaryChannelLabel}</span>
+            {' '}→{' '}
+            <span className={summaryChipClass}>{summaryStepLabel}</span>
+            {' '}in{' '}
+            <span className={summaryChipClass}>{summaryEnvironmentLabel}</span>
+          </div>
+        </div>
       </div>
 
-      <div className="rounded-lg border border-slate-200 bg-white px-5 py-4">
-        <div className="max-w-[360px]">
-          <Input
-            value={searchText}
-            onChange={(event) => setSearchText(event.target.value)}
-            placeholder="By variable name"
-            prefix={<SearchOutlined className="text-slate-400" />}
-            allowClear
-          />
-        </div>
-        <div className="mt-3 text-sm text-slate-600 leading-6">
-          Showing variables available during deployment using{' '}
-          <span className={summaryChipClass}>{summaryChannelLabel}</span>
-          {' '}when running step{' '}
-          <span className={summaryChipClass}>{summaryStepLabel}</span>
-          {' '}in environment{' '}
-          <span className={summaryChipClass}>{summaryEnvironmentLabel}</span>
-          . Variables scoped to deployment targets are not currently shown.
-        </div>
-      </div>
-
-      <div className="rounded-lg border border-slate-200 bg-white overflow-hidden flex-1 min-h-[620px]">
-        <div className="grid grid-cols-[320px_1fr] h-full">
-          <aside className="border-r border-slate-200 p-5">
-              <h4 className="m-0 text-base font-semibold text-slate-900">Select Deployment Scenario</h4>
+      <div className="grid flex-1 grid-cols-1 lg:grid-cols-[290px_1fr] min-h-[540px]">
+        <aside className="border-b lg:border-b-0 lg:border-r border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)]/25 p-5">
+          <h4 className="m-0 text-[13.5px] font-semibold tracking-[-0.01em] text-[var(--sq-text-primary)]">Deployment Scenario</h4>
 
               <div className="mt-4 space-y-4">
                 <div>
@@ -497,60 +495,59 @@ const ProjectVariablePreview: React.FC = () => {
             </aside>
 
           <main className="overflow-hidden">
-            <Spin spinning={loading}>
-              <div className="h-full flex flex-col">
-                <div className="grid grid-cols-[16.6667%_66.6667%_16.6667%] border-b border-slate-200 bg-white text-sm font-semibold text-slate-700">
-                  <div className="px-3 py-2">Name</div>
-                  <div className="px-3 py-2">Value</div>
-                  <div className="px-3 py-2">Scope</div>
-                </div>
+            <div className="h-full flex flex-col">
+              <div className="grid grid-cols-[24%_52%_24%] border-b border-black/[0.06] bg-[#f8f9fb] text-[11px] font-semibold uppercase tracking-[0.06em] text-[#64748b]">
+                <div className="px-4 py-2.5">Name</div>
+                <div className="px-4 py-2.5">Value</div>
+                <div className="px-4 py-2.5">Scope</div>
+              </div>
 
-                {!project ? (
-                  <div className="py-12 text-center text-sm text-slate-400">Project not found.</div>
-                ) : filteredRows.length === 0 ? (
-                  <div className="py-12 text-center text-sm text-slate-400">
-                    {rows.length === 0 ? 'No variables found.' : 'No variables match the current filter.'}
-                  </div>
-                ) : (
-                  <div className="overflow-auto">
-                    {filteredRows.map((row, rowIndex) => {
-                      const showName = rowIndex === 0 || filteredRows[rowIndex - 1].name !== row.name
-                      return (
-                        <div
-                          key={row.key}
-                          className="grid grid-cols-[16.6667%_66.6667%_16.6667%] border-b border-slate-100 last:border-b-0 text-sm min-h-[48px]"
-                        >
-                          <div className="px-3 py-2 font-mono text-slate-700 break-all flex items-center">
-                            <div className="w-full">{showName ? (row.name || '-') : <div className="h-5" />}</div>
-                          </div>
-                          <div className="px-3 py-2 font-mono text-slate-700 break-all flex items-center">
-                            <div className="w-full">{row.isSensitive ? '********' : (row.value || '-')}</div>
-                          </div>
-                          <div className="px-3 py-2 text-slate-600 break-all flex items-center">
-                            <div className="w-full">
-                              {row.scopes.length > 0 ? (
-                                <div className="flex flex-wrap gap-1">
-                                  {row.scopes.map((scope, index) => (
-                                    <ScopeChip
-                                      key={`${row.key}-scope-${index}`}
-                                      label={resolveScopeLabel(scope)}
-                                    />
-                                  ))}
-                                </div>
-                              ) : (
-                                '-'
-                              )}
-                            </div>
+              {loading && rows.length === 0 ? (
+                <CalmLoadingPlaceholder rows={3} minHeight={164} label="Loading variable preview" variant="grid" />
+              ) : !project ? (
+                <div className="sq-data-enter py-12 text-center text-sm text-slate-400">Project not found.</div>
+              ) : filteredRows.length === 0 ? (
+                <div className="sq-data-enter py-12 text-center text-sm text-slate-400">
+                  {rows.length === 0 ? 'No variables found.' : 'No variables match the current filter.'}
+                </div>
+              ) : (
+                <div className="sq-data-enter overflow-auto">
+                  {filteredRows.map((row, rowIndex) => {
+                    const showName = rowIndex === 0 || filteredRows[rowIndex - 1].name !== row.name
+                    return (
+                      <div
+                        key={row.key}
+                        className="grid grid-cols-[24%_52%_24%] border-b border-black/[0.05] last:border-b-0 text-[13px] min-h-[48px] transition-colors hover:bg-slate-900/[0.02]"
+                      >
+                        <div className="px-4 py-2.5 font-mono text-slate-800 break-words flex items-center">
+                          <div className="w-full">{showName ? (row.name || '-') : <div className="h-5" />}</div>
+                        </div>
+                        <div className="px-4 py-2.5 font-mono text-slate-700 break-words flex items-center">
+                          <div className="w-full">{row.isSensitive ? '••••••••' : (row.value || '-')}</div>
+                        </div>
+                        <div className="px-4 py-2.5 text-slate-600 break-words flex items-center">
+                          <div className="w-full">
+                            {row.scopes.length > 0 ? (
+                              <div className="flex flex-wrap gap-1">
+                                {row.scopes.map((scope, index) => (
+                                  <ScopeChip
+                                    key={`${row.key}-scope-${index}`}
+                                    label={resolveScopeLabel(scope)}
+                                  />
+                                ))}
+                              </div>
+                            ) : (
+                              <span className="text-slate-300">—</span>
+                            )}
                           </div>
                         </div>
-                      )
-                    })}
-                  </div>
-                )}
-              </div>
-            </Spin>
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
           </main>
-        </div>
       </div>
     </div>
   )

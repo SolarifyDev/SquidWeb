@@ -536,7 +536,6 @@ const ProjectGroupDetail: React.FC = () => {
                 disabled={!isDirty || saving}
                 loading={saving}
                 onClick={handleSave}
-                className="!bg-green-700 !border-green-700 hover:!bg-green-800 disabled:!border-gray-300 disabled:!bg-gray-300 disabled:!text-white"
               >
                 Save
               </Button>

@@ -1,4 +1,4 @@
-import { get, post } from 'utils/request'
+import { apiV2, getPage, type PageWindow } from 'utils/request'
 
 export interface TargetTagDto {
   id: number
@@ -10,8 +10,13 @@ export interface GetTargetTagsResponseData {
   targetTags: TargetTagDto[]
 }
 
-export function getTargetTags() {
-  return get<GetTargetTagsResponseData>('/target-tags/list')
+// The legacy list answered every tag at once; the canonical list pages, so read pages until one comes back short.
+const EVERY_TAG: PageWindow = { skip: 0, take: Number.MAX_SAFE_INTEGER }
+
+export async function getTargetTags(): Promise<GetTargetTagsResponseData> {
+  const page = await getPage<TargetTagDto>('/v2/target-tags', EVERY_TAG)
+
+  return { targetTags: page.items }
 }
 
 export interface CreateTargetTagCommand {
@@ -20,7 +25,7 @@ export interface CreateTargetTagCommand {
 }
 
 export function createTargetTag(command: CreateTargetTagCommand) {
-  return post<{ targetTag: TargetTagDto }>('/target-tags/create', command)
+  return apiV2.post<{ targetTag: TargetTagDto }>('/v2/target-tags', command)
     .then((res) => res.targetTag)
 }
 

@@ -9,6 +9,7 @@ import { useSpace } from 'contexts/SpaceContext';
 import { getLifecycles } from 'pages/apis/lifecycle';
 import { getEnvironments } from 'pages/apis/environment';
 import { apiErrorMessage } from 'utils/apiErrors';
+import { peekViewCache, writeViewCache } from 'utils/readCache';
 import { LifecycleRow, findLinkedLifecycle, isLinkedToLifecycle, lifecycleFromDto, lifecycleMatches } from './lifecycleModel';
 import { LifecycleEditor, deleteLifecycle } from './LifecycleEditor';
 import { PhaseChainPills } from './LifecycleSections';
@@ -17,25 +18,39 @@ import type { EnvironmentOption } from './PhaseCard';
 // One route, views chosen by the query string so each is a real link:
 //   (none) → list · ?new → create · ?lifecycleId=… (or legacy ?lifecycleSlug=…) → edit.
 function useLifecycles(spaceId: number) {
-  const [rows, setRows] = useState<LifecycleRow[]>([]);
-  const [loading, setLoading] = useState(true);
+  const cacheKey = `lifecycles:${spaceId}`;
+  const cached = peekViewCache<LifecycleRow[]>(cacheKey);
+  const [rows, setRows] = useState<LifecycleRow[]>(() => cached ?? []);
+  const [loading, setLoading] = useState(() => !cached);
 
-  const reload = useCallback(async () => {
+  const reload = useCallback(async (silent = false) => {
     try {
-      const res = await getLifecycles({ pageSize: 1000 });
-      setRows(res.lifecycles.map(lifecycleFromDto).sort((a, b) => a.name.localeCompare(b.name)));
+      const res = await getLifecycles({ pageSize: 1000 }, silent ? { silentLoading: true } : undefined);
+      const next = res.lifecycles.map(lifecycleFromDto).sort((a, b) => a.name.localeCompare(b.name));
+      writeViewCache(cacheKey, next);
+      setRows(next);
     } catch (error) {
       message.error(apiErrorMessage(error, 'Failed to load lifecycles'));
     } finally {
       setLoading(false);
     }
-  }, [spaceId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [spaceId, cacheKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => { void reload(); }, [reload]);
+  useEffect(() => {
+    const warm = peekViewCache<LifecycleRow[]>(cacheKey);
+    if (warm) {
+      setRows(warm);
+      setLoading(false);
+      void reload(true);
+    } else {
+      setLoading(true);
+      void reload(false);
+    }
+  }, [reload, cacheKey]);
 
   const remove = (id: number) => setRows((current) => current.filter((row) => row.id !== id));
 
-  return { rows, loading, reload, remove };
+  return { rows, loading, reload: () => reload(false), remove };
 }
 
 function useEnvironmentOptions(spaceId: number) {

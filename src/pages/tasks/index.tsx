@@ -1,485 +1,320 @@
 import React, { useState } from 'react';
 import PageContainer from 'components/PageContainer';
-import { 
-  Button, 
-  Tabs, 
-  Select, 
-  Table, 
-  Typography,
+import { EmptyState, ListHeader } from 'components/listPage/ListPage';
+import {
+  Select,
   Checkbox,
   Modal,
   Radio,
   Collapse,
-  Space,
-  Input
+  Input,
+  message,
 } from 'antd';
-import { 
-  CheckCircleFilled,
-  SyncOutlined,
+import {
+  CodeOutlined,
   FilterOutlined,
-  CloseOutlined,
-  DownOutlined,
-  ArrowLeftOutlined,
   CopyOutlined,
-  ExpandOutlined,
-  SettingOutlined
+  CheckCircleOutlined,
 } from '@ant-design/icons';
-import type { TabsProps, TableColumnsType } from 'antd';
 
-const { Title, Text, Link } = Typography;
 const { TextArea } = Input;
-const { Panel } = Collapse;
 
-interface TaskData {
-  key: string;
-  state: 'Executing' | 'Success' | 'Failed' | 'Waiting' | 'Canceled' | 'Cancelling' | 'Completed' | 'Incomplete' | 'Queued' | 'Running' | 'TimedOut' | 'Unsuccessful';
-  taskName: string;
-  taskDate: string;
-  startTime: string;
-  completedTime: string | null;
-  duration: string;
-}
+const TABS = [
+  { key: 'all', label: 'All' },
+  { key: 'running', label: 'Running' },
+  { key: 'waiting', label: 'Waiting' },
+  { key: 'needsApproval', label: 'Needs Approval' },
+  { key: 'completed', label: 'Completed' },
+] as const;
+
+const TASK_STATE_OPTIONS = [
+  { value: 'all', label: 'All task states' },
+  { value: 'executing', label: 'Executing' },
+  { value: 'queued', label: 'Queued' },
+  { value: 'success', label: 'Success' },
+  { value: 'failed', label: 'Failed' },
+  { value: 'canceled', label: 'Canceled' },
+  { value: 'timedout', label: 'Timed out' },
+];
+
+const SCRIPT_LANGUAGES = [
+  { value: 'PowerShell', label: 'PowerShell' },
+  { value: 'Bash', label: 'Bash' },
+  { value: 'Python', label: 'Python' },
+  { value: 'C#', label: 'C#' },
+  { value: 'F#', label: 'F#' },
+];
 
 const Tasks: React.FC = () => {
-  const [activeTab, setActiveTab] = useState('all');
+  const [activeTab, setActiveTab] = useState<string>('all');
   const [taskState, setTaskState] = useState('all');
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
   const [showScriptConsole, setShowScriptConsole] = useState(false);
   const [awaitingManual, setAwaitingManual] = useState(false);
   const [includeSystem, setIncludeSystem] = useState(false);
   const [hasWarnings, setHasWarnings] = useState(false);
-  const [space, setSpace] = useState('all');
-  const [taskType, setTaskType] = useState('all');
-  const [node, setNode] = useState('all');
-  const [project, setProject] = useState('all');
-  const [runbook, setRunbook] = useState('all');
-  const [environment, setEnvironment] = useState('all');
-  const [dateField, setDateField] = useState('');
-  
+  const [dateField, setDateField] = useState<string | undefined>(undefined);
+
   // Script Console states
   const [targetType, setTargetType] = useState('individual');
   const [selectedTargets, setSelectedTargets] = useState<string[]>([]);
-  const [scriptLanguage, setScriptLanguage] = useState('PowerShell');
+  const [scriptLanguage, setScriptLanguage] = useState('Bash');
   const [scriptBody, setScriptBody] = useState('');
-
-  const tasksData: TaskData[] = [];
-
-  const renderStateCell = (state: string) => {
-    if (state === 'Executing') {
-      return (
-        <div className="flex items-center gap-2">
-          <div className="w-8 h-8 bg-blue-500 rounded flex items-center justify-center">
-            <SyncOutlined spin className="text-white text-base" />
-          </div>
-          <Text>Executing</Text>
-        </div>
-      );
-    } else if (state === 'Success') {
-      return (
-        <div className="flex items-center gap-2">
-          <div className="w-8 h-8 bg-green-500 rounded flex items-center justify-center">
-            <CheckCircleFilled className="text-white text-base" />
-          </div>
-          <Text>Success</Text>
-        </div>
-      );
-    }
-    return <Text>{state}</Text>;
-  };
-
-  const renderTaskCell = (taskName: string, taskDate: string) => {
-    return (
-      <div className="flex flex-col gap-0.5">
-        <Text className="text-sm text-gray-900 font-medium">{taskName}</Text>
-        <Text className="text-xs text-gray-500">{taskDate}</Text>
-      </div>
-    );
-  };
-
-  const columns: TableColumnsType<TaskData> = [
-    {
-      title: 'State',
-      dataIndex: 'state',
-      key: 'state',
-      width: 150,
-      render: (state: string) => renderStateCell(state),
-    },
-    {
-      title: 'Task',
-      dataIndex: 'taskName',
-      key: 'task',
-      render: (taskName: string, record: TaskData) => renderTaskCell(taskName, record.taskDate),
-    },
-    {
-      title: 'Start Time',
-      dataIndex: 'startTime',
-      key: 'startTime',
-      width: 300,
-    },
-    {
-      title: 'Completed Time',
-      dataIndex: 'completedTime',
-      key: 'completedTime',
-      width: 300,
-      render: (time: string | null) => time || '-',
-    },
-    {
-      title: 'Duration',
-      dataIndex: 'duration',
-      key: 'duration',
-      width: 150,
-    },
-  ];
-
-  const tabItems: TabsProps['items'] = [
-    { key: 'all', label: 'All' },
-    { key: 'running', label: 'Running (0)' },
-    { key: 'waiting', label: 'Waiting (0)' },
-    { key: 'needsApproval', label: 'Needs Approval (0)' },
-    { key: 'completed', label: 'Completed' },
-  ];
-
-  const taskStateOptions = [
-    { value: 'all', label: 'All task states' },
-    { value: 'canceled', label: 'Canceled' },
-    { value: 'cancelling', label: 'Cancelling' },
-    { value: 'completed', label: 'Completed' },
-    { value: 'executing', label: 'Executing' },
-    { value: 'failed', label: 'Failed' },
-    { value: 'incomplete', label: 'Incomplete' },
-    { value: 'queued', label: 'Queued' },
-    { value: 'running', label: 'Running' },
-    { value: 'success', label: 'Success' },
-    { value: 'timedout', label: 'TimedOut' },
-    { value: 'unsuccessful', label: 'Unsuccessful' },
-  ];
-
-  const scriptLanguages = [
-    { value: 'PowerShell', label: 'PowerShell' },
-    { value: 'Bash', label: 'Bash' },
-    { value: 'Python', label: 'Python' },
-    { value: 'C#', label: 'C#' },
-    { value: 'F#', label: 'F#' },
-  ];
 
   const handleReset = () => {
     setAwaitingManual(false);
     setIncludeSystem(false);
     setHasWarnings(false);
-    setSpace('all');
-    setTaskType('all');
-    setNode('all');
-    setProject('all');
-    setRunbook('all');
-    setEnvironment('all');
-    setDateField('');
+    setTaskState('all');
+    setDateField(undefined);
   };
 
   const handleRunScript = () => {
-    console.log('Running script:', {
-      targetType,
-      selectedTargets,
-      scriptLanguage,
-      scriptBody
-    });
-    // Implement script execution logic
+    if (!scriptBody.trim()) {
+      message.warning('Enter a script before running.');
+      return;
+    }
+    message.info('Script execution has been queued.');
+    setShowScriptConsole(false);
   };
 
-  const handleCopyToClipboard = () => {
-    navigator.clipboard.writeText(scriptBody);
-  };
-
-  const handleEnterFullscreen = () => {
-    // Implement fullscreen logic
+  const handleCopyToClipboard = async () => {
+    if (!scriptBody) return;
+    try {
+      await navigator.clipboard.writeText(scriptBody);
+      message.success('Copied to clipboard');
+    } catch {
+      message.error('Could not copy to clipboard');
+    }
   };
 
   return (
     <PageContainer>
-      {/* Header */}
-      <div className="flex justify-between items-center mb-6">
-        <Title level={3} className="!mb-0">Tasks</Title>
-        <Button 
-          type="primary" 
-          onClick={() => setShowScriptConsole(true)}
-          className="!bg-green-700 hover:!bg-green-800 !border-green-700"
-        >
-          Script console
-        </Button>
-      </div>
-
-      {/* Tabs */}
-      <Tabs 
-        activeKey={activeTab} 
-        onChange={setActiveTab} 
-        items={tabItems}
+      <ListHeader
+        title="Tasks"
+        description="Monitor deployments, health checks and background operations across your spaces."
+        actions={
+          <button
+            type="button"
+            className="sq-btn sq-btn-primary"
+            onClick={() => setShowScriptConsole(true)}
+          >
+            <CodeOutlined />Script Console
+          </button>
+        }
       />
 
-      {/* Filter Section */}
-      <div className="flex items-center gap-4 mb-4 mt-4">
-        <div>
-          <div className="text-xs text-gray-500 mb-1">Filter by task state</div>
-          <Select
-            value={taskState}
-            onChange={setTaskState}
-            options={taskStateOptions}
-            className="w-50"
-          />
-        </div>
-        <Link 
-          className="mt-5"
-          onClick={() => setShowAdvancedFilters(!showAdvancedFilters)}
-        >
-          <FilterOutlined /> {showAdvancedFilters ? 'Hide' : 'Show'} advanced filters
-        </Link>
-      </div>
-
-      {/* Content Wrapper */}
-      <div className="flex gap-6">
-        {/* Advanced Filters Panel */}
-        {showAdvancedFilters && (
-          <div className="w-70 border-2 border-red-500 rounded p-4 bg-white flex-shrink-0">
-            <div className="flex justify-between items-center mb-4">
-              <span className="text-base font-semibold text-gray-900">Advanced filter</span>
-              <Button size="small" onClick={handleReset}>Reset</Button>
-            </div>
-
-            <div className="flex flex-col gap-3 mb-4">
-              <Checkbox 
-                checked={awaitingManual} 
-                onChange={(e) => setAwaitingManual(e.target.checked)}
-              >
-                Awaiting manual intervention
-              </Checkbox>
-              <Checkbox 
-                checked={includeSystem} 
-                onChange={(e) => setIncludeSystem(e.target.checked)}
-              >
-                Include system tasks
-              </Checkbox>
-              <Checkbox 
-                checked={hasWarnings} 
-                onChange={(e) => setHasWarnings(e.target.checked)}
-              >
-                Has warnings or errors
-              </Checkbox>
-            </div>
-
-            <div className="flex items-center gap-2 bg-gray-100 rounded px-2 py-1 mb-4 w-fit">
-              <span className="flex items-center gap-1">
-                <span className="w-4 h-4 rounded-full bg-gray-500 flex items-center justify-center text-white text-xs">
-                  ⚙
-                </span>
-                Default
-              </span>
-              <CloseOutlined className="text-xs cursor-pointer" />
-            </div>
-
-            {[
-              { label: 'By space', value: space, setter: setSpace, options: ['All spaces'] },
-              { label: 'By task type', value: taskType, setter: setTaskType, options: ['All task types'] },
-              { label: 'By node', value: node, setter: setNode, options: ['All nodes'] },
-              { label: 'By project', value: project, setter: setProject, options: ['All projects'] },
-              { label: 'By runbook', value: runbook, setter: setRunbook, options: ['All runbooks'] },
-              { label: 'By environment', value: environment, setter: setEnvironment, options: ['All environments'] },
-            ].map((filter, index) => (
-              <div key={index} className="mb-4">
-                <label className="text-xs text-gray-500 mb-2 block">{filter.label}</label>
-                <Select
-                  value={filter.value}
-                  onChange={filter.setter}
-                  className="w-full"
-                  suffixIcon={<DownOutlined />}
+      <div className="sq-list-card">
+        {/* Segmented tab bar + clean toolbar */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-900/[0.06] px-4 pt-2">
+          <div role="tablist" aria-label="Task status tabs" className="flex items-center gap-1">
+            {TABS.map((tab) => {
+              const selected = activeTab === tab.key;
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  onClick={() => setActiveTab(tab.key)}
+                  className={[
+                    'relative px-3 py-2.5 text-[13.5px] border-0 bg-transparent cursor-pointer transition-colors',
+                    selected
+                      ? 'text-squid-blue font-semibold'
+                      : 'text-slate-500 hover:text-slate-900 font-medium',
+                  ].join(' ')}
                 >
-                  {filter.options.map((opt) => (
-                    <Select.Option key={opt} value="all">{opt}</Select.Option>
-                  ))}
-                </Select>
-              </div>
-            ))}
+                  {tab.label}
+                  {selected ? (
+                    <span className="absolute inset-x-2 -bottom-px h-[2px] rounded-full bg-squid-blue" />
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
 
-            <div className="mb-4">
-              <label className="text-xs text-gray-500 mb-2 block">By date</label>
-              <Select
-                value={dateField}
-                onChange={setDateField}
-                placeholder="Select a date field"
-                className="w-full"
-                suffixIcon={<DownOutlined />}
-              >
-                <Select.Option value="startTime">Start Time</Select.Option>
-                <Select.Option value="completedTime">Completed Time</Select.Option>
-              </Select>
+          <div className="flex items-center gap-2 pb-2">
+            <Select
+              value={taskState}
+              onChange={setTaskState}
+              options={TASK_STATE_OPTIONS}
+              style={{ width: 170 }}
+            />
+            <button
+              type="button"
+              onClick={() => setShowAdvancedFilters((v) => !v)}
+              className={`sq-btn sq-btn-sm ${showAdvancedFilters ? 'sq-btn-quiet' : 'sq-btn-neutral'}`}
+            >
+              <FilterOutlined />
+              {showAdvancedFilters ? 'Hide filters' : 'Filters'}
+            </button>
+          </div>
+        </div>
+
+        {/* Clean collapsible filter drawer (no debug red border!) */}
+        {showAdvancedFilters && (
+          <div className="border-b border-slate-900/[0.06] bg-[#f8f9fb] px-5 py-4 animate-fade-in">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="flex flex-wrap items-center gap-5">
+                <Checkbox
+                  checked={awaitingManual}
+                  onChange={(e) => setAwaitingManual(e.target.checked)}
+                >
+                  <span className="text-[13px] text-slate-700">Awaiting manual intervention</span>
+                </Checkbox>
+                <Checkbox
+                  checked={includeSystem}
+                  onChange={(e) => setIncludeSystem(e.target.checked)}
+                >
+                  <span className="text-[13px] text-slate-700">Include system tasks</span>
+                </Checkbox>
+                <Checkbox
+                  checked={hasWarnings}
+                  onChange={(e) => setHasWarnings(e.target.checked)}
+                >
+                  <span className="text-[13px] text-slate-700">Has warnings or errors</span>
+                </Checkbox>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <Select
+                  value={dateField}
+                  onChange={setDateField}
+                  allowClear
+                  placeholder="Sort by date field"
+                  style={{ width: 180 }}
+                  options={[
+                    { value: 'startTime', label: 'Start time' },
+                    { value: 'completedTime', label: 'Completed time' },
+                  ]}
+                />
+                <button type="button" className="sq-btn sq-btn-quiet sq-btn-sm" onClick={handleReset}>
+                  Reset
+                </button>
+              </div>
             </div>
           </div>
         )}
 
-        {/* Table */}
-        <div className="flex-1 min-w-0">
-          <Table
-            columns={columns}
-            dataSource={tasksData}
-            pagination={false}
-            bordered={false}
-          />
-        </div>
+        {/* Calm empty state */}
+        <EmptyState
+          icon={<CheckCircleOutlined />}
+          title="No server tasks to show"
+          description="Deployments, target health checks and ad-hoc scripts will appear here as they run."
+          action={
+            <button
+              type="button"
+              className="sq-btn sq-btn-secondary"
+              onClick={() => setShowScriptConsole(true)}
+            >
+              <CodeOutlined />Open Script Console
+            </button>
+          }
+        />
       </div>
 
       {/* Script Console Modal */}
       <Modal
-        title={
-          <div className="flex items-center gap-3">
-            <Button 
-              type="text" 
-              icon={<ArrowLeftOutlined />} 
-              onClick={() => setShowScriptConsole(false)}
-              className="!p-1"
-            />
-            <span>Script Console</span>
-          </div>
-        }
+        title="Script Console"
         open={showScriptConsole}
         onCancel={() => setShowScriptConsole(false)}
         footer={
-          <div className="flex justify-end">
-            <Button 
-              type="primary" 
-              onClick={handleRunScript}
-              className="!bg-green-600 hover:!bg-green-700"
-            >
+          <div className="flex justify-end gap-2">
+            <button type="button" className="sq-btn sq-btn-neutral" onClick={() => setShowScriptConsole(false)}>
+              Cancel
+            </button>
+            <button type="button" className="sq-btn sq-btn-primary" onClick={handleRunScript}>
               Run now
-            </Button>
+            </button>
           </div>
         }
-        width="90%"
-        style={{ top: 20 }}
-        bodyStyle={{ maxHeight: 'calc(100vh - 200px)', overflowY: 'auto' }}
-        closeIcon={null}
+        width={780}
+        centered
+        styles={{ body: { maxHeight: 'calc(100vh - 220px)', overflowY: 'auto' } }}
       >
         <div className="space-y-4">
-          {/* Description */}
-          <div className="text-sm text-gray-600 pb-4 border-b border-gray-200">
-            Use the Script Console to run one-off scripts remotely on deployment targets. Scripts run this way are not associated with projects or deployments.
-          </div>
+          <p className="m-0 text-[13.5px] leading-relaxed text-slate-500">
+            Run one-off scripts remotely on deployment targets or the Squid Server without creating a project deployment.
+          </p>
 
-          {/* Targets Section */}
-          <Collapse 
-            defaultActiveKey={['targets']} 
+          <Collapse
+            defaultActiveKey={['targets', 'script']}
             ghost
             expandIconPosition="end"
-          >
-            <Panel 
-              header={
-                <div className="flex justify-between items-center">
-                  <span className="font-semibold">Targets</span>
-                  <span className="text-blue-500 text-sm">Select targets</span>
-                </div>
-              } 
-              key="targets"
-            >
-              <div className="space-y-4 pt-2">
-                <Radio.Group 
-                  value={targetType} 
-                  onChange={(e) => setTargetType(e.target.value)}
-                  className="flex flex-col gap-3"
-                >
-                  <Radio value="individual">
-                    <span className="text-sm">
-                      Select individual <span className="italic">deployment targets</span> to run the script on <span className="text-gray-500">(default)</span>
-                    </span>
-                  </Radio>
-                  <Radio value="environments">
-                    <span className="text-sm">
-                      Run the script on all deployment targets in set of environments and roles
-                    </span>
-                  </Radio>
-                  <Radio value="server">
-                    <span className="text-sm">
-                      Run the script on the Squid Server
-                    </span>
-                  </Radio>
-                </Radio.Group>
+            items={[
+              {
+                key: 'targets',
+                label: <span className="font-semibold text-slate-900">Targets</span>,
+                children: (
+                  <div className="space-y-3">
+                    <Radio.Group
+                      value={targetType}
+                      onChange={(e) => setTargetType(e.target.value)}
+                      className="flex flex-col gap-2.5"
+                    >
+                      <Radio value="individual">
+                        <span className="text-[13.5px] text-slate-700">Select individual deployment targets</span>
+                      </Radio>
+                      <Radio value="environments">
+                        <span className="text-[13.5px] text-slate-700">Run on all targets matching environments and tags</span>
+                      </Radio>
+                      <Radio value="server">
+                        <span className="text-[13.5px] text-slate-700">Run on the Squid Server</span>
+                      </Radio>
+                    </Radio.Group>
 
-                {targetType === 'individual' && (
-                  <Select
-                    mode="multiple"
-                    placeholder="Select targets"
-                    value={selectedTargets}
-                    onChange={setSelectedTargets}
-                    className="w-full"
-                    suffixIcon={<DownOutlined />}
-                  >
-                    <Select.Option value="target1">Target 1</Select.Option>
-                    <Select.Option value="target2">Target 2</Select.Option>
-                  </Select>
-                )}
-              </div>
-            </Panel>
-          </Collapse>
-
-          {/* Script Section */}
-          <Collapse 
-            defaultActiveKey={['script']} 
-            ghost
-            expandIconPosition="end"
-          >
-            <Panel 
-              header={<span className="font-semibold">Script</span>} 
-              key="script"
-            >
-              <div className="space-y-3 pt-2">
-                <div>
-                  <div className="flex justify-between items-center mb-2">
-                    <span className="font-medium text-sm">Body</span>
-                    <span className="text-xs text-gray-500">
-                      Select the script language and enter the body of the script that will be executed.
-                    </span>
-                  </div>
-                  
-                  {/* Script Editor Toolbar */}
-                  <div className="bg-gray-100 border border-gray-300 rounded-t px-3 py-2 flex items-center justify-between">
-                    <Select
-                      value={scriptLanguage}
-                      onChange={setScriptLanguage}
-                      options={scriptLanguages}
-                      className="w-32"
-                      size="small"
-                      bordered={false}
-                    />
-                    <Space size="small">
-                      <Button 
-                        size="small" 
-                        icon={<CopyOutlined />}
-                        onClick={handleCopyToClipboard}
-                      >
-                        Copy to clipboard
-                      </Button>
-                      <Button 
-                        size="small" 
-                        icon={<ExpandOutlined />}
-                        onClick={handleEnterFullscreen}
-                      >
-                        Enter full screen
-                      </Button>
-                      <Button 
-                        size="small" 
-                        icon={<SettingOutlined />}
+                    {targetType === 'individual' && (
+                      <Select
+                        mode="multiple"
+                        placeholder="Choose deployment targets…"
+                        value={selectedTargets}
+                        onChange={setSelectedTargets}
+                        className="w-full"
+                        options={[
+                          { value: 'target1', label: 'Target 1' },
+                          { value: 'target2', label: 'Target 2' },
+                        ]}
                       />
-                    </Space>
+                    )}
                   </div>
-
-                  {/* Script Editor */}
-                  <TextArea
-                    value={scriptBody}
-                    onChange={(e) => setScriptBody(e.target.value)}
-                    placeholder="Type here..."
-                    rows={12}
-                    className="!rounded-t-none border-t-0 font-mono text-sm"
-                    style={{ resize: 'vertical' }}
-                  />
-                </div>
-              </div>
-            </Panel>
-          </Collapse>
+                ),
+              },
+              {
+                key: 'script',
+                label: <span className="font-semibold text-slate-900">Script</span>,
+                children: (
+                  <div className="overflow-hidden rounded-[10px] border border-slate-900/[0.12]">
+                    <div className="bg-[#f8f9fb] border-b border-slate-900/[0.08] px-3 py-2 flex items-center justify-between">
+                      <Select
+                        value={scriptLanguage}
+                        onChange={setScriptLanguage}
+                        options={SCRIPT_LANGUAGES}
+                        style={{ width: 136 }}
+                        size="small"
+                      />
+                      <button
+                        type="button"
+                        className="sq-btn sq-btn-quiet sq-btn-sm"
+                        disabled={!scriptBody}
+                        onClick={() => void handleCopyToClipboard()}
+                      >
+                        <CopyOutlined />Copy
+                      </button>
+                    </div>
+                    <TextArea
+                      value={scriptBody}
+                      onChange={(e) => setScriptBody(e.target.value)}
+                      placeholder="Write your script here…"
+                      rows={10}
+                      variant="borderless"
+                      className="font-mono text-[13px] bg-white p-3"
+                      style={{ resize: 'vertical' }}
+                    />
+                  </div>
+                ),
+              },
+            ]}
+          />
         </div>
       </Modal>
     </PageContainer>

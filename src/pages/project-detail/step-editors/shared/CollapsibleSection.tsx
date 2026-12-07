@@ -1,4 +1,6 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react'
+import { ExclamationCircleFilled } from '@ant-design/icons'
+import { useStepValidationContext } from './StepValidation'
 import './step-form.css'
 
 interface CollapsibleSectionProps {
@@ -8,6 +10,12 @@ interface CollapsibleSectionProps {
   defaultOpen?: boolean
   fullWidth?: boolean
   titleWidth?: number
+  /** Stable id used for auto-expanding & scrolling directly to this section on validation failure. */
+  sectionId?: string
+  /** Marks this section as containing required configuration. */
+  required?: boolean
+  /** Explicit error message (or resolved automatically via StepValidationContext when `sectionId` is set). */
+  error?: string | null
   children: React.ReactNode
 }
 
@@ -16,13 +24,12 @@ export interface ExpandAllSignal {
   version: number
 }
 
-const TITLE_WIDTH = 200
-const SETTLE_DELAY_MS = 280
+const SETTLE_DELAY_MS = 260
 
-// Depth 0 renders as an isolated card; anything nested inside a section or group renders as a flat row.
+// Depth 0 renders as an isolated floating card; anything nested inside a section or group renders as a clean hairline row.
 export const SectionDepthContext = createContext(0)
 
-// Set by the host for saved steps: every section starts collapsed so its summary reads at a glance (Octopus behaviour).
+// Set by the host for saved steps: sections start collapsed so summaries read cleanly at a glance.
 export const CollapseByDefaultContext = createContext(false)
 
 // Broadcast from StepFormBody's "Expand all / Collapse all" to every section beneath it.
@@ -54,13 +61,13 @@ function useSettleAfterOpen(open: boolean, settled: boolean, setSettled: (settle
 
 function Chevron() {
   return (
-    <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" className="sq-chevron mt-[1px] ml-auto flex-shrink-0 text-slate-400" aria-hidden>
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" className="sq-chevron mt-[2px] ml-auto flex-shrink-0 text-[#94a3b8]" aria-hidden>
       <path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6z" />
     </svg>
   )
 }
 
-// Collapsed → the current-value summary (when given); expanded → the help text. Keyed so the swap fades.
+// Collapsed → the current-value summary (when given); expanded → the concise helper subtitle. Keyed so the swap fades smoothly.
 function HeaderText({ open, subtitle, summary }: { open: boolean; subtitle?: React.ReactNode; summary?: React.ReactNode }) {
   const showSummary = !open && summary != null
   const text = showSummary ? summary : subtitle
@@ -68,26 +75,36 @@ function HeaderText({ open, subtitle, summary }: { open: boolean; subtitle?: Rea
   if (!text) return null
 
   return (
-    <span key={showSummary ? 'summary' : 'subtitle'} className={`sq-swap min-w-0 flex-1 text-[13px] leading-5 ${showSummary ? 'text-slate-600' : 'text-slate-500'}`}>
+    <span key={showSummary ? 'summary' : 'subtitle'} className={`sq-swap min-w-0 flex-1 text-[13px] leading-5 ${showSummary ? 'text-[#52525b]' : 'text-[#64748b]'}`}>
       {text}
     </span>
   )
 }
 
-function SectionBody({ fullWidth, titleWidth, children }: { fullWidth: boolean; titleWidth: number; children: React.ReactNode }) {
-  if (fullWidth) return <div className="sq-body px-5 py-4">{children}</div>
-
+function SectionBody({ fullWidth, children }: { fullWidth: boolean; children: React.ReactNode }) {
   return (
-    <div className="flex gap-4 px-5 py-4">
-      <div className="flex-shrink-0" style={{ width: titleWidth }} />
-      <div className="sq-body min-w-0 flex-1" style={{ maxWidth: 560 }}>{children}</div>
+    <div className="sq-body-wrap">
+      <div className={`sq-body min-w-0 ${fullWidth ? 'w-full' : 'max-w-[680px]'}`}>{children}</div>
     </div>
   )
 }
 
-export function CollapsibleSection({ title, subtitle, summary, defaultOpen = false, fullWidth = false, titleWidth = TITLE_WIDTH, children }: CollapsibleSectionProps) {
+export function CollapsibleSection({
+  title,
+  subtitle,
+  summary,
+  defaultOpen = false,
+  fullWidth = false,
+  titleWidth,
+  sectionId,
+  required = false,
+  error: explicitError,
+  children,
+}: CollapsibleSectionProps) {
   const depth = useContext(SectionDepthContext)
-  const initialOpen = useContext(CollapseByDefaultContext) ? false : defaultOpen
+  const validation = useStepValidationContext()
+  const activeError = explicitError ?? (sectionId ? validation.sectionError(sectionId) : undefined)
+  const initialOpen = useContext(CollapseByDefaultContext) ? Boolean(activeError) : defaultOpen || Boolean(activeError)
   const [open, setOpen] = useState(initialOpen)
   const [settled, setSettled] = useState(initialOpen)
 
@@ -98,29 +115,52 @@ export function CollapsibleSection({ title, subtitle, summary, defaultOpen = fal
     setOpen(next)
   }
 
+  // Auto-expand whenever this section has a validation error or a fresh Save attempt flags it.
+  useEffect(() => {
+    if (activeError) {
+      applyOpen(true)
+    }
+  }, [activeError, validation.attempt]) // eslint-disable-line react-hooks/exhaustive-deps
+
   useExpandAllSignal(applyOpen)
   useSettleAfterOpen(open, settled, setSettled)
 
   const isRow = depth > 0
   const variant = isRow ? 'sq-row' : 'sq-card'
-  const stateClasses = `${open ? 'sq-open' : ''} ${open && settled ? 'sq-settled' : ''}`
-  const headerPadding = isRow ? 'px-5 py-3' : 'px-5 py-3.5'
-  const titleClasses = isRow ? 'text-[13px] font-medium text-slate-700' : 'text-sm font-semibold text-slate-800'
+  const stateClasses = `${open ? 'sq-open' : ''} ${open && settled ? 'sq-settled' : ''} ${activeError ? 'sq-has-error' : ''}`
+  const headerPadding = isRow ? 'py-3.5' : 'py-3.5'
+  const titleClasses = isRow
+    ? 'text-[13.5px] font-semibold tracking-[-0.008em] text-[#1e293b]'
+    : 'text-[13.5px] font-semibold tracking-[-0.01em] text-[#0f172a]'
 
   return (
-    <section className={`${variant} ${stateClasses}`}>
-      <button type="button" aria-expanded={open} onClick={() => applyOpen(!open)} className={`sq-header flex w-full items-start gap-4 text-left ${headerPadding}`}>
-        <span className={`flex-shrink-0 leading-5 ${titleClasses}`} style={{ width: titleWidth }}>
-          {title}
+    <section
+      className={`${variant} ${stateClasses}`}
+      data-section-id={sectionId}
+      style={titleWidth ? ({ '--sq-title-col': `${titleWidth}px` } as React.CSSProperties) : undefined}
+    >
+      <button type="button" aria-expanded={open} onClick={() => applyOpen(!open)} className={`sq-header flex w-full items-start text-left ${headerPadding}`}>
+        <span className={`sq-title-col leading-5 inline-flex items-center gap-2 ${titleClasses}`}>
+          <span className="sq-title-accent" aria-hidden="true" />
+          <span className="sq-title-text truncate">{title}</span>
+          {required ? (
+            <span className="text-[#d92d20] font-semibold -ml-0.5" title="Required" aria-hidden="true">*</span>
+          ) : null}
         </span>
         <HeaderText open={open} subtitle={subtitle} summary={summary} />
+        {activeError ? (
+          <span className="inline-flex flex-shrink-0 whitespace-nowrap items-center gap-1 rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-medium text-[#d92d20] ring-1 ring-inset ring-rose-200">
+            <ExclamationCircleFilled className="text-[10px]" />
+            <span>Required</span>
+          </span>
+        ) : null}
         <Chevron />
       </button>
 
       <div className="sq-collapse">
         <div className="sq-collapse-inner">
           <SectionDepthContext.Provider value={depth + 1}>
-            <SectionBody fullWidth={fullWidth} titleWidth={titleWidth}>{children}</SectionBody>
+            <SectionBody fullWidth={fullWidth}>{children}</SectionBody>
           </SectionDepthContext.Provider>
         </div>
       </div>

@@ -1,4 +1,4 @@
-import { get, post, type RequestConfig } from 'utils/request'
+import { apiV2, get, getPage, pageWindow, type RequestConfig } from 'utils/request'
 
 export interface ChannelActionPackageDto {
   actionName?: string | null
@@ -33,10 +33,9 @@ export interface ChannelDto {
 }
 
 export interface GetChannelsRequest {
-  projectId: number
   pageIndex?: number
+  projectId: number
   pageSize?: number
-  spaceId?: number
   keyword?: string
 }
 
@@ -50,23 +49,23 @@ export interface UpdateChannelCommand {
   channel: ChannelDto
 }
 
-export async function getChannels(params: GetChannelsRequest, config?: RequestConfig) {
-  const query = {
+// The legacy list answered 20 channels when no page size was sent.
+const DEFAULT_CHANNEL_PAGE_SIZE = 20
+
+export async function getChannels(params: GetChannelsRequest, config?: RequestConfig): Promise<GetChannelsResponseData> {
+  const filters = {
     projectId: params.projectId,
-    ...(typeof params.pageIndex === 'number' ? { pageIndex: params.pageIndex } : {}),
-    ...(typeof params.pageSize === 'number' ? { pageSize: params.pageSize } : {}),
-    ...(typeof params.spaceId === 'number' ? { spaceId: params.spaceId } : {}),
     ...(params.keyword ? { keyword: params.keyword } : {}),
   }
-  return get<GetChannelsResponseData>('/channels/list', { ...config, params: query })
+
+  const page = await getPage<ChannelDto>('/v2/channels', pageWindow(params.pageIndex ?? 1, params.pageSize ?? DEFAULT_CHANNEL_PAGE_SIZE), filters, config)
+
+  return { count: page.totalCount, channels: page.items }
 }
 
-export async function getChannel(id: number) {
-  try {
-    return await get<ChannelDto>(`/channels/${id}`)
-  } catch {
-    return get<ChannelDto>(`/channel/${id}`)
-  }
+/** A channel that does not exist (or is in another space) rejects, and callers fall back to the channel they listed. */
+export function getChannel(id: number) {
+  return apiV2.get<ChannelDto>(`/v2/channels/${id}`)
 }
 
 export async function getChannelVersionRules(channelId: number) {
@@ -81,18 +80,11 @@ export async function getChannelVersionRules(channelId: number) {
   }
 }
 
+/** Replaces the channel the route names (the legacy update named none and added the posted channel as a new one). */
 export async function updateChannel(command: UpdateChannelCommand) {
-  try {
-    const res = await post<ChannelDto | { channel: ChannelDto }>('/channels/update', command)
-    if (res && typeof res === 'object' && 'channel' in res) {
-      return (res as { channel: ChannelDto }).channel
-    }
-    return res as ChannelDto
-  } catch {
-    const res = await post<ChannelDto | { channel: ChannelDto }>('/channel/update', command)
-    if (res && typeof res === 'object' && 'channel' in res) {
-      return (res as { channel: ChannelDto }).channel
-    }
-    return res as ChannelDto
+  const res = await apiV2.put<ChannelDto | { channel: ChannelDto }>(`/v2/channels/${command.id}`, command)
+  if (res && typeof res === 'object' && 'channel' in res) {
+    return (res as { channel: ChannelDto }).channel
   }
+  return res as ChannelDto
 }

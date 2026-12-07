@@ -115,7 +115,6 @@ export function pageEntries(spaceSlug: string): SearchEntry[] {
     page('External Feeds', 'Deploy / Manage', 'external/feeds'),
     page('Lifecycles', 'Deploy / Manage', 'lifecycles'),
     page('Packages', 'Deploy / Manage', 'library/packages'),
-    page('Chat', 'Deploy / Other', 'chat'),
     page('Tasks', 'Tasks', '/tasks'),
     page('Settings', 'Configuration', 'settings'),
     page('My Profile', 'Account', '/users/me'),

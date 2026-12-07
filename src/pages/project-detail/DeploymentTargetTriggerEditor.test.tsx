@@ -136,11 +136,27 @@ it('summarizes the events, environments, and target tags in the trigger list', a
 })
 
 it('registers the Auto-deploy choice and submits the configuration for the current project', async () => {
+  vi.mocked(getProjectTriggerTypes).mockResolvedValue([type, { triggerType: 'Scheduled', actionType: 'DeployLatestRelease' }])
   renderPage('new')
-  fireEvent.click(await screen.findByRole('link', { name: /Deployment target Auto-deploy/ }))
+  const deployment = await screen.findByRole('radio', { name: 'Deployment target' })
+  expect(deployment).toBeChecked()
+  const configure = screen.getByRole('link', { name: 'Configure trigger' })
+  fireEvent.click(screen.getByRole('radio', { name: 'Scheduled' }))
+  expect(screen.getByRole('heading', { name: 'Scheduled trigger' })).toBeVisible()
+  const example = within(screen.getByRole('list', { name: 'Example' }))
+  const [when, then] = example.getAllByRole('listitem')
+  expect(when).toHaveTextContent(/When\s*Every weekday at 09:00\./)
+  expect(then).toHaveTextContent(/Then\s*Deploy the latest release to TEST\./)
+  expect(configure).toHaveAttribute('href', '/Spaces-1/projects/web/triggers/new/scheduled')
+  fireEvent.click(deployment)
+  expect(screen.getByRole('heading', { name: 'Deployment target Auto-deploy' })).toBeVisible()
+  expect(when).toHaveTextContent(/When\s*A web server becomes healthy in TEST\./)
+  expect(then).toHaveTextContent(/Then\s*Deploy to that server\./)
+  expect(configure).toHaveAttribute('href', '/Spaces-1/projects/web/triggers/new/deployment-target-auto-deploy')
+  fireEvent.click(configure)
   const name = await screen.findByLabelText('Name')
   fireEvent.change(name, { target: { value: '  Web targets  ' } })
-  name.closest('details')?.removeAttribute('open')
+  fireEvent.click(screen.getByRole('button', { name: 'Collapse Name' }))
   fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Events' }))
   for (const label of ['Machine created', 'Machine deployment-related properties modified', 'Machine disabled', 'Machine became unavailable']) {
     fireEvent.click(await screen.findByText(label))
@@ -174,27 +190,30 @@ it('registers the Auto-deploy choice and submits the configuration for the curre
 
 it('opens the collapsed section containing an invalid name before submitting', async () => {
   renderPage('new/deployment-target-auto-deploy')
-  const name = await screen.findByLabelText('Name')
-  const section = name.closest('details')
-  section?.removeAttribute('open')
+  const section = await screen.findByRole('button', { name: 'Collapse Name' })
+  fireEvent.click(section)
+  expect(section).toHaveAttribute('aria-expanded', 'false')
 
   fireEvent.click(screen.getByRole('button', { name: 'Create Trigger' }))
 
   await waitFor(() => expect(screen.getByText('Enter a name.')).toBeVisible())
-  expect(section).toHaveAttribute('open')
+  expect(section).toHaveAttribute('aria-expanded', 'true')
+  expect(screen.getByRole('textbox', { name: 'Name' })).toHaveFocus()
   expect(createProjectTrigger).not.toHaveBeenCalled()
 })
 
 it('requires an event when creating a trigger and opens the collapsed event filters', async () => {
   renderPage('new/deployment-target-auto-deploy')
   fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Web targets' } })
-  const section = screen.getByRole('combobox', { name: 'Events' }).closest('details')
-  section?.removeAttribute('open')
+  const section = screen.getByRole('button', { name: 'Collapse Event filters' })
+  fireEvent.click(section)
+  expect(section).toHaveAttribute('aria-expanded', 'false')
 
   fireEvent.click(screen.getByRole('button', { name: 'Create Trigger' }))
 
   await waitFor(() => expect(screen.getByText('The trigger must have an event that it applies to.')).toBeVisible())
-  expect(section).toHaveAttribute('open')
+  expect(section).toHaveAttribute('aria-expanded', 'true')
+  expect(screen.getByRole('combobox', { name: 'Events' })).toHaveFocus()
   expect(createProjectTrigger).not.toHaveBeenCalled()
 })
 
@@ -272,7 +291,10 @@ it('returns to the trigger list after deleting from the details page', async () 
   vi.mocked(changeProjectTrigger).mockResolvedValueOnce({ ...change, isDeleted: true })
   renderPage('31')
 
-  fireEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+  const configuration = await screen.findByRole('region', { name: 'Configuration' })
+  expect(within(configuration).getByText('Target tags')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Actions' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }))
   const confirmation = await screen.findByRole('dialog', { name: 'Delete trigger' })
   fireEvent.click(within(confirmation).getByRole('button', { name: 'Delete' }))
 

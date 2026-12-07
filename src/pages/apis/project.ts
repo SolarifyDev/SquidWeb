@@ -1,4 +1,4 @@
-import { get, post, type RequestConfig } from 'utils/request'
+import { apiV2, deleteEach, getPage, pageWindow, type RequestConfig } from 'utils/request'
 
 export interface ProjectDto {
   id: number
@@ -31,19 +31,20 @@ export interface GetProjectsResponseData {
   projects: ProjectDto[]
 }
 
-export function getProjects(params?: GetProjectsRequest, config?: RequestConfig) {
-  const query = {
-    pageIndex: params?.pageIndex ?? 1,
-    pageSize: params?.pageSize ?? 50,
+export async function getProjects(params?: GetProjectsRequest, config?: RequestConfig): Promise<GetProjectsResponseData> {
+  const filters = {
     ...(params?.keyword ? { keyword: params.keyword } : {}),
     ...(params?.spaceId ? { spaceId: params.spaceId } : {}),
   }
 
-  return get<GetProjectsResponseData>('/projects/list', { params: query, ...config })
+  const page = await getPage<ProjectDto>('/v2/projects', pageWindow(params?.pageIndex ?? 1, params?.pageSize ?? 50), filters, config)
+
+  return { count: page.totalCount, projects: page.items }
 }
 
+/** A project that does not exist (or is in another space) resolves as null, as the legacy detail route answered (typed as before). */
 export function getProject(id: number) {
-  return get<ProjectDto>(`/projects/detail/${id}`)
+  return apiV2.getOrNull<ProjectDto>(`/v2/projects/${id}`) as Promise<ProjectDto>
 }
 
 export interface GetProjectSummariesRequest {
@@ -102,8 +103,9 @@ export interface GetProjectSummariesResponseData {
   items: ProjectDashboardItem[]
 }
 
-export function getProjectSummaries(params?: GetProjectSummariesRequest) {
-  return get<GetProjectSummariesResponseData>('/projects/summaries', {
+export function getProjectSummaries(params?: GetProjectSummariesRequest, config?: RequestConfig) {
+  return apiV2.get<GetProjectSummariesResponseData>('/v2/project-summaries', {
+    ...config,
     params,
     paramsSerializer: (query) => {
       const searchParams = new URLSearchParams()
@@ -130,7 +132,7 @@ export interface CreateProjectCommand {
 }
 
 export function createProject(command: CreateProjectCommand) {
-  return post<ProjectDto>('/projects/create', command)
+  return apiV2.post<ProjectDto>('/v2/projects', command)
 }
 
 export interface UpdateProjectCommand {
@@ -149,7 +151,7 @@ export function subscribeProjectUpdated(listener: ProjectUpdatedListener) {
 }
 
 export async function updateProject(command: UpdateProjectCommand) {
-  const updatedProject = await post<ProjectDto>('/projects/update', command)
+  const updatedProject = await apiV2.put<ProjectDto>(`/v2/projects/${command.id}`, command)
   for (const listener of projectUpdatedListeners) listener(updatedProject)
   return updatedProject
 }
@@ -163,6 +165,7 @@ export interface DeleteProjectsResponseData {
   failIds: number[]
 }
 
-export function deleteProjects(command: DeleteProjectsCommand) {
-  return post<DeleteProjectsResponseData>('/projects/delete', command)
+/** One canonical DELETE per id; ids the server did not find come back as failIds, as the legacy bulk delete answered. */
+export function deleteProjects(command: DeleteProjectsCommand): Promise<DeleteProjectsResponseData> {
+  return deleteEach(command.ids, (id) => `/v2/projects/${id}`)
 }

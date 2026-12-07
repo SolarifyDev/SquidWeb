@@ -1,4 +1,4 @@
-import { get, post, type RequestConfig } from 'utils/request'
+import { apiV2, deleteEach, get, getPage, pageWindow, type RequestConfig } from 'utils/request'
 
 // --- DTOs ---
 
@@ -113,7 +113,6 @@ export interface GetDeploymentStepsRequest {
   processId: number
   pageIndex?: number
   pageSize?: number
-  keyword?: string
 }
 
 export interface GetDeploymentStepsResponseData {
@@ -151,28 +150,36 @@ export function getDeploymentProcess(id: number) {
   return get<DeploymentProcessDto>(`/deploymentprocess/${id}`)
 }
 
-export function getDeploymentSteps(params: GetDeploymentStepsRequest) {
-  return get<GetDeploymentStepsResponseData>('/deployment-steps/list', { params })
+// The legacy list answered 20 steps when no page size was sent.
+const DEFAULT_STEP_PAGE_SIZE = 20
+
+export async function getDeploymentSteps(params: GetDeploymentStepsRequest): Promise<GetDeploymentStepsResponseData> {
+  const page = await getPage<DeploymentStepDto>(`/v2/deployment-processes/${params.processId}/steps`, pageWindow(params.pageIndex ?? 1, params.pageSize ?? DEFAULT_STEP_PAGE_SIZE))
+
+  return { count: page.totalCount, steps: page.items }
 }
 
-export function getDeploymentStep(id: number) {
-  return get<DeploymentStepDto>(`/deployment-steps/detail/${id}`)
+export function getDeploymentStep(processId: number, id: number) {
+  return apiV2.get<DeploymentStepDto>(`/v2/deployment-processes/${processId}/steps/${id}`)
 }
 
 export function createDeploymentStep(command: CreateDeploymentStepCommand) {
-  return post<DeploymentStepDto>('/deployment-steps/create', command)
+  return apiV2.post<DeploymentStepDto>(`/v2/deployment-processes/${command.processId}/steps`, command)
 }
 
+/** The step is replaced under the process it belongs to (`step.processId`). */
 export function updateDeploymentStep(command: UpdateDeploymentStepCommand) {
-  return post<DeploymentStepDto>('/deployment-steps/update', command)
+  return apiV2.put<DeploymentStepDto>(`/v2/deployment-processes/${command.step.processId}/steps/${command.id}`, command)
 }
 
+/** The canonical order answers `{ steps }`; callers keep getting the steps in their new order. */
 export function reorderDeploymentSteps(command: ReorderDeploymentStepsCommand) {
-  return post<DeploymentStepDto[]>('/deployment-steps/reorder', command)
+  return apiV2.put<{ steps: DeploymentStepDto[] }>(`/v2/deployment-processes/${command.processId}/step-order`, command).then((res) => res?.steps ?? [])
 }
 
-export function deleteDeploymentSteps(ids: number[]) {
-  return post<DeleteDeploymentStepResponseData>('/deployment-steps/delete', { ids })
+/** One canonical DELETE per step of the process; steps the server did not find come back as failIds, as the legacy bulk delete answered. */
+export function deleteDeploymentSteps(processId: number, ids: number[]): Promise<DeleteDeploymentStepResponseData> {
+  return deleteEach(ids, (id) => `/v2/deployment-processes/${processId}/steps/${id}`)
 }
 
 // --- Package References ---
@@ -198,7 +205,7 @@ export interface GetPackageReferencesRequest {
 
 export function getPackageReferences(projectId: number, params?: GetPackageReferencesRequest, config?: RequestConfig) {
   const query = typeof params?.channelId === 'number' ? { channelId: params.channelId } : undefined
-  return get<GetPackageReferencesResponseData>(`/deployment-processes/${projectId}/package-references`, {
+  return apiV2.get<GetPackageReferencesResponseData>(`/v2/projects/${projectId}/package-references`, {
     ...config,
     params: query,
   })

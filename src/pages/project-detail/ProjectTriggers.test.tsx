@@ -1,14 +1,19 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { changeProjectTrigger, getProjectTriggers, getProjectTriggerTypes, type ProjectTriggerSummary } from 'pages/apis/projectTrigger'
+import ProjectDetail from './index'
 import ProjectTriggers from './ProjectTriggers'
 
 vi.mock('contexts/PermissionContext', () => ({
   usePermissions: () => ({ hasPermission: (permission: string) => permission === 'ProjectEdit', loading: false }),
 }))
-vi.mock('pages/apis/project', () => ({
+vi.mock('pages/apis/project', async (importOriginal) => ({
+  ...await importOriginal<typeof import('pages/apis/project')>(),
   getProjects: vi.fn().mockResolvedValue({ projects: [{ id: 17, spaceId: 1, slug: 'web' }] }),
+}))
+vi.mock('pages/apis/projectGroup', () => ({
+  getProjectGroups: vi.fn().mockResolvedValue({ projectGroups: [] }),
 }))
 vi.mock('pages/apis/projectTrigger', () => ({
   changeProjectTrigger: vi.fn(),
@@ -22,6 +27,8 @@ vi.mock('./projectTriggerTypes', () => {
     actionType: 'ExampleAction',
     label: 'Example trigger',
     description: 'Configure the example trigger.',
+    example: { when: 'An example event occurs.', then: 'Deploy an example release.' },
+    Icon: () => null,
     Editor: ({ scope }: { scope: { projectId: number } }) => <h1>Editor for project {scope.projectId}</h1>,
     ActionSummary: ({ trigger }: { trigger: ProjectTriggerSummary }) => <span>Configured for {trigger.name}</span>,
   }
@@ -68,12 +75,37 @@ beforeEach(() => {
   vi.clearAllMocks()
 })
 
+it('opens project triggers from the sidebar link directly below Releases', async () => {
+  render(
+    <MemoryRouter initialEntries={['/Spaces-1/projects/web/releases']}>
+      <Routes>
+        <Route path="/:spaceId/projects/:projectName" element={<ProjectDetail />}>
+          <Route path="releases" element={<h1>Releases</h1>} />
+          <Route path="triggers/*" element={<ProjectTriggers />} />
+        </Route>
+      </Routes>
+    </MemoryRouter>,
+  )
+
+  const nav = within(screen.getByRole('navigation', { name: 'Project navigation' }))
+  const link = nav.getByRole('link', { name: 'Triggers' })
+  expect(nav.getByRole('link', { name: 'Releases' }).nextElementSibling).toBe(link)
+  expect(link).toHaveAttribute('href', '/Spaces-1/projects/web/triggers')
+
+  fireEvent.click(link)
+  expect(await screen.findByText('No triggers configured.')).toBeInTheDocument()
+  expect(link).toHaveAttribute('aria-current', 'page')
+})
+
 it('opens the form registered for a type the server supports', async () => {
   vi.mocked(getProjectTriggerTypes).mockResolvedValue([{ triggerType: 'Example', actionType: 'ExampleAction' }])
   renderPage()
   fireEvent.click(await screen.findByRole('button', { name: 'Create Trigger' }))
   expect(await screen.findByRole('heading', { name: 'Create Trigger' })).toBeInTheDocument()
-  fireEvent.click(await screen.findByRole('link', { name: /Example trigger/ }))
+  expect(await screen.findByRole('radio', { name: 'Example' })).toBeChecked()
+  const preview = within(screen.getByRole('region', { name: 'Example trigger' }))
+  expect(preview.getByText('Configure the example trigger.')).toBeVisible()
+  fireEvent.click(preview.getByRole('link', { name: 'Configure trigger' }))
   expect(await screen.findByRole('heading', { name: 'Editor for project 17' })).toBeInTheDocument()
   expect(getProjectTriggerTypes).toHaveBeenCalledWith({ projectId: 17, spaceId: 1 }, expect.anything())
 })
@@ -83,7 +115,8 @@ it('does not offer a type if the server reports a different action', async () =>
   renderPage()
   fireEvent.click(await screen.findByRole('button', { name: 'Create Trigger' }))
   expect(await screen.findByText('No trigger types are available to create.')).toBeInTheDocument()
-  expect(screen.queryByRole('link', { name: /Example trigger/ })).toBeNull()
+  expect(screen.queryByRole('radio')).toBeNull()
+  expect(screen.queryByRole('link', { name: 'Configure trigger' })).toBeNull()
 })
 
 it('uses the registered summary as the action and falls back to the action name', async () => {
@@ -119,7 +152,7 @@ it('opens confirmation from the row actions menu before changing a trigger', asy
   fireEvent.click(within(confirmation).getByRole('button', { name: 'Disable' }))
 
   expect(await screen.findByText('Disabled')).toBeInTheDocument()
-  expect(await screen.findByText('Disabled on server')).toBeInTheDocument()
+  await waitFor(() => expect(getProjectTriggers).toHaveBeenCalledTimes(2))
   expect(changeProjectTrigger).toHaveBeenCalledWith('disable', { projectId: 17, spaceId: 1, triggerId: 31, expectedRevision: 2 })
 })
 
@@ -132,7 +165,7 @@ it('filters by name across list pages and restores the unfiltered list when clea
     .mockResolvedValueOnce(pageOne)
     .mockResolvedValueOnce({ totalCount: 101, items: firstBatch })
     .mockResolvedValueOnce({ totalCount: 101, items: [{ ...trigger, id: 101, name: 'Production workers' }] })
-    .mockResolvedValueOnce(pageOne)
+    .mockResolvedValueOnce({ totalCount: 101, items: firstBatch.slice(0, 50) })
 
   renderPage()
   expect(await screen.findByRole('link', { name: 'Web targets 1' })).toBeInTheDocument()
@@ -149,9 +182,19 @@ it('filters by name across list pages and restores the unfiltered list when clea
   expect(await screen.findByText('No triggers match this name.')).toBeInTheDocument()
   expect(getProjectTriggers).toHaveBeenCalledTimes(3)
 
+  fireEvent.change(filter, { target: { value: 'Web targets' } })
+  fireEvent.click(within(screen.getByTitle('Next Page')).getByRole('button'))
+  expect(screen.getByRole('link', { name: 'Web targets 21' })).toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: 'Web targets 1' })).toBeNull()
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Page size' }))
+  fireEvent.click(screen.getByText('50 / page', { selector: '.ant-select-item-option-content' }))
+  expect(screen.getByRole('link', { name: 'Web targets 1' })).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Web targets 50' })).toBeInTheDocument()
+  expect(getProjectTriggers).toHaveBeenCalledTimes(3)
+
   fireEvent.change(filter, { target: { value: '' } })
   expect(await screen.findByRole('link', { name: 'Web targets 1' })).toBeInTheDocument()
   expect(getProjectTriggers).toHaveBeenLastCalledWith(
-    { projectId: 17, spaceId: 1, pageIndex: 1, pageSize: 20 }, expect.anything(),
+    { projectId: 17, spaceId: 1, pageIndex: 1, pageSize: 50 }, expect.anything(),
   )
 })
