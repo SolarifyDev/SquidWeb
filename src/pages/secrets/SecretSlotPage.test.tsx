@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { envelope, fakeApiServer, type FakeAnswer } from 'utils/fakeApiServer'
 import SecretSlotPage, { canMaskMultilineText } from '.'
@@ -299,6 +299,145 @@ describe('secret slot page', () => {
       expect(valueField().value).toBe('')
       expect(screen.queryByRole('note')).toBeNull()
       expect(screen.getByRole('button', { name: 'Save value' })).toBeDisabled()
+    })
+  })
+
+  describe('a reveal slot (a value Squid kept for the person to view once)', () => {
+    const KEPT = 'hunter2-REVEALED-api-key'
+    const revealSlot = (overrides: Record<string, unknown> = {}) => slot({ kind: 2, label: 'API key for deploy-bot', purpose: 'Made by your AI tool', target: 'API key deploy-bot of you', state: 2, filledDate: new Date().toISOString(), ...overrides })
+    const revealedField = () => screen.getByLabelText('Your value') as HTMLInputElement
+    let writeText: Mock<[string], Promise<void>>
+
+    beforeEach(() => {
+      writeText = vi.fn<[string], Promise<void>>(() => Promise.resolve())
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    })
+
+    async function reveal() {
+      await screen.findByRole('heading', { name: 'API key for deploy-bot' })
+      fireEvent.click(screen.getByRole('button', { name: 'Reveal' }))
+    }
+
+    it('shows who it is for, the server-written target and the shown-once warning, with no value until revealed', async () => {
+      server = fakeApiServer(ok(revealSlot()))
+      renderPage()
+
+      expect(await screen.findByRole('heading', { name: 'API key for deploy-bot' })).toBeInTheDocument()
+      expect(screen.getByText('Made by your AI tool')).toBeInTheDocument()
+      expect(screen.getByText('Secret for you')).toBeInTheDocument()
+      expect(screen.getByTestId('secret-slot-target')).toHaveTextContent('API key deploy-bot of you')
+      expect(screen.getByTestId('secret-slot-state')).toHaveTextContent('Ready to view')
+      expect(screen.getByRole('note')).toHaveTextContent(/Shown once — copy it now/)
+      expect(screen.getByRole('button', { name: 'Reveal' })).toBeEnabled()
+      expect(queryValueField()).toBeNull()
+      expect(document.getElementById('secret-slot-revealed')).toBeNull()
+      expect(server.sent).toHaveLength(1)
+    })
+
+    it('reveals the value once into a masked read-only field, copies it and says it will not be shown again', async () => {
+      server = fakeApiServer(ok(revealSlot()), ok({ slot: revealSlot({ state: 3 }), value: KEPT }))
+      renderPage()
+      await reveal()
+
+      const field = await waitFor(revealedField)
+      expect(server.sent[1]).toEqual({ method: 'POST', url: '/v2/secret-slots/s1/reveal', params: undefined, data: {} })
+      expect(field.value).toBe(KEPT)
+      expect(field).toHaveAttribute('readonly')
+      expect(field).toHaveAttribute('type', 'password')
+      expect(field).toHaveAttribute('data-masked', 'true')
+      expect(screen.getByText(/will not show this value again/)).toBeInTheDocument()
+      expect(screen.getByTestId('secret-slot-state')).toHaveTextContent('Already shown')
+      expect(screen.queryByRole('button', { name: 'Reveal' })).toBeNull()
+
+      fireEvent.click(screen.getByRole('button', { name: /Show/ }))
+      expect(revealedField()).toHaveAttribute('type', 'text')
+      expect(revealedField().value).toBe(KEPT)
+      fireEvent.click(screen.getByRole('button', { name: /Hide/ }))
+      expect(revealedField()).toHaveAttribute('type', 'password')
+
+      fireEvent.click(screen.getByRole('button', { name: /Copy/ }))
+      expect(await screen.findByText('Copied to your clipboard.')).toBeInTheDocument()
+      expect(writeText).toHaveBeenCalledWith(KEPT)
+      expect(document.body.textContent).not.toContain('hunter2')
+      expectValueNotLeaked()
+    })
+
+    it('tells the person to copy by hand when the browser refuses the clipboard', async () => {
+      writeText.mockImplementation(() => Promise.reject(new Error('denied')))
+      server = fakeApiServer(ok(revealSlot()), ok({ slot: revealSlot({ state: 3 }), value: KEPT }))
+      renderPage()
+      await reveal()
+      await waitFor(revealedField)
+
+      fireEvent.click(screen.getByRole('button', { name: /Copy/ }))
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(/did not allow copying/)
+      expectValueNotLeaked()
+    })
+
+    it('clears the value from the field when the page is left', async () => {
+      server = fakeApiServer(ok(revealSlot()), ok({ slot: revealSlot({ state: 3 }), value: KEPT }))
+      const { unmount } = renderPage()
+      await reveal()
+
+      const field = await waitFor(revealedField)
+      expect(field.value).toBe(KEPT)
+
+      unmount()
+
+      expect(field.value).toBe('')
+    })
+
+    it.each([
+      ['already shown', revealSlot({ state: 3 }), 'Already shown', /already shown once, and Squid no longer has it/],
+      ['already shown (kind and state by name)', revealSlot({ kind: 'Reveal', state: 'Consumed' }), 'Already shown', /already shown once, and Squid no longer has it/],
+      ['expired', revealSlot({ expiresAt: new Date(Date.now() - MINUTE).toISOString() }), 'Expired', /expired before it was viewed/],
+    ])('offers no reveal once the value was %s', async (_name, answer, stateText, message) => {
+      server = fakeApiServer(ok(answer))
+      renderPage()
+
+      expect(await screen.findByTestId('secret-slot-state')).toHaveTextContent(stateText)
+      expect(screen.getByText(message)).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Reveal' })).toBeNull()
+      expect(screen.queryByTestId('secret-slot-countdown')).toBeNull()
+    })
+
+    it('shows the closed state when the value was shown or expired before the reveal (409 SecretRevealClosed)', async () => {
+      server = fakeApiServer(ok(revealSlot()), refused(409, 'This value was already shown once', 'SecretRevealClosed'), ok(revealSlot({ state: 3 })))
+      renderPage()
+      await reveal()
+
+      expect(await screen.findByText(/already shown once, and Squid no longer has it/)).toBeInTheDocument()
+      expect(server.sent.map((request) => request.method)).toEqual(['GET', 'POST', 'GET'])
+      expect(screen.queryByRole('button', { name: 'Reveal' })).toBeNull()
+      expect(document.getElementById('secret-slot-revealed')).toBeNull()
+    })
+
+    it('says the slot is not theirs on a 404 from the reveal', async () => {
+      server = fakeApiServer(ok(revealSlot()), refused(404, 'No secret slot of yours has that id'))
+      renderPage()
+      await reveal()
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(/No secret request with this link belongs to you/)
+      expect(screen.queryByRole('button', { name: 'Reveal' })).toBeNull()
+    })
+
+    it('explains that only the person signed in to the browser may view it (403)', async () => {
+      server = fakeApiServer(ok(revealSlot()), refused(403, 'Only an interactive session may do this', 'InteractiveSessionOnly'))
+      renderPage()
+      await reveal()
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(/Only you, signed in to Squid in your browser, can view this value/)
+      expect(screen.getByRole('button', { name: 'Reveal' })).toBeEnabled()
+    })
+
+    it('keeps the reveal on offer when Squid cannot be reached', async () => {
+      server = fakeApiServer(ok(revealSlot()), { status: 0, body: undefined })
+      renderPage()
+      await reveal()
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(/could not be reached/)
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Reveal' })).toBeEnabled())
     })
   })
 })

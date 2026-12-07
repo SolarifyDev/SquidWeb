@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { envelope, fakeApiServer } from 'utils/fakeApiServer'
-import { SecretSlotUnreachableError, getSecretSlot, saveSecretSlotValue } from './secretSlot'
+import { SecretSlotUnreachableError, getSecretSlot, revealSecretSlotValue, saveSecretSlotValue } from './secretSlot'
 
 const SLOT = { id: 'a/b', spaceId: 1, label: 'Key', purpose: null, target: 'host', state: 1, createdDate: '2026-12-06T00:00:00Z', expiresAt: '2026-12-06T01:00:00Z', filledDate: null }
 const VALUE = 'hunter2-secret'
@@ -46,5 +46,26 @@ describe('secretSlot api', () => {
     expect(Object.values(error as object).map(String).join(' ')).not.toContain(VALUE)
     expect(JSON.stringify(error)).not.toContain(VALUE)
     expect(String((error as Error).stack)).not.toContain(VALUE)
+  })
+
+  it('reveals with an empty body, even with a current space, and answers the slot with its value', async () => {
+    server = fakeApiServer({ status: 200, body: envelope({ slot: { ...SLOT, kind: 2, state: 3 }, value: VALUE }) })
+    window.history.replaceState(null, '', '/Spaces-3/projects')
+
+    await expect(revealSecretSlotValue('a/b')).resolves.toEqual({ slot: { ...SLOT, kind: 2, state: 3 }, value: VALUE })
+
+    expect(server.sent).toEqual([{ method: 'POST', url: '/v2/secret-slots/a%2Fb/reveal', params: undefined, data: {} }])
+  })
+
+  it('passes a closed reveal on as the envelope error', async () => {
+    server = fakeApiServer({ status: 409, body: { ...envelope(null, 409, 'This value was already shown once'), errorKind: 'SecretRevealClosed' } })
+
+    await expect(revealSecretSlotValue('s1')).rejects.toMatchObject({ status: 409, raw: { errorKind: 'SecretRevealClosed' } })
+  })
+
+  it('drops the request from a reveal that fails in transit', async () => {
+    server = fakeApiServer({ status: 0, body: undefined })
+
+    await expect(revealSecretSlotValue('s1')).rejects.toBeInstanceOf(SecretSlotUnreachableError)
   })
 })
