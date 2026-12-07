@@ -5,33 +5,44 @@ import { Link, useNavigate } from 'react-router-dom'
 import PageContainer from 'components/PageContainer'
 import { EmptyState, ListPage, ListRows, ListSearch, ListSkeleton, ResourceRow, RowMenu, StatusChip } from 'components/listPage/ListPage'
 import { usePermissions } from 'contexts/PermissionContext'
+import type { ProjectDto } from 'pages/apis/project'
 import { getRunbookApiErrorDetails, getRunbooks, type RunbookDto } from 'pages/apis/runbook'
 import { buildRunbookPath, buildRunbooksPath, hasPublishedRunbookVersion } from './shared'
 import { useProjectRunbookContext } from './useProjectRunbookContext'
 import { useRunbookAccess } from './useRunbookAccess'
 
 export default function RunbooksListPage() {
-  const navigate = useNavigate()
   const { spaceId, projectName, project, loading: projectLoading, error: projectError } = useProjectRunbookContext()
-  const access = useRunbookAccess(project?.id ?? null, project?.spaceId ?? null)
+  if (projectLoading) {
+    return <PageContainer><div className="flex min-h-[320px] items-center justify-center"><Spin /></div></PageContainer>
+  }
+  if (projectError || !project) {
+    return <PageContainer><Alert type="error" showIcon message={projectError ?? 'Project not found.'} /></PageContainer>
+  }
+  return <ProjectRunbooksList key={`${project.spaceId}:${project.id}`} spaceId={spaceId} projectName={projectName ?? ''} project={project} />
+}
+
+function ProjectRunbooksList({ spaceId, projectName, project }: { spaceId: string; projectName: string; project: ProjectDto }) {
+  const navigate = useNavigate()
+  const { id: projectId, spaceId: projectSpaceId } = project
+  const access = useRunbookAccess(projectId, projectSpaceId)
   const { hasPermission } = usePermissions()
   const canRun = access.permissionsKnown && hasPermission('RunbookRun')
   const [runbooks, setRunbooks] = useState<RunbookDto[]>([])
   const [count, setCount] = useState(0)
   const [keyword, setKeyword] = useState('')
   const [tags, setTags] = useState<string[]>([])
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
-  const basePath = buildRunbooksPath(spaceId, projectName ?? '')
+  const basePath = buildRunbooksPath(spaceId, projectName)
 
   const load = useCallback(async () => {
-    if (!project) return
     setLoading(true)
     setLoadError(null)
     try {
       const response = await getRunbooks({
-        projectId: project.id,
-        spaceId: project.spaceId,
+        projectId,
+        spaceId: projectSpaceId,
         pageIndex: 1,
         pageSize: 500,
       })
@@ -44,17 +55,17 @@ export default function RunbooksListPage() {
     } finally {
       setLoading(false)
     }
-  }, [project])
+  }, [projectId, projectSpaceId])
 
   useEffect(() => {
-    if (!projectLoading && project) void load()
-  }, [load, project, projectLoading])
+    void load()
+  }, [load])
 
   useEffect(() => {
-    if (!project || access.permissionsLoading || access.probeLoading) return
+    if (access.permissionsLoading || access.probeLoading) return
     if (access.canView || access.permissionsKnown) return
     void access.probeViewAccess()
-  }, [access, project])
+  }, [access])
 
   const filter = keyword.trim().toLowerCase()
   const tagOptions = [...new Set(runbooks.flatMap((runbook) => runbook.tags ?? []))]
@@ -65,14 +76,6 @@ export default function RunbooksListPage() {
       || runbook.tags?.some((tag) => tag.toLowerCase().includes(filter)))
     && tags.every((tag) => runbook.tags?.includes(tag)),
   )
-
-  if (projectLoading) {
-    return <PageContainer><div className="flex min-h-[320px] items-center justify-center"><Spin /></div></PageContainer>
-  }
-
-  if (projectError || !project) {
-    return <PageContainer><Alert type="error" showIcon message={projectError ?? 'Project not found.'} /></PageContainer>
-  }
 
   const accessDenied = access.probeDenied && !access.probeLoading && !access.permissionsLoading
   const accessUnavailable = !access.canView && !access.probeLoading && !access.permissionsLoading
@@ -165,7 +168,7 @@ export default function RunbooksListPage() {
     return (
       <ListRows>
         {visibleRunbooks.map((runbook) => {
-          const path = buildRunbookPath(spaceId, projectName ?? '', runbook.id)
+          const path = buildRunbookPath(spaceId, projectName, runbook.id)
           return (
             <ResourceRow
               key={runbook.id}

@@ -161,6 +161,7 @@ export function getRunbook(id: number, projectId: number, spaceId?: number) {
 
 export function createRunbook(command: CreateRunbookCommand) {
   return post<RunbookDto>('/runbooks/create', {
+    spaceId: command.spaceId,
     Runbook: {
       ProjectId: command.projectId,
       SpaceId: command.spaceId,
@@ -173,7 +174,7 @@ export function updateRunbook(command: UpdateRunbookCommand) {
   return post<RunbookDto>('/runbooks/update', {
     Id: command.id,
     ProjectId: command.projectId,
-    SpaceId: command.spaceId,
+    spaceId: command.spaceId,
     Runbook: { ...normalizeMetadata(command), AllowedEnvironmentIds: command.allowedEnvironmentIds },
   })
 }
@@ -182,7 +183,7 @@ export function copyRunbook(command: CopyRunbookCommand) {
   return post<RunbookDto>('/runbooks/copy', {
     SourceRunbookId: command.sourceRunbookId,
     ProjectId: command.projectId,
-    SpaceId: command.spaceId,
+    spaceId: command.spaceId,
     Name: command.name?.trim() ?? '',
   })
 }
@@ -191,7 +192,7 @@ export function deleteRunbook(command: DeleteRunbookCommand) {
   return post<{ id: number }>('/runbooks/delete', {
     Id: command.id,
     ProjectId: command.projectId,
-    SpaceId: command.spaceId,
+    spaceId: command.spaceId,
   })
 }
 
@@ -210,7 +211,7 @@ export function runRunbook(command: RunRunbookCommand) {
 }
 
 export function cancelRunbookRun(runId: number, spaceId: number) {
-  return post<void>(`/v2/runbooks/runs/${runId}/cancellation`, {}, { params: { spaceId } })
+  return post<void>(`/v2/runbooks/runs/${runId}/cancellation`, {}, { params: { spaceId }, skipSpaceIdInjection: true })
 }
 
 export function getRunbookRun(runId: number) {

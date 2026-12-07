@@ -1,15 +1,17 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { AxiosError, type InternalAxiosRequestConfig } from 'axios'
 import type { RunbookDto, RunbookRunDto, RunbookRunStatusDto } from 'pages/apis/runbook'
 import { getDeploymentSteps } from 'pages/apis/deploymentProcess'
+import { AUTH_USER_KEY, clearAuthSession, setAuthSession } from 'utils/auth'
 import { axiosInstance, get, post } from 'utils/request'
 import RunbookDetailLayout from './RunbookDetailLayout'
-import { RunbookRunDetailPage } from './RunbookHistoryPages'
+import { RunbookAuditPage, RunbookRunDetailPage } from './RunbookHistoryPages'
 import RunbookRunsPage from './RunbookRunsPage'
 import RunbookOverviewPage from './RunbookOverviewPage'
 import RunbookSettingsPage from './RunbookSettingsPage'
-import { RunbookPublishPage, RunbookRunPage } from './RunbookWorkflowPage'
+import { RunbookRunPage } from './RunbookWorkflowPage'
 
 const { hasPermission } = vi.hoisted(() => ({ hasPermission: vi.fn(() => true) }))
 
@@ -33,10 +35,16 @@ const runbook = {
 } satisfies RunbookDto
 
 const base = '/Spaces-1/projects/checkout/operations/runbooks/'
+const defaultAdapter = axiosInstance.defaults.adapter
 const published: RunbookDto = {
   ...runbook,
   publishedSnapshotId: 11,
   publishedSnapshot: { id: 11, runbookId: 9, version: 4, publishedAt: '', publishedBy: 1 },
+}
+const republished: RunbookDto = {
+  ...published,
+  publishedSnapshotId: 12,
+  publishedSnapshot: { id: 12, runbookId: 9, version: 5, publishedAt: '', publishedBy: 1 },
 }
 const accepted: RunbookRunDto = {
   id: 21, taskId: 42, runbookId: 9, snapshotId: 10, snapshotVersion: 3,
@@ -57,7 +65,7 @@ const logPage = (message?: string, sequenceNumber = 1, hasMore = false) => ({
   hasMore,
 })
 
-function openPage(path: string, detail: RunbookDto = runbook, {
+function openPage(path: string, detail: RunbookDto | (() => RunbookDto) = runbook, {
   environments = [{ id: 1, name: 'Development' }, { id: 2, name: 'Staging' }],
   readTask = () => task('Pending'),
   readRun = () => runStatus('Pending'),
@@ -65,7 +73,11 @@ function openPage(path: string, detail: RunbookDto = runbook, {
   history = [] as RunbookRunStatusDto[],
 } = {}) {
   vi.mocked(get).mockImplementation(async (url, config) => {
-    if (url === '/runbooks/detail/9') return detail
+    if (url === '/runbooks/detail/9') return typeof detail === 'function' ? detail() : detail
+    if (url === '/events/list') return { events: [{
+      id: 5, category: 2, messageTemplate: 'Updated this Runbook', username: 'operator', occurred: '2026-12-01T12:00:00Z',
+      referencesJson: '{}',
+    }], hasMore: false, nextCursor: null }
     if (url === '/runbooks/eligible-environments/9') return { environments }
     if (url === '/environments/list') return { count: environments.length, environments }
     if (url === '/runbooks/runs/list/9') return { count: history.length, runs: history }
@@ -86,21 +98,28 @@ function openPage(path: string, detail: RunbookDto = runbook, {
         <Route path={`${base}:runbookId`} element={<RunbookDetailLayout />}>
           <Route index element={<RunbookOverviewPage />} />
           <Route path="process" element={<h2>Process editor</h2>} />
-          <Route path="publish" element={<RunbookPublishPage />} />
           <Route path="run" element={<RunbookRunPage />} />
           <Route path="runs" element={<RunbookRunsPage />} />
-          <Route path="runs/preview/:previewId" element={<RunbookRunDetailPage />} />
           <Route path="runs/by-id/:runId" element={<RunbookRunDetailPage />} />
           <Route path="runs/:taskId" element={<RunbookRunDetailPage />} />
           <Route path="settings" element={<RunbookSettingsPage />} />
+          <Route path="audit" element={<RunbookAuditPage />} />
         </Route>
       </Routes>
     </MemoryRouter>,
   )
 }
 
+function signIn(id: number) {
+  setAuthSession(`test-token-${id}`, { id, userName: `operator-${id}`, displayName: `Operator ${id}` })
+}
+
+beforeEach(() => signIn(1))
+
 afterEach(() => {
   cleanup()
+  clearAuthSession()
+  axiosInstance.defaults.adapter = defaultAdapter
   sessionStorage.clear()
   vi.useRealTimers()
   vi.restoreAllMocks()
@@ -109,15 +128,15 @@ afterEach(() => {
   hasPermission.mockReturnValue(true)
 })
 
-describe('Runbook UI preview routes', () => {
-  it('keeps preview publication separate from an executable version', async () => {
+describe('Server-backed Runbook options', () => {
+  it('exposes real publication, not preview publication, scheduling, or Script Modules', async () => {
     openPage('process')
-    fireEvent.click(await screen.findByRole('link', { name: 'Preview publication' }))
-    fireEvent.change(screen.getByRole('textbox', { name: 'Snapshot name' }), { target: { value: 'Backup v1' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Publish' }))
-    expect(await screen.findByText('Preview snapshot')).toBeInTheDocument()
-
+    expect(await screen.findByRole('button', { name: 'Publish draft…' })).toBeInTheDocument()
+    expect(screen.queryByText('Preview publication')).not.toBeInTheDocument()
+    expect(screen.queryByText('Script Modules')).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Run Now' })).not.toBeInTheDocument()
+    await act(async () => { fireEvent.click(screen.getByRole('link', { name: 'Overview' })) })
+    expect(screen.queryByText('Scheduled Triggers')).not.toBeInTheDocument()
   })
 
   it('saves an environment restriction with real space environment IDs', async () => {
@@ -139,20 +158,33 @@ describe('Runbook UI preview routes', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled())
   })
 
-  it('saves the preview failure mode locally without updating the Runbook', async () => {
+  it('hides local-only settings and cannot save an unchanged settings form', async () => {
     const send = vi.spyOn(axiosInstance, 'post')
     openPage('settings')
-    fireEvent.click(await screen.findByRole('button', { name: /^Default Failure Mode/ }))
-    fireEvent.click(screen.getByRole('radio', { name: 'Use guided failure mode' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled())
-    fireEvent.click(screen.getByRole('link', { name: 'Process' }))
-    fireEvent.click(screen.getByRole('link', { name: 'Settings' }))
-    fireEvent.click(await screen.findByRole('button', { name: /^Default Failure Mode/ }))
-    expect(screen.getByRole('radio', { name: 'Use guided failure mode' })).toBeChecked()
+    const save = await screen.findByRole('button', { name: 'Save' })
+    expect(screen.queryByText(/Multi-tenancy|Deployment Target Status|Default Failure Mode|Retention Policy|Force Package Download|Fail Target Discovery/)).not.toBeInTheDocument()
+    expect(save).toBeDisabled()
+    fireEvent.click(save)
     expect(send).not.toHaveBeenCalled()
   })
+
+  it('loads persisted audit history scoped to the Runbook document and project', async () => {
+    openPage('audit')
+    expect(await screen.findByText('Updated this Runbook')).toBeInTheDocument()
+    expect(get).toHaveBeenCalledWith('/events/list', { params: {
+      spaceId: 1, projectId: 7, documentType: 'Runbook', documentId: 9, beforeId: undefined,
+    } })
+  })
 })
+
+async function selectStaging() {
+  fireEvent.mouseDown(await screen.findByRole('combobox', { name: 'Environment' }))
+  fireEvent.click(await screen.findByText('Staging'))
+}
+
+function respondToRun(config: InternalAxiosRequestConfig) {
+  return { data: { code: 202, data: accepted }, status: 202, statusText: 'Accepted', headers: {}, config }
+}
 
 describe('Run Now', () => {
   it('blocks direct access to unpublished Runbooks without querying environments', async () => {
@@ -218,20 +250,155 @@ describe('Run Now', () => {
     expect(readRun).toHaveBeenCalledTimes(2)
   })
 
-  it('retries the same submission with the same idempotency key', async () => {
-    const send = vi.spyOn(axiosInstance, 'post')
-      .mockRejectedValueOnce(new Error('Network error'))
-      .mockResolvedValueOnce({ data: { code: 202, data: accepted }, status: 202 })
+  it('retries a timed-out submission with the same serialized payload and idempotency key', async () => {
+    const send = vi.fn(async (config: InternalAxiosRequestConfig) => respondToRun(config))
+      .mockImplementationOnce(async (config) => { throw new AxiosError('Request timed out', 'ECONNABORTED', config) })
+    axiosInstance.defaults.adapter = send
     openPage('run', published)
-    fireEvent.mouseDown(await screen.findByRole('combobox', { name: 'Environment' }))
-    fireEvent.click(await screen.findByText('Staging'))
-    const submit = screen.getByRole('button', { name: 'Run Now' })
-    fireEvent.click(submit)
-    await waitFor(() => expect(submit).toBeEnabled())
-    fireEvent.click(submit)
+    await selectStaging()
+    fireEvent.click(screen.getByRole('button', { name: 'Run Now' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry submission' }))
     await waitFor(() => expect(send).toHaveBeenCalledTimes(2))
-    expect(send.mock.calls[1]).toEqual(send.mock.calls[0])
+    const [first, retry] = send.mock.calls.map(([config]) => config)
+    expect(first.url).toBe('/runbooks/run')
+    expect(retry.url).toBe(first.url)
+    expect(JSON.parse(first.data)).toEqual({
+      id: 9, projectId: 7, spaceId: 1, environmentId: 2, expectedSnapshotId: 11, idempotencyKey: expect.any(String),
+    })
+    expect(retry.data).toBe(first.data)
     await screen.findByRole('heading', { name: 'Run Backup database' })
+  })
+
+  it('requires confirmation and uses a new key even after returning to an uncertain run', async () => {
+    const send = vi.fn(async (config: InternalAxiosRequestConfig) => respondToRun(config))
+      .mockImplementationOnce(async (config) => { throw new AxiosError('Request timed out', 'ECONNABORTED', config) })
+    axiosInstance.defaults.adapter = send
+    const view = openPage('run', published)
+    await selectStaging()
+    fireEvent.click(screen.getByRole('button', { name: 'Run Now' }))
+    expect(await screen.findByRole('button', { name: 'Retry submission' })).toBeInTheDocument()
+    view.unmount()
+    openPage('run', published)
+    await selectStaging()
+    expect(screen.getByRole('button', { name: 'Retry submission' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Run Now' }))
+    expect(send).toHaveBeenCalledTimes(1)
+    fireEvent.click(await screen.findByRole('button', { name: 'Start new run' }))
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2))
+    const [first, next] = send.mock.calls.map(([config]) => JSON.parse(config.data))
+    expect(next).toEqual({ ...first, idempotencyKey: expect.any(String) })
+    expect(next.idempotencyKey).not.toBe(first.idempotencyKey)
+  })
+
+  it('recovers the original submission after a page reload with a newer published version', async () => {
+    const interrupted = vi.fn((config: InternalAxiosRequestConfig) => new Promise<ReturnType<typeof respondToRun>>((_, reject) => {
+      finishOriginal = () => reject(new AxiosError('Response lost', 'ERR_NETWORK', config))
+    }))
+    let finishOriginal!: () => void
+    axiosInstance.defaults.adapter = interrupted
+    const firstPage = openPage('run', published)
+    await selectStaging()
+    fireEvent.click(screen.getByRole('button', { name: 'Run Now' }))
+    await waitFor(() => expect(interrupted).toHaveBeenCalledTimes(1))
+    const original = interrupted.mock.calls[0][0].data
+    firstPage.unmount()
+    await act(async () => finishOriginal())
+
+    const send = vi.fn(async (config: InternalAxiosRequestConfig) => respondToRun(config))
+    axiosInstance.defaults.adapter = send
+    openPage('run', republished, { environments: [{ id: 3, name: 'Production' }] })
+    expect(await screen.findByText('Version 5')).toBeInTheDocument()
+    expect(screen.getByText('Version 4 · Staging')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Run Now' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry submission' }))
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+    expect(send.mock.calls[0][0].data).toBe(original)
+    expect(JSON.parse(original)).toMatchObject({ expectedSnapshotId: 11, environmentId: 2 })
+    expect(await screen.findByText(/Run #21/)).toBeInTheDocument()
+    expect(sessionStorage.length).toBe(0)
+  })
+
+  it('uses the new snapshot and a fresh key when the user confirms a new execution', async () => {
+    const send = vi.fn(async (config: InternalAxiosRequestConfig) => respondToRun(config))
+      .mockImplementationOnce(async (config) => { throw new AxiosError('Request timed out', 'ECONNABORTED', config) })
+    axiosInstance.defaults.adapter = send
+    const previous = openPage('run', published)
+    await selectStaging()
+    fireEvent.click(screen.getByRole('button', { name: 'Run Now' }))
+    await screen.findByRole('button', { name: 'Retry submission' })
+    previous.unmount()
+
+    const current = openPage('run', republished)
+    await selectStaging()
+    expect(screen.getByText('Version 4 · Staging')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Run Now' }))
+    expect(send).toHaveBeenCalledTimes(1)
+    fireEvent.click(await screen.findByRole('button', { name: 'Start new run' }))
+    expect(await screen.findByText(/Run #21/)).toBeInTheDocument()
+    const [original, next] = send.mock.calls.map(([config]) => JSON.parse(config.data))
+    expect(next).toEqual({ ...original, expectedSnapshotId: 12, idempotencyKey: expect.any(String) })
+    expect(next.idempotencyKey).not.toBe(original.idempotencyKey)
+
+    current.unmount()
+    openPage('run', republished)
+    expect(await screen.findByText('Version 4 · Staging')).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'Retry submission' })).toHaveLength(1)
+  })
+
+  it('isolates pending submissions when the signed-in user changes', async () => {
+    const send = vi.fn(async (config: InternalAxiosRequestConfig) => respondToRun(config))
+      .mockImplementationOnce(async (config) => { throw new AxiosError('Request timed out', 'ECONNABORTED', config) })
+    axiosInstance.defaults.adapter = send
+    const page = openPage('run', published)
+    await selectStaging()
+    fireEvent.click(screen.getByRole('button', { name: 'Run Now' }))
+    const oldRetry = await screen.findByRole('button', { name: 'Retry submission' })
+
+    signIn(2)
+    fireEvent.click(oldRetry)
+    expect(send).toHaveBeenCalledTimes(1)
+    fireEvent(window, new StorageEvent('storage', { key: AUTH_USER_KEY }))
+    expect(screen.queryByRole('button', { name: 'Retry submission' })).not.toBeInTheDocument()
+    await selectStaging()
+    fireEvent.click(screen.getByRole('button', { name: 'Run Now' }))
+    expect(await screen.findByText(/Run #21/)).toBeInTheDocument()
+
+    const [first, second] = send.mock.calls.map(([config]) => config)
+    expect(first.headers.get('Authorization')).toBe('Bearer test-token-1')
+    expect(second.headers.get('Authorization')).toBe('Bearer test-token-2')
+    expect(JSON.parse(second.data).idempotencyKey).not.toBe(JSON.parse(first.data).idempotencyKey)
+    page.unmount()
+    signIn(1)
+    openPage('run', republished)
+    expect(await screen.findByText('Version 4 · Staging')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Retry submission' })).toBeInTheDocument()
+  })
+
+  it('refreshes a changed snapshot without submitting until the user confirms the new version', async () => {
+    let detail = published
+    const send = vi.fn(async (config: InternalAxiosRequestConfig) => respondToRun(config))
+      .mockImplementationOnce(async (config) => {
+        const response = { data: { validationCode: 'runbook.snapshot_changed', msg: 'Published version changed.' },
+          status: 409, statusText: 'Conflict', headers: {}, config }
+        throw new AxiosError('Conflict', 'ERR_BAD_REQUEST', config, undefined, response)
+      })
+    axiosInstance.defaults.adapter = send
+    openPage('run', () => detail)
+    await selectStaging()
+    fireEvent.click(screen.getByRole('button', { name: 'Run Now' }))
+    const refresh = await screen.findByRole('button', { name: 'Refresh published version' })
+    expect(screen.getByRole('button', { name: 'Run Now' })).toBeDisabled()
+    detail = { ...published, publishedSnapshotId: 12, publishedSnapshot: { ...published.publishedSnapshot!, id: 12, version: 5 } }
+    fireEvent.click(refresh)
+    expect(await screen.findByText('Version 5')).toBeInTheDocument()
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('button', { name: 'Run Now' })).toBeDisabled()
+    await selectStaging()
+    fireEvent.click(screen.getByRole('button', { name: 'Run Now' }))
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2))
+    const [first, next] = send.mock.calls.map(([config]) => JSON.parse(config.data))
+    expect(next.expectedSnapshotId).toBe(12)
+    expect(next.idempotencyKey).not.toBe(first.idempotencyKey)
   })
 
   it('requests cancellation by Runbook run ID and renders the server state', async () => {
@@ -241,7 +408,9 @@ describe('Run Now', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Cancel run' }))
     const confirmation = await screen.findByText('Cancel this Runbook run?')
     fireEvent.click(confirmation.closest('.ant-popconfirm-inner-content')!.querySelector('button:last-child')!)
-    await waitFor(() => expect(send).toHaveBeenCalledWith('/v2/runbooks/runs/21/cancellation', {}, { params: { spaceId: 1 } }))
+    await waitFor(() => expect(send).toHaveBeenCalledWith('/v2/runbooks/runs/21/cancellation', {}, {
+      params: { spaceId: 1 }, skipSpaceIdInjection: true,
+    }))
     expect(await screen.findByText('Cancelled')).toBeInTheDocument()
   })
 
@@ -309,5 +478,7 @@ it('shows saved runs in Overview and Runs, using run IDs for detail links', asyn
   fireEvent.click(screen.getByRole('link', { name: 'Runs' }))
   expect(await screen.findByText('TEST · Task #42')).toBeInTheDocument()
   expect(screen.getByText('TEST · Task #41')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /needs approval/i })).not.toBeInTheDocument()
+  expect(screen.queryByRole('option', { name: /needs approval/i })).not.toBeInTheDocument()
   expect(get).not.toHaveBeenCalledWith('/tasks', expect.anything())
 })

@@ -74,32 +74,29 @@ export function findProjectByRouteName(projects: ProjectDto[], projectName: stri
   return projects.find((project) => project.slug === projectName || project.name === projectName)
 }
 
-export async function resolveProjectByRouteName(projectName: string | undefined) {
+export async function resolveProjectByRouteName(projectName: string | undefined, spaceId: number) {
   if (!projectName) return null
 
-  const cached = projectLookupCache.get(projectName)
+  const key = `${spaceId}:${projectName}`
+  const cached = projectLookupCache.get(key)
   if (cached && cached.expiresAt > Date.now()) return cached.project
 
-  const response = await getProjects({ pageSize: 500 })
-  const matched = findProjectByRouteName(response.projects ?? [], projectName)
+  const findInSpace = (projects: ProjectDto[]) => findProjectByRouteName(projects.filter((project) => project.spaceId === spaceId), projectName)
+  const response = await getProjects({ pageSize: 500, spaceId })
+  const matched = findInSpace(response.projects ?? [])
   if (matched) {
-    projectLookupCache.set(projectName, { project: matched, expiresAt: Date.now() + PROJECT_LOOKUP_TTL_MS })
+    projectLookupCache.set(key, { project: matched, expiresAt: Date.now() + PROJECT_LOOKUP_TTL_MS })
     return matched
   }
 
-  const fallback = await getProjects({ pageSize: 100, keyword: projectName })
-  const resolved = findProjectByRouteName(fallback.projects ?? [], projectName) ?? null
-  projectLookupCache.set(projectName, { project: resolved, expiresAt: Date.now() + PROJECT_LOOKUP_TTL_MS })
+  const fallback = await getProjects({ pageSize: 100, keyword: projectName, spaceId })
+  const resolved = findInSpace(fallback.projects ?? []) ?? null
+  projectLookupCache.set(key, { project: resolved, expiresAt: Date.now() + PROJECT_LOOKUP_TTL_MS })
   return resolved
 }
 
 export function clearProjectLookupCache() {
   projectLookupCache.clear()
-}
-
-export function upsertProjectLookupCache(project: ProjectDto) {
-  projectLookupCache.set(project.slug, { project, expiresAt: Date.now() + PROJECT_LOOKUP_TTL_MS })
-  projectLookupCache.set(project.name, { project, expiresAt: Date.now() + PROJECT_LOOKUP_TTL_MS })
 }
 
 export function buildProjectBasePath(spaceId: string, projectName: string) {
@@ -120,10 +117,6 @@ export function buildRunbookProcessPath(spaceId: string, projectName: string, ru
 
 export function buildRunbookRunsPath(spaceId: string, projectName: string, runbookId: number) {
   return `${buildRunbookPath(spaceId, projectName, runbookId)}/runs`
-}
-
-export function buildRunbookTriggersPath(spaceId: string, projectName: string) {
-  return `${buildProjectBasePath(spaceId, projectName)}/operations/triggers`
 }
 
 export function buildRunbookSettingsPath(spaceId: string, projectName: string, runbookId: number) {

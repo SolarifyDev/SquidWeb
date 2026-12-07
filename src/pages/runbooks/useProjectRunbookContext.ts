@@ -1,50 +1,41 @@
 import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
+import { useSpace } from 'contexts/SpaceContext'
 import type { ProjectDto } from 'pages/apis/project'
 import { resolveProjectByRouteName } from './shared'
 
 export function useProjectRunbookContext() {
   const { spaceId = 'Spaces-1', projectName } = useParams<{ spaceId: string; projectName: string }>()
-  const [project, setProject] = useState<ProjectDto | null>(null)
-  const [loading, setLoading] = useState(!projectName ? false : true)
-  const [error, setError] = useState<string | null>(null)
+  const { space } = useSpace()
+  const scope = `${space.id}:${projectName ?? ''}`
+  const [result, setResult] = useState<{ scope: string; project: ProjectDto | null; error: string | null }>()
 
   useEffect(() => {
-    if (!projectName) {
-      setProject(null)
-      setError(null)
-      setLoading(false)
-      return
-    }
+    if (!projectName) return
 
     let active = true
-    setLoading(!project || project.slug !== projectName && project.name !== projectName)
-    setError(null)
 
-    void resolveProjectByRouteName(projectName)
+    void resolveProjectByRouteName(projectName, space.id)
       .then((resolved) => {
         if (!active) return
-        setProject(resolved)
-        if (!resolved) setError('Project not found.')
-        setLoading(false)
+        setResult({ scope, project: resolved, error: resolved ? null : 'Project not found.' })
       })
       .catch(() => {
         if (!active) return
-        setProject(null)
-        setError('Failed to load project.')
-        setLoading(false)
+        setResult({ scope, project: null, error: 'Failed to load project.' })
       })
 
     return () => {
       active = false
     }
-  }, [projectName, spaceId])
+  }, [projectName, scope, space.id])
 
+  const current = result?.scope === scope ? result : undefined
   return {
     spaceId,
     projectName,
-    project,
-    loading,
-    error,
+    project: current?.project ?? null,
+    loading: Boolean(projectName && !current),
+    error: current?.error ?? null,
   }
 }

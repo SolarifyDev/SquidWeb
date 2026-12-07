@@ -1,13 +1,14 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Alert, Button, Descriptions, Popconfirm, Tag } from 'antd'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Alert, Button, Popconfirm } from 'antd'
 import { Link, useLocation, useOutletContext, useParams } from 'react-router-dom'
 import { cancelRunbookRun, getRunbookApiErrorDetails, getRunbookRun, getRunbookRunLogs, type RunbookRunStatusDto } from 'pages/apis/runbook'
 import { getServerTask, getServerTaskLogs, type ServerTaskLogElementDto, type ServerTaskSummaryDto } from 'pages/apis/serverTask'
+import { getEvents } from 'pages/apis/events'
+import DocumentChangeHistory from 'components/changeHistory/DocumentChangeHistory'
 import { TaskActivityBar, TaskFacts, TaskHeaderMeta, TaskSkeleton, TaskStatusTile, useNow } from 'pages/project-detail/deploymentTaskView'
 import { taskTone } from 'pages/project-detail/deploymentTaskModel'
 import type { RunbookDetailOutletContext } from './RunbookDetailLayout'
-import { FAILURE_MODES } from './runbookPreview'
-import { formatRunbookTaskDateTime, parsePositiveId } from './shared'
+import { parsePositiveId } from './shared'
 import { taskBelongsToRunbook } from './useRunbookProcessState'
 import { WorkflowHeader } from './RunbookWorkflowPage'
 
@@ -15,12 +16,8 @@ function isTaskActive(state: string) {
   return ['pending', 'executing', 'cancelling'].includes(state.trim().toLowerCase())
 }
 
-const row = (label: string, value: ReactNode) => ({ key: label, label, children: value })
-
 export function RunbookRunDetailPage() {
-  const { runId, taskId, previewId } = useParams()
-  const { preview } = useOutletContext<RunbookDetailOutletContext>()
-  const run = preview.runs.find((item) => item.id === previewId)
+  const { runId, taskId } = useParams()
   const parsedRunId = parsePositiveId(runId)
   if (parsedRunId) return <RunbookTaskDetails key={`run-${parsedRunId}`} id={parsedRunId} kind="run" />
 
@@ -29,24 +26,9 @@ export function RunbookRunDetailPage() {
 
   return (
     <>
-      <WorkflowHeader title={run ? `Run preview · ${run.environment}` : 'Run details'} backTo="../runs" backLabel="Runs" />
+      <WorkflowHeader title="Run details" backTo="../runs" backLabel="Runs" />
       <div className="space-y-4 px-5 py-4 sm:px-7">
-        {run ? (
-          <>
-            <Alert type="info" showIcon message="This preview records your configuration. It does not execute a task." />
-            <Descriptions bordered size="small" column={1} items={[
-              row('State', <Tag color="blue">Preview</Tag>),
-              row('Snapshot', run.snapshot),
-              row('Environment', run.environment),
-              row('Created', formatRunbookTaskDateTime(run.createdAt)),
-              row('When', run.scheduledAt ? formatRunbookTaskDateTime(run.scheduledAt) : 'Now'),
-              ...(run.packageVersion ? [row('Package version', run.packageVersion)] : []),
-              row('Failure mode', FAILURE_MODES.find((mode) => mode.value === run.failureMode)?.label),
-              row('Excluded steps', run.excludedSteps.join(', ') || 'None'),
-              row('Targets', run.targetMode === 'all' ? 'All applicable targets' : `${run.targetMode === 'include' ? 'Include' : 'Exclude'}: ${run.targetTags.join(', ')}`),
-            ]} />
-          </>
-        ) : <Alert type="warning" showIcon message="This run is not available." />}
+        <Alert type="warning" showIcon message="This run is not available." />
       </div>
     </>
   )
@@ -218,36 +200,16 @@ function RunbookTaskDetails({ id, kind }: { id: number; kind: 'run' | 'task' }) 
 }
 
 export function RunbookAuditPage() {
-  const { preview } = useOutletContext<RunbookDetailOutletContext>()
-  const entries = [
-    ...preview.publishedSnapshots.map((snapshot) => ({
-      id: `publish-${snapshot.publishedAt}`,
-      date: snapshot.publishedAt,
-      text: `Published preview snapshot ${snapshot.name}`,
-    })),
-    ...preview.runs.map((run) => ({
-      id: run.id,
-      date: run.createdAt,
-      text: `Created run preview for ${run.environment}`,
-      to: `../runs/preview/${run.id}`,
-    })),
-  ].sort((a, b) => b.date.localeCompare(a.date))
+  const { runbook: { id, projectId, spaceId } } = useOutletContext<RunbookDetailOutletContext>()
+  const loadPage = useCallback((beforeId?: number) => getEvents({
+    spaceId, projectId, documentType: 'Runbook', documentId: id, beforeId,
+  }), [id, projectId, spaceId])
 
   return (
     <>
       <WorkflowHeader title="Audit Trail" backTo=".." backLabel="Overview" />
       <div className="space-y-4 px-5 py-4 sm:px-7">
-        <Alert type="info" showIcon message="Showing preview activity saved in this tab." />
-        {entries.length ? (
-          <ul className="m-0 list-none divide-y divide-slate-200 rounded border border-slate-200 p-0">
-            {entries.map((event) => (
-              <li key={event.id} className="flex flex-wrap justify-between gap-2 px-4 py-3 text-sm">
-                {'to' in event && event.to ? <Link to={event.to} className="text-squid-blue hover:underline">{event.text}</Link> : <span>{event.text}</span>}
-                <span className="text-slate-500">{formatRunbookTaskDateTime(event.date)}</span>
-              </li>
-            ))}
-          </ul>
-        ) : <p className="m-0 py-6 text-center text-sm text-slate-500">No preview activity yet.</p>}
+        <DocumentChangeHistory loadPage={loadPage} emptyText="No changes to this Runbook have been recorded yet." />
       </div>
     </>
   )

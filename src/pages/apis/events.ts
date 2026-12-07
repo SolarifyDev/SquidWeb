@@ -47,7 +47,7 @@ export interface EventDto {
   occurred: string
 }
 
-export type AuditDocumentType = 'DeploymentAccount' | 'Certificate' | 'Machine'
+export type AuditDocumentType = 'DeploymentAccount' | 'Certificate' | 'Machine' | 'Runbook'
 
 export interface EventsPageDto {
   events: EventDto[]
@@ -57,6 +57,7 @@ export interface EventsPageDto {
 }
 
 export interface GetEventsParams {
+  spaceId?: number
   projectId?: number
   releaseId?: number
   deploymentId?: number
@@ -72,9 +73,8 @@ export interface GetEventsParams {
 }
 
 /**
- * Reads the persisted audit-event feed, keyset-paginated newest-first. SpaceId is
- * resolved server-side from the X-Space-Id header (injected by the request layer),
- * so only the document filters are passed here.
+ * Reads the persisted audit-event feed, keyset-paginated newest-first.
+ * If no space is supplied, the request layer adds the current space header.
  */
 export function getEvents(params: GetEventsParams) {
   return get<EventsPageDto>('/events/list', { params })

@@ -4,6 +4,7 @@ import { Dropdown, Modal, Select, Spin, message, type MenuProps } from 'antd'
 import { FilterOutlined, MoreOutlined, RightOutlined } from '@ant-design/icons'
 import { getProjects, updateProject, type ProjectDto } from 'pages/apis/project'
 import { resolveProjectByRouteName } from 'pages/runbooks/shared'
+import { useSpace } from 'contexts/SpaceContext'
 import { getLifecycles, LifecycleDto } from 'pages/apis/lifecycle'
 import { getProjectProgression } from 'pages/apis/projectProgression'
 import {
@@ -1318,6 +1319,7 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
   const location = useLocation()
   const navigate = useNavigate()
   const runbookDetailContext = useOutletContext<RunbookDetailOutletContext | null>()
+  const { space } = useSpace()
   const { projectName, spaceId = 'Spaces-1' } = useParams<{ projectName: string; spaceId: string }>()
   const [mode, setMode] = useState<'overview' | 'editor'>('overview')
   const [loading, setLoading] = useState(false)
@@ -1353,6 +1355,7 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
   const encodedProjectName = encodeURIComponent(projectName ?? '')
   const runbookId = runbookContext?.runbookId
   const isRunbookContext = Boolean(runbookContext)
+  const runbookSpaceId = isRunbookContext ? runbookDetailContext?.runbook.spaceId ?? space.id : undefined
   const processBasePath = isRunbookContext
     ? `/${spaceId}/projects/${encodedProjectName}/operations/runbooks/${runbookContext?.runbookId}/process`
     : `/${spaceId}/projects/${encodedProjectName}/deployments/process`
@@ -1370,8 +1373,8 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
       try {
         const findProject = (items: ProjectDto[]) => items.find((p) => p.slug === projectName || p.name === projectName)
         let project
-        if (isRunbookContext) {
-          project = await resolveProjectByRouteName(projectName)
+        if (runbookSpaceId != null) {
+          project = await resolveProjectByRouteName(projectName, runbookSpaceId)
         } else {
           const projRes = await getProjects({ pageSize: 500 })
           project = findProject(projRes.projects)
@@ -1421,7 +1424,7 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
         setLoading(false)
       }
     })()
-  }, [isRunbookContext, projectName, runbookContext?.processId, runbookId])
+  }, [isRunbookContext, projectName, runbookContext?.processId, runbookId, runbookSpaceId])
 
   const handleLifecycleChange = async (nextLifecycleId: number) => {
     if (!projectDetail || isRunbookContext) return

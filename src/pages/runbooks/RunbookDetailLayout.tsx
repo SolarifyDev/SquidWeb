@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Alert, Button, Input, Modal, Spin, Tag } from 'antd'
+import { Alert, Button, Input, Modal, Spin } from 'antd'
 import { Link, Outlet, useLocation, useNavigate, useParams } from 'react-router-dom'
 import PageContainer from 'components/PageContainer'
 import { usePermissions } from 'contexts/PermissionContext'
+import type { ProjectDto } from 'pages/apis/project'
 import { copyRunbook, deleteRunbook, getRunbook, getRunbookApiErrorDetails, type RunbookDto, type RunbookPublishedSnapshotDto } from 'pages/apis/runbook'
-import RunbookPageShell, { OUTLINE_BLUE_CLASS, PRIMARY_GREEN_CLASS, type RunbookTab } from './RunbookPageShell'
+import RunbookPageShell, { PRIMARY_GREEN_CLASS, type RunbookTab } from './RunbookPageShell'
 import RunbookPublishAction from './RunbookPublishAction'
-import { buildRunbookPath, buildRunbookProcessPath, buildRunbooksPath, hasPublishedRunbookVersion, parsePositiveId, upsertProjectLookupCache } from './shared'
+import { buildRunbookPath, buildRunbookProcessPath, buildRunbooksPath, hasPublishedRunbookVersion, parsePositiveId } from './shared'
 import { useProjectRunbookContext } from './useProjectRunbookContext'
 import { useRunbookProcessState, type RunbookProcessState } from './useRunbookProcessState'
-import { useRunbookPreview } from './runbookPreview'
 
 export type RunbookDetailOutletContext = {
   runbook: RunbookDto
@@ -18,8 +18,6 @@ export type RunbookDetailOutletContext = {
   canEdit: boolean
   canRun: boolean
   processState: RunbookProcessState
-  preview: ReturnType<typeof useRunbookPreview>[0]
-  setPreview: ReturnType<typeof useRunbookPreview>[1]
   registerSettingsActions: (actions: RunbookSettingsActions | null) => void
 }
 
@@ -38,17 +36,32 @@ const TAB_PATHS: Record<RunbookTab, string> = {
 
 function resolveTab(section: string | undefined): RunbookTab {
   if (section === 'run' || section === 'runs') return 'runs'
-  if (section === 'process' || section === 'publish') return 'process'
+  if (section === 'process') return 'process'
   if (section === 'settings') return 'settings'
   return 'overview'
 }
 
 export default function RunbookDetailLayout() {
-  const location = useLocation()
-  const navigate = useNavigate()
   const { runbookId: routeRunbookId } = useParams<{ runbookId: string }>()
   const runbookId = parsePositiveId(routeRunbookId)
   const { spaceId, projectName, project, loading: projectLoading, error: projectError } = useProjectRunbookContext()
+  if (projectLoading) {
+    return <PageContainer><div className="flex min-h-[420px] items-center justify-center"><Spin /></div></PageContainer>
+  }
+  if (projectError || !project) {
+    return <PageContainer><Alert type="error" showIcon message={projectError ?? 'Project not found.'} /></PageContainer>
+  }
+  if (!runbookId) {
+    return <PageContainer><Alert type="error" showIcon message="Invalid Runbook identifier." /></PageContainer>
+  }
+  return <RunbookDetail key={`${project.spaceId}:${project.id}:${runbookId}`} {...{ spaceId, projectName, project, runbookId }} />
+}
+
+function RunbookDetail({ spaceId, projectName, project, runbookId }: {
+  spaceId: string; projectName?: string; project: ProjectDto; runbookId: number
+}) {
+  const location = useLocation()
+  const navigate = useNavigate()
   const { hasPermission, loading: permissionsLoading } = usePermissions()
   const [runbook, setRunbookState] = useState<RunbookDto | null>(null)
   const [loading, setLoading] = useState(true)
@@ -65,12 +78,11 @@ export default function RunbookDetailLayout() {
   const canRun = !permissionsLoading && hasPermission('RunbookRun')
   const [, section, subPage] = location.pathname.match(/\/operations\/runbooks\/\d+(?:\/([^/]+))?(?:\/([^/]+))?/) ?? []
   const activeTab = resolveTab(section)
-  const isWorkflowPage = section === 'run' || section === 'publish' || section === 'audit' || (section === 'runs' && Boolean(subPage))
-  const usesTaskLayout = section === 'run' || section === 'runs' && subPage != null && subPage !== 'preview'
+  const isWorkflowPage = section === 'run' || section === 'audit' || (section === 'runs' && Boolean(subPage))
+  const usesTaskLayout = section === 'run' || section === 'runs' && subPage != null
   const historyKey = !isWorkflowPage && (activeTab === 'overview' || activeTab === 'runs') ? location.key : null
   const historyPage = activeTab === 'runs' ? parsePositiveId(new URLSearchParams(location.search).get('page') ?? undefined) ?? 1 : 1
-  const processState = useRunbookProcessState(project?.id ?? null, runbook, historyKey, historyPage)
-  const [preview, setPreview] = useRunbookPreview(runbook)
+  const processState = useRunbookProcessState(project.id, runbook, historyKey, historyPage)
 
   useEffect(() => {
     if (!canEdit || !runbook || !(location.state as { openCopy?: boolean } | null)?.openCopy) return
@@ -79,32 +91,30 @@ export default function RunbookDetailLayout() {
     navigate(location.pathname, { replace: true, state: null })
   }, [canEdit, location.pathname, location.state, navigate, runbook])
 
-  const load = useCallback(async () => {
-    if (!project || !runbookId) {
-      setLoading(false)
-      return
+  const reloadRunbook = useCallback(async () => {
+    const loaded = await getRunbook(runbookId, project.id, project.spaceId)
+    if (loaded.id !== runbookId || loaded.projectId !== project.id || loaded.spaceId !== project.spaceId) {
+      throw new Error('This Runbook is not available in the current project.')
     }
+    setRunbookState(loaded)
+  }, [project.id, project.spaceId, runbookId])
 
+  const load = useCallback(async () => {
     setLoading(true)
     setError(null)
     try {
-      const loaded = await getRunbook(runbookId, project.id, project.spaceId)
-      setRunbookState(loaded)
+      await reloadRunbook()
     } catch (caught) {
       setRunbookState(null)
       setError(getRunbookApiErrorDetails(caught).message)
     } finally {
       setLoading(false)
     }
-  }, [project, runbookId])
+  }, [reloadRunbook])
 
   useEffect(() => {
     void load()
   }, [load])
-
-  useEffect(() => {
-    if (project) upsertProjectLookupCache(project)
-  }, [project])
 
   const setRunbook = useCallback((next: RunbookDto) => {
     // Metadata updates do not return the published snapshot details.
@@ -163,19 +173,11 @@ export default function RunbookDetailLayout() {
   }
 
   const outletContext: RunbookDetailOutletContext | null = runbook
-    ? { runbook, setRunbook, reloadRunbook: load, canEdit, canRun, processState, preview, setPreview, registerSettingsActions }
+    ? { runbook, setRunbook, reloadRunbook, canEdit, canRun, processState, registerSettingsActions }
     : null
 
-  if (projectLoading || loading) {
+  if (loading) {
     return <PageContainer><div className="flex min-h-[420px] items-center justify-center"><Spin /></div></PageContainer>
-  }
-
-  if (projectError || !project) {
-    return <PageContainer><Alert type="error" showIcon message={projectError ?? 'Project not found.'} /></PageContainer>
-  }
-
-  if (!runbookId) {
-    return <PageContainer><Alert type="error" showIcon message="Invalid Runbook identifier." /></PageContainer>
   }
 
   if (error || !runbook) {
@@ -216,9 +218,8 @@ export default function RunbookDetailLayout() {
       {settingsActions?.saving ? <span className="sq-btn-spinner" aria-hidden="true" /> : null}
       Save
     </button>
-  ) : showWorkflowActions && canEdit && processState.hasProcess ? (
-    <Link className={OUTLINE_BLUE_CLASS} to={`${basePath}/publish`}>Preview publication</Link>
-  ) : showWorkflowActions && activeTab !== 'process' && canEdit && !runAction && !processState.processLoading && !processState.processUnavailable ? (
+  ) : showWorkflowActions && activeTab !== 'process' && canEdit && !runAction
+    && !processState.hasProcess && !processState.processLoading && !processState.processUnavailable ? (
     <Link to={processPath} className={PRIMARY_GREEN_CLASS}>Define your Runbook Process</Link>
   ) : undefined
 
@@ -232,8 +233,6 @@ export default function RunbookDetailLayout() {
           activeTab={activeTab}
           defaultAction={null}
           renderShell={false}
-          forceAside={!isWorkflowPage && activeTab === 'overview'}
-          hideProcessAside={isWorkflowPage || (activeTab === 'process' && Boolean(subPage))}
           actions={<>{publishAction}{primaryActions}{runAction}</>}
           menuItems={canEdit ? [
             { key: 'clone', label: 'Clone' },
@@ -259,11 +258,6 @@ export default function RunbookDetailLayout() {
             }
           }}
         >
-          {!isWorkflowPage && activeTab === 'process' && !subPage && preview.snapshot ? (
-            <div className="border-b border-slate-200 px-5 py-3 text-sm text-slate-700">
-              <Tag color="blue">Preview snapshot</Tag> {preview.snapshot.name}
-            </div>
-          ) : null}
           <Outlet key={runbook.id} context={outletContext} />
         </RunbookPageShell>
       </div>
