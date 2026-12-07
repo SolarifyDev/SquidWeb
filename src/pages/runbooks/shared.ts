@@ -15,6 +15,10 @@ export function hasPublishedRunbookVersion(runbook: RunbookDto) {
   return Boolean(runbook.publishedSnapshotId ?? runbook.publishedSnapshot?.id)
 }
 
+export function isActiveRunbookRun(state: string) {
+  return ['pending', 'executing', 'cancelling'].includes(state.trim().toLowerCase())
+}
+
 export type RunbookTaskCategory = 'running' | 'waiting' | 'needsApproval' | 'completed'
 
 export interface RunbookTaskStatus {

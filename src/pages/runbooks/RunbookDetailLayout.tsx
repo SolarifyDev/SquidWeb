@@ -6,13 +6,14 @@ import type { ProjectDto } from 'pages/apis/project'
 import { copyRunbook, deleteRunbook, getRunbook, getRunbookApiErrorDetails, type RunbookDto, type RunbookPublishedSnapshotDto } from 'pages/apis/runbook'
 import RunbookPageShell, { PRIMARY_GREEN_CLASS, RunbookPermissionsNotice, type RunbookTab } from './RunbookPageShell'
 import RunbookPublishAction from './RunbookPublishAction'
-import { buildRunbookPath, buildRunbookProcessPath, buildRunbooksPath, hasPublishedRunbookVersion, isRunbookPermissionError, parsePositiveId } from './shared'
+import { buildRunbookPath, buildRunbookProcessPath, buildRunbooksPath, hasPublishedRunbookVersion, isRunbookPermissionError, parsePositiveId, RUNBOOK_NAME_MAX_LENGTH } from './shared'
 import { useProjectRunbookContext } from './useProjectRunbookContext'
 import { useRunbookProcessState, type RunbookProcessState } from './useRunbookProcessState'
 import { useRunbookAccess } from './useRunbookAccess'
 
 export type RunbookDetailOutletContext = {
   runbook: RunbookDto
+  project: ProjectDto
   setRunbook: (runbook: RunbookDto) => void
   reloadRunbook: () => Promise<void>
   canEdit: boolean
@@ -21,6 +22,11 @@ export type RunbookDetailOutletContext = {
   processState: RunbookProcessState
   onEditDenied: (message: string) => void
   registerSettingsActions: (actions: RunbookSettingsActions | null) => void
+}
+
+function defaultCopyName(name: string) {
+  const suffix = ' copy'
+  return name.slice(0, RUNBOOK_NAME_MAX_LENGTH - suffix.length).trimEnd() + suffix
 }
 
 export type RunbookSettingsActions = {
@@ -75,11 +81,14 @@ function RunbookDetail({ spaceId, projectName, project, runbookId }: {
   const canEdit = access.canEdit && !editDenied
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [deleteConfirmation, setDeleteConfirmation] = useState('')
+  const [deleteError, setDeleteError] = useState<string | null>(null)
   const [deleting, setDeleting] = useState(false)
   const [copyOpen, setCopyOpen] = useState(false)
   const [copyName, setCopyName] = useState('')
+  const [copyError, setCopyError] = useState<string | null>(null)
   const [copying, setCopying] = useState(false)
   const [settingsActions, setSettingsActions] = useState<RunbookSettingsActions | null>(null)
+  const published = runbook != null && hasPublishedRunbookVersion(runbook)
   const [, section, subPage] = location.pathname.match(/\/operations\/runbooks\/\d+(?:\/([^/]+))?(?:\/([^/]+))?/) ?? []
   const activeTab = resolveTab(section)
   const isWorkflowPage = section === 'run' || section === 'audit' || (section === 'runs' && Boolean(subPage))
@@ -90,7 +99,8 @@ function RunbookDetail({ spaceId, projectName, project, runbookId }: {
 
   useEffect(() => {
     if (!canEdit || !runbook || !(location.state as { openCopy?: boolean } | null)?.openCopy) return
-    setCopyName(`${runbook.name} copy`)
+    setCopyName(defaultCopyName(runbook.name))
+    setCopyError(null)
     setCopyOpen(true)
     navigate(location.pathname, { replace: true, state: null })
   }, [canEdit, location.pathname, location.state, navigate, runbook])
@@ -146,26 +156,25 @@ function RunbookDetail({ spaceId, projectName, project, runbookId }: {
     setOperationError(message)
   }, [])
 
-  const reportEditError = (caught: unknown) => {
-    const details = getRunbookApiErrorDetails(caught)
-    if (details.status === 403) onEditDenied(details.message)
-    else setOperationError(details.message)
-  }
-
   useEffect(() => {
     if (activeTab !== 'settings') setSettingsActions(null)
   }, [activeTab])
 
   const confirmDelete = async () => {
-    if (!canEdit || !project || !runbook || deleting || deleteConfirmation !== runbook.name) return
+    if (!canEdit || !runbook || published || deleting || deleteConfirmation !== runbook.name) return
     setDeleting(true)
-    setOperationError(null)
+    setDeleteError(null)
     try {
       await deleteRunbook({ id: runbook.id, projectId: project.id, spaceId: project.spaceId })
       navigate(buildRunbooksPath(spaceId, projectName ?? ''), { replace: true })
     } catch (caught) {
-      reportEditError(caught)
-      setDeleteOpen(false)
+      const details = getRunbookApiErrorDetails(caught)
+      if (details.status === 403) {
+        onEditDenied(details.message)
+        setDeleteOpen(false)
+      } else {
+        setDeleteError(details.message)
+      }
     } finally {
       setDeleting(false)
     }
@@ -174,7 +183,7 @@ function RunbookDetail({ spaceId, projectName, project, runbookId }: {
   const confirmCopy = async () => {
     if (!canEdit || !project || !runbook || copying || !copyName.trim()) return
     setCopying(true)
-    setOperationError(null)
+    setCopyError(null)
     try {
       const copied = await copyRunbook({
         sourceRunbookId: runbook.id,
@@ -185,15 +194,20 @@ function RunbookDetail({ spaceId, projectName, project, runbookId }: {
       setCopyOpen(false)
       navigate(buildRunbookPath(spaceId, projectName ?? '', copied.id))
     } catch (caught) {
-      reportEditError(caught)
-      setCopyOpen(false)
+      const details = getRunbookApiErrorDetails(caught)
+      if (details.status === 403) {
+        onEditDenied(details.message)
+        setCopyOpen(false)
+      } else {
+        setCopyError(details.message)
+      }
     } finally {
       setCopying(false)
     }
   }
 
   const outletContext: RunbookDetailOutletContext | null = runbook
-    ? { runbook, setRunbook, reloadRunbook, canEdit, canRun, permissionsKnown, processState, onEditDenied, registerSettingsActions }
+    ? { runbook, project, setRunbook, reloadRunbook, canEdit, canRun, permissionsKnown, processState, onEditDenied, registerSettingsActions }
     : null
 
   if (loading) {
@@ -219,16 +233,15 @@ function RunbookDetail({ spaceId, projectName, project, runbookId }: {
   }
 
   const content = <>
-    {operationError ? <div className="p-4"><Alert type={editDenied ? 'warning' : 'error'} showIcon
-      message={editDenied ? 'You do not have permission to edit this Runbook.' : 'Runbook operation failed.'}
-      description={operationError} closable={!editDenied} onClose={() => setOperationError(null)} /></div> : null}
+    {operationError ? <div className="p-4"><Alert type="warning" showIcon
+      message="You do not have permission to edit this Runbook." description={operationError} /></div> : null}
     {!permissionsKnown ? <div className="p-4"><RunbookPermissionsNotice {...access} /></div> : null}
     {activeTab === 'process' && permissionsKnown && !canEdit ? (
       <div className="p-4"><Alert type="warning" showIcon message="RunbookEdit is required to change process steps." /></div>
     ) : null}
     <Outlet key={runbook.id} context={outletContext} />
   </>
-  if (usesTaskLayout) return <PageContainer>{content}</PageContainer>
+  if (usesTaskLayout) return <PageContainer className="h-full min-h-0 overflow-y-auto">{content}</PageContainer>
 
   const basePath = buildRunbookPath(spaceId, projectName ?? '', runbook.id)
   const processPath = buildRunbookProcessPath(spaceId, projectName ?? '', runbook.id)
@@ -271,14 +284,15 @@ function RunbookDetail({ spaceId, projectName, project, runbookId }: {
             { key: 'clone', label: 'Clone', disabled: !canEdit },
             { key: 'audit', label: 'Audit Trail' },
             { type: 'divider' },
-            { key: 'delete', label: 'Delete Runbook', danger: true, disabled: !canEdit },
+            { key: 'delete', label: published ? 'Delete unavailable (published Runbook)' : 'Delete Runbook', danger: true, disabled: !canEdit || published },
           ] : [
             { key: 'audit', label: 'Audit Trail' },
           ]}
           onMenuClick={(key) => {
             if (key === 'clone') {
               if (!canEdit) return
-              setCopyName(`${runbook.name} copy`)
+              setCopyName(defaultCopyName(runbook.name))
+              setCopyError(null)
               setCopyOpen(true)
               return
             }
@@ -287,8 +301,9 @@ function RunbookDetail({ spaceId, projectName, project, runbookId }: {
               return
             }
             if (key === 'delete') {
-              if (!canEdit) return
+              if (!canEdit || published) return
               setDeleteConfirmation('')
+              setDeleteError(null)
               setDeleteOpen(true)
             }
           }}
@@ -301,7 +316,7 @@ function RunbookDetail({ spaceId, projectName, project, runbookId }: {
         open={deleteOpen}
         title={`Delete ${runbook.name}?`}
         okText="Delete"
-        okButtonProps={{ danger: true, disabled: !canEdit || deleteConfirmation !== runbook.name, loading: deleting }}
+        okButtonProps={{ danger: true, disabled: !canEdit || published || deleteConfirmation !== runbook.name, loading: deleting }}
         onOk={() => void confirmDelete()}
         onCancel={() => !deleting && setDeleteOpen(false)}
         centered
@@ -316,7 +331,8 @@ function RunbookDetail({ spaceId, projectName, project, runbookId }: {
         <label className="mb-2 block text-sm text-slate-700">
           Type <strong>{runbook.name}</strong> to confirm.
         </label>
-        <Input value={deleteConfirmation} onChange={(event) => setDeleteConfirmation(event.target.value)} autoFocus />
+        <Input aria-label="Confirm Runbook name" value={deleteConfirmation} onChange={(event) => setDeleteConfirmation(event.target.value)} autoFocus />
+        {deleteError ? <Alert className="mt-3" type="error" showIcon message={deleteError} /> : null}
       </Modal>
 
       <Modal
@@ -324,13 +340,15 @@ function RunbookDetail({ spaceId, projectName, project, runbookId }: {
         title="Copy Runbook"
         okText="Copy"
         confirmLoading={copying}
-        okButtonProps={{ disabled: !canEdit || !copyName.trim() }}
+        okButtonProps={{ 'aria-label': 'Copy', disabled: !canEdit || !copyName.trim() }}
         onOk={() => void confirmCopy()}
         onCancel={() => !copying && setCopyOpen(false)}
         centered
       >
         <label className="mb-2 block text-sm font-medium text-slate-700">Name</label>
-        <Input aria-label="Runbook copy name" value={copyName} maxLength={200} onChange={(event) => setCopyName(event.target.value)} autoFocus />
+        <Input aria-label="Runbook copy name" value={copyName} maxLength={RUNBOOK_NAME_MAX_LENGTH}
+          onChange={(event) => { setCopyName(event.target.value); setCopyError(null) }} autoFocus />
+        {copyError ? <Alert className="mt-3" type="error" showIcon message={copyError} /> : null}
       </Modal>
     </PageContainer>
   )

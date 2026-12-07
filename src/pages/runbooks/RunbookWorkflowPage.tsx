@@ -46,14 +46,16 @@ function subscribeToSessionChanges(notify: () => void) {
   return () => window.removeEventListener('storage', notify)
 }
 
-function readPendingRuns(prefix: string, spaceId: number, projectId: number, runbookId: number): PendingRun[] {
+function readPendingRuns(prefix: string, spaceId: number, projectId: number, runbookId: number): PendingRun[] | null {
   const pending: PendingRun[] = []
   try {
-    for (let index = 0; index < sessionStorage.length; index += 1) {
-      const key = sessionStorage.key(index)
+    const storage = window.sessionStorage
+    for (let index = 0; index < storage.length; index += 1) {
+      const key = storage.key(index)
       if (!key?.startsWith(prefix)) continue
+      const stored = storage.getItem(key)
       try {
-        const record = JSON.parse(sessionStorage.getItem(key) ?? 'null') as PendingRun | null
+        const record = JSON.parse(stored ?? 'null') as PendingRun | null
         const command = record?.command
         if (record && command && command.spaceId === spaceId && command.projectId === projectId && command.id === runbookId
           && Number.isSafeInteger(command.environmentId) && command.environmentId > 0
@@ -67,7 +69,7 @@ function readPendingRuns(prefix: string, spaceId: number, projectId: number, run
       }
     }
   } catch {
-    // The current page can still keep pending requests in memory.
+    return null
   }
   return pending
 }
@@ -100,15 +102,18 @@ function RunbookRunForm({ userId, storagePrefix }: { userId: number | null; stor
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
   const inFlight = useRef(false)
-  const [pendingRuns, setPendingRuns] = useState(() => userId == null
+  const [storedRuns, setStoredRuns] = useState(() => userId == null
     ? [] : readPendingRuns(storagePrefix, runbook.spaceId, runbook.projectId, runbook.id))
+  const [storageWriteFailed, setStorageWriteFailed] = useState(false)
   const [blockedSnapshotId, setBlockedSnapshotId] = useState<number>()
   const [refreshingVersion, setRefreshingVersion] = useState(false)
   const mounted = useRef(false)
   const snapshotId = runbook.publishedSnapshotId ?? runbook.publishedSnapshot?.id
   const hasPublishedVersion = hasPublishedRunbookVersion(runbook)
   const selectedEnvironment = environments.find(({ id }) => id === selectedEnvironmentId)
+  const pendingRuns = storedRuns ?? []
   const hasPendingRuns = pendingRuns.length > 0
+  const storageUnavailable = storedRuns == null || storageWriteFailed
   const snapshotChanged = blockedSnapshotId != null && blockedSnapshotId === snapshotId
 
   useEffect(() => {
@@ -138,24 +143,29 @@ function RunbookRunForm({ userId, storagePrefix }: { userId: number | null; stor
     return () => { active = false }
   }, [canRun, snapshotId, runbook.id, runbook.projectId, runbook.spaceId, loadAttempt, userId])
 
-  const canSubmit = userId != null && canRun && hasPublishedVersion && !snapshotChanged && !refreshingVersion
+  const canSubmit = userId != null && canRun && hasPublishedVersion && !storageUnavailable && !snapshotChanged && !refreshingVersion
     && !environmentsLoading && !environmentError && selectedEnvironment != null && !deniedEnvironments.includes(selectedEnvironment.id)
 
   const remember = (record: PendingRun) => {
-    setPendingRuns((current) => [...current, record])
+    const key = storagePrefix + record.command.idempotencyKey
+    const serialized = JSON.stringify(record)
     try {
-      sessionStorage.setItem(storagePrefix + record.command.idempotencyKey, JSON.stringify(record))
+      const storage = window.sessionStorage
+      storage.setItem(key, serialized)
+      if (storage.getItem(key) !== serialized) return false
     } catch {
-      // Still retryable on this page when storage is unavailable.
+      return false
     }
+    setStoredRuns((current) => [...(current ?? []), record])
+    return true
   }
 
   const forget = (key: string) => {
-    if (mounted.current) setPendingRuns((current) => current.filter(({ command }) => command.idempotencyKey !== key))
+    if (mounted.current) setStoredRuns((current) => current?.filter(({ command }) => command.idempotencyKey !== key) ?? null)
     try {
       sessionStorage.removeItem(storagePrefix + key)
     } catch {
-      // Storage is optional.
+      // Any record left in storage still has its original idempotency key.
     }
   }
 
@@ -167,7 +177,10 @@ function RunbookRunForm({ userId, storagePrefix }: { userId: number | null; stor
     setError('')
     const { command, environmentName } = record
     try {
-      if (!retry) remember(record)
+      if (!retry && !remember(record)) {
+        setStorageWriteFailed(true)
+        return
+      }
       const acceptedRun = await runRunbook(command)
       forget(command.idempotencyKey)
       if (!mounted.current || getRunUserId() !== userId) return
@@ -265,6 +278,10 @@ function RunbookRunForm({ userId, storagePrefix }: { userId: number | null; stor
         permissionsKnown ? <Alert className="m-5 sm:m-7" type="warning" showIcon message="RunbookRun permission is required to run this Runbook." /> : null
       ) : (
         <>
+          {storageUnavailable ? <Alert type="warning" showIcon
+            message="New runs are disabled because browser session storage is unavailable."
+            description="Check run history for earlier submissions. Restore session storage and reload this page to start a new run."
+            action={<Link to="../runs">View run history</Link>} /> : null}
           {snapshotChanged ? (
             <Alert type="warning" showIcon message="Refresh the published version before running again." description={error}
               action={<Button size="small" htmlType="button" loading={refreshingVersion} onClick={() => void refreshVersion()}>Refresh published version</Button>} />

@@ -1,6 +1,6 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { AxiosError, type InternalAxiosRequestConfig } from 'axios'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { PermissionProvider } from 'contexts/PermissionContext'
 import { clearAuthSession, setAuthSession } from 'utils/auth'
@@ -21,14 +21,21 @@ const base = '/Spaces-1/projects/checkout/operations/runbooks'
 const defaultAdapter = axiosInstance.defaults.adapter
 const runbook = { id: 1, name: 'Backup database', tags: [], publishedSnapshotId: 11 }
 
-function openPage(path = base) {
+function HistoryBack() {
+  const navigate = useNavigate()
+  return <button onClick={() => navigate(-1)}>Browser Back</button>
+}
+
+function openPage(path = base, previousPath?: string) {
   render(
     <PermissionProvider>
-      <MemoryRouter initialEntries={[path]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <MemoryRouter initialEntries={previousPath ? [previousPath, path] : [path]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        {previousPath && <HistoryBack />}
         <Routes>
           <Route path={base} element={<RunbooksListPage />} />
           <Route path={`${base}/create`} element={<RunbookCreatePage />} />
           <Route path="/:spaceId/projects/:projectName/operations/runbooks/:runbookId" element={<RunbookDetailLayout />}>
+            <Route path="process" element={<RunbookProcessPage />} />
             <Route path="process/*" element={<RunbookProcessPage />} />
           </Route>
         </Routes>
@@ -185,6 +192,133 @@ it.each(['HTTP 403', 'business 403'])('keeps a loaded Runbook readable after a s
   expect(screen.queryByRole('menuitem', { name: 'Delete Runbook' })).not.toBeInTheDocument()
   expect(send.mock.calls.filter(([config]) => config.method === 'post').map(([config]) => config.url)).toEqual(['/runbooks/copy'])
 })
+
+it('keeps a copy conflict in the dialog and disables deleting the published Runbook', async () => {
+  const send = vi.fn(async (config: InternalAxiosRequestConfig) => {
+    switch (config.url) {
+      case '/permissions/me': return response(config, { permissions: ['RunbookView', 'RunbookEdit'] })
+      case '/runbooks/detail/1': return response(config, { ...runbook, projectId: 7, spaceId: 1 })
+      case '/runbooks/runs/list/1': return response(config, { count: 0, runs: [] })
+      case '/runbooks/copy': return { ...response(config, undefined), data: { code: 409, msg: 'Name is already in use.' } }
+      default: throw new Error(`Unexpected request ${config.url}`)
+    }
+  })
+  axiosInstance.defaults.adapter = send
+  openPage(`${base}/1`)
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Runbook actions' }))
+  expect(await screen.findByRole('menuitem', { name: 'Delete unavailable (published Runbook)' })).toHaveAttribute('aria-disabled', 'true')
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Clone' }))
+  const dialog = within(await screen.findByRole('dialog', { name: 'Copy Runbook' }))
+  fireEvent.click(dialog.getByRole('button', { name: 'Copy' }))
+  expect(await dialog.findByText('Name is already in use.')).toBeInTheDocument()
+  expect(dialog.getByRole('textbox', { name: 'Runbook copy name' })).toHaveValue('Backup database copy')
+  fireEvent.change(dialog.getByRole('textbox', { name: 'Runbook copy name' }), { target: { value: 'Another copy' } })
+  expect(dialog.queryByText('Name is already in use.')).not.toBeInTheDocument()
+  expect(await dialog.findByRole('button', { name: 'Copy' })).toBeEnabled()
+})
+
+it('shows scoped Runbook environments and returns from the editor to the process overview', async () => {
+  const send = vi.fn(async (config: InternalAxiosRequestConfig) => {
+    switch (config.url) {
+      case '/permissions/me': return response(config, { permissions: ['RunbookView', 'RunbookEdit'] })
+      case '/runbooks/detail/1': return response(config, { ...runbook, projectId: 7, spaceId: 1, processId: 10 })
+      case '/deployment-steps/list': return response(config, { count: 1, steps: [{
+        id: 8, name: 'Back up application', stepOrder: 1, properties: [], actions: [{
+          id: 'script-1', name: 'Backup script', actionType: 'Squid.Script', properties: [], environments: [91, 92],
+        }],
+      }] })
+      case '/v2/environments':
+        expect(config.params.spaceId).toBe(1)
+        return response(config, { totalCount: 1, items: [{ id: 91, name: 'Staging', spaceId: 1 }] })
+      default: throw new Error(`Unexpected request ${config.url}`)
+    }
+  })
+  axiosInstance.defaults.adapter = send
+  openPage(`${base}/1/process`)
+
+  const step = await screen.findByRole('button', { name: /Back up application/ })
+  expect(within(step).getByText('Runs only in')).toBeInTheDocument()
+  expect(within(step).getByText('Staging')).toBeInTheDocument()
+  expect(within(step).getByText('Environment #92')).toBeInTheDocument()
+  fireEvent.click(step)
+  fireEvent.click(await screen.findByRole('button', { name: 'Draft Process' }))
+  expect(await screen.findByRole('button', { name: /Back up application/ })).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Add Step' }))
+  expect(await screen.findByRole('heading', { name: 'Add Step Template' })).toBeInTheDocument()
+  expect(screen.queryByText('Filter Categories')).not.toBeInTheDocument()
+  expect(screen.getByText('Run a Script', { exact: true })).toBeInTheDocument()
+})
+
+it.each(['Process tab', 'Browser Back'])('returns from a saved step to the process overview via %s', async (navigation) => {
+  axiosInstance.defaults.adapter = async (config) => {
+    switch (config.url) {
+      case '/permissions/me': return response(config, { permissions: ['RunbookView'] })
+      case '/runbooks/detail/1': return response(config, { ...runbook, projectId: 7, spaceId: 1, processId: 10 })
+      case '/deployment-steps/list': return response(config, { count: 1, steps: [{
+        id: 8, name: 'Back up application', stepOrder: 1, properties: [], actions: [{
+          id: 'script-1', name: 'Backup script', actionType: 'Squid.Script', properties: [],
+        }],
+      }] })
+      default: throw new Error(`Unexpected request ${config.url}`)
+    }
+  }
+  const overview = `${base}/1/process`
+  openPage(`${overview}/steps?actionId=script-1`, overview)
+  expect(await screen.findByRole('heading', { name: 'Back up application' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /Back up application.*Runs for any environment/ })).not.toBeInTheDocument()
+
+  fireEvent.click(navigation === 'Browser Back' ? screen.getByRole('button', { name: 'Browser Back' })
+    : screen.getByRole('link', { name: 'Process' }))
+
+  expect(await screen.findByRole('button', { name: /Back up application.*Runs for any environment/ })).toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: 'Back up application' })).not.toBeInTheDocument()
+})
+
+it('resolves the environment name in the overview after saving the first scoped step', async () => {
+  const step = {
+    id: 8, name: 'Back up application', stepOrder: 1, isRequired: true,
+    properties: [{ propertyName: 'Squid.Action.TargetRoles', propertyValue: 'linux' }],
+    actions: [{
+      id: 'script-1', name: 'Backup script', actionType: 'Squid.Script', isRequired: true,
+      properties: [
+        { propertyName: 'Squid.Action.Script.Syntax', propertyValue: 'Bash' },
+        { propertyName: 'Squid.Action.Script.ScriptBody', propertyValue: 'echo backup' },
+      ],
+    }],
+  }
+  const send = vi.fn(async (config: InternalAxiosRequestConfig) => {
+    switch (config.url) {
+      case '/permissions/me': return response(config, { permissions: ['RunbookView', 'RunbookEdit'] })
+      case '/runbooks/detail/1': return response(config, { ...runbook, projectId: 7, spaceId: 1, processId: 10 })
+      case '/deployment-steps/list': return response(config, { count: 1, steps: [step] })
+      case '/target-tags/list': return response(config, { targetTags: [] })
+      case '/v2/environments': return response(config, { totalCount: 1, items: [{ id: 91, name: 'Staging', spaceId: 1 }] })
+      case '/deployment-steps/update': return response(config, JSON.parse(config.data).step)
+      default: throw new Error(`Unexpected request ${config.url}`)
+    }
+  })
+  axiosInstance.defaults.adapter = send
+  openPage(`${base}/1/process`)
+  expect(await screen.findByText('Runs for any environment')).toBeInTheDocument()
+  expect(send.mock.calls.some(([config]) => config.url === '/v2/environments')).toBe(false)
+  fireEvent.click(screen.getByRole('button', { name: /Back up application.*Runs for any environment/ }))
+  fireEvent.click(await screen.findByRole('button', { name: /^Conditions\b/ }))
+  fireEvent.click(await screen.findByRole('button', { name: /^Environments\b/ }))
+  fireEvent.click(await screen.findByRole('radio', { name: 'Run only for specific environments' }))
+  const picker = screen.getByText('Select environments', { exact: true }).closest('.ant-select') as HTMLElement
+  fireEvent.mouseDown(within(picker).getByRole('combobox'))
+  fireEvent.click(await screen.findByText('Staging', { exact: true }))
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+  await waitFor(() => expect(send.mock.calls.find(([config]) => config.url === '/deployment-steps/update'))
+    .toBeDefined())
+  const update = send.mock.calls.find(([config]) => config.url === '/deployment-steps/update')![0]
+  expect(JSON.parse(update.data)).toMatchObject({ runbookId: 1, step: { actions: [{ environments: [91] }] } })
+  await screen.findByText('Step updated')
+  fireEvent.click(screen.getByRole('button', { name: 'Draft Process' }))
+  expect(await screen.findByRole('button', { name: /Back up application.*Runs only in Staging/ })).toBeInTheDocument()
+}, 15_000)
 
 it('paginates Runbooks and searches descriptions and tags beyond the API’s first 100 records', async () => {
   const records = Array.from({ length: 101 }, (_, index) => ({ ...runbook, id: index + 1, name: `Runbook ${index + 1}`,

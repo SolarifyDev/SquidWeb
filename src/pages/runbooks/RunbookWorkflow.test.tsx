@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AxiosError, type InternalAxiosRequestConfig } from 'axios'
@@ -55,10 +55,6 @@ const runStatus = (state: string, errorMessage: string | null = null): RunbookRu
   ...accepted, state, errorMessage, startTime: null, completedTime: null,
 })
 
-const task = (state: string, errorMessage?: string) => ({
-  id: 42, name: 'Runbook', description: 'Run Runbook Backup database version 3',
-  state, spaceId: 1, projectId: 7, environmentId: 2, errorMessage,
-})
 const logPage = (message?: string, sequenceNumber = 1, hasMore = false) => ({
   items: message ? [{ id: sequenceNumber, sequenceNumber, messageText: message }] : [],
   nextAfterSequenceNumber: message ? sequenceNumber : null,
@@ -67,7 +63,6 @@ const logPage = (message?: string, sequenceNumber = 1, hasMore = false) => ({
 
 function openPage(path: string, detail: RunbookDto | (() => RunbookDto) = runbook, {
   environments = [{ id: 1, name: 'Development' }, { id: 2, name: 'Staging' }],
-  readTask = () => task('Pending'),
   readRun = () => runStatus('Pending'),
   readLogs = (_after?: number) => logPage(),
   history = [] as RunbookRunStatusDto[],
@@ -87,8 +82,6 @@ function openPage(path: string, detail: RunbookDto | (() => RunbookDto) = runboo
       const { pageIndex, pageSize } = config?.params
       return { count: history.length, runs: history.slice((pageIndex - 1) * pageSize, pageIndex * pageSize) }
     }
-    if (url === '/tasks/42') return readTask()
-    if (url === '/tasks/42/logs') return readLogs(config?.params?.afterSequenceNumber)
     if (url === '/runbooks/runs/21') return readRun()
     if (url === '/runbooks/runs/21/logs') return readLogs(config?.params?.afterSequenceNumber)
     throw new Error(`Unexpected GET ${url}`)
@@ -128,6 +121,7 @@ afterEach(() => {
   axiosInstance.defaults.adapter = defaultAdapter
   sessionStorage.clear()
   vi.useRealTimers()
+  vi.unstubAllGlobals()
   vi.restoreAllMocks()
   vi.clearAllMocks()
   hasPermission.mockReset()
@@ -245,7 +239,7 @@ describe('Run Now', () => {
     expect(screen.getByText('Staging')).toBeInTheDocument()
     expect(screen.getByText('3', { exact: true })).toBeInTheDocument()
     expect(screen.getByText(/Run #21/)).toBeInTheDocument()
-    expect(get).toHaveBeenCalledWith('/runbooks/runs/21', { silentLoading: true })
+    expect(get).toHaveBeenCalledWith('/runbooks/runs/21', expect.objectContaining({ params: { spaceId: 1 }, silentLoading: true }))
     expect(get).not.toHaveBeenCalledWith('/tasks/42', expect.anything())
 
     await act(async () => vi.advanceTimersByTimeAsync(3000))
@@ -433,6 +427,88 @@ describe('Run Now', () => {
     expect(send).toHaveBeenCalledTimes(1)
   })
 
+  it('keeps submission and in-page retry working without randomUUID when storage is available', async () => {
+    const getRandomValues = crypto.getRandomValues.bind(crypto)
+    vi.stubGlobal('crypto', { getRandomValues })
+    const send = vi.fn(async (config: InternalAxiosRequestConfig) => respondToRun(config))
+      .mockRejectedValueOnce(new AxiosError('Request timed out', 'ECONNABORTED'))
+    axiosInstance.defaults.adapter = send
+
+    openPage('run', published)
+    await selectStaging()
+    fireEvent.click(screen.getByRole('button', { name: 'Run Now' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry submission' }))
+    await screen.findByText(/Run #21/)
+    const [first, retry] = send.mock.calls.map(([config]) => JSON.parse(config.data))
+    expect(first.idempotencyKey).toMatch(/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/)
+    expect(retry).toEqual(first)
+  })
+
+  it('blocks submission when session storage writes fail, including after reload', async () => {
+    const write = vi.fn(() => {
+      throw new DOMException('Storage quota exceeded', 'QuotaExceededError')
+    })
+    vi.spyOn(window, 'sessionStorage', 'get').mockReturnValue({
+      length: 0, key: () => null, getItem: () => null, setItem: write, removeItem: vi.fn(), clear: vi.fn(),
+    })
+    const send = vi.fn(async (config: InternalAxiosRequestConfig) => respondToRun(config))
+    axiosInstance.defaults.adapter = send
+
+    for (let visit = 0; visit < 2; visit += 1) {
+      const page = openPage('run', published)
+      await selectStaging()
+      const runNow = screen.getByRole('button', { name: 'Run Now' })
+      fireEvent.click(runNow)
+      expect(await screen.findByText('New runs are disabled because browser session storage is unavailable.')).toBeInTheDocument()
+      expect(runNow).toBeDisabled()
+      expect(screen.getByRole('link', { name: 'View run history' })).toHaveAttribute('href', `${base}9/runs`)
+      expect(screen.queryByRole('button', { name: 'Retry submission' })).not.toBeInTheDocument()
+      expect(send).not.toHaveBeenCalled()
+      page.unmount()
+    }
+    expect(write).toHaveBeenCalledTimes(2)
+  })
+
+  it('blocks a fresh execution after the server accepts a run, its response is lost and storage is blocked on reload', async () => {
+    const executions = new Map<string, string>()
+    const send = vi.fn(async (config: InternalAxiosRequestConfig) => {
+      const { idempotencyKey } = JSON.parse(config.data)
+      if (executions.has(idempotencyKey)) return respondToRun(config)
+      executions.set(idempotencyKey, config.data)
+      throw new AxiosError('Response lost', 'ERR_NETWORK', config)
+    })
+    axiosInstance.defaults.adapter = send
+    const firstPage = openPage('run', published)
+    await selectStaging()
+    fireEvent.click(screen.getByRole('button', { name: 'Run Now' }))
+    await screen.findByRole('button', { name: 'Retry submission' })
+    expect(executions.size).toBe(1)
+    firstPage.unmount()
+
+    const storage = vi.spyOn(window, 'sessionStorage', 'get').mockImplementation(() => {
+      throw new DOMException('Storage blocked', 'SecurityError')
+    })
+    try {
+      const blockedPage = openPage('run', published)
+      await selectStaging()
+      expect(screen.getByText('New runs are disabled because browser session storage is unavailable.')).toBeInTheDocument()
+      const runNow = screen.getByRole('button', { name: 'Run Now' })
+      expect(runNow).toBeDisabled()
+      fireEvent.submit(runNow.closest('form')!)
+      expect(send).toHaveBeenCalledTimes(1)
+      blockedPage.unmount()
+    } finally {
+      storage.mockRestore()
+    }
+
+    openPage('run', published)
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry submission' }))
+    await screen.findByText(/Run #21/)
+    expect(send).toHaveBeenCalledTimes(2)
+    expect(send.mock.calls[1][0].data).toBe(send.mock.calls[0][0].data)
+    expect(executions.size).toBe(1)
+  })
+
   it('loads a failed run and pinned version from a direct link and paginates its output', async () => {
     const readLogs = vi.fn((after?: number) => after
       ? logPage('Permission denied', 2)
@@ -445,7 +521,7 @@ describe('Run Now', () => {
     expect(screen.getByText('Script exited with code 1')).toBeInTheDocument()
     expect(screen.getByText('3', { exact: true })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('tab', { name: 'Task Log' }))
-    expect(await screen.findByText('Opening backup folder')).toBeInTheDocument()
+    expect((await screen.findByText('Opening backup folder')).closest('.overflow-y-auto')).toHaveClass('h-full', 'min-h-0')
     fireEvent.click(screen.getByRole('button', { name: 'Load more logs' }))
     expect(await screen.findByText('Permission denied')).toBeInTheDocument()
     expect(screen.getByText('Opening backup folder')).toBeInTheDocument()
@@ -460,15 +536,51 @@ describe('Run Now', () => {
     expect(get).not.toHaveBeenCalledWith('/runbooks/runs/21/logs', expect.anything())
   })
 
-  it('keeps existing task-ID links working', async () => {
-    openPage('runs/42', published, {
-      readTask: () => task('Success'),
+  it('resolves existing task-ID links across pages after a Runbook rename', async () => {
+    const history = Array.from({ length: 100 }, (_, index) => ({ ...runStatus('Success'), id: 1000 + index, taskId: 1000 + index }))
+    history.push(runStatus('Success'))
+    openPage('runs/42', { ...published, name: 'Renamed backup' }, {
+      history,
+      readRun: () => runStatus('Success'),
       readLogs: () => logPage('Legacy task output'),
     })
 
     fireEvent.click(await screen.findByRole('tab', { name: 'Task Log' }))
-    expect(screen.getByText('Legacy task output')).toBeInTheDocument()
-    expect(get).toHaveBeenCalledWith('/tasks/42', { silentLoading: true })
+    expect(await screen.findByText('Legacy task output')).toBeInTheDocument()
+    expect(get).toHaveBeenCalledWith('/runbooks/runs/list/9', expect.objectContaining({
+      params: { projectId: 7, spaceId: 1, pageIndex: 2, pageSize: 100 },
+    }))
+    expect(get).not.toHaveBeenCalledWith('/tasks/42', expect.anything())
+  })
+
+  it('never loads generic task logs when the scoped Runbook history has no matching task', async () => {
+    const unrelatedRun = { ...runStatus('Success'), runbookId: 13 }
+    openPage('runs/42', published, { history: [unrelatedRun] })
+    expect(await screen.findByText('This Runbook run is not available.')).toBeInTheDocument()
+    expect(vi.mocked(get).mock.calls.some(([url]) => url.startsWith('/tasks/') || url.endsWith('/logs'))).toBe(false)
+  })
+
+  it('keeps logs and resumes polling from the previous cursor after a transient failure', async () => {
+    vi.useFakeTimers()
+    const readLogs = vi.fn()
+      .mockReturnValueOnce(logPage('First log line'))
+      .mockImplementationOnce(() => { throw { response: { status: 502, data: { msg: 'Temporarily unavailable' } } } })
+      .mockReturnValueOnce(logPage('Second log line', 2))
+    const readRun = vi.fn().mockReturnValueOnce(runStatus('Executing'))
+      .mockReturnValueOnce(runStatus('Executing')).mockReturnValue(runStatus('Success'))
+    await act(async () => { openPage('runs/by-id/21', published, { readLogs, readRun }) })
+    fireEvent.click(screen.getByRole('tab', { name: 'Task Log' }))
+    expect(screen.getByText('First log line')).toBeInTheDocument()
+
+    await act(async () => vi.advanceTimersByTimeAsync(3000))
+    expect(screen.getByText('Temporarily unavailable')).toBeInTheDocument()
+    expect(screen.getByText('First log line')).toBeInTheDocument()
+
+    await act(async () => vi.advanceTimersByTimeAsync(3000))
+    expect(screen.getByText('First log line')).toBeInTheDocument()
+    expect(screen.getByText('Second log line')).toBeInTheDocument()
+    expect(screen.queryByText('Temporarily unavailable')).not.toBeInTheDocument()
+    expect(readLogs.mock.calls).toEqual([[undefined], [1], [1]])
   })
 })
 
@@ -487,6 +599,24 @@ it('shows saved runs in Overview and Runs, using run IDs for detail links', asyn
   expect(screen.queryByRole('button', { name: /needs approval/i })).not.toBeInTheDocument()
   expect(screen.queryByRole('option', { name: /needs approval/i })).not.toBeInTheDocument()
   expect(get).not.toHaveBeenCalledWith('/tasks', expect.anything())
+})
+
+it('updates live duration and rechecks only the current unfiltered history page', async () => {
+  vi.useFakeTimers()
+  vi.setSystemTime(new Date('2026-12-07T09:00:10Z'))
+  const activeRun = { ...runStatus('Executing'), startTime: '2026-12-07T09:00:00Z' }
+  const history = [activeRun]
+  await act(async () => { openPage('runs', published, { history }) })
+  expect(screen.getByText('10s')).toBeInTheDocument()
+  await act(async () => vi.advanceTimersByTimeAsync(1000))
+  expect(screen.getByText('11s')).toBeInTheDocument()
+
+  history[0] = { ...activeRun, state: 'Success', completedTime: '2026-12-07T09:00:12Z' }
+  await act(async () => vi.advanceTimersByTimeAsync(14000))
+  expect(within(screen.getByRole('table')).getByText('Success')).toBeInTheDocument()
+  expect(screen.getByText('12s')).toBeInTheDocument()
+  expect(vi.mocked(get).mock.calls.filter(([url]) => url === '/runbooks/runs/list/9')
+    .map(([, config]) => config?.params)).toEqual(Array(2).fill({ projectId: 7, spaceId: 1, pageIndex: 1, pageSize: 50 }))
 })
 
 it('searches and filters runs across the full history, including records after 100', async () => {

@@ -5,12 +5,14 @@ import { Link, useOutletContext, useSearchParams } from 'react-router-dom'
 import { clampPage, pageSlice } from 'components/listPage/listModel'
 import { RUNBOOK_RUN_PAGE_SIZE } from 'pages/apis/runbook'
 import { elapsedSeconds } from 'pages/project-detail/deploymentTaskModel'
+import { useNow } from 'pages/project-detail/deploymentTaskView'
 import type { RunbookDetailOutletContext } from './RunbookDetailLayout'
 import {
   classifyRunbookRun,
   formatRunbookTaskDateTime,
   formatRunbookTaskDuration,
   hasPublishedRunbookVersion,
+  isActiveRunbookRun,
   parsePositiveId,
 } from './shared'
 
@@ -43,7 +45,8 @@ export default function RunbookRunsPage() {
       id: String(run.id), path: `by-id/${run.id}`, title: `Run ${runbook.name} · Version ${run.snapshotVersion}`,
       description: `${environmentName} · Task #${run.taskId}`, environment: environmentName,
       start: run.startTime ?? run.createdDate, end: run.completedTime,
-      duration: run.completedTime ? elapsedSeconds(run.startTime, run.completedTime, 0) : null,
+      startedAt: run.startTime,
+      live: isActiveRunbookRun(run.state) && !run.completedTime && Boolean(run.startTime),
       status: classifyRunbookRun(run),
     }
   }), [processState.runs, runbook.name])
@@ -68,6 +71,7 @@ export default function RunbookRunsPage() {
   const total = searchAll ? filteredTasks.length : processState.runCount
   const page = clampPage(requestedPage, total, RUNBOOK_RUN_PAGE_SIZE)
   const visibleTasks = searchAll ? pageSlice(filteredTasks, page, RUNBOOK_RUN_PAGE_SIZE) : classifiedTasks
+  const now = useNow(visibleTasks.some((task) => task.live))
 
   useEffect(() => {
     if (loading || searchAll || processState.runsUnavailable || processState.runsDenied || page === requestedPage) return
@@ -138,6 +142,7 @@ export default function RunbookRunsPage() {
           <FilterOutlined aria-hidden="true" />
           {advancedFilters ? 'Hide advanced filters' : 'Show advanced filters'}
         </button>
+        {searchAll ? <Button size="small" disabled={loading} onClick={processState.reload}>Refresh results</Button> : null}
       </div>
 
       {advancedFilters ? (
@@ -194,8 +199,9 @@ export default function RunbookRunsPage() {
                   ) : 'No runs match these filters.'}
                 </td>
               </tr>
-            ) : visibleTasks.map((task) => (
-              <tr key={task.id} className="border-b border-slate-200 last:border-0 hover:bg-slate-50/70">
+            ) : visibleTasks.map((task) => {
+              const duration = task.end || task.live ? elapsedSeconds(task.startedAt, task.end, now) : null
+              return <tr key={task.id} className="border-b border-slate-200 last:border-0 hover:bg-slate-50/70">
                 <td className="px-6 py-3 align-top sm:px-8">
                   <span className={[
                     'inline-flex items-center gap-1.5 text-xs font-medium',
@@ -211,9 +217,11 @@ export default function RunbookRunsPage() {
                 </td>
                 <td className="px-4 py-3 align-top text-slate-600">{formatRunbookTaskDateTime(task.start)}</td>
                 <td className="px-4 py-3 align-top text-slate-600">{formatRunbookTaskDateTime(task.end)}</td>
-                <td className="px-4 py-3 align-top text-slate-600">{task.duration === null ? '—' : formatRunbookTaskDuration(task.duration)}</td>
+                <td className="px-4 py-3 align-top text-slate-600">
+                  {duration == null ? '—' : formatRunbookTaskDuration(duration)}
+                </td>
               </tr>
-            ))}
+            })}
           </tbody>
         </table>
       </div>

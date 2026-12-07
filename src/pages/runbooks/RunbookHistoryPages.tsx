@@ -1,19 +1,34 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Alert, Button, Popconfirm } from 'antd'
 import { Link, useLocation, useOutletContext, useParams } from 'react-router-dom'
-import { cancelRunbookRun, getRunbookApiErrorDetails, getRunbookRun, getRunbookRunLogs, type RunbookRunStatusDto } from 'pages/apis/runbook'
-import { getServerTask, getServerTaskLogs, type ServerTaskLogElementDto, type ServerTaskSummaryDto } from 'pages/apis/serverTask'
+import { cancelRunbookRun, getRunbookApiErrorDetails, getRunbookRun, getRunbookRunLogs, getRunbookRuns, RUNBOOK_API_PAGE_SIZE, type RunbookRunStatusDto } from 'pages/apis/runbook'
+import type { ServerTaskLogElementDto } from 'pages/apis/serverTask'
 import { getEvents } from 'pages/apis/events'
 import DocumentChangeHistory from 'components/changeHistory/DocumentChangeHistory'
 import { TaskActivityBar, TaskFacts, TaskHeaderMeta, TaskSkeleton, TaskStatusTile, useNow } from 'pages/project-detail/deploymentTaskView'
 import { taskTone } from 'pages/project-detail/deploymentTaskModel'
 import type { RunbookDetailOutletContext } from './RunbookDetailLayout'
-import { parsePositiveId } from './shared'
-import { taskBelongsToRunbook } from './useRunbookProcessState'
+import { isActiveRunbookRun, parsePositiveId } from './shared'
 import { WorkflowHeader } from './RunbookWorkflowPage'
 
-function isTaskActive(state: string) {
-  return ['pending', 'executing', 'cancelling'].includes(state.trim().toLowerCase())
+function canCancelRun(state: string) {
+  return ['pending', 'executing'].includes(state.trim().toLowerCase())
+}
+
+class RunbookRunUnavailable extends Error {
+  constructor() {
+    super('This Runbook run is not available.')
+  }
+}
+
+async function resolveRunId(taskId: number, runbookId: number, projectId: number, spaceId: number, signal: AbortSignal) {
+  for (let page = 1; ; page += 1) {
+    const { runs, count } = await getRunbookRuns(runbookId, projectId, spaceId, page, RUNBOOK_API_PAGE_SIZE, signal)
+    const run = runs.find((item) => item.taskId === taskId && item.runbookId === runbookId
+      && item.projectId === projectId && item.spaceId === spaceId)
+    if (run) return run.id
+    if (!runs.length || page * RUNBOOK_API_PAGE_SIZE >= count) throw new RunbookRunUnavailable()
+  }
 }
 
 export function RunbookRunDetailPage() {
@@ -39,9 +54,10 @@ function RunbookTaskDetails({ id, kind }: { id: number; kind: 'run' | 'task' }) 
   const { runbook, canRun, permissionsKnown, processState } = useOutletContext<RunbookDetailOutletContext>()
   const { id: runbookId, name: runbookName, projectId, spaceId } = runbook
   const navigation = state as { runId?: number; environmentId?: number; environmentName?: string } | null
-  const [result, setResult] = useState<RunbookRunStatusDto | ServerTaskSummaryDto | null>(null)
+  const [result, setResult] = useState<RunbookRunStatusDto | null>(null)
   const [logs, setLogs] = useState<ServerTaskLogElementDto[]>([])
   const cursor = useRef<number>()
+  const resolvedRunId = useRef<number>()
   const [hasMoreLogs, setHasMoreLogs] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -50,66 +66,78 @@ function RunbookTaskDetails({ id, kind }: { id: number; kind: 'run' | 'task' }) 
   const [cancelError, setCancelError] = useState<string | null>(null)
   const [cancelDenied, setCancelDenied] = useState(false)
   const [tab, setTab] = useState<'summary' | 'log'>('summary')
+  const mounted = useRef(false)
+  const cancellationInFlight = useRef(false)
 
   useEffect(() => {
-    let active = true
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const { signal } = controller
     let refreshTimer: number | undefined
-    setLoading(true)
-    setError(null)
+    let failures = 0
     const load = async () => {
+      setLoading(true)
+      let nextPoll: number | undefined
       try {
-        const next = kind === 'run' ? await getRunbookRun(id) : await getServerTask(id, { silentLoading: true })
-        if (!active) return
-        if (!next || next.id !== id || next.projectId !== projectId || next.spaceId !== spaceId) {
-          throw new Error('This Runbook run is not available.')
-        }
-        if ('runbookId' in next) {
-          if (next.runbookId !== runbookId) throw new Error('This Runbook run is not available.')
-        } else {
-          const descriptionPrefix = `Run Runbook ${runbookName} version `
-          const matchesRunbook = next.name === 'Runbook'
-            ? next.description?.startsWith(descriptionPrefix) && /^\d+$/.test(next.description.slice(descriptionPrefix.length))
-            : taskBelongsToRunbook(next, { id: runbookId, name: runbookName })
-          if (!matchesRunbook) throw new Error('This Runbook run is not available.')
-        }
-        const params = { afterSequenceNumber: cursor.current }
-        const page = kind === 'run'
-          ? await getRunbookRunLogs(id, params)
-          : await getServerTaskLogs(id, params, { silentLoading: true })
-        if (!active) return
+        const runId = kind === 'run' ? id : resolvedRunId.current ?? await resolveRunId(id, runbookId, projectId, spaceId, signal)
+        if (signal.aborted) return
+        const next = await getRunbookRun(runId, spaceId, signal)
+        if (signal.aborted) return
+        if (!next || next.id !== runId || next.projectId !== projectId || next.spaceId !== spaceId
+          || next.runbookId !== runbookId || (kind === 'task' && next.taskId !== id)) throw new RunbookRunUnavailable()
+        resolvedRunId.current = runId
         setResult(next)
-        if (page.items.length) {
-          cursor.current = page.nextAfterSequenceNumber ?? page.items[page.items.length - 1].sequenceNumber
-          setLogs((current) => [...current, ...page.items])
+
+        const after = cursor.current
+        const page = await getRunbookRunLogs(runId, spaceId, { afterSequenceNumber: after }, signal)
+        if (signal.aborted) return
+        const items = page.items.filter((item) => after == null || item.sequenceNumber > after)
+        const last = items[items.length - 1]?.sequenceNumber
+        if (last != null) {
+          cursor.current = Math.max(last, page.nextAfterSequenceNumber ?? last)
+          setLogs((current) => [...current, ...items])
         }
         setHasMoreLogs(page.hasMore)
-        if (isTaskActive(next.state)) {
-          refreshTimer = window.setTimeout(() => { void load() }, 3000)
-        }
+        setError(null)
+        failures = 0
+        if (isActiveRunbookRun(next.state)) nextPoll = page.hasMore && last != null ? 250 : 3000
       } catch (caught) {
-        if (active) {
+        if (signal.aborted) return
+        const details = getRunbookApiErrorDetails(caught)
+        const status = details.status
+        setError(details.message)
+        if (caught instanceof RunbookRunUnavailable || status === 401 || status === 403 || status === 404) {
           setResult(null)
           setLogs([])
           cursor.current = undefined
+          resolvedRunId.current = undefined
           setHasMoreLogs(false)
-          setError(getRunbookApiErrorDetails(caught).message)
+        } else if (status == null || status === 0 || status === 408 || status === 429 || status >= 500) {
+          failures += 1
+          nextPoll = Math.min(3000 * 2 ** (failures - 1), 30000)
         }
       } finally {
-        if (active) setLoading(false)
+        if (!signal.aborted) {
+          setLoading(false)
+          if (nextPoll != null) refreshTimer = window.setTimeout(() => { void load() }, nextPoll)
+        }
       }
     }
 
     void load()
     return () => {
-      active = false
+      controller.abort()
       if (refreshTimer !== undefined) window.clearTimeout(refreshTimer)
     }
-  }, [id, kind, projectId, spaceId, runbookId, runbookName, reloadKey])
+  }, [id, kind, projectId, spaceId, runbookId, reloadKey])
 
-  const run = result && 'runbookId' in result ? result : null
-  const task = result && 'queueTime' in result ? result : null
-  const activeTask = result ? isTaskActive(result.state) : false
-  const tone = taskTone(result?.state, task?.hasPendingInterruptions ?? task?.HasPendingInterruptions ?? false)
+  const run = result
+  const activeTask = result ? isActiveRunbookRun(result.state) : false
+  const tone = taskTone(result?.state, false)
   const now = useNow(activeTask)
   const selectedEnvironmentName = run && navigation?.runId === run.id && navigation.environmentId === run.environmentId
     ? navigation.environmentName : undefined
@@ -117,19 +145,24 @@ function RunbookTaskDetails({ id, kind }: { id: number; kind: 'run' | 'task' }) 
     || (result?.environmentId ? `Environment #${result.environmentId}` : '—')
 
   const cancel = async () => {
-    if (!canRun || cancelDenied || !run || cancelling) return
+    if (!canRun || cancelDenied || !run || !canCancelRun(run.state) || cancellationInFlight.current) return
+    cancellationInFlight.current = true
     setCancelling(true)
     setCancelError(null)
     try {
       await cancelRunbookRun(run.id, run.spaceId)
-      processState.reload()
+      if (mounted.current) processState.reload()
     } catch (caught) {
+      if (!mounted.current) return
       const details = getRunbookApiErrorDetails(caught)
       setCancelDenied(details.status === 403)
       setCancelError(details.message)
     } finally {
-      setCancelling(false)
-      setReloadKey((key) => key + 1)
+      cancellationInFlight.current = false
+      if (mounted.current) {
+        setCancelling(false)
+        setReloadKey((key) => key + 1)
+      }
     }
   }
 
@@ -149,7 +182,7 @@ function RunbookTaskDetails({ id, kind }: { id: number; kind: 'run' | 'task' }) 
             {result && <TaskHeaderMeta tone={tone} state={result.state} startedAt={result.startTime}
               completedAt={result.completedTime} active={activeTask} isImported={false} now={now} />}
           </div>
-          {(!permissionsKnown || canRun) && run && ['Pending', 'Executing'].includes(run.state) && (
+          {(!permissionsKnown || canRun) && run && canCancelRun(run.state) && (
             <Popconfirm disabled={!canRun || cancelDenied} title="Cancel this Runbook run?" okText="Cancel run" cancelText="Keep running" onConfirm={cancel}>
               <Button className="ml-auto" danger disabled={!canRun || cancelDenied} loading={cancelling}>Cancel run</Button>
             </Popconfirm>
@@ -159,7 +192,7 @@ function RunbookTaskDetails({ id, kind }: { id: number; kind: 'run' | 'task' }) 
       {cancelError && <Alert className="mx-6 mt-4" type="error" showIcon message={cancelError} />}
       {error && <div className="px-6 py-4">
         <Alert type="error" showIcon message="Unable to refresh Runbook status or logs." description={error}
-          action={<Button size="small" onClick={() => setReloadKey((value) => value + 1)}>Retry</Button>} />
+          action={<Button size="small" loading={loading} onClick={() => setReloadKey((value) => value + 1)}>Retry</Button>} />
       </div>}
       {result && <>
         <div className="border-b border-slate-200 px-4" role="tablist">
@@ -170,7 +203,7 @@ function RunbookTaskDetails({ id, kind }: { id: number; kind: 'run' | 'task' }) 
           <div role="tabpanel" className="animate-step-enter space-y-5 px-6 py-5">
             <TaskFacts environmentName={environmentName} releaseVersion={run ? String(run.snapshotVersion) : '—'}
               versionLabel="Runbook version" startedAt={result.startTime} completedAt={result.completedTime} active={activeTask} now={now} />
-            <p className="m-0 text-sm text-slate-500">Task #{run?.taskId ?? task?.id}{run && <> · Run #{run.id}</>}</p>
+            <p className="m-0 text-sm text-slate-500">Task #{result.taskId} · Run #{result.id}</p>
             {result.errorMessage && <Alert type="error" showIcon message={result.errorMessage} />}
           </div>
         ) : (
@@ -193,7 +226,7 @@ function RunbookTaskDetails({ id, kind }: { id: number; kind: 'run' | 'task' }) 
             ) : !error && !loading ? <p className="px-1 py-8 text-[13px] text-slate-400">
               {activeTask ? 'Waiting for the first log lines…' : 'This task produced no log output.'}
             </p> : null}
-            {hasMoreLogs && !activeTask && !error ? (
+            {hasMoreLogs ? (
               <Button size="small" loading={loading} onClick={() => setReloadKey((value) => value + 1)}>Load more logs</Button>
             ) : null}
           </div>

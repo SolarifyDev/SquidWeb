@@ -1,27 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { getDeploymentSteps } from 'pages/apis/deploymentProcess'
-import type { ServerTaskListItemDto } from 'pages/apis/serverTask'
 import { getAllRunbookRuns, getRunbookApiErrorDetails, getRunbookRuns, RUNBOOK_RUN_PAGE_SIZE, type RunbookDto, type RunbookRunStatusDto } from 'pages/apis/runbook'
 import { getAuthUser } from 'utils/auth'
-import { isRunbookPermissionError } from './shared'
+import { isActiveRunbookRun, isRunbookPermissionError } from './shared'
 
 const EMPTY_RUNS: RunbookRunStatusDto[] = []
 type HistoryMode = 'overview' | 'runs'
 type History = { runs: RunbookRunStatusDto[]; count: number }
 type HistoryResult = { key: string; data?: History; error?: 'denied' | 'unavailable' }
 const HISTORY_CACHE_MS = 15_000
-
-export function taskBelongsToRunbook(
-  task: Pick<ServerTaskListItemDto, 'name' | 'description'>,
-  runbook: Pick<RunbookDto, 'id' | 'name'>,
-) {
-  const haystack = `${task.name} ${task.description}`.toLowerCase()
-  const runbookName = runbook.name.trim().toLowerCase()
-  const idMatch = [...haystack.matchAll(/\brunbook[: -](\d+)\b/g)].map((match) => Number(match[1]))
-  return idMatch.length > 0
-    ? idMatch.includes(runbook.id)
-    : runbookName.length > 0 && haystack.includes(`${runbookName} snapshot`)
-}
 
 export type RunbookProcessState = {
   hasProcess: boolean
@@ -93,35 +80,51 @@ export function useRunbookProcessState(
 
   useEffect(() => {
     if (!projectId || !runbookId || !spaceId || !historyMode || !historyKey) return
-    const cached = historyCache.current.get(historyKey)
-    if (cached && cached.expires > Date.now()) {
-      setHistory({ key: historyKey, data: cached.data })
-      return
-    }
-    setHistory(undefined)
-
     const controller = new AbortController()
-    const request = scanHistory
-      ? getAllRunbookRuns(runbookId, projectId, spaceId, controller.signal).then((runs) => ({ runs, count: runs.length }))
-      : getRunbookRuns(runbookId, projectId, spaceId, requestPage,
-        historyMode === 'overview' ? 1 : RUNBOOK_RUN_PAGE_SIZE, controller.signal)
-    void request
-      .then((data) => {
-        if (controller.signal.aborted || getAuthUser()?.id !== userId) return
+    let timer: number | undefined
+    const isCurrent = () => !controller.signal.aborted && getAuthUser()?.id === userId
+    const scheduleRefresh = (data: History) => {
+      if (historyMode === 'runs' && !scanHistory && data.runs.some((run) => isActiveRunbookRun(run.state))) {
+        timer = window.setTimeout(() => { void load(data) }, HISTORY_CACHE_MS)
+      }
+    }
+    const load = async (previous?: History) => {
+      if (!isCurrent()) return
+      try {
+        const data = scanHistory
+          ? await getAllRunbookRuns(runbookId, projectId, spaceId, controller.signal).then((runs) => ({ runs, count: runs.length }))
+          : await getRunbookRuns(runbookId, projectId, spaceId, requestPage,
+            historyMode === 'overview' ? 1 : RUNBOOK_RUN_PAGE_SIZE, controller.signal)
+        if (!isCurrent()) return
         for (const [key, entry] of historyCache.current) {
           if (entry.expires <= Date.now() || !key.startsWith(`${historyScope}:`)) historyCache.current.delete(key)
         }
         if (userId != null) historyCache.current.set(historyKey, { data, expires: Date.now() + HISTORY_CACHE_MS })
         setHistory({ key: historyKey, data })
-      })
-      .catch((caught) => {
-        if (controller.signal.aborted || getAuthUser()?.id !== userId) return
-        const denied = isRunbookPermissionError(getRunbookApiErrorDetails(caught))
+        scheduleRefresh(data)
+      } catch (caught) {
+        if (!isCurrent()) return
+        const details = getRunbookApiErrorDetails(caught)
+        const denied = details.status === 401 || isRunbookPermissionError(details)
         if (denied) historyCache.current.clear()
-        setHistory({ key: historyKey, error: denied ? 'denied' : 'unavailable' })
-      })
+        const keepPrevious = !denied && details.status !== 404
+        setHistory({ key: historyKey, data: keepPrevious ? previous : undefined, error: denied ? 'denied' : 'unavailable' })
+        if (keepPrevious && previous) scheduleRefresh(previous)
+      }
+    }
 
-    return () => controller.abort()
+    const cached = historyCache.current.get(historyKey)
+    if (cached && cached.expires > Date.now()) {
+      setHistory({ key: historyKey, data: cached.data })
+      scheduleRefresh(cached.data)
+    } else {
+      setHistory(undefined)
+      void load()
+    }
+    return () => {
+      controller.abort()
+      if (timer != null) window.clearTimeout(timer)
+    }
   }, [historyKey, historyMode, historyScope, projectId, reloadKey, requestPage, runbookId, scanHistory, spaceId, userId])
 
   const reload = useCallback(() => {

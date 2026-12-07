@@ -274,12 +274,12 @@ export function cancelRunbookRun(runId: number, spaceId: number) {
   return post<void>(`/v2/runbooks/runs/${runId}/cancellation`, {}, { params: { spaceId }, skipSpaceIdInjection: true })
 }
 
-export function getRunbookRun(runId: number) {
-  return get<RunbookRunStatusDto>(`/runbooks/runs/${runId}`, { silentLoading: true })
+export function getRunbookRun(runId: number, spaceId: number, signal?: AbortSignal) {
+  return get<RunbookRunStatusDto>(`/runbooks/runs/${runId}`, { params: { spaceId }, silentLoading: true, signal })
 }
 
-export function getRunbookRunLogs(runId: number, params: GetServerTaskLogsParams = {}) {
-  return get<ServerTaskLogPageDto>(`/runbooks/runs/${runId}/logs`, { params, silentLoading: true })
+export function getRunbookRunLogs(runId: number, spaceId: number, params: GetServerTaskLogsParams, signal?: AbortSignal) {
+  return get<ServerTaskLogPageDto>(`/runbooks/runs/${runId}/logs`, { params: { ...params, spaceId }, silentLoading: true, signal })
 }
 
 export function getRunbookOwnedProcess(
