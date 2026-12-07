@@ -79,8 +79,14 @@ function openPage(path: string, detail: RunbookDto | (() => RunbookDto) = runboo
       referencesJson: '{}',
     }], hasMore: false, nextCursor: null }
     if (url === '/runbooks/eligible-environments/9') return { environments }
-    if (url === '/environments/list') return { count: environments.length, environments }
-    if (url === '/runbooks/runs/list/9') return { count: history.length, runs: history }
+    if (url === '/v2/environments') {
+      const { skip, take } = config?.params
+      return { totalCount: environments.length, items: environments.slice(skip, skip + take) }
+    }
+    if (url === '/runbooks/runs/list/9') {
+      const { pageIndex, pageSize } = config?.params
+      return { count: history.length, runs: history.slice((pageIndex - 1) * pageSize, pageIndex * pageSize) }
+    }
     if (url === '/tasks/42') return readTask()
     if (url === '/tasks/42/logs') return readLogs(config?.params?.afterSequenceNumber)
     if (url === '/runbooks/runs/21') return readRun()
@@ -149,9 +155,9 @@ describe('Server-backed Runbook options', () => {
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Allowed environments' }))
     fireEvent.click(await screen.findByText('Staging'))
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
-    expect(get).toHaveBeenCalledWith('/environments/list', {
-      params: { pageIndex: 1, pageSize: 1000, spaceId: 1 },
-    })
+    expect(get).toHaveBeenCalledWith('/v2/environments', expect.objectContaining({
+      params: { skip: 0, take: 100, spaceId: 1 },
+    }))
     await waitFor(() => expect(send).toHaveBeenCalledWith('/runbooks/update', expect.objectContaining({
       Runbook: expect.objectContaining({ AllowedEnvironmentIds: [2] }),
     }), undefined))
@@ -481,4 +487,35 @@ it('shows saved runs in Overview and Runs, using run IDs for detail links', asyn
   expect(screen.queryByRole('button', { name: /needs approval/i })).not.toBeInTheDocument()
   expect(screen.queryByRole('option', { name: /needs approval/i })).not.toBeInTheDocument()
   expect(get).not.toHaveBeenCalledWith('/tasks', expect.anything())
+})
+
+it('searches and filters runs across the full history, including records after 100', async () => {
+  const history = Array.from({ length: 101 }, (_, index) => ({
+    ...runStatus(index === 100 ? 'Failed' : 'Success'), id: index + 1, taskId: 1001 + index,
+    environmentName: index === 100 ? 'Cold storage' : 'Staging',
+  }))
+  openPage('runs', published, { history })
+  const historyQueries = () => vi.mocked(get).mock.calls.filter(([url]) => url === '/runbooks/runs/list/9')
+    .map(([, config]) => config?.params)
+  const request = (pageIndex: number, pageSize: number) => ({ projectId: 7, spaceId: 1, pageIndex, pageSize })
+  expect(await screen.findByText('Staging · Task #1001')).toBeInTheDocument()
+  expect(screen.queryByText('Cold storage · Task #1101')).not.toBeInTheDocument()
+  expect(historyQueries()).toEqual([request(1, 50)])
+  fireEvent.click(screen.getByTitle('3'))
+  expect(await screen.findByText('Cold storage · Task #1101')).toBeInTheDocument()
+  fireEvent.click(screen.getByTitle('1'))
+  expect(await screen.findByText('Staging · Task #1001')).toBeInTheDocument()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Show advanced filters' }))
+  fireEvent.change(screen.getByRole('textbox', { name: 'Task or snapshot' }), { target: { value: 'Task #1101' } })
+  expect(await screen.findByText('Cold storage · Task #1101')).toBeInTheDocument()
+  expect(screen.queryByText('Staging · Task #1001')).not.toBeInTheDocument()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+  fireEvent.change(screen.getByRole('combobox', { name: 'Environment' }), { target: { value: 'Cold storage' } })
+  fireEvent.change(screen.getByRole('combobox', { name: 'Filter by task state' }), { target: { value: 'failed' } })
+  expect(screen.getByText('Cold storage · Task #1101')).toBeInTheDocument()
+  expect(screen.queryByText('Staging · Task #1001')).not.toBeInTheDocument()
+
+  expect(historyQueries()).toEqual([request(1, 50), request(3, 50), request(1, 100), request(2, 100), request(1, 100)])
 })

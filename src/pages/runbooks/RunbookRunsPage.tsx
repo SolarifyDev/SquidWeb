@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Alert, Button, Input, Pagination, Spin } from 'antd'
 import { CheckCircleFilled, DownOutlined, FilterOutlined } from '@ant-design/icons'
 import { Link, useOutletContext, useSearchParams } from 'react-router-dom'
+import { clampPage, pageSlice } from 'components/listPage/listModel'
 import { RUNBOOK_RUN_PAGE_SIZE } from 'pages/apis/runbook'
 import { elapsedSeconds } from 'pages/project-detail/deploymentTaskModel'
 import type { RunbookDetailOutletContext } from './RunbookDetailLayout'
@@ -23,7 +24,18 @@ export default function RunbookRunsPage() {
   const [query, setQuery] = useState('')
   const [environment, setEnvironment] = useState('all')
   const [params, setParams] = useSearchParams()
-  const page = parsePositiveId(params.get('page') ?? undefined) ?? 1
+  const requestedPage = parsePositiveId(params.get('page') ?? undefined) ?? 1
+  const searchAll = advancedFilters || activeTab !== 'all' || taskState !== 'all' || query.trim() !== '' || environment !== 'all'
+  const { setSearchHistory } = processState
+  useEffect(() => { setSearchHistory(searchAll) }, [searchAll, setSearchHistory])
+  useEffect(() => () => setSearchHistory(false), [setSearchHistory])
+  const loading = processState.runsLoading || searchAll !== processState.searchingHistory
+  const changePage = (next: number) => {
+    const updated = new URLSearchParams(params)
+    if (next === 1) updated.delete('page')
+    else updated.set('page', String(next))
+    if (updated.toString() !== params.toString()) setParams(updated)
+  }
 
   const classifiedTasks = useMemo(() => processState.runs.map((run) => {
     const environmentName = run.environmentName || `Environment #${run.environmentId}`
@@ -38,12 +50,11 @@ export default function RunbookRunsPage() {
   const environments = [...new Set(classifiedTasks.map((task) => task.environment).filter(Boolean))].sort()
 
   const tabCounts = useMemo(() => ({
-    all: classifiedTasks.length,
     running: classifiedTasks.filter((item) => item.status.category === 'running').length,
     waiting: classifiedTasks.filter((item) => item.status.category === 'waiting').length,
   }), [classifiedTasks])
 
-  const visibleTasks = useMemo(() => {
+  const filteredTasks = useMemo(() => {
     let list = classifiedTasks
     if (activeTab === 'running') list = list.filter((item) => item.status.category === 'running')
     if (activeTab === 'waiting') list = list.filter((item) => item.status.category === 'waiting')
@@ -54,15 +65,22 @@ export default function RunbookRunsPage() {
     if (text) list = list.filter((item) => `${item.title} ${item.description}`.toLowerCase().includes(text))
     return list
   }, [activeTab, classifiedTasks, environment, query, taskState])
+  const total = searchAll ? filteredTasks.length : processState.runCount
+  const page = clampPage(requestedPage, total, RUNBOOK_RUN_PAGE_SIZE)
+  const visibleTasks = searchAll ? pageSlice(filteredTasks, page, RUNBOOK_RUN_PAGE_SIZE) : classifiedTasks
 
-  if (processState.runsLoading) {
-    return <div className="flex min-h-[280px] items-center justify-center"><Spin /></div>
-  }
+  useEffect(() => {
+    if (loading || searchAll || processState.runsUnavailable || processState.runsDenied || page === requestedPage) return
+    const updated = new URLSearchParams(params)
+    if (page === 1) updated.delete('page')
+    else updated.set('page', String(page))
+    setParams(updated, { replace: true })
+  }, [loading, page, params, processState.runsDenied, processState.runsUnavailable, requestedPage, searchAll, setParams])
 
   const tabs: Array<{ key: RunTab; label: string }> = [
     { key: 'all', label: `All` },
-    { key: 'running', label: `Running (${tabCounts.running})` },
-    { key: 'waiting', label: `Waiting (${tabCounts.waiting})` },
+    { key: 'running', label: searchAll && !loading ? `Running (${tabCounts.running})` : 'Running' },
+    { key: 'waiting', label: searchAll && !loading ? `Waiting (${tabCounts.waiting})` : 'Waiting' },
     { key: 'completed', label: 'Completed' },
   ]
 
@@ -76,7 +94,7 @@ export default function RunbookRunsPage() {
               <button
                 key={tab.key}
                 type="button"
-                onClick={() => setActiveTab(tab.key)}
+                onClick={() => { setActiveTab(tab.key); changePage(1) }}
                 className={[
                   'relative flex h-12 min-w-[132px] flex-shrink-0 items-center justify-center px-4 text-sm font-medium transition-colors',
                   active ? 'text-squid-blue' : 'text-slate-600 hover:text-squid-blue',
@@ -97,7 +115,7 @@ export default function RunbookRunsPage() {
             <select
               className="octo-native-select text-sm"
               value={taskState}
-              onChange={(event) => setTaskState(event.target.value)}
+              onChange={(event) => { setTaskState(event.target.value); changePage(1) }}
               aria-label="Filter by task state"
             >
               <option value="all">All task states</option>
@@ -126,27 +144,28 @@ export default function RunbookRunsPage() {
         <div className="flex flex-wrap items-end gap-4 border-b border-slate-200 px-6 py-4 sm:px-8">
           <label className="flex min-w-[200px] flex-col gap-1 text-xs text-slate-500">
             Environment
-            <select className="octo-native-select text-sm" value={environment} onChange={(event) => setEnvironment(event.target.value)}>
+            <select className="octo-native-select text-sm" value={environment} onChange={(event) => { setEnvironment(event.target.value); changePage(1) }}>
               <option value="all">All environments</option>
               {environments.map((option) => <option key={option}>{option}</option>)}
             </select>
           </label>
           <label className="flex min-w-[200px] flex-col gap-1 text-xs text-slate-500">
             Task or snapshot
-            <Input value={query} onChange={(event) => setQuery(event.target.value)} allowClear />
+            <Input value={query} onChange={(event) => { setQuery(event.target.value); changePage(1) }} allowClear />
           </label>
           <button type="button" className="pb-1 text-sm text-squid-blue hover:underline" onClick={() => {
             setQuery('')
             setEnvironment('all')
             setTaskState('all')
             setActiveTab('all')
+            changePage(1)
           }}>Clear filters</button>
         </div>
       ) : null}
 
-      {processState.runsUnavailable ? (
+      {!loading && (processState.runsUnavailable || processState.runsDenied) ? (
         <div className="border-b border-slate-200 px-6 py-3 sm:px-8">
-          <Alert type="warning" showIcon message="Runbook task history is currently unavailable."
+          <Alert type="warning" showIcon message={processState.runsDenied ? 'RunbookView is required to view run history.' : 'Runbook task history is currently unavailable.'}
             action={<Button size="small" onClick={processState.reload}>Retry</Button>} />
         </div>
       ) : null}
@@ -163,14 +182,16 @@ export default function RunbookRunsPage() {
             </tr>
           </thead>
           <tbody>
-            {visibleTasks.length === 0 ? (
+            {loading ? (
+              <tr><td colSpan={5} className="px-6 py-16 text-center"><Spin /></td></tr>
+            ) : visibleTasks.length === 0 ? (
               <tr>
                 <td className="px-6 py-16 text-center text-sm text-slate-500 sm:px-8" colSpan={5}>
                   {classifiedTasks.length === 0 ? (
-                    processState.runsUnavailable ? 'Run history is unavailable.' : processState.runCount > 0 ? 'No runs on this page.' : (
+                    processState.runsDenied ? 'Access to run history was denied.' : processState.runsUnavailable ? 'Run history is unavailable.' : (
                       <>There are no runs for this Runbook yet. {canRun && hasPublishedRunbookVersion(runbook) ? <Link to="../run" className="text-squid-blue hover:underline">Run now</Link> : null}</>
                     )
-                  ) : 'No runs on this page match these filters.'}
+                  ) : 'No runs match these filters.'}
                 </td>
               </tr>
             ) : visibleTasks.map((task) => (
@@ -196,10 +217,10 @@ export default function RunbookRunsPage() {
           </tbody>
         </table>
       </div>
-      {processState.runCount > RUNBOOK_RUN_PAGE_SIZE ? (
+      {!loading && total > RUNBOOK_RUN_PAGE_SIZE ? (
         <div className="flex justify-end border-t border-slate-200 px-6 py-3 sm:px-8">
-          <Pagination current={page} total={processState.runCount} pageSize={RUNBOOK_RUN_PAGE_SIZE} showSizeChanger={false}
-            onChange={(next) => setParams(next === 1 ? {} : { page: String(next) })} />
+          <Pagination current={page} total={total} pageSize={RUNBOOK_RUN_PAGE_SIZE} showSizeChanger={false}
+            onChange={changePage} />
         </div>
       ) : null}
     </div>

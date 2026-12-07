@@ -3,16 +3,17 @@ import { Alert, Radio, Select } from 'antd'
 import { DownOutlined } from '@ant-design/icons'
 import { useOutletContext } from 'react-router-dom'
 import {
+  getAllRunbookEnvironments,
   getRunbookApiErrorDetails,
   updateRunbook,
 } from 'pages/apis/runbook'
-import { getEnvironments, type EnvironmentDto } from 'pages/apis/environment'
+import type { EnvironmentDto } from 'pages/apis/environment'
 import { RunbookMetadataFields, type RunbookFieldName, type RunbookMetadataValue } from './RunbookMetadataFields'
 import type { RunbookDetailOutletContext } from './RunbookDetailLayout'
 import { resolveRunbookValidationField, validateRunbookMetadata } from './shared'
 
 export default function RunbookSettingsPage() {
-  const { runbook, setRunbook, canEdit, registerSettingsActions } = useOutletContext<RunbookDetailOutletContext>()
+  const { runbook, setRunbook, canEdit, permissionsKnown, onEditDenied, registerSettingsActions } = useOutletContext<RunbookDetailOutletContext>()
   const [metadata, setMetadata] = useState<RunbookMetadataValue>({
     name: runbook.name,
     description: runbook.description ?? '',
@@ -52,14 +53,14 @@ export default function RunbookSettingsPage() {
 
   useEffect(() => {
     if (!environmentScopeOpen) return
-    let active = true
+    const controller = new AbortController()
     setLoadingEnvironments(true)
     setEnvironmentError('')
-    void getEnvironments({ spaceId: runbook.spaceId })
-      .then((data) => { if (active) setEnvironments(data.environments) })
-      .catch((caught) => { if (active) setEnvironmentError(getRunbookApiErrorDetails(caught).message) })
-      .finally(() => { if (active) setLoadingEnvironments(false) })
-    return () => { active = false }
+    void getAllRunbookEnvironments(runbook.spaceId, controller.signal)
+      .then((items) => { if (!controller.signal.aborted) setEnvironments(items) })
+      .catch((caught) => { if (!controller.signal.aborted) setEnvironmentError(getRunbookApiErrorDetails(caught).message) })
+      .finally(() => { if (!controller.signal.aborted) setLoadingEnvironments(false) })
+    return () => controller.abort()
   }, [environmentScopeOpen, runbook.spaceId, environmentLoadAttempt])
 
   const resetMetadata = () => {
@@ -101,6 +102,10 @@ export default function RunbookSettingsPage() {
       setRunbook(updated)
     } catch (caught) {
       const details = getRunbookApiErrorDetails(caught)
+      if (details.status === 403) {
+        onEditDenied(details.message)
+        return
+      }
       const field = resolveRunbookValidationField(details)
       setFieldErrors(field ? { [field]: details.message } : {})
       if (field) setOpenSections((current) => ({ ...current, [field]: true }))
@@ -108,7 +113,7 @@ export default function RunbookSettingsPage() {
     } finally {
       setSaving(false)
     }
-  }, [allowedIds, canEdit, dirty, metadata, runbook.id, runbook.projectId, runbook.spaceId, scope, scopeDirty, setRunbook])
+  }, [allowedIds, canEdit, dirty, metadata, onEditDenied, runbook.id, runbook.projectId, runbook.spaceId, scope, scopeDirty, setRunbook])
 
   useEffect(() => {
     registerSettingsActions({
@@ -139,7 +144,7 @@ export default function RunbookSettingsPage() {
       </div>
 
       {formError ? <div className="px-4 py-2.5 sm:px-5"><Alert type="error" showIcon message={formError} /></div> : null}
-      {!canEdit ? <div className="px-4 py-2.5 sm:px-5"><Alert type="warning" showIcon message="RunbookEdit is required to change settings." /></div> : null}
+      {permissionsKnown && !canEdit ? <div className="px-4 py-2.5 sm:px-5"><Alert type="warning" showIcon message="RunbookEdit is required to change settings." /></div> : null}
 
       <SettingsSection
         label="Name"

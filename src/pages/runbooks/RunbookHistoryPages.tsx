@@ -36,7 +36,7 @@ export function RunbookRunDetailPage() {
 
 function RunbookTaskDetails({ id, kind }: { id: number; kind: 'run' | 'task' }) {
   const { state } = useLocation()
-  const { runbook, canRun } = useOutletContext<RunbookDetailOutletContext>()
+  const { runbook, canRun, permissionsKnown, processState } = useOutletContext<RunbookDetailOutletContext>()
   const { id: runbookId, name: runbookName, projectId, spaceId } = runbook
   const navigation = state as { runId?: number; environmentId?: number; environmentName?: string } | null
   const [result, setResult] = useState<RunbookRunStatusDto | ServerTaskSummaryDto | null>(null)
@@ -48,6 +48,7 @@ function RunbookTaskDetails({ id, kind }: { id: number; kind: 'run' | 'task' }) 
   const [reloadKey, setReloadKey] = useState(0)
   const [cancelling, setCancelling] = useState(false)
   const [cancelError, setCancelError] = useState<string | null>(null)
+  const [cancelDenied, setCancelDenied] = useState(false)
   const [tab, setTab] = useState<'summary' | 'log'>('summary')
 
   useEffect(() => {
@@ -116,13 +117,16 @@ function RunbookTaskDetails({ id, kind }: { id: number; kind: 'run' | 'task' }) 
     || (result?.environmentId ? `Environment #${result.environmentId}` : '—')
 
   const cancel = async () => {
-    if (!run || cancelling) return
+    if (!canRun || cancelDenied || !run || cancelling) return
     setCancelling(true)
     setCancelError(null)
     try {
       await cancelRunbookRun(run.id, run.spaceId)
+      processState.reload()
     } catch (caught) {
-      setCancelError(getRunbookApiErrorDetails(caught).message)
+      const details = getRunbookApiErrorDetails(caught)
+      setCancelDenied(details.status === 403)
+      setCancelError(details.message)
     } finally {
       setCancelling(false)
       setReloadKey((key) => key + 1)
@@ -145,9 +149,9 @@ function RunbookTaskDetails({ id, kind }: { id: number; kind: 'run' | 'task' }) 
             {result && <TaskHeaderMeta tone={tone} state={result.state} startedAt={result.startTime}
               completedAt={result.completedTime} active={activeTask} isImported={false} now={now} />}
           </div>
-          {canRun && run && ['Pending', 'Executing'].includes(run.state) && (
-            <Popconfirm title="Cancel this Runbook run?" okText="Cancel run" cancelText="Keep running" onConfirm={cancel}>
-              <Button className="ml-auto" danger loading={cancelling}>Cancel run</Button>
+          {(!permissionsKnown || canRun) && run && ['Pending', 'Executing'].includes(run.state) && (
+            <Popconfirm disabled={!canRun || cancelDenied} title="Cancel this Runbook run?" okText="Cancel run" cancelText="Keep running" onConfirm={cancel}>
+              <Button className="ml-auto" danger disabled={!canRun || cancelDenied} loading={cancelling}>Cancel run</Button>
             </Popconfirm>
           )}
         </div>

@@ -15,6 +15,7 @@ vi.mock('contexts/PermissionContext', () => ({
 }))
 
 import { resolveProcessSelection } from 'pages/project-detail/DeploymentProcess'
+import { collectRunbookPages } from 'pages/apis/runbook'
 import type { RunbookProcessContextValue } from 'pages/project-detail/step-editors/shared/RunbookProcessContext'
 import {
   buildRunbookPath,
@@ -53,6 +54,25 @@ describe('Runbook process selection', () => {
       runbookId: null,
       isRunbook: false,
     })
+  })
+})
+
+describe('Runbook offset pagination', () => {
+  it.each(['insert', 'delete', 'replace'] as const)('restarts when a concurrent %s shifts the results', async (change) => {
+    let records = Array.from({ length: 201 }, (_, index) => ({ id: 201 - index }))
+    let changed = false
+    const loadPage = vi.fn(async (pageIndex: number) => {
+      if (pageIndex === 2 && !changed) {
+        changed = true
+        if (change === 'insert') records = [{ id: 202 }, ...records]
+        if (change === 'delete') records = records.slice(1)
+        if (change === 'replace') records = [...records.slice(1), { id: 0 }]
+      }
+      return { count: records.length, items: records.slice((pageIndex - 1) * 100, pageIndex * 100) }
+    })
+
+    expect(await collectRunbookPages(loadPage)).toEqual(records)
+    expect(loadPage.mock.calls.filter(([pageIndex]) => pageIndex === 1)).toHaveLength(change === 'replace' ? 4 : 3)
   })
 })
 

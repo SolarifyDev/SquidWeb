@@ -89,13 +89,14 @@ export function RunbookRunPage() {
 }
 
 function RunbookRunForm({ userId, storagePrefix }: { userId: number | null; storagePrefix: string }) {
-  const { runbook, canRun, reloadRunbook } = useOutletContext<RunbookDetailOutletContext>()
+  const { runbook, canRun, reloadRunbook, permissionsKnown, processState } = useOutletContext<RunbookDetailOutletContext>()
   const navigate = useNavigate()
   const [environments, setEnvironments] = useState<Array<{ id: number; name: string }>>([])
   const [environmentsLoading, setEnvironmentsLoading] = useState(true)
   const [environmentError, setEnvironmentError] = useState('')
   const [loadAttempt, setLoadAttempt] = useState(0)
   const [selectedEnvironmentId, setSelectedEnvironmentId] = useState<number>()
+  const [deniedEnvironments, setDeniedEnvironments] = useState<number[]>([])
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
   const inFlight = useRef(false)
@@ -120,6 +121,7 @@ function RunbookRunForm({ userId, storagePrefix }: { userId: number | null; stor
     let active = true
     setEnvironmentsLoading(true)
     setEnvironmentError('')
+    setDeniedEnvironments([])
     setSelectedEnvironmentId(undefined)
     void getRunbookEligibleEnvironments(runbook.id, runbook.projectId, runbook.spaceId)
       .then((response) => {
@@ -137,7 +139,7 @@ function RunbookRunForm({ userId, storagePrefix }: { userId: number | null; stor
   }, [canRun, snapshotId, runbook.id, runbook.projectId, runbook.spaceId, loadAttempt, userId])
 
   const canSubmit = userId != null && canRun && hasPublishedVersion && !snapshotChanged && !refreshingVersion
-    && !environmentsLoading && !environmentError && Boolean(selectedEnvironment)
+    && !environmentsLoading && !environmentError && selectedEnvironment != null && !deniedEnvironments.includes(selectedEnvironment.id)
 
   const remember = (record: PendingRun) => {
     setPendingRuns((current) => [...current, record])
@@ -169,6 +171,7 @@ function RunbookRunForm({ userId, storagePrefix }: { userId: number | null; stor
       const acceptedRun = await runRunbook(command)
       forget(command.idempotencyKey)
       if (!mounted.current || getRunUserId() !== userId) return
+      processState.reload()
       navigate(`../runs/by-id/${acceptedRun.id}`, {
         replace: true,
         state: { runId: acceptedRun.id, environmentId: command.environmentId, environmentName },
@@ -183,8 +186,11 @@ function RunbookRunForm({ userId, storagePrefix }: { userId: number | null; stor
       if (conflict || (!retry && status != null && status >= 400 && status < 500 && status !== 408)) {
         forget(command.idempotencyKey)
       }
-      if (mounted.current) {
+      if (mounted.current && getRunUserId() === userId) {
         if (conflict && command.expectedSnapshotId === snapshotId) setBlockedSnapshotId(snapshotId)
+        if (details.status === 403) {
+          setDeniedEnvironments((ids) => ids.includes(command.environmentId) ? ids : [...ids, command.environmentId])
+        }
         setError(details.message)
       }
     } finally {
@@ -256,7 +262,7 @@ function RunbookRunForm({ userId, storagePrefix }: { userId: number | null; stor
       ) : !hasPublishedVersion ? (
         <Alert className="m-5 sm:m-7" type="warning" showIcon message="Publish this Runbook before it can be run." />
       ) : !canRun ? (
-        <Alert className="m-5 sm:m-7" type="warning" showIcon message="RunbookRun permission is required to run this Runbook." />
+        permissionsKnown ? <Alert className="m-5 sm:m-7" type="warning" showIcon message="RunbookRun permission is required to run this Runbook." /> : null
       ) : (
         <>
           {snapshotChanged ? (
@@ -279,7 +285,7 @@ function RunbookRunForm({ userId, storagePrefix }: { userId: number | null; stor
               ) : environments.length ? (
                 <Select className="w-full" showSearch allowClear optionFilterProp="label"
                   aria-label="Environment" placeholder="Select an eligible environment"
-                  options={environments.map(({ id, name }) => ({ value: id, label: name }))}
+                  options={environments.map(({ id, name }) => ({ value: id, label: name, disabled: deniedEnvironments.includes(id) }))}
                   value={selectedEnvironmentId} disabled={submitting || snapshotChanged || refreshingVersion}
                   onChange={(id) => { setSelectedEnvironmentId(id); setError('') }} />
               ) : <p className="m-0 text-slate-500">No eligible environments are available for the published version.</p>}

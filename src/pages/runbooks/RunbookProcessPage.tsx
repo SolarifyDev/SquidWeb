@@ -16,6 +16,7 @@ export default function RunbookProcessPage() {
         projectId,
         processId: runbook.processId,
         runbookName: runbook.name,
+        spaceId: runbook.spaceId,
       }}
     >
       <Process

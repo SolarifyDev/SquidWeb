@@ -10,17 +10,19 @@ import { OUTLINE_BLUE_CLASS } from './RunbookPageShell'
 
 interface RunbookPublishActionProps {
   runbook: RunbookDto
+  disabled: boolean
   onPublished: (snapshot: RunbookPublishedSnapshotDto) => void
 }
 
-export default function RunbookPublishAction({ runbook, onPublished }: RunbookPublishActionProps) {
+export default function RunbookPublishAction({ runbook, disabled, onPublished }: RunbookPublishActionProps) {
   const [open, setOpen] = useState(false)
   const [publishing, setPublishing] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [denied, setDenied] = useState(false)
   const inFlight = useRef(false)
 
   const confirmPublish = async () => {
-    if (inFlight.current) return
+    if (disabled || denied || inFlight.current) return
 
     inFlight.current = true
     setPublishing(true)
@@ -34,7 +36,9 @@ export default function RunbookPublishAction({ runbook, onPublished }: RunbookPu
       onPublished(snapshot)
       setOpen(false)
     } catch (caught) {
-      setError(getRunbookApiErrorDetails(caught).message)
+      const details = getRunbookApiErrorDetails(caught)
+      setDenied(details.status === 403)
+      setError(details.message)
     } finally {
       inFlight.current = false
       setPublishing(false)
@@ -43,7 +47,7 @@ export default function RunbookPublishAction({ runbook, onPublished }: RunbookPu
 
   return (
     <>
-      <button type="button" className={OUTLINE_BLUE_CLASS} onClick={() => {
+      <button type="button" className={OUTLINE_BLUE_CLASS} disabled={disabled || denied} onClick={() => {
         setError(null)
         setOpen(true)
       }}>
@@ -54,7 +58,7 @@ export default function RunbookPublishAction({ runbook, onPublished }: RunbookPu
         title="Publish Runbook draft?"
         okText="Publish"
         confirmLoading={publishing}
-        okButtonProps={{ 'aria-label': 'Publish', disabled: publishing }}
+        okButtonProps={{ 'aria-label': 'Publish', disabled: disabled || denied || publishing }}
         cancelButtonProps={{ disabled: publishing }}
         onOk={() => void confirmPublish()}
         onCancel={() => {

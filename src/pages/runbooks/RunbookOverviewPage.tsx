@@ -16,7 +16,7 @@ import {
 import { useProjectRunbookContext } from './useProjectRunbookContext'
 
 export default function RunbookOverviewPage() {
-  const { runbook, canEdit, canRun, processState } = useOutletContext<RunbookDetailOutletContext>()
+  const { runbook, canEdit, canRun, permissionsKnown, processState } = useOutletContext<RunbookDetailOutletContext>()
   const { spaceId, projectName } = useProjectRunbookContext()
   const latestTask = processState.runs[0] ?? null
   const latestStatus = latestTask ? classifyRunbookRun(latestTask) : null
@@ -81,7 +81,7 @@ export default function RunbookOverviewPage() {
             </div>
           </div>
         </section>
-      ) : !processState.runsUnavailable && processState.hasProcess ? (
+      ) : !processState.runsUnavailable && !processState.runsDenied && processState.hasProcess ? (
         <section className="flex flex-1 flex-col items-center justify-start pt-5 text-center">
           <p className="m-0 text-sm font-semibold text-slate-800">
             There are no runs for this Runbook yet. {canRun && hasPublishedRunbookVersion(runbook) ? <Link to="run" className="text-squid-blue hover:underline">Run now</Link> : null}
@@ -95,12 +95,12 @@ export default function RunbookOverviewPage() {
         </section>
       ) : null}
 
-      {processState.runsUnavailable ? (
-        <Alert className="mt-4" type="warning" showIcon message="Runbook task history is currently unavailable."
+      {processState.runsUnavailable || processState.runsDenied ? (
+        <Alert className="mt-4" type="warning" showIcon message={processState.runsDenied ? 'RunbookView is required to view run history.' : 'Runbook task history is currently unavailable.'}
           action={<Button size="small" onClick={processState.reload}>Retry</Button>} />
       ) : null}
 
-      {!canEdit ? (
+      {permissionsKnown && !canEdit ? (
         <Alert
           className="mt-4"
           type="warning"

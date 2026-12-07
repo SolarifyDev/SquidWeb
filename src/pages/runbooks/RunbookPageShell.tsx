@@ -1,5 +1,5 @@
 import { useMemo, type ReactNode } from 'react'
-import { Button, Dropdown, Tag, type MenuProps } from 'antd'
+import { Alert, Button, Dropdown, Tag, type MenuProps } from 'antd'
 import {
   ArrowLeftOutlined,
   MoreOutlined,
@@ -26,6 +26,17 @@ const TAB_LABELS: Array<{ key: RunbookTab; label: string }> = [
 
 const PRIMARY_GREEN_CLASS = 'sq-btn sq-btn-primary'
 const OUTLINE_BLUE_CLASS = 'sq-btn sq-btn-secondary'
+
+export function RunbookPermissionsNotice({ loading, error, refreshPermissions }: {
+  loading: boolean
+  error?: string | null
+  refreshPermissions: () => Promise<void>
+}) {
+  if (loading) return <Alert type="info" showIcon message="Checking Runbook permissions…" />
+  if (!error) return null
+  return <Alert type="warning" showIcon message="Unable to confirm Runbook permissions." description={error}
+    action={<Button size="small" onClick={() => void refreshPermissions()}>Retry permission check</Button>} />
+}
 
 interface RunbookPageShellProps {
   runbook: RunbookDto

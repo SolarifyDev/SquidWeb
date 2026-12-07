@@ -1,6 +1,7 @@
 import type { ServerTaskListItemDto } from 'pages/apis/serverTask'
 import type { RunbookDto, RunbookRunStatusDto } from 'pages/apis/runbook'
 import { getProjects, type ProjectDto } from 'pages/apis/project'
+import { get } from 'utils/request'
 
 const PROJECT_LOOKUP_TTL_MS = 30_000
 const projectLookupCache = new Map<string, { project: ProjectDto | null; expiresAt: number }>()
@@ -89,8 +90,16 @@ export async function resolveProjectByRouteName(projectName: string | undefined,
     return matched
   }
 
-  const fallback = await getProjects({ pageSize: 100, keyword: projectName, spaceId })
-  const resolved = findInSpace(fallback.projects ?? []) ?? null
+  const pageSize = 100
+  let resolved: ProjectDto | null = null
+  // The legacy project list does not define an ordering across pages.
+  for (let skip = 0; ; skip += pageSize) {
+    const fallback = await get<{ items: ProjectDto[]; totalCount: number }>('/v2/projects', {
+      params: { skip, take: pageSize, keyword: projectName, spaceId },
+    })
+    resolved = findInSpace(fallback.items) ?? null
+    if (resolved || fallback.items.length < pageSize || skip + pageSize >= fallback.totalCount) break
+  }
   projectLookupCache.set(key, { project: resolved, expiresAt: Date.now() + PROJECT_LOOKUP_TTL_MS })
   return resolved
 }
@@ -205,8 +214,11 @@ export function resolveRunbookValidationField(error: {
 
 export function isRunbookPermissionError(error: {
   message: string
+  status?: number
   missingPermission?: string
 }) {
+  if (error.status === 403) return true
+  if (error.status != null && error.status >= 500) return false
   const missingPermission = error.missingPermission?.trim()
   if (missingPermission === 'RunbookView' || missingPermission === 'RunbookEdit') return true
 

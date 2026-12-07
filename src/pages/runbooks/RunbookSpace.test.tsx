@@ -9,7 +9,7 @@ import Projects from 'pages/project'
 import { axiosInstance } from 'utils/request'
 import RunbookDetailLayout from './RunbookDetailLayout'
 import RunbooksListPage from './RunbooksListPage'
-import { clearProjectLookupCache } from './shared'
+import { clearProjectLookupCache, resolveProjectByRouteName } from './shared'
 
 vi.mock('contexts/PermissionContext', () => ({
   usePermissions: () => ({ hasPermission: () => true, loading: false }),
@@ -48,6 +48,30 @@ afterEach(() => {
   axiosInstance.defaults.adapter = defaultAdapter
   window.location.hash = ''
   window.localStorage.removeItem('CURRENT_SPACE_ID')
+})
+
+it('finds the exact project on subsequent keyword results within the requested Space', async () => {
+  const target = project(2)
+  const similar = Array.from({ length: 100 }, (_, index) => ({
+    ...target, id: 200 + index, slug: `checkout-${index}`, name: `Checkout ${index}`,
+  }))
+  const firstPage = [...similar, ...Array.from({ length: 400 }, (_, index) => ({
+    ...target, id: 400 + index, slug: `project-${index}`, name: `Project ${index}`,
+  }))]
+  const send = vi.fn(async (config: InternalAxiosRequestConfig) => {
+    expect(config.params.spaceId).toBe(2)
+    if (config.url === '/projects/list') return response(config, { count: 501, projects: firstPage })
+    expect(config.url).toBe('/v2/projects')
+    return response(config, { totalCount: 101, items: config.params.skip === 0 ? similar : [target] })
+  })
+  axiosInstance.defaults.adapter = send
+
+  await expect(resolveProjectByRouteName('checkout', 2)).resolves.toEqual(target)
+  expect(send.mock.calls.map(([config]) => config.params)).toEqual([
+    { pageIndex: 1, pageSize: 500, spaceId: 2 },
+    { skip: 0, take: 100, spaceId: 2, keyword: 'checkout' },
+    { skip: 100, take: 100, spaceId: 2, keyword: 'checkout' },
+  ])
 })
 
 it('isolates same-name project lookups and Runbook details across Space switches', async () => {

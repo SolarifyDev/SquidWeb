@@ -2,14 +2,14 @@ import { useCallback, useEffect, useState } from 'react'
 import { Alert, Button, Input, Modal, Spin } from 'antd'
 import { Link, Outlet, useLocation, useNavigate, useParams } from 'react-router-dom'
 import PageContainer from 'components/PageContainer'
-import { usePermissions } from 'contexts/PermissionContext'
 import type { ProjectDto } from 'pages/apis/project'
 import { copyRunbook, deleteRunbook, getRunbook, getRunbookApiErrorDetails, type RunbookDto, type RunbookPublishedSnapshotDto } from 'pages/apis/runbook'
-import RunbookPageShell, { PRIMARY_GREEN_CLASS, type RunbookTab } from './RunbookPageShell'
+import RunbookPageShell, { PRIMARY_GREEN_CLASS, RunbookPermissionsNotice, type RunbookTab } from './RunbookPageShell'
 import RunbookPublishAction from './RunbookPublishAction'
-import { buildRunbookPath, buildRunbookProcessPath, buildRunbooksPath, hasPublishedRunbookVersion, parsePositiveId } from './shared'
+import { buildRunbookPath, buildRunbookProcessPath, buildRunbooksPath, hasPublishedRunbookVersion, isRunbookPermissionError, parsePositiveId } from './shared'
 import { useProjectRunbookContext } from './useProjectRunbookContext'
 import { useRunbookProcessState, type RunbookProcessState } from './useRunbookProcessState'
+import { useRunbookAccess } from './useRunbookAccess'
 
 export type RunbookDetailOutletContext = {
   runbook: RunbookDto
@@ -17,7 +17,9 @@ export type RunbookDetailOutletContext = {
   reloadRunbook: () => Promise<void>
   canEdit: boolean
   canRun: boolean
+  permissionsKnown: boolean
   processState: RunbookProcessState
+  onEditDenied: (message: string) => void
   registerSettingsActions: (actions: RunbookSettingsActions | null) => void
 }
 
@@ -62,10 +64,15 @@ function RunbookDetail({ spaceId, projectName, project, runbookId }: {
 }) {
   const location = useLocation()
   const navigate = useNavigate()
-  const { hasPermission, loading: permissionsLoading } = usePermissions()
+  const access = useRunbookAccess()
+  const { canPublish, canRun, known: permissionsKnown } = access
   const [runbook, setRunbookState] = useState<RunbookDto | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [viewDenied, setViewDenied] = useState(false)
+  const [editDenied, setEditDenied] = useState(false)
+  const [operationError, setOperationError] = useState<string | null>(null)
+  const canEdit = access.canEdit && !editDenied
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [deleteConfirmation, setDeleteConfirmation] = useState('')
   const [deleting, setDeleting] = useState(false)
@@ -73,16 +80,13 @@ function RunbookDetail({ spaceId, projectName, project, runbookId }: {
   const [copyName, setCopyName] = useState('')
   const [copying, setCopying] = useState(false)
   const [settingsActions, setSettingsActions] = useState<RunbookSettingsActions | null>(null)
-  const canEdit = !permissionsLoading && hasPermission('RunbookEdit')
-  const canPublish = !permissionsLoading && hasPermission('RunbookPublish')
-  const canRun = !permissionsLoading && hasPermission('RunbookRun')
   const [, section, subPage] = location.pathname.match(/\/operations\/runbooks\/\d+(?:\/([^/]+))?(?:\/([^/]+))?/) ?? []
   const activeTab = resolveTab(section)
   const isWorkflowPage = section === 'run' || section === 'audit' || (section === 'runs' && Boolean(subPage))
   const usesTaskLayout = section === 'run' || section === 'runs' && subPage != null
-  const historyKey = !isWorkflowPage && (activeTab === 'overview' || activeTab === 'runs') ? location.key : null
-  const historyPage = activeTab === 'runs' ? parsePositiveId(new URLSearchParams(location.search).get('page') ?? undefined) ?? 1 : 1
-  const processState = useRunbookProcessState(project.id, runbook, historyKey, historyPage)
+  const historyMode = !isWorkflowPage && (activeTab === 'overview' || activeTab === 'runs') ? activeTab : null
+  const historyPage = parsePositiveId(new URLSearchParams(location.search).get('page') ?? undefined) ?? 1
+  const processState = useRunbookProcessState(project.id, runbook, historyMode, historyPage)
 
   useEffect(() => {
     if (!canEdit || !runbook || !(location.state as { openCopy?: boolean } | null)?.openCopy) return
@@ -102,11 +106,14 @@ function RunbookDetail({ spaceId, projectName, project, runbookId }: {
   const load = useCallback(async () => {
     setLoading(true)
     setError(null)
+    setViewDenied(false)
     try {
       await reloadRunbook()
     } catch (caught) {
       setRunbookState(null)
-      setError(getRunbookApiErrorDetails(caught).message)
+      const details = getRunbookApiErrorDetails(caught)
+      setViewDenied(isRunbookPermissionError(details))
+      setError(details.message)
     } finally {
       setLoading(false)
     }
@@ -134,18 +141,30 @@ function RunbookDetail({ spaceId, projectName, project, runbookId }: {
     setSettingsActions(actions)
   }, [])
 
+  const onEditDenied = useCallback((message: string) => {
+    setEditDenied(true)
+    setOperationError(message)
+  }, [])
+
+  const reportEditError = (caught: unknown) => {
+    const details = getRunbookApiErrorDetails(caught)
+    if (details.status === 403) onEditDenied(details.message)
+    else setOperationError(details.message)
+  }
+
   useEffect(() => {
     if (activeTab !== 'settings') setSettingsActions(null)
   }, [activeTab])
 
   const confirmDelete = async () => {
-    if (!canEdit || !project || !runbook || deleteConfirmation !== runbook.name) return
+    if (!canEdit || !project || !runbook || deleting || deleteConfirmation !== runbook.name) return
     setDeleting(true)
+    setOperationError(null)
     try {
       await deleteRunbook({ id: runbook.id, projectId: project.id, spaceId: project.spaceId })
       navigate(buildRunbooksPath(spaceId, projectName ?? ''), { replace: true })
     } catch (caught) {
-      setError(getRunbookApiErrorDetails(caught).message)
+      reportEditError(caught)
       setDeleteOpen(false)
     } finally {
       setDeleting(false)
@@ -153,8 +172,9 @@ function RunbookDetail({ spaceId, projectName, project, runbookId }: {
   }
 
   const confirmCopy = async () => {
-    if (!canEdit || !project || !runbook || !copyName.trim()) return
+    if (!canEdit || !project || !runbook || copying || !copyName.trim()) return
     setCopying(true)
+    setOperationError(null)
     try {
       const copied = await copyRunbook({
         sourceRunbookId: runbook.id,
@@ -165,7 +185,7 @@ function RunbookDetail({ spaceId, projectName, project, runbookId }: {
       setCopyOpen(false)
       navigate(buildRunbookPath(spaceId, projectName ?? '', copied.id))
     } catch (caught) {
-      setError(getRunbookApiErrorDetails(caught).message)
+      reportEditError(caught)
       setCopyOpen(false)
     } finally {
       setCopying(false)
@@ -173,11 +193,15 @@ function RunbookDetail({ spaceId, projectName, project, runbookId }: {
   }
 
   const outletContext: RunbookDetailOutletContext | null = runbook
-    ? { runbook, setRunbook, reloadRunbook, canEdit, canRun, processState, registerSettingsActions }
+    ? { runbook, setRunbook, reloadRunbook, canEdit, canRun, permissionsKnown, processState, onEditDenied, registerSettingsActions }
     : null
 
   if (loading) {
     return <PageContainer><div className="flex min-h-[420px] items-center justify-center"><Spin /></div></PageContainer>
+  }
+
+  if (viewDenied) {
+    return <PageContainer><Alert type="warning" showIcon message="RunbookView is required to view this Runbook." /></PageContainer>
   }
 
   if (error || !runbook) {
@@ -194,33 +218,42 @@ function RunbookDetail({ spaceId, projectName, project, runbookId }: {
     )
   }
 
-  if (usesTaskLayout) {
-    return <PageContainer><Outlet key={runbook.id} context={outletContext} /></PageContainer>
-  }
+  const content = <>
+    {operationError ? <div className="p-4"><Alert type={editDenied ? 'warning' : 'error'} showIcon
+      message={editDenied ? 'You do not have permission to edit this Runbook.' : 'Runbook operation failed.'}
+      description={operationError} closable={!editDenied} onClose={() => setOperationError(null)} /></div> : null}
+    {!permissionsKnown ? <div className="p-4"><RunbookPermissionsNotice {...access} /></div> : null}
+    {activeTab === 'process' && permissionsKnown && !canEdit ? (
+      <div className="p-4"><Alert type="warning" showIcon message="RunbookEdit is required to change process steps." /></div>
+    ) : null}
+    <Outlet key={runbook.id} context={outletContext} />
+  </>
+  if (usesTaskLayout) return <PageContainer>{content}</PageContainer>
 
   const basePath = buildRunbookPath(spaceId, projectName ?? '', runbook.id)
   const processPath = buildRunbookProcessPath(spaceId, projectName ?? '', runbook.id)
   const showWorkflowActions = !isWorkflowPage && !subPage && activeTab !== 'settings'
-  const publishAction = showWorkflowActions && canPublish
-    ? <RunbookPublishAction key={runbook.id} runbook={runbook} onPublished={recordPublication} />
+  const publishAction = showWorkflowActions && (!permissionsKnown || canPublish)
+    ? <RunbookPublishAction key={runbook.id} runbook={runbook} disabled={!canPublish} onPublished={recordPublication} />
     : null
-  const runAction = showWorkflowActions && canRun && hasPublishedRunbookVersion(runbook)
-    ? <Link to={`${basePath}/run`} className={PRIMARY_GREEN_CLASS}>Run Now</Link>
-    : null
-  const primaryActions = activeTab === 'settings' && canEdit ? (
+  const runAction = showWorkflowActions && (!permissionsKnown || canRun) && hasPublishedRunbookVersion(runbook)
+    ? (canRun ? <Link to={`${basePath}/run`} className={PRIMARY_GREEN_CLASS}>Run Now</Link>
+      : <button type="button" className={PRIMARY_GREEN_CLASS} disabled>Run Now</button>) : null
+  const primaryActions = activeTab === 'settings' && (!permissionsKnown || canEdit) ? (
     <button
       type="button"
       className={PRIMARY_GREEN_CLASS}
-      disabled={!settingsActions?.dirty || settingsActions.saving}
+      disabled={!canEdit || !settingsActions?.dirty || settingsActions.saving}
       aria-busy={settingsActions?.saving}
       onClick={() => void settingsActions?.save()}
     >
       {settingsActions?.saving ? <span className="sq-btn-spinner" aria-hidden="true" /> : null}
       Save
     </button>
-  ) : showWorkflowActions && activeTab !== 'process' && canEdit && !runAction
+  ) : showWorkflowActions && activeTab !== 'process' && (!permissionsKnown || canEdit) && !runAction
     && !processState.hasProcess && !processState.processLoading && !processState.processUnavailable ? (
-    <Link to={processPath} className={PRIMARY_GREEN_CLASS}>Define your Runbook Process</Link>
+    canEdit ? <Link to={processPath} className={PRIMARY_GREEN_CLASS}>Define your Runbook Process</Link>
+      : <button type="button" className={PRIMARY_GREEN_CLASS} disabled>Define your Runbook Process</button>
   ) : undefined
 
   return (
@@ -234,16 +267,17 @@ function RunbookDetail({ spaceId, projectName, project, runbookId }: {
           defaultAction={null}
           renderShell={false}
           actions={<>{publishAction}{primaryActions}{runAction}</>}
-          menuItems={canEdit ? [
-            { key: 'clone', label: 'Clone' },
+          menuItems={!permissionsKnown || canEdit ? [
+            { key: 'clone', label: 'Clone', disabled: !canEdit },
             { key: 'audit', label: 'Audit Trail' },
             { type: 'divider' },
-            { key: 'delete', label: 'Delete Runbook', danger: true },
+            { key: 'delete', label: 'Delete Runbook', danger: true, disabled: !canEdit },
           ] : [
             { key: 'audit', label: 'Audit Trail' },
           ]}
           onMenuClick={(key) => {
             if (key === 'clone') {
+              if (!canEdit) return
               setCopyName(`${runbook.name} copy`)
               setCopyOpen(true)
               return
@@ -253,12 +287,13 @@ function RunbookDetail({ spaceId, projectName, project, runbookId }: {
               return
             }
             if (key === 'delete') {
+              if (!canEdit) return
               setDeleteConfirmation('')
               setDeleteOpen(true)
             }
           }}
         >
-          <Outlet key={runbook.id} context={outletContext} />
+          {content}
         </RunbookPageShell>
       </div>
 
@@ -266,7 +301,7 @@ function RunbookDetail({ spaceId, projectName, project, runbookId }: {
         open={deleteOpen}
         title={`Delete ${runbook.name}?`}
         okText="Delete"
-        okButtonProps={{ danger: true, disabled: deleteConfirmation !== runbook.name, loading: deleting }}
+        okButtonProps={{ danger: true, disabled: !canEdit || deleteConfirmation !== runbook.name, loading: deleting }}
         onOk={() => void confirmDelete()}
         onCancel={() => !deleting && setDeleteOpen(false)}
         centered
@@ -289,7 +324,7 @@ function RunbookDetail({ spaceId, projectName, project, runbookId }: {
         title="Copy Runbook"
         okText="Copy"
         confirmLoading={copying}
-        okButtonProps={{ disabled: !copyName.trim() }}
+        okButtonProps={{ disabled: !canEdit || !copyName.trim() }}
         onOk={() => void confirmCopy()}
         onCancel={() => !copying && setCopyOpen(false)}
         centered
