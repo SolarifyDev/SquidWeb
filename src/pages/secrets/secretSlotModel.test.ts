@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { SecretSlotUnreachableError, type SecretSlot } from 'pages/apis/secretSlot'
 import { ApiError } from 'utils/request'
-import { acceptsValue, classifyFailure, formatTimeLeft, slotPhase } from './secretSlotModel'
+import { acceptsValue, classifyFailure, formatTimeLeft, isRevealSlot, slotPhase } from './secretSlotModel'
 
 const NOW = Date.parse('2026-12-06T10:00:00Z')
 
@@ -50,5 +50,16 @@ describe('secretSlotModel', () => {
     [new Error('boom'), 'other'],
   ])('classifies %s as %s', (error, failure) => {
     expect(classifyFailure(error)).toBe(failure)
+  })
+
+  it.each([
+    [2, true],
+    ['Reveal', true],
+    ['reveal', true],
+    [1, false],
+    ['Fill', false],
+    [undefined, false],
+  ])('kind %j is a reveal slot: %s', (kind, expected) => {
+    expect(isRevealSlot({ id: 's1', kind } as unknown as SecretSlot)).toBe(expected)
   })
 })
