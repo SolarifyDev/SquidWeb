@@ -1,16 +1,18 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { AxiosError, AxiosHeaders } from 'axios'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { getChannels } from 'pages/apis/channel'
 import { getPackageReferences } from 'pages/apis/deploymentProcess'
 import { getExternalFeeds } from 'pages/apis/externalFeed'
+import { getRelease } from 'pages/apis/release'
 import {
   changeProjectTrigger,
   getProjectTrigger,
   getProjectTriggerHistory,
   getProjectTriggers,
   getProjectTriggerTypes,
+  updateProjectTrigger,
   type ProjectTriggerDetail,
   type ProjectTriggerSummary,
 } from 'pages/apis/projectTrigger'
@@ -31,6 +33,7 @@ vi.mock('pages/apis/machine', () => ({
   getMachines: vi.fn().mockResolvedValue({ count: 0, machines: [] }),
 }))
 vi.mock('pages/apis/externalFeed', () => ({ getExternalFeeds: vi.fn() }))
+vi.mock('pages/apis/release', () => ({ getRelease: vi.fn() }))
 vi.mock('pages/apis/deploymentProcess', () => ({ getPackageReferences: vi.fn() }))
 vi.mock('pages/apis/projectTrigger', () => ({
   changeProjectTrigger: vi.fn(),
@@ -52,6 +55,8 @@ const summary: ProjectTriggerSummary = {
   actionType: 'CreateRelease',
   isAvailable: true,
   isDisabled: false,
+  channelId: 7,
+  channelName: 'Production',
   revision: 2,
   executionUserId: 8,
   lastCheckedAt: null,
@@ -129,34 +134,52 @@ it('shares pending summary requests but reloads resources after they settle', as
   expect(getPackageReferences).toHaveBeenCalledTimes(2)
 })
 
-it('offers a Container Image and a Helm Chart creation entry for the External Feed capability', async () => {
+it('offers a single External Feed creation entry', async () => {
   renderAt('new')
-  expect(await screen.findByRole('radio', { name: /External Feed - Container Image/ })).toBeInTheDocument()
-  expect(screen.getByRole('radio', { name: /External Feed - Helm Chart/ })).toBeInTheDocument()
+  expect(await screen.findByRole('radio', { name: /External feed/ })).toBeInTheDocument()
+  expect(screen.queryByRole('radio', { name: /Container Image/ })).toBeNull()
+  expect(screen.queryByRole('radio', { name: /Helm Chart/ })).toBeNull()
 
-  fireEvent.click(screen.getByRole('radio', { name: /External Feed - Container Image/ }))
   fireEvent.click(screen.getByRole('link', { name: /Configure trigger/ }))
-  expect(await screen.findByRole('heading', { name: 'Create External Feed Trigger' })).toBeInTheDocument()
+  expect(await screen.findByRole('heading', { name: /Create External Feed trigger/ })).toBeInTheDocument()
 })
 
-it('summarizes the channel and the monitored container and Helm packages in the list', async () => {
+it('summarizes the channel and trigger action in the list', async () => {
   renderAt('')
-  expect(await screen.findByText('Create a release when a newer package version is detected in')).toBeInTheDocument()
-  expect(screen.getByText('1 container image')).toBeInTheDocument()
-  expect(screen.getByText('1 Helm chart')).toBeInTheDocument()
-  expect(screen.getByText('Production')).toBeInTheDocument()
+  expect(await screen.findByText(
+    'Create a release when a newer version of any of the 2 selected packages is pushed to the external feed connected to',
+  )).toBeInTheDocument()
+  expect(screen.getByText('Deploy API')).toBeInTheDocument()
+  expect(screen.getByText('Deploy Chart')).toBeInTheDocument()
+  expect(screen.getAllByText('Production').length).toBeGreaterThan(0)
 })
 
-it('allows repairing an available External Feed trigger with null configuration', async () => {
-  vi.mocked(getProjectTrigger).mockResolvedValue({ ...detail, configuration: null })
+it('edits an External Feed trigger inline and enables Save only after changes', async () => {
   renderAt('31')
-  expect(await screen.findByText(/This trigger has no usable configuration/)).toBeInTheDocument()
-  fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
-  expect(await screen.findByRole('heading', { name: 'Edit Release monitor' })).toBeInTheDocument()
-  expect(await screen.findByText(/Select a channel and package references to replace it/)).toBeInTheDocument()
+  const nameInput = await screen.findByLabelText('Release trigger name')
+  expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull()
+  const save = screen.getByRole('button', { name: 'Save' })
+  expect(save).toBeDisabled()
+
+  fireEvent.change(nameInput, { target: { value: 'Renamed monitor' } })
+  await waitFor(() => expect(save).toBeEnabled())
+
+  fireEvent.click(save)
+  await waitFor(() => expect(updateProjectTrigger).toHaveBeenCalledWith(expect.objectContaining({
+    projectId: 17,
+    spaceId: 1,
+    triggerType: 'ExternalFeed',
+    actionType: 'CreateRelease',
+    triggerId: 31,
+    expectedRevision: 2,
+    name: 'Renamed monitor',
+    description: null,
+    configuration: detail.configuration,
+  })))
+  expect(await screen.findByText('Trigger updated.')).toBeInTheDocument()
 })
 
-it('keeps editing and enabling unavailable triggers disabled', async () => {
+it('keeps unavailable triggers read-only', async () => {
   vi.mocked(getProjectTrigger).mockResolvedValue({ ...detail, configuration: null, isAvailable: false, isDisabled: true })
   renderAt('31/edit')
   expect(await screen.findByText('This trigger cannot be edited.')).toBeInTheDocument()
@@ -174,35 +197,121 @@ it('explains a detail 404 and provides a link back to the list', async () => {
   expect(screen.getByRole('link', { name: 'Triggers' })).toHaveAttribute('href', '/Spaces-1/projects/web/triggers')
 })
 
-it('refreshes detail scheduling and outcome after changing state and uses the new revision', async () => {
+it('toggles the trigger from the detail actions menu without a confirmation dialog', async () => {
   vi.mocked(changeProjectTrigger).mockResolvedValue({ id: 31, revision: 3, executionUserId: 8, isDisabled: true, isDeleted: false })
   vi.mocked(getProjectTrigger)
     .mockResolvedValueOnce(detail)
     .mockResolvedValue({ ...detail, revision: 3, isDisabled: true, lastOutcome: 'Disabled on server', nextDueAt: '2026-12-03T00:00:00Z' })
   renderAt('31')
   fireEvent.click(await screen.findByRole('button', { name: /Actions/ }))
+  expect(screen.queryByRole('menuitem', { name: 'Delete' })).toBeNull()
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Disable' }))
-  const confirmation = await screen.findByRole('dialog', { name: 'Disable trigger' })
-  fireEvent.click(within(confirmation).getByRole('button', { name: 'Disable' }))
-  expect(await screen.findByText('Disabled on server')).toBeInTheDocument()
-  expect(screen.getByText('Next due')).toBeInTheDocument()
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Disable trigger' })).toBeNull())
+  await waitFor(() => expect(changeProjectTrigger).toHaveBeenLastCalledWith('disable', {
+    projectId: 17, spaceId: 1, triggerId: 31, expectedRevision: 2,
+  }))
+  await waitFor(() => expect(screen.getByText('This trigger is currently disabled')).toBeInTheDocument())
+  expect(screen.queryByRole('dialog')).toBeNull()
   fireEvent.click(await screen.findByRole('button', { name: /Actions/ }))
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Enable' }))
-  const enableConfirmation = await screen.findByRole('dialog', { name: 'Enable trigger' })
-  fireEvent.click(within(enableConfirmation).getByRole('button', { name: /Enable$/ }))
   await waitFor(() => expect(changeProjectTrigger).toHaveBeenLastCalledWith('enable', {
     projectId: 17, spaceId: 1, triggerId: 31, expectedRevision: 3,
   }))
 })
 
+it('renders discovered packages and the last release from history', async () => {
+  vi.mocked(getProjectTriggerHistory).mockResolvedValue({
+    totalCount: 1,
+    items: [{
+      id: 1001,
+      triggerId: 31,
+      revision: 2,
+      executionUserId: 8,
+      triggerType: 'ExternalFeed',
+      actionType: 'CreateRelease',
+      observedAt: '2026-12-07T02:00:00Z',
+      completedAt: '2026-12-07T02:00:02Z',
+      status: 'ReleaseCreated',
+      reason: null,
+      attempts: 1,
+      environmentId: null,
+      machineId: null,
+      baselineDeploymentId: null,
+      releaseId: 301,
+      deploymentId: null,
+      taskId: null,
+      discoveredPackages: [
+        { actionName: 'Deploy API', packageReferenceName: 'app', packageId: 'demo/app', feedId: 3, version: '1.0.2' },
+        { actionName: null, packageReferenceName: null, packageId: null, feedId: null, version: '9.9.9' },
+      ],
+    }],
+  })
+  vi.mocked(getRelease).mockResolvedValue({
+    id: 301,
+    version: '1.0.3',
+    channelId: 7,
+    projectId: 17,
+    spaceId: 1,
+    assembled: '2026-12-07T02:00:02Z',
+    lastModified: '2026-12-07T02:00:02Z',
+  })
+
+  renderAt('31')
+
+  expect(await screen.findByText('demo/app: 1.0.2')).toBeInTheDocument()
+  expect(screen.getByText('package: 9.9.9')).toBeInTheDocument()
+  expect(await screen.findByRole('link', { name: 'Release 1.0.3' }))
+    .toHaveAttribute('href', '/Spaces-1/projects/web/releases/by-id/301')
+})
+
 it('shows the stored package references on the trigger detail page', async () => {
   renderAt('31')
-  expect(await screen.findByRole('heading', { name: 'Configuration' })).toBeInTheDocument()
-  expect(await screen.findByText('Production')).toBeInTheDocument()
+  expect(await screen.findByText(/Latest packages in channel Production/)).toBeInTheDocument()
   expect(screen.getByText('Deploy API')).toBeInTheDocument()
-  expect(screen.getByText('Docker Hub')).toBeInTheDocument()
-  expect(screen.getByText('Container image')).toBeInTheDocument()
-  expect(screen.getByText('Helm chart')).toBeInTheDocument()
+  expect(screen.getByText('Deploy Chart')).toBeInTheDocument()
+  expect(screen.getByText('api')).toBeInTheDocument()
+  expect(screen.getByText('platform-chart')).toBeInTheDocument()
+
+  fireEvent.change(screen.getByPlaceholderText('Search by step or package name'), { target: { value: 'platform' } })
+  expect(screen.queryByText('Deploy API')).not.toBeInTheDocument()
+  expect(screen.getByText('Deploy Chart')).toBeInTheDocument()
+
+  fireEvent.change(screen.getByPlaceholderText('Search by step or package name'), { target: { value: 'no-match' } })
+  expect(screen.getByText('No package references match your search.')).toBeInTheDocument()
+
   await waitFor(() => expect(getProjectTrigger).toHaveBeenCalled())
+})
+
+it('expands and collapses every detail section independently', async () => {
+  renderAt('31')
+  await screen.findByText(/Latest packages in channel Production/)
+
+  const channelPanel = screen.getAllByRole('button').find((button) =>
+    button.hasAttribute('aria-expanded') && button.textContent?.includes('Channel'))
+  expect(channelPanel).toBeDefined()
+  if (!channelPanel) throw new Error('Channel section not found')
+  expect(channelPanel).toHaveAttribute('aria-expanded', 'false')
+  expect(screen.getByText('This trigger hasn\'t executed yet.')).toBeInTheDocument()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Expand all' }))
+  expect(channelPanel).toHaveAttribute('aria-expanded', 'true')
+  for (const prompt of [
+    'Enter a name for your release trigger.',
+    'Enter a description for your trigger.',
+    'Select the channel to use when selecting packages for the release',
+    'Select the packages that will be used to trigger release creation.',
+    'See details about the most recent trigger execution.',
+    'See details about the most recent trigger execution that resulted in a new release.',
+  ]) {
+    expect(screen.getByText(prompt)).toBeInTheDocument()
+  }
+  expect(screen.getByText(/This trigger hasn't executed yet\. Squid will run it every minute/)).toBeInTheDocument()
+  expect(screen.getByText("This trigger hasn't created a release yet.")).toBeInTheDocument()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Collapse all' }))
+  expect(channelPanel).toHaveAttribute('aria-expanded', 'false')
+  expect(screen.getByText(/Latest packages in channel Production/)).toBeInTheDocument()
+
+  fireEvent.click(channelPanel)
+  expect(channelPanel).toHaveAttribute('aria-expanded', 'true')
+  expect(screen.getByText('Select the channel to use when selecting packages for the release')).toBeInTheDocument()
 })

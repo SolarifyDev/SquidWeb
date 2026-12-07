@@ -2,7 +2,6 @@ import { expect, it } from 'vitest'
 import type { PackageReferenceItem } from 'pages/apis/deploymentProcess'
 import type { ExternalFeedDto } from 'pages/apis/externalFeed'
 import {
-  buildExternalFeedCandidateGroups,
   buildExternalFeedCandidates,
   buildExternalFeedConfiguration,
   buildExternalFeedSourceRows,
@@ -113,8 +112,6 @@ it('only keeps container and Helm package references and deduplicates them case-
     expect.objectContaining({ actionName: 'Deploy API', packageReferenceName: 'api', kind: 'container' }),
     expect.objectContaining({ actionName: 'Deploy Chart', packageReferenceName: 'platform-chart', kind: 'helm' }),
   ])
-  expect(buildExternalFeedCandidateGroups(candidates).map((group) => group.label))
-    .toEqual(['Container images', 'Helm charts'])
 })
 
 it('builds the wire configuration with the package references sorted as selected and without trimming', () => {

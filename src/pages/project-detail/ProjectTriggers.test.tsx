@@ -136,7 +136,7 @@ it('uses the registered summary as the action and falls back to the action name'
   expect(within(deploymentTargets).getByRole('cell', { name: 'Auto-deploy' })).toBeInTheDocument()
 })
 
-it('opens confirmation from the row actions menu before changing a trigger', async () => {
+it('toggles a trigger from the row actions menu without a confirmation dialog', async () => {
   vi.mocked(getProjectTriggers)
     .mockResolvedValueOnce({ totalCount: 1, items: [trigger] })
     .mockResolvedValueOnce({ totalCount: 1, items: [{ ...trigger, revision: 3, isDisabled: true, lastOutcome: 'Disabled on server' }] })
@@ -146,14 +146,14 @@ it('opens confirmation from the row actions menu before changing a trigger', asy
   renderPage()
 
   fireEvent.click(await screen.findByRole('button', { name: 'Actions for Web targets' }))
+  expect(screen.queryByRole('menuitem', { name: 'Delete' })).toBeNull()
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Disable' }))
-  const confirmation = await screen.findByRole('dialog', { name: 'Disable trigger' })
-  expect(changeProjectTrigger).not.toHaveBeenCalled()
-  fireEvent.click(within(confirmation).getByRole('button', { name: 'Disable' }))
 
-  expect(await screen.findByText('Disabled')).toBeInTheDocument()
+  expect(screen.queryByRole('dialog')).toBeNull()
+  await waitFor(() => expect(changeProjectTrigger).toHaveBeenCalledWith('disable', {
+    projectId: 17, spaceId: 1, triggerId: 31, expectedRevision: 2,
+  }))
   await waitFor(() => expect(getProjectTriggers).toHaveBeenCalledTimes(2))
-  expect(changeProjectTrigger).toHaveBeenCalledWith('disable', { projectId: 17, spaceId: 1, triggerId: 31, expectedRevision: 2 })
 })
 
 it('filters by name across list pages and restores the unfiltered list when cleared', async () => {

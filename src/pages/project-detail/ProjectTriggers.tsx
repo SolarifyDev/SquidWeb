@@ -1,7 +1,7 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom'
 import { ArrowRightOutlined, DownOutlined, MoreOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons'
-import { Alert, Button, Descriptions, Dropdown, Input, Modal, Pagination, Select, Space, Spin, Tag, message } from 'antd'
+import { Alert, Button, Descriptions, Dropdown, Input, Pagination, Select, Space, Spin, Tag, message } from 'antd'
 import { CalmLoadingPlaceholder } from 'components/ui/SmoothLoading'
 import { usePermissions } from 'contexts/PermissionContext'
 import { useSpace } from 'contexts/SpaceContext'
@@ -22,6 +22,7 @@ import {
 import { ProjectPageHeader } from './ProjectPageHeader'
 import { ProjectDetailHeader, ProjectDetailSection } from './ProjectDetailLayout'
 import ProjectTriggerHistory from './ProjectTriggerHistory'
+import ExternalFeedTriggerDetail, { type ExternalFeedTriggerDetailHandle } from './ExternalFeedTriggerDetail'
 import { externalFeedCreateRelease } from './externalFeedTriggerModel'
 import { findProjectTriggerType, projectTriggerTypeLabel, projectTriggerTypes } from './projectTriggerTypes'
 import { formatTriggerDate, formatTriggerLabel, triggerErrorCode, triggerErrorMessage, TRIGGER_PAGE_SIZE } from './projectTriggerUi'
@@ -31,12 +32,6 @@ interface TriggerPageProps {
   scope: ProjectTriggerScope
   basePath: string
   projectLifecycleId?: number
-}
-
-const actionLabels: Record<ProjectTriggerAction, string> = {
-  enable: 'Enable',
-  disable: 'Disable',
-  delete: 'Delete',
 }
 
 function TriggerPage({ title, children }: { title: string; children: ReactNode }) {
@@ -66,51 +61,39 @@ function TriggerActions({
   onLatest: (latest: ProjectTriggerDetail | null) => void
   compact?: boolean
 }) {
-  const [action, setAction] = useState<ProjectTriggerAction | null>(null)
   const [saving, setSaving] = useState(false)
-  const [error, setError] = useState('')
-  const toggle = trigger.isDisabled ? 'enable' : 'disable'
-  const actions: ProjectTriggerAction[] = !trigger.isDisabled || trigger.isAvailable ? [toggle, 'delete'] : ['delete']
+  const toggle: ProjectTriggerAction = trigger.isDisabled ? 'enable' : 'disable'
+  const canToggle = !trigger.isDisabled || trigger.isAvailable
   const key = { ...scope, triggerId: trigger.id }
 
-  const selectAction = (next: ProjectTriggerAction) => {
-    setError('')
-    setAction(next)
-  }
-
-  const submit = async () => {
-    if (!action || saving) return
+  const run = async () => {
+    if (saving) return
     setSaving(true)
-    setError('')
     try {
-      const change = await changeProjectTrigger(action, { ...key, expectedRevision: trigger.revision })
-      setAction(null)
-      message.success(`Trigger ${{ enable: 'enabled', disable: 'disabled', delete: 'deleted' }[action]}.`)
+      const change = await changeProjectTrigger(toggle, { ...key, expectedRevision: trigger.revision })
+      message.success(`Trigger ${toggle === 'enable' ? 'enabled' : 'disabled'}.`)
       onChanged(change)
     } catch (err) {
       const text = triggerErrorMessage(err, 'Trigger operation failed.')
       if (triggerErrorCode(err) === 404) {
-        setAction(null)
         onLatest(null)
         message.warning('This trigger is no longer available.')
         return
       }
       if (triggerErrorCode(err) !== 409) {
-        setError(text)
+        message.error(text)
         return
       }
       try {
         const latest = await getProjectTrigger(key)
         onLatest(latest)
-        setAction(null)
         message.warning(`${text} Latest revision is ${latest.revision}. Review the trigger before trying again.`)
       } catch (refreshError) {
         if (triggerErrorCode(refreshError) === 404) {
           onLatest(null)
-          setAction(null)
           message.warning('This trigger is no longer available. Its history can still be opened.')
         } else {
-          setError(`${text} ${triggerErrorMessage(refreshError, 'Failed to load the latest revision.')}`)
+          message.error(`${text} ${triggerErrorMessage(refreshError, 'Failed to load the latest revision.')}`)
         }
       }
     } finally {
@@ -118,42 +101,33 @@ function TriggerActions({
     }
   }
 
+  if (!canToggle) return null
+
   return (
-    <>
-      <Dropdown
-        trigger={['click']}
-        placement="bottomRight"
-        menu={{
-          items: actions.map((item) => ({
-            key: item, label: actionLabels[item], danger: item === 'delete', onClick: () => selectAction(item),
-          })),
-        }}
-      >
-        {compact ? (
-          <Button type="text" icon={<MoreOutlined />} aria-label={`Actions for ${trigger.name}`} />
-        ) : (
-          <button type="button" className="sq-btn sq-btn-secondary" aria-haspopup="menu">
-            Actions <DownOutlined aria-hidden className="text-[10px]" />
-          </button>
-        )}
-      </Dropdown>
-      <Modal
-        open={action != null}
-        title={action ? `${actionLabels[action]} trigger` : undefined}
-        okText={action ? actionLabels[action] : undefined}
-        okButtonProps={{ danger: action === 'delete' }}
-        cancelButtonProps={{ disabled: saving }}
-        confirmLoading={saving}
-        closable={!saving}
-        maskClosable={!saving}
-        onOk={() => void submit()}
-        onCancel={() => { if (!saving) setAction(null) }}
-      >
-        <p className="my-3">{action ? actionLabels[action] : ''} <strong>{trigger.name}</strong>?</p>
-        {action === 'delete' && <p className="text-slate-600">Run history remains available after deletion.</p>}
-        {error && <Alert type="error" showIcon message={error} />}
-      </Modal>
-    </>
+    <Dropdown
+      trigger={['click']}
+      placement="bottomRight"
+      menu={{
+        items: [{
+          key: toggle,
+          label: toggle === 'enable' ? 'Enable' : 'Disable',
+          onClick: () => void run(),
+        }],
+      }}
+    >
+      {compact ? (
+        <Button
+          type="text"
+          loading={saving}
+          icon={<MoreOutlined style={{ transform: 'rotate(90deg)' }} />}
+          aria-label={`Actions for ${trigger.name}`}
+        />
+      ) : (
+        <button type="button" className="sq-btn sq-btn-secondary" aria-haspopup="menu" disabled={saving} aria-busy={saving}>
+          Actions <DownOutlined aria-hidden className="text-[10px]" />
+        </button>
+      )}
+    </Dropdown>
   )
 }
 
@@ -295,26 +269,28 @@ function TriggerList({ scope, basePath }: TriggerPageProps) {
       ) : (
         <section aria-label="Trigger list" className="sq-data-enter">
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[680px] table-fixed border-collapse">
+            <table className="w-full min-w-[780px] table-fixed border-collapse">
               <colgroup>
                 <col className="w-1/4" />
-                <col className="w-[17%]" />
+                <col className="w-[16%]" />
+                <col className="w-[14%]" />
                 <col />
-                <col className="w-28" />
-                {canEdit && <col className="w-24" />}
+                {canEdit && <col className="w-12" />}
               </colgroup>
               <thead className="border-b border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)]/40 text-left text-[11px] uppercase tracking-[0.06em] text-[var(--sq-text-tertiary)] [&_th]:py-2.5 [&_th]:font-semibold">
                 <tr>
                   <th scope="col" className="pl-6 pr-2">Name</th>
                   <th scope="col" className="px-3">Type</th>
+                  <th scope="col" className="px-3">Channel</th>
                   <th scope="col" className="px-3">Trigger action</th>
-                  <th scope="col" className="px-3">Status</th>
-                  {canEdit && <th scope="col" className="pl-2 pr-6 text-right">Actions</th>}
+                  {canEdit && <th scope="col" className="w-12 pl-2 pr-6"><span className="sr-only">Actions</span></th>}
                 </tr>
               </thead>
               <tbody className="text-[13px] text-[var(--sq-text-secondary)] [&_td]:py-3.5 [&_td]:align-top">
                 {visibleItems.map((trigger) => {
-                  const ActionSummary = findProjectTriggerType(trigger)?.ActionSummary
+                  const registration = findProjectTriggerType(trigger)
+                  const ActionSummary = registration?.ActionSummary
+                  const TypeIcon = registration?.Icon
                   return (
                     <tr key={trigger.id} className="border-b border-[var(--sq-border-hairline)] last:border-b-0 transition-colors hover:bg-[var(--sq-bg-hover)]">
                       <td className="break-words pl-6 pr-2">
@@ -323,9 +299,24 @@ function TriggerList({ scope, basePath }: TriggerPageProps) {
                         </Link>
                         {trigger.description && <div className="mt-1 text-[12px] text-[var(--sq-text-tertiary)]">{trigger.description}</div>}
                       </td>
-                      <td className="break-words px-3">{formatTriggerLabel(trigger.triggerType)}</td>
+                      <td className="break-words px-3">
+                        <span className="inline-flex items-center gap-2 text-[var(--sq-text-secondary)]">
+                          {TypeIcon && (
+                            <span className="inline-flex h-5 w-5 items-center justify-center rounded-[5px] bg-black/[0.06] text-[var(--sq-text-tertiary)]">
+                              <TypeIcon aria-hidden className="text-[12px]" />
+                            </span>
+                          )}
+                          {formatTriggerLabel(trigger.triggerType)}
+                        </span>
+                      </td>
+                      <td className="break-words px-3">
+                        {trigger.channelName || trigger.channelId ? (
+                          <span className="inline-flex items-center rounded-full bg-black/[0.06] px-2.5 py-0.5 text-[12px] font-medium text-[var(--sq-text-secondary)]">
+                            {trigger.channelName ?? `#${trigger.channelId}`}
+                          </span>
+                        ) : '—'}
+                      </td>
                       <td className="break-words px-3">{ActionSummary ? <ActionSummary trigger={trigger} /> : formatTriggerLabel(trigger.actionType)}</td>
-                      <td className="px-3"><TriggerStatus trigger={trigger} /></td>
                       {canEdit && (
                         <td className="pl-2 pr-6 text-right">
                           <TriggerActions compact scope={scope} trigger={trigger} onChanged={(change) => onChanged(trigger, change)} onLatest={onLatest} />
@@ -503,6 +494,9 @@ function TriggerDetail({ scope, basePath, projectLifecycleId, triggerId, edit }:
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [reload, setReload] = useState(0)
+  const detailRef = useRef<ExternalFeedTriggerDetailHandle>(null)
+  const [detailDirty, setDetailDirty] = useState(false)
+  const [detailSaving, setDetailSaving] = useState(false)
   const detailPath = `${basePath}/${triggerId}`
 
   useEffect(() => {
@@ -535,6 +529,8 @@ function TriggerDetail({ scope, basePath, projectLifecycleId, triggerId, edit }:
   const registration = trigger?.isAvailable && (hasConfiguration || canRepairConfiguration)
     ? findProjectTriggerType(trigger)
     : undefined
+  const isExternalFeed = trigger?.triggerType === externalFeedCreateRelease.triggerType
+    && trigger.actionType === externalFeedCreateRelease.actionType
   if (edit && trigger && registration && canEdit) {
     return (
       <registration.Editor
@@ -559,7 +555,7 @@ function TriggerDetail({ scope, basePath, projectLifecycleId, triggerId, edit }:
   const configurationWarning = trigger?.triggerType === 'Scheduled' && !hasConfiguration
     ? 'The trigger configuration is unavailable for editing.'
     : trigger && registration && canRepairConfiguration && !hasConfiguration
-      ? 'This trigger has no usable configuration. Edit it and select a channel and package references to replace it.'
+      ? 'This trigger has no usable configuration. Select a channel and package references to replace it.'
       : edit ? 'This trigger cannot be edited.' : ''
   return (
     <article className="min-h-full w-full animate-step-enter bg-[var(--sq-bg-surface)]">
@@ -568,7 +564,7 @@ function TriggerDetail({ scope, basePath, projectLifecycleId, triggerId, edit }:
         backLabel="Triggers"
         current={`#${triggerId}`}
         title={trigger?.name ?? `Trigger #${triggerId}`}
-        meta={trigger && (
+        meta={trigger && !isExternalFeed && (
           <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-slate-500">
             <TriggerStatus trigger={trigger} />
             <span>{projectTriggerTypeLabel(trigger)}</span>
@@ -576,10 +572,23 @@ function TriggerDetail({ scope, basePath, projectLifecycleId, triggerId, edit }:
         )}
         actions={!busy && canEdit && trigger && (
           <>
-            {!edit && registration && (
+            {isExternalFeed ? (
+              registration ? (
+                <button
+                  type="button"
+                  className="sq-btn sq-btn-primary"
+                  disabled={!detailDirty || detailSaving}
+                  aria-busy={detailSaving}
+                  onClick={() => { void detailRef.current?.save() }}
+                >
+                  {detailSaving ? 'Saving…' : 'Save'}
+                </button>
+              ) : null
+            ) : !edit && registration && (
               <button type="button" className="sq-btn sq-btn-primary" onClick={() => navigate(`${detailPath}/edit`)}>Edit</button>
             )}
             <TriggerActions
+              compact
               scope={scope}
               trigger={trigger}
               onChanged={(change) => {
@@ -605,6 +614,18 @@ function TriggerDetail({ scope, basePath, projectLifecycleId, triggerId, edit }:
         <div className="px-6 pb-4">
           <Alert type="error" showIcon message={error} action={<Button onClick={() => setReload((value) => value + 1)}>Retry</Button>} />
         </div>
+      ) : trigger && isExternalFeed ? (
+        <ExternalFeedTriggerDetail
+          ref={detailRef}
+          trigger={trigger}
+          scope={scope}
+          projectLifecycleId={projectLifecycleId}
+          canEdit={canEdit && trigger.isAvailable}
+          configurationWarning={configurationWarning}
+          onDirtyChange={setDetailDirty}
+          onSavingChange={setDetailSaving}
+          onSaved={() => setReload((value) => value + 1)}
+        />
       ) : trigger && (
         <>
           <ProjectDetailSection title="Overview" headingId="trigger-overview-heading" delayMs={40}>
@@ -631,7 +652,7 @@ function TriggerDetail({ scope, basePath, projectLifecycleId, triggerId, edit }:
           )}
         </>
       )}
-      <ProjectTriggerHistory {...scope} triggerId={triggerId} />
+      {!isExternalFeed && <ProjectTriggerHistory {...scope} triggerId={triggerId} />}
     </article>
   )
 }

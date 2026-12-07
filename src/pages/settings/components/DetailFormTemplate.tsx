@@ -71,6 +71,7 @@ interface SettingsDetailPanelProps {
   isOpen: boolean
   onToggle: () => void
   hasBorder?: boolean
+  chevronClassName?: string
   children?: ReactNode
 }
 
@@ -82,6 +83,7 @@ export function SettingsDetailPanel({
   isOpen,
   onToggle,
   hasBorder = true,
+  chevronClassName = 'text-[#8a8a93]',
   children,
 }: SettingsDetailPanelProps) {
   return (
@@ -97,7 +99,7 @@ export function SettingsDetailPanel({
         <span className={`text-[13.5px] leading-5 pt-0.5 ${subtitlePlaceholder ? 'text-[#9ca3af]' : 'text-[#52525b]'}`}>
           {subtitle}
         </span>
-        <span className="hidden md:inline-flex items-center justify-center h-6 w-6 text-[#8a8a93]">
+        <span className={`hidden md:inline-flex items-center justify-center h-6 w-6 ${chevronClassName}`}>
           <DownOutlined
             className={`transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`}
             style={{ fontSize: 11 }}

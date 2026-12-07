@@ -73,7 +73,7 @@ export default function TriggerEditorForm<T extends object>({
               <div
                 data-trigger-section={title}
                 ref={(node) => { if (node) node.inert = !open }}
-                className="max-w-[640px] [&>.ant-form-item:last-child]:mb-0 [&_.ant-select]:max-w-[420px]"
+                className="max-w-[640px] [&>.ant-form-item:last-child]:mb-0 [&_.ant-select]:max-w-[520px]"
               >
                 {content}
               </div>

@@ -1,7 +1,7 @@
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Link } from 'react-router-dom'
-import { DownOutlined, SearchOutlined } from '@ant-design/icons'
-import { Alert, Button, Descriptions, Form, Input, Select, Switch, Table, Tag, message } from 'antd'
+import { useEffect, useMemo, useState } from 'react'
+import { Link, useParams } from 'react-router-dom'
+import { CaretDownFilled, ExportOutlined, SearchOutlined } from '@ant-design/icons'
+import { Alert, Button, Descriptions, Form, Input, Select, Switch, Table, message } from 'antd'
 import { useSpace } from 'contexts/SpaceContext'
 import { getLifecycles } from 'pages/apis/lifecycle'
 import {
@@ -11,7 +11,7 @@ import {
   type ProjectTriggerDetail,
   type ProjectTriggerSummary,
 } from 'pages/apis/projectTrigger'
-import type { ProjectTriggerEditorProps, ProjectTriggerVariant } from './projectTriggerTypes'
+import type { ProjectTriggerEditorProps } from './projectTriggerTypes'
 import {
   buildExternalFeedCandidates,
   buildExternalFeedConfiguration,
@@ -32,27 +32,14 @@ import {
   type ExternalFeedSourceRow,
 } from './externalFeedTriggerModel'
 import { formatTriggerLabel, triggerErrorCode, triggerErrorMessage } from './projectTriggerUi'
+import TriggerEditorForm from './TriggerEditorForm'
 import {
   loadTriggerChannels,
+  loadTriggerDetail,
   loadTriggerFeeds,
   loadTriggerPackageReferences,
   useExternalFeedTriggerOptions,
 } from './useExternalFeedTriggerOptions'
-
-export const externalFeedVariants: ProjectTriggerVariant[] = [
-  {
-    id: 'container-image',
-    label: `${externalFeedTriggerLabel} - Container Image`,
-    description: 'Create a release when a monitored container image has a newer matching version.',
-    feedKind: 'container',
-  },
-  {
-    id: 'helm-chart',
-    label: `${externalFeedTriggerLabel} - Helm Chart`,
-    description: 'Create a release when a monitored Helm chart has a newer matching version.',
-    feedKind: 'helm',
-  },
-]
 
 interface TriggerFormValues {
   name: string
@@ -78,6 +65,8 @@ export function ExternalFeedTriggerSummary({
   trigger?: ProjectTriggerSummary
   scope?: { projectId: number; spaceId: number }
 }) {
+  const { space } = useSpace()
+  const { projectName = '' } = useParams<{ projectName: string }>()
   const read = useMemo(() => readExternalFeedConfiguration(configuration), [configuration])
   const [channelName, setChannelName] = useState<string>()
   const [candidates, setCandidates] = useState<ExternalFeedPackageCandidate[]>([])
@@ -119,12 +108,19 @@ export function ExternalFeedTriggerSummary({
 
   return (
     <div className="space-y-3">
-      <Descriptions title="Configuration" size="small" column={{ xs: 1, sm: 2 }}>
+      <Descriptions size="small" column={{ xs: 1, sm: 2 }}>
         <Descriptions.Item label="Channel">{channelLabel(read.channelId, channelName)}</Descriptions.Item>
-        <Descriptions.Item label="Package references">{read.sources.length}</Descriptions.Item>
+        <Descriptions.Item label="Trigger sources">{read.sources.length}</Descriptions.Item>
         <Descriptions.Item label="Package types">{describeExternalFeedSourceKinds(counts) || '—'}</Descriptions.Item>
-        <Descriptions.Item label="Trigger action">Create a release</Descriptions.Item>
       </Descriptions>
+      {read.channelId != null && (
+        <Link
+          to={`/${space.slug}/projects/${encodeURIComponent(projectName)}/deployments/channels/edit/${read.channelId}`}
+          className="inline-block text-sm text-squid-blue hover:underline"
+        >
+          View version rules
+        </Link>
+      )}
       {read.sources.length > 0 ? (
         <Table
           size="small"
@@ -133,8 +129,8 @@ export function ExternalFeedTriggerSummary({
           scroll={{ x: 'max-content' }}
           dataSource={rows}
           columns={[
-            { title: 'Action', dataIndex: 'actionName' },
             { title: 'Package reference', dataIndex: 'packageReferenceName' },
+            { title: 'Step', dataIndex: 'actionName' },
             { title: 'Feed', dataIndex: 'feedName' },
             { title: 'Type', dataIndex: 'kind' },
           ]}
@@ -148,76 +144,42 @@ export function ExternalFeedTriggerSummary({
 
 export function ExternalFeedTriggerActionSummary({ trigger }: { trigger: ProjectTriggerSummary }) {
   const { id, projectId, spaceId, revision, isAvailable } = trigger
-  const [summary, setSummary] = useState<{
-    channelId: number | null
-    sources: ExternalFeedSource[]
-    channelName?: string
-    candidates: ExternalFeedPackageCandidate[]
-  } | null>(null)
+  const [sources, setSources] = useState<ExternalFeedSource[] | null>(null)
 
   useEffect(() => {
-    setSummary(null)
+    setSources(null)
     if (!isAvailable) return
     let cancelled = false
 
-    getProjectTrigger({ triggerId: id, projectId, spaceId }, { silentLoading: true })
-      .then(async ({ configuration }) => {
-        if (cancelled || !configuration) return
-        const read = readExternalFeedConfiguration(configuration)
-        setSummary({ channelId: read.channelId, sources: read.sources, candidates: [] })
-        if (read.channelId == null) return
-
-        const [channels, feeds, references] = await Promise.all([
-          loadTriggerChannels(projectId),
-          loadTriggerFeeds(spaceId),
-          loadTriggerPackageReferences(projectId, read.channelId),
-        ])
+    loadTriggerDetail(projectId, spaceId, id, revision)
+      .then(({ configuration }) => {
         if (cancelled) return
-        setSummary({
-          channelId: read.channelId,
-          sources: read.sources,
-          channelName: channels.find((channel) => channel.id === read.channelId)?.name,
-          candidates: buildExternalFeedCandidates(references, feeds),
-        })
+        setSources(configuration ? readExternalFeedConfiguration(configuration).sources : [])
       })
-      .catch(() => {})
+      .catch(() => {
+        if (!cancelled) setSources([])
+      })
     return () => { cancelled = true }
   }, [id, projectId, spaceId, revision, isAvailable])
 
-  if (!summary || !isAvailable || !summary.sources.length) return formatTriggerLabel(trigger.actionType)
-  const counts = countExternalFeedSourceKinds(summary.sources, summary.candidates)
-  const tagClass = '!m-0 !rounded-full'
+  if (!isAvailable || !sources || sources.length === 0) return formatTriggerLabel(trigger.actionType)
+
+  const chipClass = 'inline-flex items-center rounded-full bg-black/[0.06] px-2 py-0.5 text-[12px] font-medium text-[var(--sq-text-secondary)]'
+  const actionNames = Array.from(new Set(sources.map((source) => source.actionName)))
+  const single = sources.length === 1
 
   return (
-    <div className="flex max-w-2xl flex-wrap items-center gap-x-2 gap-y-1 text-sm text-slate-600">
-      <span>Create a release when a newer package version is detected in</span>
-      <Tag className={tagClass}>{channelLabel(summary.channelId, summary.channelName)}</Tag>
-      <span>for</span>
-      {counts.container > 0 && (
-        <Tag color="blue" className={tagClass}>
-          {counts.container} container image{counts.container === 1 ? '' : 's'}
-        </Tag>
-      )}
-      {counts.helm > 0 && (
-        <Tag color="cyan" className={tagClass}>
-          {counts.helm} Helm chart{counts.helm === 1 ? '' : 's'}
-        </Tag>
-      )}
-      {(counts.unknown > 0 || (!counts.container && !counts.helm)) && (
-        <Tag className={tagClass}>
-          {Math.max(counts.unknown, summary.sources.length)} package reference
-          {Math.max(counts.unknown, summary.sources.length) === 1 ? '' : 's'}
-        </Tag>
-      )}
+    <div className="flex max-w-2xl flex-wrap items-center gap-x-1.5 gap-y-1 text-[13px] leading-5 text-[var(--sq-text-secondary)]">
+      <span>
+        {single
+          ? `Create a release when the package ${sources[0].packageReferenceName || sources[0].actionName} is pushed to the external feed connected to`
+          : `Create a release when a newer version of any of the ${sources.length} selected packages is pushed to the external feed connected to`}
+      </span>
+      {actionNames.map((name) => (
+        <span key={name} className={chipClass}>{name}</span>
+      ))}
     </div>
   )
-}
-
-interface TriggerSection {
-  title: string
-  hint: string
-  group?: string
-  content: ReactNode
 }
 
 export default function ExternalFeedTriggerEditor({
@@ -413,7 +375,6 @@ export default function ExternalFeedTriggerEditor({
   }
 
   const loadingCandidates = options.loadingChannels || options.loadingFeeds || options.loadingReferences
-  const referencesProblem = options.channelError || options.feedError || options.referenceError
   const unmatchedWarning = selectedChannelId === initialRead.channelId && unmatchedSources.length > 0
     ? `These stored package references are no longer offered by the deployment process: ${
       unmatchedSources.map(externalFeedSourceLabel).join(', ')
@@ -421,28 +382,38 @@ export default function ExternalFeedTriggerEditor({
     : ''
 
   const lifecyclePreview = selectedChannelId != null && (
-    <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-4">
-      <div className="text-sm font-semibold text-slate-800">Lifecycle preview</div>
-      <div className="mt-1 text-sm text-slate-600">Releases created by this trigger use this lifecycle. Deployment is a separate action.</div>
+    <div className="rounded-lg border border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)] p-4">
+      <div className="text-sm font-semibold text-[var(--sq-text-primary)]">Lifecycle preview</div>
+      <div className="mt-1 text-sm text-[var(--sq-text-secondary)]">Here&apos;s how releases created by this trigger will be deployed:</div>
       {lifecycleId == null ? (
-        <p className="mb-0 mt-2 text-sm text-slate-500">This channel uses the project lifecycle.</p>
+        <p className="mb-0 mt-2 text-sm text-[var(--sq-text-tertiary)]">This channel uses the project lifecycle.</p>
       ) : lifecycleFailed ? (
-        <p className="mb-0 mt-2 text-sm text-slate-500">Lifecycle preview is unavailable.</p>
+        <p className="mb-0 mt-2 text-sm text-[var(--sq-text-tertiary)]">Lifecycle preview is unavailable.</p>
       ) : lifecyclePhases == null ? (
-        <p className="mb-0 mt-2 text-sm text-slate-500">Loading lifecycle…</p>
+        <p className="mb-0 mt-2 text-sm text-[var(--sq-text-tertiary)]">Loading lifecycle…</p>
       ) : lifecyclePhases.length === 0 ? (
-        <p className="mb-0 mt-2 text-sm text-slate-500">This lifecycle has no phases yet.</p>
+        <p className="mb-0 mt-2 text-sm text-[var(--sq-text-tertiary)]">This lifecycle has no phases yet.</p>
       ) : (
-        <ol className="m-0 mt-3 flex list-none flex-wrap gap-2 p-0">
-          {lifecyclePhases.map((phase) => (
-            <li key={phase.id}>
-              <Tag className="!m-0 !rounded-full">{phase.name}</Tag>
+        <ol className="m-0 mt-3 list-none p-0">
+          {lifecyclePhases.map((phase, index) => (
+            <li
+              key={phase.id}
+              className="relative flex items-center gap-3 py-1 text-[12px] font-semibold uppercase tracking-wide text-[var(--sq-text-secondary)]"
+            >
+              {index < lifecyclePhases.length - 1 && (
+                <span className="absolute left-[5px] top-[16px] h-[16px] w-px bg-[var(--sq-border-strong)]" aria-hidden />
+              )}
+              <span className="h-[11px] w-[11px] shrink-0 bg-slate-400" aria-hidden />
+              <span>{phase.name}</span>
             </li>
           ))}
         </ol>
       )}
-      <Link to={`/${space.slug}/lifecycles`} className="mt-3 inline-block text-sm text-squid-blue hover:underline">
-        Edit lifecycle
+      <Link
+        to={`/${space.slug}/lifecycles`}
+        className="mt-3 inline-flex items-center gap-1 text-sm text-squid-blue hover:underline"
+      >
+        Edit lifecycle <ExportOutlined className="text-[11px]" aria-hidden />
       </Link>
     </div>
   )
@@ -453,8 +424,8 @@ export default function ExternalFeedTriggerEditor({
       dataIndex: 'packageLabel',
       render: (_value: string, row: ExternalFeedSourceRow) => (
         <div>
-          <div className="font-medium text-slate-800">{row.packageLabel}</div>
-          <div className="text-xs text-slate-500">
+          <div className="font-medium text-[var(--sq-text-primary)]">{row.packageLabel}</div>
+          <div className="text-xs text-[var(--sq-text-tertiary)]">
             {[row.feedName, row.kind ? externalFeedKindLabel(row.kind) : null].filter(Boolean).join(' · ') || '—'}
           </div>
         </div>
@@ -465,17 +436,17 @@ export default function ExternalFeedTriggerEditor({
       dataIndex: 'actionName',
       render: (_value: string, row: ExternalFeedSourceRow) => (
         <div>
-          <div className="text-slate-800">{row.actionName || '—'}</div>
-          {row.note && <div className="text-xs text-amber-600">{row.note}</div>}
+          <div className="text-[var(--sq-text-primary)]">{row.actionName || '—'}</div>
+          {row.note && <div className="text-xs text-[var(--sq-warning)]">{row.note}</div>}
         </div>
       ),
     },
   ]
 
-  const sections: TriggerSection[] = [
+  const sections = [
     {
       title: 'Name',
-      hint: 'A short, memorable unique name for this release trigger. Example: Watch for new versions of our docker image.',
+      hint: 'Use a short, memorable name for this trigger.',
       content: (
         <Form.Item
           name="name"
@@ -487,27 +458,34 @@ export default function ExternalFeedTriggerEditor({
     },
     {
       title: 'Description',
-      hint: 'Describe what this trigger watches and why.',
+      hint: 'An optional note about this trigger.',
+      defaultOpen: !!initial.description.trim(),
       content: (
         <Form.Item name="description">
-          <Input.TextArea rows={4} placeholder="Trigger description" aria-label="Description" />
+          <Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} placeholder="Trigger description" aria-label="Description" />
         </Form.Item>
       ),
     },
     {
       title: 'Channel',
-      group: 'Trigger Action',
-      hint: 'Select the channel to use when selecting packages for the release.',
+      hint: 'Select the channel to use when selecting packages for the release',
       content: (
         <>
-          <Form.Item name="channelId" rules={[{ required: true, message: 'Select a channel.' }]}>
+          <Form.Item
+            name="channelId"
+            rules={[{ required: true, message: 'Select a channel.' }]}
+            className="!mb-2"
+          >
             <Select
               aria-label="Channel"
+              variant="borderless"
+              className="w-full max-w-[520px] border-b border-[#d4d4d8] [&_.ant-select-selector]:!px-0"
               options={channelOptions}
               loading={options.loadingChannels}
               showSearch
               optionFilterProp="label"
               placeholder="Select a channel"
+              suffixIcon={<CaretDownFilled className="text-squid-blue" />}
               onChange={(value: number) => {
                 if (value !== initialRead.channelId) {
                   setSelectedKeys([])
@@ -516,7 +494,7 @@ export default function ExternalFeedTriggerEditor({
               }}
             />
           </Form.Item>
-          <p className="mt-1 text-xs text-slate-500">
+          <p className="m-0 text-[13px] leading-5 text-[var(--sq-text-tertiary)]">
             Releases will use this channel and the pushed package must satisfy the selected channel&apos;s versioning rules.
           </p>
           {options.channelError && (
@@ -534,12 +512,12 @@ export default function ExternalFeedTriggerEditor({
     },
     {
       title: 'Trigger sources',
-      hint: 'Select the packages that will be used to trigger release creation.',
+      hint: 'Select the packages, container images, or Helm charts that will trigger release creation.',
       content: (
         <div id="trigger-sources">
           <Input
             allowClear
-            prefix={<SearchOutlined className="text-slate-400" />}
+            prefix={<SearchOutlined className="text-[var(--sq-text-quaternary)]" />}
             placeholder="Search by step or package name"
             value={sourceSearch}
             onChange={(event) => setSourceSearch(event.target.value)}
@@ -603,7 +581,7 @@ export default function ExternalFeedTriggerEditor({
               message="This trigger uses the legacy single-package configuration. Changing the channel or monitored packages converts it to a package-reference list and restarts its version baseline."
             />
           )}
-          <p className="mt-3 text-xs text-slate-500">
+          <p className="mt-3 text-xs text-[var(--sq-text-tertiary)]">
             New versions of any of the container images or Helm Charts you select will trigger release creation.
           </p>
         </div>
@@ -613,7 +591,7 @@ export default function ExternalFeedTriggerEditor({
       title: 'Trigger options',
       hint: 'Choose whether the trigger starts watching immediately.',
       content: trigger ? (
-        <p className="m-0 text-sm text-slate-600">
+        <p className="m-0 text-sm text-[var(--sq-text-secondary)]">
           Use Enable or Disable on the trigger details page to change this trigger&apos;s state.
         </p>
       ) : (
@@ -625,85 +603,38 @@ export default function ExternalFeedTriggerEditor({
   ]
 
   return (
-    <Form<TriggerFormValues>
-      className="mx-auto min-h-full w-full max-w-5xl overflow-hidden rounded-xl border border-slate-200 bg-white"
+    <TriggerEditorForm
       form={form}
-      layout="vertical"
-      initialValues={initial}
+      initial={initial}
+      title={trigger ? `Edit ${trigger.name}` : `Create ${variant?.label ?? `${externalFeedTriggerLabel} trigger`}`}
+      editing={!!trigger}
+      cancelPath={cancelPath}
+      saving={saving}
+      saveDisabled={refreshRequired || !canUpdate}
       onFinish={save}
-      onFinishFailed={({ errorFields }) => {
-        const firstError = errorFields[0]
-        if (!firstError) return
-        const field = form.getFieldInstance(firstError.name)?.nativeElement as HTMLElement | undefined
-        const section = field?.closest('details')
-        if (section) section.open = true
-        form.scrollToField(firstError.name, { focus: true })
-      }}
-      disabled={saving}
+      sections={sections}
     >
-      <div className="border-b border-slate-200 px-4 pt-3 sm:px-6">
-        <nav aria-label="Trigger navigation">
-          <Link to={cancelPath} className="text-sm font-medium text-squid-blue hover:underline">Triggers</Link>
-        </nav>
-        <div className="flex flex-wrap items-center justify-between gap-3 py-3">
-          <div className="min-w-0">
-            <h1 className="m-0 min-w-0 break-words text-xl font-semibold text-slate-800">
-              {trigger ? `Edit ${trigger.name}` : 'Create External Feed Trigger'}
-            </h1>
-            {!trigger && variant && <p className="mb-0 mt-1 text-sm text-slate-500">{variant.description}</p>}
-          </div>
-          <Button
-            className="ml-auto shrink-0"
-            color="green"
-            variant="solid"
-            htmlType="submit"
-            loading={saving}
-            disabled={refreshRequired || !canUpdate}
-          >
-            Save
-          </Button>
-        </div>
-      </div>
-      <div className="w-full space-y-4 p-4 sm:p-6">
-        {conflict && (
-          <Alert
-            type="warning"
-            showIcon
-            message={conflict}
-            description={refreshRequired
-              ? 'Load the latest revision to continue. Your edits are still in the form.'
-              : `Latest revision is ${current?.revision}. Review your edits before saving them against this revision.`}
-            action={refreshRequired && (
-              <Button loading={saving} onClick={async () => {
-                setSaving(true)
-                try { await readLatest() } finally { setSaving(false) }
-              }}>Reload revision</Button>
-            )}
-          />
-        )}
-        {current?.configuration == null && current && canUpdate && (
-          <Alert type="warning" showIcon message="The stored configuration is unavailable. Select a channel and package references to replace it before saving." />
-        )}
-        {!canUpdate && <Alert type="warning" showIcon message="The latest revision has no editable configuration." />}
-        {error && <Alert type="error" showIcon message={error} />}
-        {sections.map(({ title, hint, group, content }, index) => (
-          <Fragment key={title}>
-            {group && group !== sections[index - 1]?.group && (
-              <div className="rounded-md bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-700">{group}</div>
-            )}
-            <details open className="group overflow-hidden rounded-lg border border-slate-200">
-              <summary className="grid cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 bg-slate-50 px-4 py-3 text-left hover:bg-slate-100 md:grid-cols-[11rem_minmax(0,1fr)_auto] [&::-webkit-details-marker]:hidden">
-                <span className="text-sm font-semibold text-slate-700">{title}</span>
-                <span className="col-start-1 row-start-2 text-xs text-slate-500 md:col-start-2 md:row-start-1">{hint}</span>
-                <DownOutlined aria-hidden className="col-start-2 row-start-1 -rotate-90 text-slate-400 transition-transform group-open:rotate-0 md:col-start-3" />
-              </summary>
-              <div className="grid gap-x-4 px-4 py-4 md:grid-cols-[11rem_minmax(0,1fr)]">
-                <div className="min-w-0 md:col-start-2 [&_.ant-form-item:last-child]:mb-0">{content}</div>
-              </div>
-            </details>
-          </Fragment>
-        ))}
-      </div>
-    </Form>
+      {conflict && (
+        <Alert
+          type="warning"
+          showIcon
+          message={conflict}
+          description={refreshRequired
+            ? 'Load the latest revision to continue. Your edits are still in the form.'
+            : `Latest revision is ${current?.revision}. Review your edits before saving them against this revision.`}
+          action={refreshRequired && (
+            <Button loading={saving} onClick={async () => {
+              setSaving(true)
+              try { await readLatest() } finally { setSaving(false) }
+            }}>Reload revision</Button>
+          )}
+        />
+      )}
+      {current?.configuration == null && current && canUpdate && (
+        <Alert type="warning" showIcon message="The stored configuration is unavailable. Select a channel and package references to replace it before saving." />
+      )}
+      {!canUpdate && <Alert type="warning" showIcon message="The latest revision has no editable configuration." />}
+      {error && <Alert type="error" showIcon message={error} />}
+    </TriggerEditorForm>
   )
 }

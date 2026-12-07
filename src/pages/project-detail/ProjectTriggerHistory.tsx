@@ -9,30 +9,21 @@ import {
   type ProjectTriggerPage,
   type ProjectTriggerRun,
 } from 'pages/apis/projectTrigger'
-import { formatTriggerDate, triggerErrorMessage, TRIGGER_PAGE_SIZE } from './projectTriggerUi'
+import { formatTriggerDate, triggerErrorMessage, triggerRunStates, TRIGGER_PAGE_SIZE } from './projectTriggerUi'
 import { ProjectDetailSection } from './ProjectDetailLayout'
 import { useTriggerTargets } from './useTriggerTargets'
 
-const runStates: Record<string, { label: string; color?: string }> = {
-  Pending: { label: 'Pending' },
-  AwaitingDispatch: { label: 'Awaiting dispatch', color: 'blue' },
-  Dispatched: { label: 'Dispatched', color: 'blue' },
-  Skipped: { label: 'Skipped' },
-  Failed: { label: 'Failed', color: 'red' },
-  ReleaseCreated: { label: 'Release created', color: 'green' },
-}
-
 const runColumns: TableColumnsType<ProjectTriggerRun> = [
-  { title: 'Observed', dataIndex: 'observedAt', render: formatTriggerDate },
-  { title: 'Processing completed', dataIndex: 'completedAt', render: formatTriggerDate },
+  { title: 'Last executed at', dataIndex: 'observedAt', render: formatTriggerDate },
+  { title: 'Completed at', dataIndex: 'completedAt', render: formatTriggerDate },
   {
-    title: 'Status',
-    render: (_, run) => (
-      <>
-        <Tag color={runStates[run.status]?.color}>{runStates[run.status]?.label ?? run.status}</Tag>
-        {run.reason && <div className="mt-1 text-sm text-slate-600 break-words">{run.reason}</div>}
-      </>
-    ),
+    title: 'Outcome',
+    render: (_, run) => <Tag color={triggerRunStates[run.status]?.color}>{triggerRunStates[run.status]?.label ?? run.status}</Tag>,
+  },
+  {
+    title: 'Reason',
+    dataIndex: 'reason',
+    render: (value: string | null) => value ? <div className="max-w-[360px] break-words">{value}</div> : '—',
   },
   { title: 'Attempts', dataIndex: 'attempts' },
   { title: 'Revision', dataIndex: 'revision' },

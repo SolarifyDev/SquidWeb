@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { AxiosError, AxiosHeaders } from 'axios'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { getChannels } from 'pages/apis/channel'
 import { getPackageReferences } from 'pages/apis/deploymentProcess'
@@ -12,7 +12,7 @@ import {
   updateProjectTrigger,
   type ProjectTriggerDetail,
 } from 'pages/apis/projectTrigger'
-import ExternalFeedTriggerEditor, { externalFeedVariants } from './ExternalFeedTriggerEditor'
+import ExternalFeedTriggerEditor from './ExternalFeedTriggerEditor'
 
 vi.mock('pages/apis/channel', () => ({ getChannels: vi.fn() }))
 vi.mock('pages/apis/externalFeed', () => ({ getExternalFeeds: vi.fn() }))
@@ -97,18 +97,21 @@ function requestError(status: number, msg: string) {
   })
 }
 
-function renderEditor(props?: { trigger?: ProjectTriggerDetail; variant?: (typeof externalFeedVariants)[number] }) {
+function renderEditor(props?: { trigger?: ProjectTriggerDetail }) {
   const onSaved = vi.fn()
   render(
-    <MemoryRouter>
-      <ExternalFeedTriggerEditor
-        scope={scope}
-        trigger={props?.trigger}
-        variant={props?.variant}
-        cancelPath="/triggers"
-        onNotFound={vi.fn()}
-        onSaved={onSaved}
-      />
+    <MemoryRouter initialEntries={['/Spaces-1/projects/web/triggers/new']}>
+      <Routes>
+        <Route path="/:space/projects/:projectName/triggers/*" element={
+          <ExternalFeedTriggerEditor
+            scope={scope}
+            trigger={props?.trigger}
+            cancelPath="/triggers"
+            onNotFound={vi.fn()}
+            onSaved={onSaved}
+          />
+        } />
+      </Routes>
     </MemoryRouter>,
   )
   return onSaved
@@ -136,8 +139,8 @@ beforeEach(() => {
 })
 
 it('creates a trigger from the selected channel and checked package sources', async () => {
-  const onSaved = renderEditor({ variant: externalFeedVariants[0] })
-  expect(await screen.findByRole('heading', { name: 'Create External Feed Trigger' })).toBeInTheDocument()
+  const onSaved = renderEditor()
+  expect(await screen.findByRole('heading', { name: /Create External Feed trigger/ })).toBeInTheDocument()
   fireEvent.change(screen.getByPlaceholderText('Release trigger name'), { target: { value: '  Release monitor  ' } })
   await chooseChannel('Production')
   await toggleSource(/Deploy API/)
@@ -146,8 +149,10 @@ it('creates a trigger from the selected channel and checked package sources', as
   expect(await screen.findByText('Lifecycle preview')).toBeInTheDocument()
   expect(await screen.findByText('TEST')).toBeInTheDocument()
   expect(screen.getByText('PRD')).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: /Edit lifecycle/ }))
+    .toHaveAttribute('href', '/Spaces-1/lifecycles')
 
-  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  fireEvent.click(screen.getByRole('button', { name: /^(Save changes|Create Trigger)$/ }))
 
   await waitFor(() => expect(createProjectTrigger).toHaveBeenCalledWith({
     projectId: 17,
@@ -173,14 +178,14 @@ it('creates a trigger from the selected channel and checked package sources', as
 
 it('requires a name, channel and at least one package source before creating', async () => {
   renderEditor()
-  fireEvent.click(await screen.findByRole('button', { name: 'Save' }))
+  fireEvent.click(await screen.findByRole('button', { name: /^(Save changes|Create Trigger)$/ }))
 
   expect(await screen.findByText('Enter a name.')).toBeInTheDocument()
   expect(await screen.findByText('Select a channel.')).toBeInTheDocument()
 
   fireEvent.change(screen.getByPlaceholderText('Release trigger name'), { target: { value: 'Release monitor' } })
   await chooseChannel('Production')
-  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  fireEvent.click(screen.getByRole('button', { name: /^(Save changes|Create Trigger)$/ }))
 
   expect(await screen.findByText('Select at least one package reference to monitor.')).toBeInTheDocument()
   expect(createProjectTrigger).not.toHaveBeenCalled()
@@ -208,7 +213,7 @@ it('keeps the stored legacy configuration when only the name changes', async () 
   renderEditor({ trigger })
   expect(await screen.findByText(/legacy single-package configuration/)).toBeInTheDocument()
   fireEvent.change(screen.getByPlaceholderText('Release trigger name'), { target: { value: 'Renamed' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  fireEvent.click(screen.getByRole('button', { name: /^(Save changes|Create Trigger)$/ }))
 
   await waitFor(() => expect(updateProjectTrigger).toHaveBeenCalledWith(expect.objectContaining({
     triggerId: 31,
@@ -223,7 +228,7 @@ it('keeps the stored legacy configuration when only the name changes', async () 
 it('converts a legacy configuration to sources when the monitored packages change', async () => {
   renderEditor({ trigger })
   await toggleSource(/Deploy Chart/)
-  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  fireEvent.click(screen.getByRole('button', { name: /^(Save changes|Create Trigger)$/ }))
 
   await waitFor(() => expect(updateProjectTrigger).toHaveBeenCalledWith(expect.objectContaining({
     expectedRevision: 2,
@@ -246,7 +251,7 @@ it('clears checked sources when the channel changes', async () => {
   expect(within(apiRow).getByRole('checkbox')).not.toBeChecked()
 
   await toggleSource(/Deploy Chart/)
-  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  fireEvent.click(screen.getByRole('button', { name: /^(Save changes|Create Trigger)$/ }))
 
   await waitFor(() => expect(updateProjectTrigger).toHaveBeenCalledWith(expect.objectContaining({
     configuration: {
@@ -266,12 +271,12 @@ it('reloads the revision and keeps the draft after a revision conflict', async (
   renderEditor({ trigger })
 
   fireEvent.change(await screen.findByPlaceholderText('Release trigger name'), { target: { value: 'My draft' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  fireEvent.click(screen.getByRole('button', { name: /^(Save changes|Create Trigger)$/ }))
 
   expect(await screen.findByText('Revision conflict.')).toBeInTheDocument()
   expect(await screen.findByText(/Latest revision is 5/)).toBeInTheDocument()
   expect(screen.getByPlaceholderText('Release trigger name')).toHaveValue('My draft')
-  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  fireEvent.click(screen.getByRole('button', { name: /^(Save changes|Create Trigger)$/ }))
 
   await waitFor(() => expect(updateProjectTrigger).toHaveBeenLastCalledWith(expect.objectContaining({
     expectedRevision: 5,
@@ -285,7 +290,7 @@ it('does not treat an error message as a revision conflict without code 409', as
   vi.mocked(updateProjectTrigger).mockRejectedValueOnce(requestError(500, 'The trigger has changed.'))
   renderEditor({ trigger })
   await screen.findByRole('row', { name: /Deploy API/ })
-  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  fireEvent.click(screen.getByRole('button', { name: /^(Save changes|Create Trigger)$/ }))
   expect(await screen.findByText('The trigger has changed.')).toBeInTheDocument()
   expect(getProjectTrigger).not.toHaveBeenCalled()
   expect(screen.queryByText(/Latest revision is/)).toBeNull()
@@ -294,15 +299,15 @@ it('does not treat an error message as a revision conflict without code 409', as
 it('requires explicit channel and source selection to repair a null configuration', async () => {
   renderEditor({ trigger: { ...trigger, configuration: null } })
   expect(await screen.findByText(/Select a channel and package references to replace it/)).toBeInTheDocument()
-  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  fireEvent.click(screen.getByRole('button', { name: /^(Save changes|Create Trigger)$/ }))
   expect(await screen.findByText('Select a channel.')).toBeInTheDocument()
   expect(updateProjectTrigger).not.toHaveBeenCalled()
   await chooseChannel('Production')
-  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  fireEvent.click(screen.getByRole('button', { name: /^(Save changes|Create Trigger)$/ }))
   expect(await screen.findByText('Select at least one package reference to monitor.')).toBeInTheDocument()
   expect(updateProjectTrigger).not.toHaveBeenCalled()
   await toggleSource(/Deploy API/)
-  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  fireEvent.click(screen.getByRole('button', { name: /^(Save changes|Create Trigger)$/ }))
   await waitFor(() => expect(updateProjectTrigger).toHaveBeenCalledWith(expect.objectContaining({
     expectedRevision: 2,
     configuration: { schemaVersion: 1, channelId: 7, sources: [{ actionName: 'Deploy API', packageReferenceName: 'api' }] },
@@ -314,14 +319,14 @@ it('requires resource reselection when a conflict refresh returns a null configu
   vi.mocked(updateProjectTrigger).mockRejectedValueOnce(requestError(409, 'Revision conflict.'))
   renderEditor({ trigger })
   await screen.findByRole('row', { name: /Deploy API/ })
-  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  fireEvent.click(screen.getByRole('button', { name: /^(Save changes|Create Trigger)$/ }))
   await screen.findByText(/Latest revision is 5/)
-  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  fireEvent.click(screen.getByRole('button', { name: /^(Save changes|Create Trigger)$/ }))
   expect(await screen.findByText('Select a channel.')).toBeInTheDocument()
   expect(updateProjectTrigger).toHaveBeenCalledTimes(1)
   await chooseChannel('Production')
   await toggleSource(/Deploy API/)
-  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  fireEvent.click(screen.getByRole('button', { name: /^(Save changes|Create Trigger)$/ }))
   await waitFor(() => expect(updateProjectTrigger).toHaveBeenLastCalledWith(expect.objectContaining({
     expectedRevision: 5,
     configuration: { schemaVersion: 1, channelId: 7, sources: [{ actionName: 'Deploy API', packageReferenceName: 'api' }] },
@@ -335,7 +340,7 @@ it('preserves hidden selections when selecting another source after searching', 
   await toggleSource(/Deploy API/)
   fireEvent.change(screen.getByPlaceholderText('Search by step or package name'), { target: { value: 'chart' } })
   await toggleSource(/Deploy Chart/)
-  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  fireEvent.click(screen.getByRole('button', { name: /^(Save changes|Create Trigger)$/ }))
 
   await waitFor(() => expect(createProjectTrigger).toHaveBeenCalledWith(expect.objectContaining({
     configuration: {
@@ -359,9 +364,9 @@ it('preserves concurrent source changes when the draft only changes the name', a
   vi.mocked(updateProjectTrigger).mockRejectedValueOnce(requestError(409, 'The trigger has changed.'))
   renderEditor({ trigger })
   fireEvent.change(screen.getByPlaceholderText('Release trigger name'), { target: { value: 'My draft' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  fireEvent.click(screen.getByRole('button', { name: /^(Save changes|Create Trigger)$/ }))
   await screen.findByText(/Latest revision is 5/)
-  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  fireEvent.click(screen.getByRole('button', { name: /^(Save changes|Create Trigger)$/ }))
 
   await waitFor(() => expect(updateProjectTrigger).toHaveBeenLastCalledWith(expect.objectContaining({
     expectedRevision: 5,

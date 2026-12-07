@@ -3,6 +3,15 @@ import { ApiError } from 'utils/request'
 
 export const TRIGGER_PAGE_SIZE = 20
 
+export const triggerRunStates: Record<string, { label: string; color?: string }> = {
+  Pending: { label: 'Pending' },
+  AwaitingDispatch: { label: 'Awaiting dispatch', color: 'blue' },
+  Dispatched: { label: 'Dispatched', color: 'blue' },
+  Skipped: { label: 'Skipped' },
+  Failed: { label: 'Failed', color: 'red' },
+  ReleaseCreated: { label: 'Release created', color: 'green' },
+}
+
 export function formatTriggerLabel(value: string) {
   if (value === 'AutoDeploy') return 'Auto-deploy'
   const label = value.replace(/([a-z0-9])([A-Z])/g, '$1 $2')

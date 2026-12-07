@@ -37,11 +37,6 @@ export interface ExternalFeedPackageCandidate extends ExternalFeedSource {
   lastReleaseVersion: string | null
 }
 
-export interface ExternalFeedCandidateGroup {
-  label: string
-  options: { label: string; value: string }[]
-}
-
 export interface ExternalFeedKindCounts {
   container: number
   helm: number
@@ -82,11 +77,6 @@ export function externalFeedSourceKey(source: ExternalFeedSource) {
 export function externalFeedSourceLabel(source: ExternalFeedSource) {
   const reference = source.packageReferenceName || '(unnamed container)'
   return `${source.actionName} — ${reference}`
-}
-
-export function candidateOptionLabel(candidate: ExternalFeedSource & { feedName?: string | null }) {
-  const label = externalFeedSourceLabel(candidate)
-  return candidate.feedName ? `${label} (${candidate.feedName})` : label
 }
 
 export function readExternalFeedConfiguration(
@@ -198,27 +188,6 @@ export function buildExternalFeedCandidates(
   }
 
   return candidates
-}
-
-export function buildExternalFeedCandidateGroups(
-  candidates: ExternalFeedPackageCandidate[],
-  order: ExternalFeedKind[] = ['container', 'helm'],
-): ExternalFeedCandidateGroup[] {
-  return order
-    .map((kind) => ({
-      label: kind === 'container' ? 'Container images' : 'Helm charts',
-      options: candidates
-        .filter((candidate) => candidate.kind === kind)
-        .sort((left, right) => (
-          left.actionName.localeCompare(right.actionName)
-          || left.packageReferenceName.localeCompare(right.packageReferenceName)
-        ))
-        .map((candidate) => ({
-          label: candidateOptionLabel(candidate),
-          value: externalFeedSourceKey(candidate),
-        })),
-    }))
-    .filter((group) => group.options.length > 0)
 }
 
 export interface ExternalFeedSourceRow {

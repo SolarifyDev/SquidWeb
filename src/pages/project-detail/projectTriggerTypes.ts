@@ -9,7 +9,6 @@ import DeploymentTargetTriggerEditor, {
   DeploymentTargetTriggerSummary,
 } from './DeploymentTargetTriggerEditor'
 import ExternalFeedTriggerEditor, {
-  externalFeedVariants,
   ExternalFeedTriggerActionSummary,
   ExternalFeedTriggerSummary,
 } from './ExternalFeedTriggerEditor'
@@ -86,7 +85,6 @@ export const projectTriggerTypes: ProjectTriggerRegistration[] = [
     Editor: ExternalFeedTriggerEditor,
     Summary: ExternalFeedTriggerSummary,
     ActionSummary: ExternalFeedTriggerActionSummary,
-    variants: externalFeedVariants,
   },
   {
     id: 'scheduled',

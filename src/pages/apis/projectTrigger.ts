@@ -24,6 +24,8 @@ export interface ProjectTriggerSummary extends ProjectTriggerType {
   description: string | null
   isAvailable: boolean
   isDisabled: boolean
+  channelId?: number | null
+  channelName?: string | null
   revision: number
   executionUserId: number
   lastCheckedAt: string | null
@@ -37,6 +39,14 @@ export interface ProjectTriggerSummary extends ProjectTriggerType {
 
 export interface ProjectTriggerDetail extends ProjectTriggerSummary {
   configuration: Record<string, unknown> | null
+}
+
+export interface DiscoveredPackage {
+  actionName: string | null
+  packageReferenceName: string | null
+  packageId: string | null
+  feedId: number | null
+  version: string
 }
 
 export interface ProjectTriggerRun extends ProjectTriggerType {
@@ -56,6 +66,7 @@ export interface ProjectTriggerRun extends ProjectTriggerType {
   releaseId: number | null
   deploymentId: number | null
   taskId: number | null
+  discoveredPackages?: DiscoveredPackage[] | null
 }
 
 export interface ProjectTriggerPage<T> {

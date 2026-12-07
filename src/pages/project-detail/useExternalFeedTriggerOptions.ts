@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { getChannels, type ChannelDto } from 'pages/apis/channel'
 import { getPackageReferences, type PackageReferenceItem } from 'pages/apis/deploymentProcess'
 import { getExternalFeeds, type ExternalFeedDto } from 'pages/apis/externalFeed'
+import { getProjectTrigger, type ProjectTriggerDetail } from 'pages/apis/projectTrigger'
 import type { RequestConfig } from 'utils/request'
 import { buildExternalFeedCandidates } from './externalFeedTriggerModel'
 import { triggerErrorMessage } from './projectTriggerUi'
@@ -54,6 +55,7 @@ export function loadExternalFeedTriggerPackageReferences(
 const channelRequests = new Map<number, Promise<ChannelDto[]>>()
 const feedRequests = new Map<number, Promise<ExternalFeedDto[]>>()
 const packageReferenceRequests = new Map<string, Promise<PackageReferenceItem[]>>()
+const triggerDetailRequests = new Map<string, Promise<ProjectTriggerDetail>>()
 
 function cached<T>(cache: Map<string | number, Promise<T>>, key: string | number, load: () => Promise<T>) {
   const pending = cache.get(key)
@@ -81,6 +83,21 @@ export function loadTriggerPackageReferences(projectId: number, channelId: numbe
     packageReferenceRequests,
     `${projectId}:${channelId}`,
     () => loadExternalFeedTriggerPackageReferences(projectId, channelId),
+  )
+}
+
+export function loadTriggerDetail(
+  projectId: number,
+  spaceId: number,
+  triggerId: number,
+  revision: number,
+  config?: RequestConfig,
+) {
+  if (config?.signal) return getProjectTrigger({ projectId, spaceId, triggerId }, config)
+  return cached(
+    triggerDetailRequests,
+    `${projectId}:${spaceId}:${triggerId}:${revision}`,
+    () => getProjectTrigger({ projectId, spaceId, triggerId }),
   )
 }
 
