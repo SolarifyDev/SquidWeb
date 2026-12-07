@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { Alert, Spin } from 'antd'
-import PageContainer from 'components/PageContainer'
+import { Alert } from 'antd'
+import { CalmLoadingPlaceholder } from 'components/ui/SmoothLoading'
 import { getDeployment } from 'pages/apis/deployment'
 import { getRelease } from 'pages/apis/release'
+import { ProjectPageHeader } from './ProjectPageHeader'
 import { triggerErrorMessage } from './projectTriggerUi'
 
 export default function ProjectTriggerRecord() {
@@ -38,5 +39,14 @@ export default function ProjectTriggerRecord() {
   }, [id, invalidId, isDeployment, navigate, projectPath, title])
 
   const problem = invalidId ? `Invalid ${title.toLowerCase()} ID.` : error
-  return <PageContainer title={title}>{problem ? <Alert type="error" showIcon message={problem} /> : <Spin />}</PageContainer>
+  return (
+    <div className="flex min-h-full min-w-0 flex-col sq-page-enter">
+      <ProjectPageHeader title={title} />
+      <div className="px-6 py-5">
+        {problem
+          ? <Alert type="error" showIcon message={problem} />
+          : <CalmLoadingPlaceholder label={`Loading ${title.toLowerCase()}`} variant="detail" />}
+      </div>
+    </div>
+  )
 }

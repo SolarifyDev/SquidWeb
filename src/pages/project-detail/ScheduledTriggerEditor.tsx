@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Alert, Button, Descriptions, Form, Input, Radio, Select, Switch, Tag, message } from 'antd'
-import { getChannels } from 'pages/apis/channel'
+import { Alert, Descriptions, Form, Input, Radio, Select, Switch, message } from 'antd'
+import { StatusChip } from 'components/listPage/ListPage'
 import {
   createProjectTrigger, getProjectTrigger, updateProjectTrigger, type ProjectTriggerDetail, type ProjectTriggerSummary,
 } from 'pages/apis/projectTrigger'
@@ -13,7 +13,7 @@ import {
 import ScheduledTriggerSchedule from './ScheduledTriggerSchedule'
 import TriggerEditorForm from './TriggerEditorForm'
 import { useScheduledTriggerOptions } from './useScheduledTriggerOptions'
-import { loadPages, loadTriggerEnvironments } from './useTriggerTargets'
+import { loadTriggerChannelNames, loadTriggerEnvironmentNames } from './useTriggerTargets'
 
 export function ScheduledTriggerActionSummary({ trigger }: { trigger: ProjectTriggerSummary }) {
   const [summary, setSummary] = useState<{
@@ -33,21 +33,19 @@ export function ScheduledTriggerActionSummary({ trigger }: { trigger: ProjectTri
       signal: controller.signal, silentLoading: true,
     }).then(async ({ configuration }) => {
       if (!configuration || controller.signal.aborted) return
-      const [environments, channels] = await Promise.all([
-        loadTriggerEnvironments(trigger.spaceId, { signal: controller.signal, silentLoading: true }).catch(() => []),
-        loadPages(async (pageIndex, pageSize) => {
-          const result = await getChannels({ projectId: trigger.projectId, pageIndex, pageSize }, {
-            signal: controller.signal, silentLoading: true,
-          })
-          return { count: result.count, items: result.channels }
-        }).catch(() => []),
+      const [environmentNames, channelNames] = await Promise.all([
+        loadTriggerEnvironmentNames(trigger.spaceId).catch(() => new Map<number, string>()),
+        loadTriggerChannelNames(trigger.projectId).catch(() => new Map<number, string>()),
       ])
       if (controller.signal.aborted) return
 
-      const environmentName = (id: unknown) => environments.find((item) => item.id === id)?.name ?? `Environment #${String(id)}`
+      const environmentName = (id: unknown) => (
+        typeof id === 'number' ? environmentNames.get(id) : undefined
+      ) ?? `Environment #${String(id)}`
       const channelName = configuration.channelId == null
         ? 'any channel'
-        : channels.find((item) => item.id === configuration.channelId)?.name ?? `Channel #${String(configuration.channelId)}`
+        : (typeof configuration.channelId === 'number' ? channelNames.get(configuration.channelId) : undefined)
+          ?? `Channel #${String(configuration.channelId)}`
       const destination = environmentName(configuration.destinationEnvironmentId)
       const action = trigger.actionType === 'DeployLatestRelease'
         ? 'Deploy the latest release'
@@ -72,14 +70,13 @@ export function ScheduledTriggerActionSummary({ trigger }: { trigger: ProjectTri
   }, [trigger.id, trigger.projectId, trigger.spaceId, trigger.revision, trigger.isAvailable, trigger.actionType])
 
   if (!summary) return <span>{scheduledActions.find((item) => item.actionType === trigger.actionType)?.label ?? trigger.actionType}</span>
-  const tagClass = '!m-0 !rounded-full'
   return (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
       <span>{summary.action} in</span>
-      <Tag color="blue" className={tagClass}>{summary.channel}</Tag>
-      {summary.source && <><span>from</span><Tag className={tagClass}>{summary.source}</Tag></>}
+      <StatusChip tone="info" dot={false}>{summary.channel}</StatusChip>
+      {summary.source && <><span>from</span><StatusChip tone="neutral" dot={false}>{summary.source}</StatusChip></>}
       <span>to</span>
-      <Tag className={tagClass}>{summary.destination}</Tag>
+      <StatusChip tone="neutral" dot={false}>{summary.destination}</StatusChip>
       {summary.scheduleText && <span>{summary.scheduleText}</span>}
     </div>
   )
@@ -239,7 +236,7 @@ export default function ScheduledTriggerEditor({
               {actions.map((item) => (
                 <Radio aria-label={item.label} value={item.actionType} key={item.actionType}>
                   <span className="block font-medium">{item.label}</span>
-                  <span className="block text-xs leading-5 text-slate-500">{item.description}</span>
+                  <span className="block text-xs leading-5 text-[var(--sq-text-tertiary)]">{item.description}</span>
                 </Radio>
               ))}
             </Radio.Group>
@@ -253,7 +250,7 @@ export default function ScheduledTriggerEditor({
           </Form.Item>
           {options?.channelError && (
             <Alert className="mb-4" type={channelRequired ? 'error' : 'warning'} showIcon message="Channel list unavailable"
-              description={options.channelError} action={<Button onClick={retry}>Retry</Button>} />
+              description={options.channelError} action={<button type="button" className="sq-btn sq-btn-neutral sq-btn-sm" onClick={retry}>Retry</button>} />
           )}
           {action === 'DeployLatestRelease' && (
             <Form.Item label="Source environment" name="sourceEnvironmentId" rules={[
@@ -306,7 +303,7 @@ export default function ScheduledTriggerEditor({
   return (
     <TriggerEditorForm form={form} initial={initial} title={trigger ? `Edit ${trigger.name}` : 'Create scheduled trigger'}
       editing={!!trigger} cancelPath={cancelPath} saving={saving} saveDisabled={saveDisabled} onFinish={save} sections={sections}>
-      {optionsError && <Alert type="error" showIcon message={optionsError} action={<Button onClick={retry}>Retry</Button>} />}
+      {optionsError && <Alert type="error" showIcon message={optionsError} action={<button type="button" className="sq-btn sq-btn-neutral sq-btn-sm" onClick={retry}>Retry</button>} />}
       {options && !available && <Alert type="warning" showIcon message="This action is unavailable." />}
       {conflict && (
         <Alert type="warning" showIcon message={conflict} description={latest ? (
@@ -316,7 +313,7 @@ export default function ScheduledTriggerEditor({
             {editable && latest.configuration ? <ScheduledTriggerSummary title="Configuration" configuration={latest.configuration} /> : 'This trigger can no longer be edited.'}
           </>
         ) : 'Load the latest revision to review your edits.'}
-          action={!latest && <Button disabled={saving} onClick={readLatest}>Reload revision</Button>} />
+          action={!latest && <button type="button" className="sq-btn sq-btn-neutral sq-btn-sm" disabled={saving} onClick={readLatest}>Reload revision</button>} />
       )}
       {error && <Alert type="error" showIcon message={error} />}
     </TriggerEditorForm>
