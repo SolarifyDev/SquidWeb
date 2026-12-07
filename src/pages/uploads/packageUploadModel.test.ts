@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { PackageUploadError, PackageUploadUnreachableError, type PackageUploadTicketDetails } from 'pages/apis/packageUpload'
-import { canRetry, checkFile, classifyUploadFailure, formatBytes, sha256Hex } from './packageUploadModel'
+import { canRetry, checkFile, checkFileWithinLimit, classifyUploadFailure, fileMismatchMessage, formatBytes, namesFile, sha256Hex } from './packageUploadModel'
 
 // SHA-256 of the three bytes "abc".
 const ABC_SHA = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'
 
-const expected = (overrides: Partial<PackageUploadTicketDetails> = {}): PackageUploadTicketDetails => ({ packageId: 'Acme.Web', version: '1.0.0', sizeBytes: 3, sha256: ABC_SHA, expiresAt: new Date(Date.now() + 60_000), ...overrides })
+const expected = (overrides: Partial<PackageUploadTicketDetails> = {}): PackageUploadTicketDetails => ({ ownerUserId: 7, packageId: 'Acme.Web', version: '1.0.0', sizeBytes: 3, sha256: ABC_SHA, maxSizeBytes: null, expiresAt: new Date(Date.now() + 60_000), ...overrides })
 
 describe('checking the chosen file', () => {
   it('hashes with Web Crypto', async () => {
@@ -28,6 +28,28 @@ describe('checking the chosen file', () => {
   })
 })
 
+describe('a page-mode ticket that names no file', () => {
+  const page = expected({ sizeBytes: null, sha256: null, maxSizeBytes: 10 })
+
+  it('is told apart from one that names its file', () => {
+    expect(namesFile(page)).toBe(false)
+    expect(namesFile(expected())).toBe(true)
+  })
+
+  it.each([
+    ['abc', null],
+    ['', 'empty'],
+    ['x'.repeat(11), 'tooLarge'],
+  ])('takes any file with content up to its limit (%j)', (content, mismatch) => {
+    expect(checkFileWithinLimit(new Blob([content]), page)).toBe(mismatch)
+  })
+
+  it('says why a file is refused before it is read', () => {
+    expect(fileMismatchMessage('tooLarge', page, new Blob(['x'.repeat(11)]))).toBe('This file is 11 B, larger than the 10 B Squid accepts.')
+    expect(fileMismatchMessage('empty', page, new Blob([]))).toMatch(/This file is empty/)
+  })
+})
+
 describe('classifying a failed upload', () => {
   it.each([
     ['UploadSizeMismatch', 400, 'sizeMismatch'],
@@ -35,6 +57,7 @@ describe('classifying a failed upload', () => {
     ['UploadTicketExpired', 410, 'expired'],
     ['UploadTicketUsed', 409, 'used'],
     ['UploadTicketInvalid', 401, 'invalid'],
+    ['UploadSignInRequired', 401, 'signIn'],
     [null, 410, 'expired'],
     [null, 409, 'used'],
     [null, 403, 'invalid'],
@@ -50,7 +73,7 @@ describe('classifying a failed upload', () => {
 
   it('lets the person try another file only while the link is still good', () => {
     expect(['sizeMismatch', 'digestMismatch', 'unreachable', 'other'].every((f) => canRetry(f as never))).toBe(true)
-    expect(['expired', 'used', 'invalid', 'tooLarge'].some((f) => canRetry(f as never))).toBe(false)
+    expect(['expired', 'used', 'invalid', 'signIn', 'tooLarge'].some((f) => canRetry(f as never))).toBe(false)
   })
 })
 

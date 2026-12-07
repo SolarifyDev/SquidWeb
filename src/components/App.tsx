@@ -304,7 +304,8 @@ function App() {
   const deployFlyout = useDeployFlyout(enableFlyout, location.pathname);
   const currentPath = `${location.pathname}${location.search}${location.hash}`;
 
-  // The package upload page needs no sign-in (the ticket in its link is the credential) and stands alone, for a link an AI tool handed the person.
+  // The package upload page stands alone, for a link an AI tool handed the person. A link that names its file needs no sign-in (the ticket is
+  // the credential); one that names none (page mode) sends the person to sign in itself and comes back here.
   if (isPackageUploadRoute) {
     return (
       <Suspense fallback={null}>
