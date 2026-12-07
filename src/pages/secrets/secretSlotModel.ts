@@ -1,4 +1,4 @@
-import { HUMAN_ONLY_OPERATION, SECRET_SLOT_CLOSED, SECRET_SLOT_CONSUMED, SECRET_SLOT_FILLED, SecretSlotUnreachableError, type SecretSlot } from 'pages/apis/secretSlot'
+import { HUMAN_ONLY_OPERATION, SECRET_SLOT_CLOSED, SECRET_SLOT_CONSUMED, SECRET_SLOT_FILLED, SECRET_SLOT_REVEAL, SecretSlotUnreachableError, type SecretSlot } from 'pages/apis/secretSlot'
 import { ApiError, isNotFound } from 'utils/request'
 
 /** Where a slot is for the page: still takes a value (pending / filled), or no longer does (consumed / expired). */
@@ -14,6 +14,11 @@ function stateNumber(state: unknown): number {
   if (typeof state === 'number') return state
 
   return STATE_NAMES[String(state ?? '').toLowerCase()] ?? Number(state)
+}
+
+/** Whether the slot holds a value Squid kept for the person to view once (kind 2, or `Reveal` by name), not one they enter. */
+export function isRevealSlot(slot: SecretSlot): boolean {
+  return slot.kind === SECRET_SLOT_REVEAL || String(slot.kind ?? '').toLowerCase() === 'reveal'
 }
 
 export function msUntilExpiry(slot: SecretSlot, now: number): number {
