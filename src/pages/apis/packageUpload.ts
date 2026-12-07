@@ -6,16 +6,44 @@ export const UPLOAD_DIGEST_MISMATCH = 'UploadDigestMismatch'
 export const UPLOAD_TICKET_EXPIRED = 'UploadTicketExpired'
 export const UPLOAD_TICKET_USED = 'UploadTicketUsed'
 export const UPLOAD_TICKET_INVALID = 'UploadTicketInvalid'
+export const UPLOAD_SIGN_IN_REQUIRED = 'UploadSignInRequired'
 
-/** What a ticket says about the file it takes, read for display only: the server checks the signature and every value again. */
+/**
+ * The headers a page-mode upload declares the file in (Squid's `PackageUploadHeaders`): its size in bytes and its SHA-256 as hex. The server
+ * checks the bytes it receives against them.
+ */
+export const DECLARED_SIZE_HEADER = 'X-Squid-File-Size'
+export const DECLARED_SHA256_HEADER = 'X-Squid-File-Sha256'
+
+/**
+ * What a ticket says about the file it takes, read for display only: the server checks the signature and every value again. A page-mode
+ * ticket for an AI tool without a shell names no file (size and SHA-256 null): the page measures the file the person chooses instead, up to
+ * `maxSizeBytes`.
+ */
 export interface PackageUploadTicketDetails {
+  /** The user the ticket was issued to: a ticket that names no file uploads only from their signed-in session. */
+  ownerUserId: number | null
   packageId: string
   /** Null when the package's version rule picks the version. */
   version: string | null
-  sizeBytes: number
-  /** Lower-case hex. */
-  sha256: string
+  /** Null when the ticket names no file. */
+  sizeBytes: number | null
+  /** Lower-case hex; null when the ticket names no file. */
+  sha256: string | null
+  /** The largest file a ticket that names none takes; null for one that names its file. */
+  maxSizeBytes: number | null
   expiresAt: Date
+}
+
+/**
+ * What the page sends with a ticket that names no file: the file's size and SHA-256 as it measured them, and the signed-in person's own token.
+ * Such a ticket binds no digest and its link passed through an AI tool, so Squid stores the file only for the session of the person it was
+ * issued to.
+ */
+export interface DeclaredFile {
+  sizeBytes: number
+  sha256: string
+  sessionToken: string
 }
 
 /** The stored version, as the upload endpoint answers it. */
@@ -69,9 +97,16 @@ export function readTicketDetails(ticket: string): PackageUploadTicketDetails | 
 
   try {
     const payload = JSON.parse(base64UrlDecode(segments[1]))
-    if (typeof payload?.pkg !== 'string' || typeof payload?.size !== 'number' || typeof payload?.sha !== 'string' || typeof payload?.exp !== 'number') return null
+    if (typeof payload?.pkg !== 'string' || typeof payload?.exp !== 'number') return null
 
-    return { packageId: payload.pkg, version: typeof payload.ver === 'string' ? payload.ver : null, sizeBytes: payload.size, sha256: payload.sha.toLowerCase(), expiresAt: new Date(payload.exp * 1000) }
+    const common = { ownerUserId: typeof payload.sub === 'number' ? payload.sub : null, packageId: payload.pkg, version: typeof payload.ver === 'string' ? payload.ver : null, expiresAt: new Date(payload.exp * 1000) }
+
+    if (typeof payload.size === 'number' && typeof payload.sha === 'string') return { ...common, sizeBytes: payload.size, sha256: payload.sha.toLowerCase(), maxSizeBytes: null }
+
+    // A page-mode ticket that names no file: its mode and the largest file it takes instead.
+    if (payload.mode === 'Page' && payload.sha == null && typeof payload.max === 'number') return { ...common, sizeBytes: null, sha256: null, maxSizeBytes: payload.max }
+
+    return null
   } catch {
     return null
   }
@@ -105,16 +140,22 @@ function errorOf(xhr: XMLHttpRequest): PackageUploadError {
 
 /**
  * Sends the file as the raw body of a POST to the ticket's upload URL, reporting progress (0–1). It goes straight through XMLHttpRequest,
- * not the app's API client: the ticket is the only credential, so no Authorization header, API key or cookie is sent with it, and the
- * ticket is never logged.
+ * not the app's API client, and the ticket is never logged. For a ticket that names its file the ticket is the only credential: no
+ * Authorization header, API key or cookie is sent. For one that names none, `declared` carries the file's size and SHA-256 as the page
+ * measured them and the signed-in person's own token, sent as a bearer token (never a cookie or API key).
  */
-export function uploadPackageFile(ticket: string, file: Blob, onProgress: (fraction: number) => void): Promise<PackageUploadResult> {
+export function uploadPackageFile(ticket: string, file: Blob, onProgress: (fraction: number) => void, declared?: DeclaredFile): Promise<PackageUploadResult> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest()
 
     xhr.open('POST', packageUploadUrl(ticket))
     xhr.withCredentials = false
     xhr.setRequestHeader('Content-Type', 'application/octet-stream')
+    if (declared) {
+      xhr.setRequestHeader(DECLARED_SIZE_HEADER, String(declared.sizeBytes))
+      xhr.setRequestHeader(DECLARED_SHA256_HEADER, declared.sha256)
+      xhr.setRequestHeader('Authorization', `Bearer ${declared.sessionToken}`)
+    }
     xhr.upload.onprogress = (event) => {
       if (event.lengthComputable && event.total > 0) onProgress(event.loaded / event.total)
     }
