@@ -1,4 +1,5 @@
 import { ApiError, get, post } from 'utils/request'
+import { readFieldErrors, type ApiFieldError } from 'utils/apiErrors'
 import type { DeploymentProcessDto } from 'pages/apis/deploymentProcess'
 import type { EnvironmentDto } from 'pages/apis/environment'
 import type { GetServerTaskLogsParams, ServerTaskLogPageDto } from 'pages/apis/serverTask'
@@ -139,6 +140,7 @@ export interface RunRunbookCommand {
 
 export interface RunbookApiErrorDetails {
   message: string
+  fieldErrors: ApiFieldError[]
   status?: number
   validationCode?: string
   validationField?: string
@@ -316,6 +318,7 @@ export function getRunbookApiErrorDetails(error: unknown): RunbookApiErrorDetail
 
   return {
     message: message || 'Request failed',
+    fieldErrors: readFieldErrors(error),
     status: (error as { response?: { status?: number } } | null)?.response?.status ?? apiError?.code,
     validationCode: typeof payload.validationCode === 'string' ? payload.validationCode : undefined,
     validationField: typeof payload.validationField === 'string' ? payload.validationField : undefined,

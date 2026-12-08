@@ -840,7 +840,7 @@ export function SpacesSettings({
         maskClosable={false}
         keyboard={false}
         closable={false}
-        destroyOnHidden
+        destroyOnClose
         width={640}
       >
         <div className="pt-1 space-y-4">

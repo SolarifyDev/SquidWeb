@@ -1155,7 +1155,7 @@ function ProcessOverview({
         </div>
       </div>
 
-      <Modal open={changeLifecycleOpen} onCancel={closeChangeLifecycleDialog} footer={null} width={560} centered destroyOnHidden maskClosable={!changeLifecycleSaving}>
+      <Modal open={changeLifecycleOpen} onCancel={closeChangeLifecycleDialog} footer={null} width={560} centered destroyOnClose maskClosable={!changeLifecycleSaving}>
         <div className="flex h-full w-full flex-col">
           <div className="px-6 py-4">
             <h2 className="m-0 text-lg font-semibold text-slate-800">Change lifecycle</h2>

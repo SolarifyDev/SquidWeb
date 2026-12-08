@@ -1,8 +1,9 @@
 import { useRef, useState } from 'react'
-import { Alert, Button, Modal } from 'antd'
+import { Alert, Modal } from 'antd'
 import {
   getRunbookApiErrorDetails,
   publishRunbook,
+  type RunbookApiErrorDetails,
   type RunbookDto,
   type RunbookPublishedSnapshotDto,
 } from 'pages/apis/runbook'
@@ -17,7 +18,7 @@ interface RunbookPublishActionProps {
 export default function RunbookPublishAction({ runbook, disabled, onPublished }: RunbookPublishActionProps) {
   const [open, setOpen] = useState(false)
   const [publishing, setPublishing] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<RunbookApiErrorDetails | null>(null)
   const [denied, setDenied] = useState(false)
   const inFlight = useRef(false)
 
@@ -38,7 +39,7 @@ export default function RunbookPublishAction({ runbook, disabled, onPublished }:
     } catch (caught) {
       const details = getRunbookApiErrorDetails(caught)
       setDenied(details.status === 403)
-      setError(details.message)
+      setError(details)
     } finally {
       inFlight.current = false
       setPublishing(false)
@@ -67,7 +68,12 @@ export default function RunbookPublishAction({ runbook, disabled, onPublished }:
         centered
       >
         <p>Create a new version from the saved draft of {runbook.name}.</p>
-        {error ? <Alert type="error" showIcon message={error} /> : null}
+        {error ? <Alert type="error" showIcon message={error.message}
+          description={error.fieldErrors.length > 0 ? (
+            <ul className="mb-0">
+              {error.fieldErrors.map(({ field, message }, index) => <li key={`${field}:${index}`}>{message}</li>)}
+            </ul>
+          ) : undefined} /> : null}
       </Modal>
     </>
   )

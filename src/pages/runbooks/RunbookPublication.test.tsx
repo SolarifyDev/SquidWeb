@@ -102,10 +102,10 @@ describe('Runbook publication', () => {
   })
 
   it.each([
-    [422, { validationCode: 'runbook.unsupported_action', msg: 'Only inline script actions can be published.' }],
+    [400, { validationCode: 'runbook.unsupported_draft', validationField: 'ProcessId', msg: 'Add at least one enabled inline Bash script.' }],
     [403, { missingPermission: 'RunbookPublish', msg: 'RunbookPublish permission is required in this space.' }],
   ] as const)('shows the server error (%s) and retains the current version', async (status, response) => {
-    vi.mocked(post).mockRejectedValueOnce(new ApiError(response.msg, status, status, response))
+    vi.mocked(post).mockRejectedValueOnce(new ApiError(response.msg, status, 200, response))
     openRunbook({ ...runbook, publishedSnapshotId: 11, publishedSnapshot: firstSnapshot })
 
     const dialog = await openPublishDialog()

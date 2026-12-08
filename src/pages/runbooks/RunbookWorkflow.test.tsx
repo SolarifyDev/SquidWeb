@@ -5,7 +5,7 @@ import { AxiosError, type InternalAxiosRequestConfig } from 'axios'
 import type { RunbookDto, RunbookRunDto, RunbookRunStatusDto } from 'pages/apis/runbook'
 import { getDeploymentSteps } from 'pages/apis/deploymentProcess'
 import { AUTH_USER_KEY, clearAuthSession, setAuthSession } from 'utils/auth'
-import { axiosInstance, get, post } from 'utils/request'
+import { axiosInstance, get } from 'utils/request'
 import RunbookDetailLayout from './RunbookDetailLayout'
 import { RunbookAuditPage, RunbookRunDetailPage } from './RunbookHistoryPages'
 import RunbookRunsPage from './RunbookRunsPage'
@@ -156,6 +156,166 @@ describe('Server-backed Runbook options', () => {
       Runbook: expect.objectContaining({ AllowedEnvironmentIds: [2] }),
     }), undefined))
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled())
+  })
+
+  it.each([published, runbook])('uses the published snapshot returned by a metadata update (previous ID: $publishedSnapshotId)', async (previous) => {
+    const send = vi.fn(async (config: InternalAxiosRequestConfig) => config.url === '/runbooks/run' ? respondToRun(config) : ({
+      config, status: 200, statusText: 'OK', headers: {},
+      data: { code: 200, data: { ...runbook, name: 'Renamed backup', publishedSnapshotId: 12 } },
+    }))
+    axiosInstance.defaults.adapter = send
+    openPage('settings', previous)
+    fireEvent.click(await screen.findByRole('button', { name: /^Name/ }))
+    fireEvent.change(screen.getByPlaceholderText('Runbook name'), { target: { value: 'Renamed backup' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect(await screen.findByRole('heading', { name: 'Renamed backup' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('link', { name: 'Overview' }))
+    expect(await screen.findByText('Published', { selector: 'p' })).toBeInTheDocument()
+    expect(screen.queryByText('Published version 4')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('link', { name: 'Run Now' }))
+    await selectStaging()
+    fireEvent.click(screen.getByRole('button', { name: 'Run Now' }))
+    await screen.findByText(/Run #21/)
+    const request = send.mock.calls.find(([config]) => config.url === '/runbooks/run')![0]
+    expect(JSON.parse(request.data)).toMatchObject({ expectedSnapshotId: 12, environmentId: 2 })
+  })
+
+  it.each([published, { ...runbook, publishedSnapshotId: null }])('keeps a newer publication when an earlier settings response arrives late (previous ID: $publishedSnapshotId)', async (previous) => {
+    let finishSettings!: () => void
+    axiosInstance.defaults.adapter = async (config) => {
+      if (config.url === '/runbooks/update') {
+        await new Promise<void>((resolve) => { finishSettings = resolve })
+        return { config, status: 200, statusText: 'OK', headers: {},
+          data: { code: 200, data: { ...previous, name: 'Renamed backup', publishedSnapshot: null } } }
+      }
+      return { config, status: 200, statusText: 'OK', headers: {}, data: { code: 200, data: republished.publishedSnapshot } }
+    }
+    openPage('settings', previous)
+    fireEvent.click(await screen.findByRole('button', { name: /^Name/ }))
+    fireEvent.change(screen.getByPlaceholderText('Runbook name'), { target: { value: 'Renamed backup' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(finishSettings).toBeTypeOf('function'))
+    fireEvent.click(screen.getByRole('link', { name: 'Overview' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Publish draft…' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'Publish Runbook draft?' }))
+    fireEvent.click(dialog.getByRole('button', { name: 'Publish' }))
+    expect(await screen.findByText('Published version 5')).toBeInTheDocument()
+
+    await act(async () => finishSettings())
+
+    expect(await screen.findByRole('heading', { name: 'Renamed backup' })).toBeInTheDocument()
+    expect(screen.getByText('Published version 5')).toBeInTheDocument()
+  })
+
+  it.each([200, 403])('keeps metadata editable when an environment update is denied (HTTP %s)', async (status) => {
+    const detail = { ...runbook, allowedEnvironmentIds: [1] }
+    const message = 'Runbook edit permission does not cover the requested environment changes.'
+    const send = vi.fn(async (config: InternalAxiosRequestConfig) => {
+      expect(config.url).toBe('/runbooks/update')
+      const { Runbook: input } = JSON.parse(config.data)
+      const response = { config, status: 200, statusText: 'OK', headers: {}, data: {} }
+      if (input.AllowedEnvironmentIds !== undefined) {
+        const denial = { ...response, status, data: { code: 403, msg: message, missingPermission: 'RunbookEdit' } }
+        if (status === 403) throw new AxiosError('Forbidden', 'ERR_BAD_REQUEST', config, undefined, denial)
+        return denial
+      }
+      return { ...response, data: { code: 200, data: { ...detail, name: input.Name, description: input.Description } } }
+    })
+    axiosInstance.defaults.adapter = send
+    openPage('settings', detail)
+    fireEvent.click(await screen.findByRole('button', { name: 'Expand all' }))
+    const name = screen.getByPlaceholderText('Runbook name')
+    const description = screen.getByRole('textbox', { name: 'Description' })
+    const environments = screen.getByRole('combobox', { name: 'Allowed environments' })
+    fireEvent.change(name, { target: { value: 'Nightly backup' } })
+    fireEvent.change(description, { target: { value: 'Backs up the database every night.' } })
+    fireEvent.mouseDown(environments)
+    fireEvent.click(await screen.findByText('Staging'))
+    fireEvent.keyDown(environments, { key: 'Escape' })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect(await screen.findByText(message)).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: 'Run in specific environments' })).toBeDisabled()
+    expect(environments).toBeDisabled()
+    expect(screen.getByRole('button', { name: /Environments 1 selected/ })).toBeInTheDocument()
+    expect(name).toBeEnabled()
+    expect(name).toHaveValue('Nightly backup')
+    expect(description).toBeEnabled()
+    expect(description).toHaveValue('Backs up the database every night.')
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(JSON.parse(send.mock.calls[0][0].data).Runbook.AllowedEnvironmentIds).toEqual([1, 2])
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByRole('heading', { name: 'Nightly backup' })).toBeInTheDocument()
+    const savedMetadata = JSON.parse(send.mock.calls[1][0].data).Runbook
+    expect(savedMetadata).toMatchObject({ Name: 'Nightly backup', Description: 'Backs up the database every night.' })
+    expect(savedMetadata).not.toHaveProperty('AllowedEnvironmentIds')
+    expect(screen.getByText(message)).toBeInTheDocument()
+  })
+
+  it.each([
+    { msg: 'Invalid environment.', validationField: 'AllowedEnvironmentIds' },
+    { msg: 'Some settings are invalid.', fieldErrors: [
+      { field: 'Runbook.Description', message: 'Revise the description.' },
+      { field: 'Runbook.AllowedEnvironmentIds[0]', message: 'Invalid environment.' },
+    ] },
+  ])('shows environment validation in the whitelist section', async (error) => {
+    axiosInstance.defaults.adapter = async (config) => ({
+      config, status: 200, statusText: 'OK', headers: {}, data: { code: 400, ...error },
+    })
+    openPage('settings', { ...runbook, allowedEnvironmentIds: [1] })
+    fireEvent.click(await screen.findByRole('button', { name: /^Environments/ }))
+    fireEvent.click(screen.getByRole('radio', { name: 'Run in any environment (default)' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    const scope = screen.getByRole('button', { name: /^Environments/ }).closest('section')!
+    expect(await within(scope).findByText('Invalid environment.')).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: 'Run in specific environments' })).toBeEnabled()
+    if (error.fieldErrors) {
+      const description = screen.getByRole('button', { name: /^Description/ }).closest('section')!
+      expect(within(description).getByText('Revise the description.')).toBeInTheDocument()
+    }
+  })
+
+  it('keeps the general permission warning for a rejected metadata-only update', async () => {
+    const message = 'RunbookEdit permission is required in this project.'
+    axiosInstance.defaults.adapter = async (config) => {
+      expect(JSON.parse(config.data).Runbook).not.toHaveProperty('AllowedEnvironmentIds')
+      return { config, status: 200, statusText: 'OK', headers: {}, data: { code: 403, msg: message } }
+    }
+    openPage('settings')
+    fireEvent.click(await screen.findByRole('button', { name: /^Name/ }))
+    const name = screen.getByPlaceholderText('Runbook name')
+    fireEvent.change(name, { target: { value: 'Nightly backup' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect(await screen.findByText(message)).toBeInTheDocument()
+    expect(name).toBeDisabled()
+    expect(screen.getByText('RunbookEdit is required to change settings.')).toBeInTheDocument()
+  })
+
+  it.each([
+    { status: 200, body: { validationCode: 'runbook.unsupported_draft', validationField: 'ProcessId',
+      msg: 'Add at least one enabled inline Bash script.' } },
+    { status: 400, body: { msg: 'Invalid publication request.',
+      fieldErrors: [{ field: 'ProjectId', message: 'Project Id must be greater than zero.' }] } },
+  ])('renders publication errors from the API response (HTTP $status)', async ({ status, body }) => {
+    axiosInstance.defaults.adapter = async (config) => {
+      expect(config.url).toBe('/runbooks/publish')
+      const response = { config, status, statusText: status === 200 ? 'OK' : 'Bad Request', headers: {}, data: { code: 400, ...body } }
+      if (status === 400) throw new AxiosError('Bad Request', 'ERR_BAD_REQUEST', config, undefined, response)
+      return response
+    }
+    openPage('process', published)
+    fireEvent.click(await screen.findByRole('button', { name: 'Publish draft…' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'Publish Runbook draft?' }))
+    fireEvent.click(dialog.getByRole('button', { name: 'Publish' }))
+
+    expect(await dialog.findByText(body.msg)).toBeInTheDocument()
+    if (body.fieldErrors) expect(dialog.getByText(body.fieldErrors[0].message)).toBeInTheDocument()
+    expect(dialog.getByRole('button', { name: 'Publish' })).toBeEnabled()
+    expect(screen.getByText('Published version 4')).toBeInTheDocument()
   })
 
   it('hides local-only settings and cannot save an unchanged settings form', async () => {

@@ -14,7 +14,7 @@ import { useRunbookAccess } from './useRunbookAccess'
 export type RunbookDetailOutletContext = {
   runbook: RunbookDto
   project: ProjectDto
-  setRunbook: (runbook: RunbookDto) => void
+  setRunbook: (runbook: RunbookDto, snapshotIdAtSave?: number | null) => void
   reloadRunbook: () => Promise<void>
   canEdit: boolean
   canRun: boolean
@@ -133,11 +133,27 @@ function RunbookDetail({ spaceId, projectName, project, runbookId }: {
     void load()
   }, [load])
 
-  const setRunbook = useCallback((next: RunbookDto) => {
-    // Metadata updates do not return the published snapshot details.
-    setRunbookState((current) => current?.id === next.id
-      ? { ...next, publishedSnapshotId: current.publishedSnapshotId, publishedSnapshot: current.publishedSnapshot }
-      : current)
+  const setRunbook = useCallback((next: RunbookDto, snapshotIdAtSave?: number | null) => {
+    setRunbookState((current) => {
+      if (current?.id !== next.id) return current
+
+      const currentSnapshotId = current.publishedSnapshotId ?? current.publishedSnapshot?.id ?? null
+      const responseSnapshotId = next.publishedSnapshotId !== undefined
+        ? next.publishedSnapshotId
+        : next.publishedSnapshot?.id ?? currentSnapshotId
+      // A publication can finish after the settings request starts but before its response arrives.
+      const snapshotChangedWhileSaving = snapshotIdAtSave !== undefined && currentSnapshotId !== snapshotIdAtSave
+      const responseHasStaleSnapshot = snapshotChangedWhileSaving && (responseSnapshotId === snapshotIdAtSave
+        || (currentSnapshotId !== null && currentSnapshotId > (responseSnapshotId ?? 0)))
+      const publishedSnapshotId = responseHasStaleSnapshot ? currentSnapshotId : responseSnapshotId
+      const publishedSnapshot = next.publishedSnapshot?.id === publishedSnapshotId
+        ? next.publishedSnapshot
+        : current.publishedSnapshot?.id === publishedSnapshotId
+          ? current.publishedSnapshot
+          : publishedSnapshotId === null ? null : undefined
+
+      return { ...next, publishedSnapshotId, publishedSnapshot }
+    })
     setError(null)
   }, [])
 

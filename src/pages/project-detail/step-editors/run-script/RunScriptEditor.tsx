@@ -68,6 +68,7 @@ interface ScriptActionValues {
   scriptBody: string
   scriptSyntax: ScriptSyntax
   runbook?: boolean
+  disabledDraftProperties?: Array<[string, string]>
 }
 
 function getActionProperty(action: DeploymentActionDto | undefined, names: readonly string[]): string | undefined {
@@ -196,7 +197,11 @@ function buildActionProperties(
 
   pushProperty(ScriptProperties.scriptBody[0], values.scriptBody, true)
   pushProperty(ScriptProperties.scriptSyntax[0], values.scriptSyntax)
-  if (values.runbook) pushProperty(ScriptProperties.executionLocation[0], 'DeploymentTarget')
+  if (values.disabledDraftProperties) {
+    for (const [name, value] of values.disabledDraftProperties) pushProperty(name, value)
+  } else if (values.runbook) {
+    pushProperty(ScriptProperties.executionLocation[0], 'DeploymentTarget')
+  }
 
   return next
 }
@@ -452,24 +457,25 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps & { 
 
     const handleSave = async () => {
       if (readOnly) return
+      const disabledRunbookDraft = isRunbook && conditions.disabled
       const normalizedStepName = stepName.trim()
       if (!normalizedStepName) {
         message.warning('Step name is required')
         return
       }
 
-      if (isRunbook && (executionLocation !== 'DeploymentTarget' || scriptSource !== 'Inline' || scriptSyntax !== 'Bash'
+      if (isRunbook && !disabledRunbookDraft && (executionLocation !== 'DeploymentTarget' || scriptSource !== 'Inline' || scriptSyntax !== 'Bash'
         || startTrigger !== 'StartAfterPrevious' || (conditions.runCondition || 'Success') !== 'Success'
         || !conditions.required || retriesEnabled || stepTimeoutSeconds > 0 || maxParallelism > 0)) {
         message.warning('Runbooks require a sequential, required inline Bash script on deployment targets.')
         return
       }
 
-      if (!inlineScript.trim()) {
+      if (!inlineScript.trim() && !disabledRunbookDraft) {
         message.warning('Script body is required')
         return
       }
-      if (isRunbook && inlineScript.includes('#{')) {
+      if (isRunbook && !disabledRunbookDraft && inlineScript.includes('#{')) {
         message.warning('Published Runbooks do not support Squid variable expressions.')
         return
       }
@@ -479,7 +485,7 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps & { 
         return
       }
 
-      if (executionLocation !== 'WorkerPool' && targetTags.length === 0) {
+      if (!disabledRunbookDraft && executionLocation !== 'WorkerPool' && targetTags.length === 0) {
         message.warning('Target tags are required when running on deployment targets')
         return
       }
@@ -494,10 +500,29 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps & { 
         return
       }
 
+      const disabledDraftProperties: Array<[string, string]> = []
+      if (disabledRunbookDraft) {
+        disabledDraftProperties.push([ScriptProperties.scriptSource[0], scriptSource], [ScriptProperties.executionLocation[0], executionLocation])
+        if (scriptSource === 'Package') {
+          disabledDraftProperties.push(
+            [ScriptProperties.packageFeed[0], packageFeed],
+            [ScriptProperties.packageId[0], packageId],
+            [ScriptProperties.packageScriptFile[0], packageScriptFile],
+          )
+        }
+        if (scriptSource === 'GitRepository') {
+          disabledDraftProperties.push(
+            [ScriptProperties.gitRepositoryUrl[0], gitRepositoryUrl],
+            [ScriptProperties.gitReference[0], gitReference],
+            [ScriptProperties.gitScriptPath[0], gitScriptPath],
+          )
+        }
+      }
       const actionValues: ScriptActionValues = {
         scriptBody: inlineScript,
         scriptSyntax,
         runbook: isRunbook,
+        disabledDraftProperties: disabledRunbookDraft ? disabledDraftProperties : undefined,
       }
 
       const actionProperties = buildActionProperties(action, actionValues)
@@ -514,6 +539,7 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps & { 
       )
       const actionEnvironments = conditions.environmentMode === 'include' ? conditions.environmentIds : []
       const actionExcludedEnvironments = conditions.environmentMode === 'exclude' ? conditions.environmentIds : []
+      const keepDeploymentOptions = !isRunbook || disabledRunbookDraft
 
       const nextAction: DeploymentActionDto = {
         id: action?.id ?? 0,
@@ -521,15 +547,15 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps & { 
         actionOrder: action?.actionOrder ?? 0,
         name: normalizedStepName,
         actionType: ACTION_TYPE,
-        workerPoolId: isRunbook ? null : (action?.workerPoolId ?? null),
+        workerPoolId: keepDeploymentOptions ? (action?.workerPoolId ?? null) : null,
         isDisabled: conditions.disabled,
         isRequired: conditions.required,
-        canBeUsedForProjectVersioning: !isRunbook && (action?.canBeUsedForProjectVersioning ?? false),
+        canBeUsedForProjectVersioning: keepDeploymentOptions && (action?.canBeUsedForProjectVersioning ?? false),
         createdAt: action?.createdAt ?? new Date().toISOString(),
         properties: actionProperties,
         environments: actionEnvironments,
         excludedEnvironments: actionExcludedEnvironments,
-        channels: isRunbook ? [] : conditions.channelIds,
+        channels: keepDeploymentOptions ? conditions.channelIds : [],
       }
 
       const nextStep: DeploymentStepDto = {

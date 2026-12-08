@@ -1425,7 +1425,7 @@ export const HelmChartUpgradeEditor = forwardRef<StepEditorHandle, StepEditorPro
           onClose={closeTemplateValueDrawer}
           width={640}
           title={editingTemplateValueSourceIndex != null ? 'Edit Template Values' : 'Add Template Values'}
-          destroyOnHidden={false}
+          destroyOnClose={false}
           extra={(
             <div className="flex items-center gap-2">
               <Button onClick={closeTemplateValueDrawer}>Cancel</Button>

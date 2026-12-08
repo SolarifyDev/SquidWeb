@@ -13,6 +13,7 @@ import {
   buildRunbookRunsPath,
   buildRunbookSettingsPath,
   buildRunbooksPath,
+  hasPublishedRunbookVersion,
 } from './shared'
 
 export type RunbookTab = 'overview' | 'runs' | 'process' | 'settings'
@@ -95,7 +96,9 @@ export default function RunbookPageShell({
                 {runbook.name}
               </h1>
               <p className="mb-0 mt-1 text-sm text-slate-600" aria-live="polite">
-                {runbook.publishedSnapshot ? `Published version ${runbook.publishedSnapshot.version}` : 'Unpublished'}
+                {runbook.publishedSnapshot
+                  ? `Published version ${runbook.publishedSnapshot.version}`
+                  : hasPublishedRunbookVersion(runbook) ? 'Published' : 'Unpublished'}
               </p>
               {(runbook.tags ?? []).length > 0 ? (
                 <div className="mt-2 flex flex-wrap gap-1">

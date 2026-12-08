@@ -239,7 +239,7 @@ it('shows scoped Runbook environments and returns from the editor to the process
 
   const step = await screen.findByRole('button', { name: /Back up application/ })
   expect(within(step).getByText('Runs only in')).toBeInTheDocument()
-  expect(within(step).getByText('Staging')).toBeInTheDocument()
+  expect(await within(step).findByText('Staging')).toBeInTheDocument()
   expect(within(step).getByText('Environment #92')).toBeInTheDocument()
   fireEvent.click(step)
   fireEvent.click(await screen.findByRole('button', { name: 'Draft Process' }))
