@@ -1,5 +1,5 @@
 // Central lazy route loader registry so route chunks can be both code-split AND
-// silently prefetched on hover/focus (eliminating perceived transition delay).
+// silently prefetched on hover/focus (eliminating perceived transition delay)
 
 type Loader = () => Promise<unknown>
 
