@@ -111,6 +111,7 @@ export function getTargetRoles(step: DeploymentStepDto): string[] {
 
 export interface GetDeploymentStepsRequest {
   processId: number
+  spaceId?: number
   projectId?: number
   runbookId?: number
   pageIndex?: number
@@ -159,8 +160,8 @@ export function getDeploymentProcess(id: number) {
   return get<DeploymentProcessDto>(`/deploymentprocess/${id}`)
 }
 
-export function getDeploymentSteps(params: GetDeploymentStepsRequest) {
-  return get<GetDeploymentStepsResponseData>('/deployment-steps/list', { params })
+export function getDeploymentSteps(params: GetDeploymentStepsRequest, signal?: AbortSignal) {
+  return get<GetDeploymentStepsResponseData>('/deployment-steps/list', { params, ...(signal ? { signal } : {}) })
 }
 
 export function getDeploymentStep(id: number) {

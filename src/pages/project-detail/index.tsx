@@ -3,6 +3,7 @@ import { projectInitials, projectTone } from 'pages/project/projectsModel';
 import { Outlet, useLocation, useParams, Link } from "react-router-dom";
 import { getProjects, subscribeProjectUpdated, ProjectDto } from "pages/apis/project";
 import { getProjectGroups, ProjectGroupDto } from "pages/apis/projectGroup";
+import { useSpace } from "contexts/SpaceContext";
 import { addRecentProject } from "utils/recentProjects";
 
 // ── Icons ─────────────────────────────────────────────────────────────────────
@@ -51,7 +52,6 @@ const navSections: NavItemDef[][] = [
   [
     { label: "Operations", path: "operations" },
     { label: "Runbooks", path: "operations/runbooks" },
-    { label: "Runbook Triggers", path: "operations/triggers" },
   ],
   [
     { label: "Project Variables", path: "variables" },
@@ -71,27 +71,32 @@ const navSections: NavItemDef[][] = [
 const ProjectDetail: React.FC = () => {
   const location = useLocation();
   const { spaceId, projectName } = useParams<{ spaceId: string; projectName: string }>();
-  const [project, setProject] = useState<ProjectDto | null>(null);
-  const [projectGroup, setProjectGroup] = useState<ProjectGroupDto | null>(null);
+  const { space } = useSpace();
+  const scope = `${space.id}:${projectName ?? ""}`;
+  const [result, setResult] = useState<{ scope: string; project: ProjectDto; group?: ProjectGroupDto }>();
+  const project = result?.scope === scope ? result.project : null;
+  const projectGroup = result?.scope === scope ? result.group : undefined;
   const [isFavorite, setIsFavorite] = useState(false);
 
   useEffect(() => {
     if (!projectName) return;
-    getProjects({ pageSize: 500 })
+    let active = true;
+    getProjects({ pageSize: 500, spaceId: space.id })
       .then((res) => {
         const found = res.projects.find(
-          (p) => p.slug === projectName || p.name === projectName
+          (p) => p.spaceId === space.id && (p.slug === projectName || p.name === projectName)
         );
-        if (found) {
-          setProject(found);
-          return getProjectGroups({ pageSize: 1000 }).then((groupRes) => {
-            const group = groupRes.projectGroups.find((g) => g.id === found.projectGroupId);
-            if (group) setProjectGroup(group);
+        if (active && found) {
+          setResult({ scope, project: found });
+          return getProjectGroups({ pageSize: 1000, spaceId: space.id }).then((groupRes) => {
+            const group = groupRes.projectGroups.find((g) => g.id === found.projectGroupId && g.spaceId === space.id);
+            if (active && group) setResult((current) => current?.scope === scope ? { ...current, group } : current);
           });
         }
       })
       .catch(() => {});
-  }, [projectName]);
+    return () => { active = false; };
+  }, [projectName, scope, space.id]);
 
   useEffect(() => {
     if (!project || !spaceId) return;
@@ -99,11 +104,11 @@ const ProjectDetail: React.FC = () => {
   }, [project, projectGroup, spaceId]);
 
   useEffect(() => subscribeProjectUpdated((updatedProject) => {
-    setProject((currentProject) => {
-      if (currentProject && currentProject.id !== updatedProject.id) return currentProject;
-      return updatedProject;
-    });
-  }), []);
+    setResult((current) => current?.scope === scope
+      && current.project.id === updatedProject.id && updatedProject.spaceId === space.id
+      ? { ...current, project: updatedProject }
+      : current);
+  }), [scope, space.id]);
 
   const encodedProjectName = encodeURIComponent(projectName ?? "");
   const base = `/${spaceId}/projects/${encodedProjectName}`;

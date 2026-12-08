@@ -1,46 +1,52 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import { Alert, InputNumber, Radio, Select } from 'antd'
+import { Alert, Radio, Select } from 'antd'
 import { DownOutlined } from '@ant-design/icons'
 import { useOutletContext } from 'react-router-dom'
 import {
+  getAllRunbookEnvironments,
   getRunbookApiErrorDetails,
   updateRunbook,
 } from 'pages/apis/runbook'
-import { getEnvironments, type EnvironmentDto } from 'pages/apis/environment'
+import type { EnvironmentDto } from 'pages/apis/environment'
 import { RunbookMetadataFields, type RunbookFieldName, type RunbookMetadataValue } from './RunbookMetadataFields'
 import type { RunbookDetailOutletContext } from './RunbookDetailLayout'
-import { FAILURE_MODES, type RunSettings } from './runbookPreview'
 import { resolveRunbookValidationField, validateRunbookMetadata } from './shared'
-import { useProjectRunbookContext } from './useProjectRunbookContext'
+
+type SettingsField = RunbookFieldName | 'scope'
+
+function settingsFieldFor(path: string): SettingsField | undefined {
+  const field = path.trim().toLowerCase().split('.').at(-1)?.split('[')[0]
+  if (field === 'allowedenvironmentids') return 'scope'
+  if (field === 'name' || field === 'description' || field === 'tags') return field
+}
 
 export default function RunbookSettingsPage() {
-  const { runbook, setRunbook, canEdit, registerSettingsActions, preview, setPreview } = useOutletContext<RunbookDetailOutletContext>()
-  const { project } = useProjectRunbookContext()
+  const { runbook, setRunbook, canEdit, permissionsKnown, onEditDenied, registerSettingsActions } = useOutletContext<RunbookDetailOutletContext>()
   const [metadata, setMetadata] = useState<RunbookMetadataValue>({
     name: runbook.name,
     description: runbook.description ?? '',
     tags: runbook.tags ?? [],
   })
-  const [fieldErrors, setFieldErrors] = useState<Partial<Record<RunbookFieldName, string>>>({})
+  const [fieldErrors, setFieldErrors] = useState<Partial<Record<SettingsField, string>>>({})
   const [formError, setFormError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({})
-  const [settings, setSettings] = useState(preview.settings)
   const [allowedIds, setAllowedIds] = useState(runbook.allowedEnvironmentIds ?? [])
   const [scope, setScope] = useState<'all' | 'specific'>(allowedIds.length ? 'specific' : 'all')
   const [environments, setEnvironments] = useState<EnvironmentDto[]>([])
   const [environmentError, setEnvironmentError] = useState('')
+  const [environmentPermissionError, setEnvironmentPermissionError] = useState<string | null>(null)
   const [loadingEnvironments, setLoadingEnvironments] = useState(false)
   const [environmentLoadAttempt, setEnvironmentLoadAttempt] = useState(0)
   const environmentScopeOpen = Boolean(openSections.scope)
+  const canEditEnvironments = canEdit && !environmentPermissionError
   const environmentIds = scope === 'specific' ? allowedIds : []
-  const scopeDirty = (scope === 'specific' && allowedIds.length === 0)
-    || [...environmentIds].sort().join(',') !== [...(runbook.allowedEnvironmentIds ?? [])].sort().join(',')
+  const scopeDirty = canEditEnvironments && ((scope === 'specific' && allowedIds.length === 0)
+    || [...environmentIds].sort().join(',') !== [...(runbook.allowedEnvironmentIds ?? [])].sort().join(','))
   const metadataDirty = metadata.name !== runbook.name
     || metadata.description !== (runbook.description ?? '')
     || metadata.tags.join('\u0000') !== (runbook.tags ?? []).join('\u0000')
-  const settingsDirty = JSON.stringify(settings) !== JSON.stringify(preview.settings)
-  const dirty = metadataDirty || settingsDirty || scopeDirty
+  const dirty = metadataDirty || scopeDirty
 
   useEffect(() => {
     setMetadata({
@@ -48,8 +54,7 @@ export default function RunbookSettingsPage() {
       description: runbook.description ?? '',
       tags: runbook.tags ?? [],
     })
-    setSettings(preview.settings)
-  }, [runbook, preview.settings])
+  }, [runbook])
 
   useEffect(() => {
     setAllowedIds(runbook.allowedEnvironmentIds ?? [])
@@ -58,19 +63,18 @@ export default function RunbookSettingsPage() {
 
   useEffect(() => {
     if (!environmentScopeOpen) return
-    let active = true
+    const controller = new AbortController()
     setLoadingEnvironments(true)
     setEnvironmentError('')
-    void getEnvironments({ spaceId: runbook.spaceId })
-      .then((data) => { if (active) setEnvironments(data.environments) })
-      .catch((caught) => { if (active) setEnvironmentError(getRunbookApiErrorDetails(caught).message) })
-      .finally(() => { if (active) setLoadingEnvironments(false) })
-    return () => { active = false }
+    void getAllRunbookEnvironments(runbook.spaceId, controller.signal)
+      .then((items) => { if (!controller.signal.aborted) setEnvironments(items) })
+      .catch((caught) => { if (!controller.signal.aborted) setEnvironmentError(getRunbookApiErrorDetails(caught).message) })
+      .finally(() => { if (!controller.signal.aborted) setLoadingEnvironments(false) })
+    return () => controller.abort()
   }, [environmentScopeOpen, runbook.spaceId, environmentLoadAttempt])
 
   const resetMetadata = () => {
     setMetadata({ name: runbook.name, description: runbook.description ?? '', tags: runbook.tags ?? [] })
-    setSettings(preview.settings)
     setAllowedIds(runbook.allowedEnvironmentIds ?? [])
     setScope(runbook.allowedEnvironmentIds?.length ? 'specific' : 'all')
     setFieldErrors({})
@@ -78,7 +82,8 @@ export default function RunbookSettingsPage() {
   }
 
   const save = useCallback(async () => {
-    if (!project || !canEdit) return
+    if (!canEdit || !dirty) return
+    const pendingEnvironmentIds = scopeDirty ? (scope === 'specific' ? allowedIds : []) : undefined
     const validation = validateRunbookMetadata(metadata)
     if (validation) {
       setFieldErrors({ [validation.field]: validation.message })
@@ -86,14 +91,10 @@ export default function RunbookSettingsPage() {
       setFormError(validation.message)
       return
     }
-    if (scope === 'specific' && !allowedIds.length) {
+    if (scope === 'specific' && pendingEnvironmentIds?.length === 0) {
       setOpenSections((current) => ({ ...current, scope: true }))
-      setFormError('Select at least one allowed environment.')
-      return
-    }
-    if (settings.retention === 'custom' && (!Number.isInteger(settings.retainCount) || settings.retainCount < 1)) {
-      setOpenSections((current) => ({ ...current, retention: true }))
-      setFormError('Enter a positive number of runs to retain.')
+      setFieldErrors({ scope: 'Select at least one allowed environment.' })
+      setFormError(null)
       return
     }
 
@@ -101,29 +102,46 @@ export default function RunbookSettingsPage() {
     setFieldErrors({})
     setFormError(null)
     try {
-      if (metadataDirty || scopeDirty) {
-        const updated = await updateRunbook({
-          id: runbook.id,
-          projectId: project.id,
-          spaceId: project.spaceId,
-          name: metadata.name,
-          description: metadata.description,
-          tags: metadata.tags,
-          allowedEnvironmentIds: scopeDirty ? (scope === 'specific' ? allowedIds : []) : undefined,
-        })
-        setRunbook(updated)
-      }
-      if (settingsDirty) setPreview({ ...preview, settings })
+      const updated = await updateRunbook({
+        id: runbook.id,
+        projectId: runbook.projectId,
+        spaceId: runbook.spaceId,
+        name: metadata.name,
+        description: metadata.description,
+        tags: metadata.tags,
+        allowedEnvironmentIds: pendingEnvironmentIds,
+      })
+      setRunbook(updated, runbook.publishedSnapshotId ?? runbook.publishedSnapshot?.id ?? null)
     } catch (caught) {
       const details = getRunbookApiErrorDetails(caught)
-      const field = resolveRunbookValidationField(details)
-      setFieldErrors(field ? { [field]: details.message } : {})
-      if (field) setOpenSections((current) => ({ ...current, [field]: true }))
-      setFormError(details.message)
+      if (details.status === 403) {
+        if (pendingEnvironmentIds !== undefined) {
+          // Both permission checks report RunbookEdit. A metadata-only save can be evaluated on its own.
+          setEnvironmentPermissionError(details.message)
+          setAllowedIds(runbook.allowedEnvironmentIds ?? [])
+          setScope(runbook.allowedEnvironmentIds?.length ? 'specific' : 'all')
+          setOpenSections((current) => ({ ...current, scope: true }))
+        } else {
+          onEditDenied(details.message)
+        }
+        return
+      }
+      const errors: Partial<Record<SettingsField, string>> = {}
+      const field = details.validationField
+        ? settingsFieldFor(details.validationField)
+        : details.fieldErrors.length === 0 ? resolveRunbookValidationField(details) : undefined
+      if (field) errors[field] = details.message
+      for (const { field: path, message } of details.fieldErrors) {
+        const settingsField = settingsFieldFor(path)
+        if (settingsField) errors[settingsField] = message
+      }
+      setFieldErrors(errors)
+      setOpenSections((current) => ({ ...current, ...Object.fromEntries(Object.keys(errors).map((key) => [key, true])) }))
+      setFormError(field && details.fieldErrors.length === 0 ? null : details.message)
     } finally {
       setSaving(false)
     }
-  }, [allowedIds, canEdit, metadata, metadataDirty, preview, project, runbook.id, scope, scopeDirty, setPreview, setRunbook, settings, settingsDirty])
+  }, [allowedIds, canEdit, dirty, metadata, onEditDenied, runbook, scope, scopeDirty, setRunbook])
 
   useEffect(() => {
     registerSettingsActions({
@@ -138,11 +156,12 @@ export default function RunbookSettingsPage() {
     setOpenSections((current) => ({ ...current, [key]: !current[key] }))
   }
 
-  const changeSetting = <K extends keyof RunSettings>(key: K, value: RunSettings[K]) => {
-    setSettings((current) => ({ ...current, [key]: value }))
+  const clearFieldError = (field: SettingsField) => {
+    setFieldErrors((current) => current[field] ? { ...current, [field]: undefined } : current)
     setFormError(null)
   }
-  const sectionKeys = ['name', 'description', 'tags', 'scope', ...RUN_SETTING_ROWS.map(({ key }) => key)]
+
+  const sectionKeys = ['name', 'description', 'tags', 'scope']
   const allExpanded = sectionKeys.every((key) => openSections[key])
 
   return (
@@ -158,7 +177,7 @@ export default function RunbookSettingsPage() {
       </div>
 
       {formError ? <div className="px-4 py-2.5 sm:px-5"><Alert type="error" showIcon message={formError} /></div> : null}
-      {!canEdit ? <div className="px-4 py-2.5 sm:px-5"><Alert type="warning" showIcon message="RunbookEdit is required to change settings." /></div> : null}
+      {permissionsKnown && !canEdit ? <div className="px-4 py-2.5 sm:px-5"><Alert type="warning" showIcon message="RunbookEdit is required to change settings." /></div> : null}
 
       <SettingsSection
         label="Name"
@@ -172,7 +191,7 @@ export default function RunbookSettingsPage() {
           fieldErrors={fieldErrors}
           fields={['name']}
           showFieldLabels={false}
-          onChange={(next) => { setMetadata(next); setFormError(null) }}
+          onChange={(next) => { setMetadata(next); clearFieldError('name') }}
         />
       </SettingsSection>
 
@@ -188,7 +207,7 @@ export default function RunbookSettingsPage() {
           fieldErrors={fieldErrors}
           fields={['description']}
           showFieldLabels={false}
-          onChange={(next) => { setMetadata(next); setFormError(null) }}
+          onChange={(next) => { setMetadata(next); clearFieldError('description') }}
         />
       </SettingsSection>
 
@@ -204,55 +223,33 @@ export default function RunbookSettingsPage() {
           fieldErrors={fieldErrors}
           fields={['tags']}
           showFieldLabels={false}
-          onChange={(next) => { setMetadata(next); setFormError(null) }}
+          onChange={(next) => { setMetadata(next); clearFieldError('tags') }}
         />
       </SettingsSection>
 
       <SettingsSection label="Environments" open={environmentScopeOpen} onToggle={() => toggleSection('scope')}
         summary={scope === 'all' ? 'Run in any environment (default)' : `${allowedIds.length} selected environment(s)`}>
         <div className="grid max-w-lg gap-3">
-          <Radio.Group aria-label="Environments" disabled={!canEdit || saving} value={scope}
+          <Radio.Group aria-label="Environments" disabled={!canEditEnvironments || saving} value={scope}
             options={[
               { value: 'all', label: 'Run in any environment (default)' },
               { value: 'specific', label: 'Run in specific environments' },
             ]}
-            onChange={(event) => { setScope(event.target.value); setFormError(null) }} />
+            onChange={(event) => { setScope(event.target.value); clearFieldError('scope') }} />
           {scope === 'specific' && (
             <Select mode="multiple" aria-label="Allowed environments" placeholder="Select environments" value={allowedIds}
               options={environments.map(({ id, name }) => ({ label: name, value: id }))}
-              optionFilterProp="label" loading={loadingEnvironments} disabled={!canEdit || saving || Boolean(environmentError)}
-              onChange={(ids) => { setAllowedIds(ids); setFormError(null) }} />
+              optionFilterProp="label" loading={loadingEnvironments} disabled={!canEditEnvironments || saving || Boolean(environmentError)}
+              status={fieldErrors.scope ? 'error' : undefined}
+              onChange={(ids) => { setAllowedIds(ids); clearFieldError('scope') }} />
           )}
+          {fieldErrors.scope ? <Alert type="error" showIcon message={fieldErrors.scope} /> : null}
+          {environmentPermissionError ? <Alert type="warning" showIcon message="You do not have permission to change allowed environments."
+            description={environmentPermissionError} /> : null}
           {environmentError && <Alert type="error" showIcon message={environmentError}
             action={<button type="button" onClick={() => setEnvironmentLoadAttempt((value) => value + 1)}>Retry</button>} />}
         </div>
       </SettingsSection>
-
-      <div className="flex flex-wrap items-center justify-between gap-2 border-y border-slate-200 bg-slate-100 px-4 py-1.5 text-sm text-slate-700 sm:px-5">
-        <span className="font-semibold">Run Settings</span>
-        <span className="text-xs text-slate-500">Preview settings are saved in this tab</span>
-      </div>
-
-      {RUN_SETTING_ROWS.map(({ key, label, options }) => {
-        let summary = options.find((option) => option.value === settings[key])?.label ?? ''
-        if (key === 'retention' && settings.retention === 'custom') summary = `Keep ${settings.retainCount} runs per environment`
-        const disabled = !canEdit || saving
-        return (
-          <SettingsSection key={key} label={label} summary={summary} open={Boolean(openSections[key])} onToggle={() => toggleSection(key)}>
-            <div className="grid max-w-lg gap-3">
-              <Radio.Group className="grid gap-2" aria-label={label} disabled={disabled} value={settings[key]} options={options}
-                onChange={(event) => changeSetting(key, event.target.value)} />
-              {key === 'retention' && settings.retention === 'custom' ? (
-                <label className="flex flex-wrap items-center gap-2 text-sm">
-                  Runs to keep per environment
-                  <InputNumber min={1} precision={0} disabled={disabled} value={settings.retainCount}
-                    onChange={(value) => changeSetting('retainCount', value ?? 0)} />
-                </label>
-              ) : null}
-            </div>
-          </SettingsSection>
-        )
-      })}
 
       {dirty && canEdit ? (
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-4 py-2.5 sm:px-5">
@@ -265,31 +262,6 @@ export default function RunbookSettingsPage() {
     </div>
   )
 }
-
-const RUN_SETTING_ROWS = [
-  { key: 'tenancy', label: 'Multi-tenancy', options: [
-    { value: 'untenanted', label: 'Run without a tenant (default)' },
-    { value: 'tenanted', label: 'Run against tenants only' },
-    { value: 'both', label: 'Run with or without a tenant' },
-  ] },
-  { key: 'targetStatus', label: 'Deployment Target Status', options: [
-    { value: 'fail', label: 'Fail when a target is unavailable (default)' },
-    { value: 'skip', label: 'Skip unavailable targets' },
-  ] },
-  { key: 'failureMode', label: 'Default Failure Mode', options: [...FAILURE_MODES] },
-  { key: 'retention', label: 'Retention Policy', options: [
-    { value: 'default', label: 'Use default retention policy' },
-    { value: 'custom', label: 'Set a custom number of runs to retain' },
-  ] },
-  { key: 'packageDownload', label: 'Force Package Download', options: [
-    { value: 'cached', label: 'Use cached packages when available (default)' },
-    { value: 'force', label: 'Always download packages' },
-  ] },
-  { key: 'targetDiscovery', label: 'Fail Target Discovery', options: [
-    { value: 'skip', label: 'Skip steps with no matching targets (default)' },
-    { value: 'fail', label: 'Fail when no matching targets are discovered' },
-  ] },
-] satisfies { key: keyof RunSettings; label: string; options: { value: string; label: string }[] }[]
 
 function SettingsSection({
   label,

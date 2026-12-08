@@ -1,11 +1,11 @@
 import { useState } from 'react'
-import { Alert, Button, Input, Spin } from 'antd'
+import { Alert, Spin } from 'antd'
 import { ArrowLeftOutlined } from '@ant-design/icons'
 import { Link, useNavigate } from 'react-router-dom'
 import PageContainer from 'components/PageContainer'
 import { createRunbook, getRunbookApiErrorDetails, type RunbookDto } from 'pages/apis/runbook'
 import { RunbookMetadataFields, type RunbookFieldName, type RunbookMetadataValue } from './RunbookMetadataFields'
-import { OUTLINE_BLUE_CLASS, PRIMARY_GREEN_CLASS } from './RunbookPageShell'
+import { OUTLINE_BLUE_CLASS, PRIMARY_GREEN_CLASS, RunbookPermissionsNotice } from './RunbookPageShell'
 import {
   buildRunbookPath,
   buildRunbooksPath,
@@ -20,7 +20,10 @@ const emptyMetadata: RunbookMetadataValue = { name: '', description: '', tags: [
 export default function RunbookCreatePage() {
   const navigate = useNavigate()
   const { spaceId, projectName, project, loading, error } = useProjectRunbookContext()
-  const { canEdit, canView, permissionsLoading, probeViewAccess } = useRunbookAccess(project?.id ?? null, project?.spaceId ?? null)
+  const access = useRunbookAccess()
+  const [deniedProjectId, setDeniedProjectId] = useState<number>()
+  const createDenied = deniedProjectId != null && deniedProjectId === project?.id
+  const canEdit = access.canEdit && !createDenied
   const [metadata, setMetadata] = useState<RunbookMetadataValue>(emptyMetadata)
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<RunbookFieldName, string>>>({})
   const [formError, setFormError] = useState<string | null>(null)
@@ -28,7 +31,7 @@ export default function RunbookCreatePage() {
   const listPath = buildRunbooksPath(spaceId, projectName ?? '')
 
   const save = async () => {
-    if (!project) return
+    if (!project || !canEdit || saving) return
     const validation = validateRunbookMetadata(metadata)
     if (validation) {
       setFieldErrors({ [validation.field]: validation.message })
@@ -50,6 +53,11 @@ export default function RunbookCreatePage() {
       navigate(buildRunbookPath(spaceId, projectName ?? '', created.id))
     } catch (caught) {
       const details = getRunbookApiErrorDetails(caught)
+      if (details.status === 403) {
+        setDeniedProjectId(project.id)
+        setFormError(details.message)
+        return
+      }
       const field = resolveRunbookValidationField(details)
       setFieldErrors(field ? { [field]: details.message } : {})
       setFormError(details.message)
@@ -58,25 +66,12 @@ export default function RunbookCreatePage() {
     }
   }
 
-  if (loading || permissionsLoading) {
+  if (loading) {
     return <PageContainer><div className="flex min-h-[320px] items-center justify-center"><Spin /></div></PageContainer>
   }
 
   if (error || !project) {
     return <PageContainer><Alert type="error" showIcon message={error ?? 'Project not found.'} /></PageContainer>
-  }
-
-  if (!canEdit && !canView) {
-    return (
-      <PageContainer>
-        <Alert
-          type="warning"
-          showIcon
-          message="You do not have permission to view Runbooks in this project."
-          description={<Button onClick={() => void probeViewAccess()}>Retry access check</Button>}
-        />
-      </PageContainer>
-    )
   }
 
   return (
@@ -93,7 +88,10 @@ export default function RunbookCreatePage() {
         <div className="px-6 py-7">
           <div className="max-w-[760px]">
             {formError ? <Alert className="mb-5" type="error" showIcon message={formError} /> : null}
-            {!canEdit ? <Alert className="mb-5" type="warning" showIcon message="RunbookEdit is required to create a Runbook." /> : null}
+            {!canEdit && !createDenied ? <div className="mb-5">
+              {access.known ? <Alert type="warning" showIcon message="RunbookEdit is required to create a Runbook." />
+                : <RunbookPermissionsNotice {...access} />}
+            </div> : null}
 
             <RunbookMetadataFields
               value={metadata}

@@ -1,5 +1,5 @@
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
-import { Alert, AutoComplete, Button, Checkbox, Input, Radio, Select, message } from 'antd'
+import { Alert, AutoComplete, Button, Checkbox, ConfigProvider, Input, Radio, Select, message } from 'antd'
 import { CopyOutlined, MoreOutlined, ReloadOutlined, SettingOutlined } from '@ant-design/icons'
 import CodeMirror from '@uiw/react-codemirror'
 import {
@@ -12,6 +12,7 @@ import {
   type DeploymentStepPropertyDto,
 } from 'pages/apis/deploymentProcess'
 import { getExternalFeeds, searchExternalFeedPackages, type ExternalFeedDto } from 'pages/apis/externalFeed'
+import { getRunbookApiErrorDetails } from 'pages/apis/runbook'
 import { CollapsibleSection } from '../shared/CollapsibleSection'
 import { StepConditionsSection, type StepConditionsValue, type StepEnvironmentMode } from '../shared/StepConditionsSection'
 import { TargetTagSelect } from '../shared/TargetTagSelect'
@@ -67,6 +68,7 @@ interface ScriptActionValues {
   scriptBody: string
   scriptSyntax: ScriptSyntax
   runbook?: boolean
+  disabledDraftProperties?: Array<[string, string]>
 }
 
 function getActionProperty(action: DeploymentActionDto | undefined, names: readonly string[]): string | undefined {
@@ -195,7 +197,11 @@ function buildActionProperties(
 
   pushProperty(ScriptProperties.scriptBody[0], values.scriptBody, true)
   pushProperty(ScriptProperties.scriptSyntax[0], values.scriptSyntax)
-  if (values.runbook) pushProperty(ScriptProperties.executionLocation[0], 'DeploymentTarget')
+  if (values.disabledDraftProperties) {
+    for (const [name, value] of values.disabledDraftProperties) pushProperty(name, value)
+  } else if (values.runbook) {
+    pushProperty(ScriptProperties.executionLocation[0], 'DeploymentTarget')
+  }
 
   return next
 }
@@ -277,8 +283,8 @@ function buildStepProperties(
   return next
 }
 
-export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
-  function RunScriptEditor({ step, processId, projectId, spaceId, stepIndex, onSave, onStepNameChange }, ref) {
+export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps & { readOnly?: boolean }>(
+  function RunScriptEditor({ step, processId, projectId, spaceId, stepIndex, onSave, onStepNameChange, onPermissionDenied, readOnly = false }, ref) {
     const runbookContext = useRunbookProcessContext()
     const isRunbook = Boolean(runbookContext)
     const action = step?.actions[0]
@@ -319,7 +325,8 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
     const [scriptSyntax, setScriptSyntax] = useState<ScriptSyntax>(
       !step && isRunbook ? 'Bash' : normalizeScriptSyntax(getActionProperty(action, ScriptProperties.scriptSyntax)),
     )
-    const [inlineScript, setInlineScript] = useState(getActionProperty(action, ScriptProperties.scriptBody) ?? '')
+    const [inlineScript, setInlineScript] = useState(getActionProperty(action, ScriptProperties.scriptBody)
+      ?? (readOnly ? getActionProperty(action, ['Octopus.Action.Script.ScriptBody']) : undefined) ?? '')
     const [packageFeed, setPackageFeed] = useState(initialPackageFeed)
     const [packageId, setPackageId] = useState(initialPackageId)
     const [packageScriptFile, setPackageScriptFile] = useState(initialPackageScriptFile)
@@ -384,7 +391,7 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
       onStepNameChange?.(stepName)
     }, [stepName, onStepNameChange])
 
-    const needsFeeds = !isRunbook || scriptSource === 'Package'
+    const needsFeeds = !readOnly && (!isRunbook || scriptSource === 'Package')
     useEffect(() => {
       if (needsFeeds) void loadFeeds()
     }, [loadFeeds, needsFeeds])
@@ -412,7 +419,7 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
 
     useEffect(() => {
       const query = packageSearchTerm.trim()
-      if (scriptSource !== 'Package' || !selectedPackageFeedId || !query) {
+      if (readOnly || scriptSource !== 'Package' || !selectedPackageFeedId || !query) {
         setPackageSearchOptions([])
         setPackageSearchLoading(false)
         return
@@ -437,7 +444,7 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
       }, 300)
 
       return () => window.clearTimeout(timer)
-    }, [scriptSource, selectedPackageFeedId, packageSearchTerm])
+    }, [readOnly, scriptSource, selectedPackageFeedId, packageSearchTerm])
 
     const handleCopyScript = async () => {
       try {
@@ -449,24 +456,26 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
     }
 
     const handleSave = async () => {
+      if (readOnly) return
+      const disabledRunbookDraft = isRunbook && conditions.disabled
       const normalizedStepName = stepName.trim()
       if (!normalizedStepName) {
         message.warning('Step name is required')
         return
       }
 
-      if (isRunbook && (executionLocation !== 'DeploymentTarget' || scriptSource !== 'Inline' || scriptSyntax !== 'Bash'
+      if (isRunbook && !disabledRunbookDraft && (executionLocation !== 'DeploymentTarget' || scriptSource !== 'Inline' || scriptSyntax !== 'Bash'
         || startTrigger !== 'StartAfterPrevious' || (conditions.runCondition || 'Success') !== 'Success'
         || !conditions.required || retriesEnabled || stepTimeoutSeconds > 0 || maxParallelism > 0)) {
         message.warning('Runbooks require a sequential, required inline Bash script on deployment targets.')
         return
       }
 
-      if (!inlineScript.trim()) {
+      if (!inlineScript.trim() && !disabledRunbookDraft) {
         message.warning('Script body is required')
         return
       }
-      if (isRunbook && inlineScript.includes('#{')) {
+      if (isRunbook && !disabledRunbookDraft && inlineScript.includes('#{')) {
         message.warning('Published Runbooks do not support Squid variable expressions.')
         return
       }
@@ -476,7 +485,7 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
         return
       }
 
-      if (executionLocation !== 'WorkerPool' && targetTags.length === 0) {
+      if (!disabledRunbookDraft && executionLocation !== 'WorkerPool' && targetTags.length === 0) {
         message.warning('Target tags are required when running on deployment targets')
         return
       }
@@ -491,10 +500,29 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
         return
       }
 
+      const disabledDraftProperties: Array<[string, string]> = []
+      if (disabledRunbookDraft) {
+        disabledDraftProperties.push([ScriptProperties.scriptSource[0], scriptSource], [ScriptProperties.executionLocation[0], executionLocation])
+        if (scriptSource === 'Package') {
+          disabledDraftProperties.push(
+            [ScriptProperties.packageFeed[0], packageFeed],
+            [ScriptProperties.packageId[0], packageId],
+            [ScriptProperties.packageScriptFile[0], packageScriptFile],
+          )
+        }
+        if (scriptSource === 'GitRepository') {
+          disabledDraftProperties.push(
+            [ScriptProperties.gitRepositoryUrl[0], gitRepositoryUrl],
+            [ScriptProperties.gitReference[0], gitReference],
+            [ScriptProperties.gitScriptPath[0], gitScriptPath],
+          )
+        }
+      }
       const actionValues: ScriptActionValues = {
         scriptBody: inlineScript,
         scriptSyntax,
         runbook: isRunbook,
+        disabledDraftProperties: disabledRunbookDraft ? disabledDraftProperties : undefined,
       }
 
       const actionProperties = buildActionProperties(action, actionValues)
@@ -511,6 +539,7 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
       )
       const actionEnvironments = conditions.environmentMode === 'include' ? conditions.environmentIds : []
       const actionExcludedEnvironments = conditions.environmentMode === 'exclude' ? conditions.environmentIds : []
+      const keepDeploymentOptions = !isRunbook || disabledRunbookDraft
 
       const nextAction: DeploymentActionDto = {
         id: action?.id ?? 0,
@@ -518,15 +547,15 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
         actionOrder: action?.actionOrder ?? 0,
         name: normalizedStepName,
         actionType: ACTION_TYPE,
-        workerPoolId: isRunbook ? null : (action?.workerPoolId ?? null),
+        workerPoolId: keepDeploymentOptions ? (action?.workerPoolId ?? null) : null,
         isDisabled: conditions.disabled,
         isRequired: conditions.required,
-        canBeUsedForProjectVersioning: !isRunbook && (action?.canBeUsedForProjectVersioning ?? false),
+        canBeUsedForProjectVersioning: keepDeploymentOptions && (action?.canBeUsedForProjectVersioning ?? false),
         createdAt: action?.createdAt ?? new Date().toISOString(),
         properties: actionProperties,
         environments: actionEnvironments,
         excludedEnvironments: actionExcludedEnvironments,
-        channels: isRunbook ? [] : conditions.channelIds,
+        channels: keepDeploymentOptions ? conditions.channelIds : [],
       }
 
       const nextStep: DeploymentStepDto = {
@@ -551,12 +580,21 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
           : await createDeploymentStep({ processId, projectId, runbookId: runbookContext?.runbookId, step: nextStep })
         message.success(step ? 'Step updated' : 'Step created')
         onSave(saved)
-      } catch {
+      } catch (caught) {
+        if (onPermissionDenied) {
+          const details = getRunbookApiErrorDetails(caught)
+          if (details.status === 403) {
+            onPermissionDenied(details.message)
+            return
+          }
+        }
         message.error('Failed to save step')
       }
     }
 
     useImperativeHandle(ref, () => ({ save: handleSave }), [
+      readOnly,
+      onPermissionDenied,
       stepName,
       scriptSource,
       scriptSyntax,
@@ -590,24 +628,25 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
         : 'Execute once on a worker.'
 
     return (
+      <ConfigProvider componentDisabled={readOnly || undefined}>
       <div className="flex h-full flex-col">
         <div className="flex shrink-0 items-center justify-between border-b border-slate-200 px-6 py-4">
           <div className="flex min-w-0 items-center gap-3">
             <StepIcon actionType={ACTION_TYPE} size={44} shape="circle" />
             <div className="min-w-0">
-              <div className="text-[11px] font-semibold uppercase leading-tight tracking-[0.06em] text-slate-500">Run a Script</div>
+              <div className="text-[11px] font-semibold uppercase leading-tight tracking-[0.06em] text-slate-500">{readOnly ? action?.name || 'Run a Script' : 'Run a Script'}</div>
               <div className="flex items-center gap-1.5">
                 {stepIndex != null ? <span className="text-lg font-semibold text-slate-400 tabular-nums">{stepIndex + 1}.</span> : null}
-                <span className="truncate text-lg font-semibold text-slate-900">{displayName}</span>
+                <span role={readOnly ? 'heading' : undefined} aria-level={readOnly ? 2 : undefined} className="truncate text-lg font-semibold text-slate-900">{displayName}</span>
               </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          {!readOnly && <div className="flex items-center gap-2">
             <button className="sq-btn sq-btn-icon" aria-label="More Step Actions">
               <MoreOutlined style={{ fontSize: 18 }} />
             </button>
-          </div>
+          </div>}
         </div>
 
         <StepFormBody>
@@ -623,11 +662,11 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
 
           {executionLocation !== 'WorkerPool' ? (
             <CollapsibleSection title="Target Tags" subtitle="This step will deploy to deployment targets with any of these matching tags." summary={summarizeTargetTags(targetTags)} defaultOpen>
-              <TargetTagSelect
+              {readOnly ? <p className="m-0 text-sm">{targetTags.join(', ') || 'None'}</p> : <TargetTagSelect
                 value={targetTags}
                 onChange={setTargetTags}
                 placeholder={executionLocation === 'WorkerPoolForRoles' ? 'On behalf of target tags (type to add new)' : 'Runs on targets with tags (type to add new)'}
-              />
+              />}
               <div className="text-xs text-slate-500">You need at least one tag to select matching targets.</div>
             </CollapsibleSection>
           ) : null}
@@ -643,10 +682,10 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
                 <Radio value="Inline">
                   <span className="text-sm">Inline script <span className="text-slate-500">(default)</span></span>
                 </Radio>
-                <Radio value="GitRepository" disabled={isRunbook && scriptSource !== 'GitRepository'}>
+                <Radio value="GitRepository" disabled={readOnly || (isRunbook && scriptSource !== 'GitRepository')}>
                   <span className="text-sm">Git repository</span>
                 </Radio>
-                <Radio value="Package" disabled={isRunbook && scriptSource !== 'Package'}>
+                <Radio value="Package" disabled={readOnly || (isRunbook && scriptSource !== 'Package')}>
                   <span className="text-sm">Package</span>
                 </Radio>
               </Radio.Group>
@@ -678,7 +717,7 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
                         />
                       </div>
                       <div className="flex items-center gap-1 self-center">
-                        <Button type="text" icon={<CopyOutlined />} onClick={handleCopyScript} className="!text-slate-700">
+                        <Button disabled={false} type="text" icon={<CopyOutlined />} onClick={handleCopyScript} className="!text-slate-700">
                           Copy to clipboard
                         </Button>
                         <Button type="text" className="!text-slate-700" onClick={() => message.info('Insert variable is not available yet')}>
@@ -693,6 +732,8 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
                     <div className="min-h-[430px]">
                       <CodeMirror
                         value={inlineScript}
+                        readOnly={readOnly}
+                        editable={!readOnly}
                         onChange={(value) => setInlineScript(value)}
                         basicSetup={{
                           lineNumbers: true,
@@ -786,6 +827,7 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
                       />
                     </div>
                     <button
+                      disabled={readOnly}
                       type="button"
                       className="sq-btn sq-btn-square"
                       aria-label="Refresh feeds"
@@ -866,10 +908,10 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
                 onChange={(event) => setExecutionLocation(event.target.value as ExecutionLocationMode)}
                 className="flex flex-col gap-2"
               >
-                <Radio value="WorkerPool" disabled={isRunbook && executionLocation !== 'WorkerPool'}>
+                <Radio value="WorkerPool" disabled={readOnly || (isRunbook && executionLocation !== 'WorkerPool')}>
                   <span className="text-sm">Run once on a worker</span>
                 </Radio>
-                <Radio value="WorkerPoolForRoles" disabled={isRunbook && executionLocation !== 'WorkerPoolForRoles'}>
+                <Radio value="WorkerPoolForRoles" disabled={readOnly || (isRunbook && executionLocation !== 'WorkerPoolForRoles')}>
                   <span className="text-sm">Run on a worker on behalf of each deployment target</span>
                 </Radio>
                 <Radio value="DeploymentTarget">
@@ -882,6 +924,7 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
 
           <CollapsibleSection title="Conditions" subtitle="Configure when and where this step should run." summary={summarizeConditions(conditions)} defaultOpen fullWidth>
             <StepConditionsSection
+              readOnly={readOnly}
               value={conditions}
               onChange={setConditions}
               projectId={projectId}
@@ -896,7 +939,7 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
                     onChange={(event) => setStartTrigger(event.target.value as StartTriggerMode)}
                     className="flex flex-col gap-2"
                   >
-                    <Radio value="StartWithPrevious" disabled={isRunbook && startTrigger !== 'StartWithPrevious'}>
+                    <Radio value="StartWithPrevious" disabled={readOnly || (isRunbook && startTrigger !== 'StartWithPrevious')}>
                       <span className="text-sm">Run in parallel with the previous step</span>
                     </Radio>
                     <Radio value="StartAfterPrevious">
@@ -1076,6 +1119,7 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
           }
         `}</style>
       </div>
+      </ConfigProvider>
     )
   },
 )

@@ -1,95 +1,76 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Alert, Button, Select, Spin } from 'antd'
 import { BookOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons'
 import { Link, useNavigate } from 'react-router-dom'
 import PageContainer from 'components/PageContainer'
-import { EmptyState, ListPage, ListRows, ListSearch, ListSkeleton, ResourceRow, RowMenu, StatusChip } from 'components/listPage/ListPage'
-import { usePermissions } from 'contexts/PermissionContext'
-import { getRunbookApiErrorDetails, getRunbooks, type RunbookDto } from 'pages/apis/runbook'
-import { buildRunbookPath, buildRunbooksPath, hasPublishedRunbookVersion } from './shared'
+import { EmptyState, ListPage, ListPagination, ListRows, ListSearch, ListSkeleton, ResourceRow, RowMenu, StatusChip } from 'components/listPage/ListPage'
+import { DEFAULT_PAGE_SIZE, clampPage, matchesQuery, pageSlice } from 'components/listPage/listModel'
+import type { ProjectDto } from 'pages/apis/project'
+import { getAllRunbooks, getRunbookApiErrorDetails, type RunbookApiErrorDetails, type RunbookDto } from 'pages/apis/runbook'
+import { RunbookPermissionsNotice } from './RunbookPageShell'
+import { buildRunbookPath, buildRunbooksPath, hasPublishedRunbookVersion, isRunbookPermissionError } from './shared'
 import { useProjectRunbookContext } from './useProjectRunbookContext'
 import { useRunbookAccess } from './useRunbookAccess'
 
 export default function RunbooksListPage() {
-  const navigate = useNavigate()
   const { spaceId, projectName, project, loading: projectLoading, error: projectError } = useProjectRunbookContext()
-  const access = useRunbookAccess(project?.id ?? null, project?.spaceId ?? null)
-  const { hasPermission } = usePermissions()
-  const canRun = access.permissionsKnown && hasPermission('RunbookRun')
-  const [runbooks, setRunbooks] = useState<RunbookDto[]>([])
-  const [count, setCount] = useState(0)
-  const [keyword, setKeyword] = useState('')
-  const [tags, setTags] = useState<string[]>([])
-  const [loading, setLoading] = useState(false)
-  const [loadError, setLoadError] = useState<string | null>(null)
-  const basePath = buildRunbooksPath(spaceId, projectName ?? '')
-
-  const load = useCallback(async () => {
-    if (!project) return
-    setLoading(true)
-    setLoadError(null)
-    try {
-      const response = await getRunbooks({
-        projectId: project.id,
-        spaceId: project.spaceId,
-        pageIndex: 1,
-        pageSize: 500,
-      })
-      setRunbooks(response.runbooks ?? [])
-      setCount(response.count ?? 0)
-    } catch (caught) {
-      setRunbooks([])
-      setCount(0)
-      setLoadError(getRunbookApiErrorDetails(caught).message)
-    } finally {
-      setLoading(false)
-    }
-  }, [project])
-
-  useEffect(() => {
-    if (!projectLoading && project) void load()
-  }, [load, project, projectLoading])
-
-  useEffect(() => {
-    if (!project || access.permissionsLoading || access.probeLoading) return
-    if (access.canView || access.permissionsKnown) return
-    void access.probeViewAccess()
-  }, [access, project])
-
-  const filter = keyword.trim().toLowerCase()
-  const tagOptions = [...new Set(runbooks.flatMap((runbook) => runbook.tags ?? []))]
-    .sort((a, b) => a.localeCompare(b)).map((tag) => ({ label: tag, value: tag }))
-  const visibleRunbooks = runbooks.filter((runbook) =>
-    (!filter || runbook.name.toLowerCase().includes(filter)
-      || runbook.description?.toLowerCase().includes(filter)
-      || runbook.tags?.some((tag) => tag.toLowerCase().includes(filter)))
-    && tags.every((tag) => runbook.tags?.includes(tag)),
-  )
-
   if (projectLoading) {
     return <PageContainer><div className="flex min-h-[320px] items-center justify-center"><Spin /></div></PageContainer>
   }
-
   if (projectError || !project) {
     return <PageContainer><Alert type="error" showIcon message={projectError ?? 'Project not found.'} /></PageContainer>
   }
+  return <ProjectRunbooksList key={`${project.spaceId}:${project.id}`} spaceId={spaceId} projectName={projectName ?? ''} project={project} />
+}
 
-  const accessDenied = access.probeDenied && !access.probeLoading && !access.permissionsLoading
-  const accessUnavailable = !access.canView && !access.probeLoading && !access.permissionsLoading
-  const createRunbook = () => navigate(`${basePath}/create`)
-  const hasRunbooks = count > 0
+function ProjectRunbooksList({ spaceId, projectName, project }: { spaceId: string; projectName: string; project: ProjectDto }) {
+  const navigate = useNavigate()
+  const { id: projectId, spaceId: projectSpaceId } = project
+  const access = useRunbookAccess()
+  const [result, setResult] = useState<{ runbooks: RunbookDto[] } | { error: RunbookApiErrorDetails }>()
+  const [loadAttempt, setLoadAttempt] = useState(0)
+  const [keyword, setKeyword] = useState('')
+  const [tags, setTags] = useState<string[]>([])
+  const [page, setPage] = useState(1)
+  const basePath = buildRunbooksPath(spaceId, projectName)
+  const mayLoad = !access.loading && (!access.known || access.canView)
+
+  useEffect(() => {
+    setResult(undefined)
+    if (!mayLoad) return
+
+    // The scoped list request also verifies read access if the permission lookup failed.
+    const controller = new AbortController()
+    void getAllRunbooks(projectId, projectSpaceId, controller.signal)
+      .then((runbooks) => { if (!controller.signal.aborted) setResult({ runbooks }) })
+      .catch((caught) => { if (!controller.signal.aborted) setResult({ error: getRunbookApiErrorDetails(caught) }) })
+    return () => controller.abort()
+  }, [loadAttempt, mayLoad, projectId, projectSpaceId])
+
+  const runbooks = mayLoad && result && 'runbooks' in result ? result.runbooks : []
+  const loadError = mayLoad && result && 'error' in result ? result.error : undefined
+  const accessDenied = (access.known && !access.canView) || (loadError && isRunbookPermissionError(loadError))
+  const listReady = mayLoad && result != null && !loadError
+  const hasRunbooks = runbooks.length > 0
+  const tagOptions = [...new Set(runbooks.flatMap((runbook) => runbook.tags ?? []))]
+    .sort((a, b) => a.localeCompare(b)).map((tag) => ({ label: tag, value: tag }))
+  const filteredRunbooks = runbooks.filter((runbook) =>
+    matchesQuery(keyword, runbook.name, runbook.description, ...(runbook.tags ?? []))
+    && tags.every((tag) => runbook.tags?.includes(tag)),
+  )
+  const currentPage = clampPage(page, filteredRunbooks.length, DEFAULT_PAGE_SIZE)
+  const visibleRunbooks = pageSlice(filteredRunbooks, currentPage, DEFAULT_PAGE_SIZE)
 
   const addRunbook = (
-    <button type="button" className="sq-btn sq-btn-primary" disabled={!access.canEdit} onClick={createRunbook}>
-      <PlusOutlined /> Add Runbook
+    <button type="button" className="sq-btn sq-btn-primary" disabled={!listReady || !access.canEdit}
+      onClick={() => navigate(`${basePath}/create`)}>
+      <PlusOutlined aria-hidden /> Add Runbook
     </button>
   )
-  const listReady = !accessDenied && !accessUnavailable && !loadError
-    && !loading && !access.probeLoading && !access.permissionsLoading
 
   const toolbar = listReady && hasRunbooks ? (
     <>
-      <ListSearch value={keyword} onChange={setKeyword} placeholder="Search runbooks…" label="Search Runbooks" />
+      <ListSearch value={keyword} onChange={(value) => { setKeyword(value); setPage(1) }} placeholder="Search runbooks…" label="Search Runbooks" />
       {tagOptions.length ? (
         <Select
           mode="multiple"
@@ -97,7 +78,7 @@ export default function RunbooksListPage() {
           aria-label="Filter Runbooks by tags"
           placeholder="Filter by tags…"
           value={tags}
-          onChange={setTags}
+          onChange={(value) => { setTags(value); setPage(1) }}
           options={tagOptions}
           className="w-full sm:max-w-[320px]"
         />
@@ -106,17 +87,13 @@ export default function RunbooksListPage() {
   ) : undefined
 
   const renderBody = () => {
-    if (accessDenied || accessUnavailable) {
+    if (accessDenied) {
       return (
         <div className="p-4">
           <Alert
-            type={accessDenied ? 'warning' : 'error'}
+            type="warning"
             showIcon
-            message={accessDenied
-              ? access.probeError ?? 'RunbookView is required to view Runbooks in this project.'
-              : 'Unable to verify access to Runbooks.'}
-            description={accessDenied ? undefined : access.probeError}
-            action={<Button size="small" onClick={() => void access.probeViewAccess()}>Retry</Button>}
+            message="RunbookView is required to view Runbooks in this project."
           />
         </div>
       )
@@ -129,8 +106,8 @@ export default function RunbooksListPage() {
             type="error"
             showIcon
             message="Failed to load Runbooks."
-            description={loadError}
-            action={<Button size="small" onClick={() => void load()}>Retry</Button>}
+            description={loadError.message}
+            action={<Button size="small" onClick={() => setLoadAttempt((value) => value + 1)}>Retry</Button>}
           />
         </div>
       )
@@ -154,7 +131,7 @@ export default function RunbooksListPage() {
           icon={<SearchOutlined />}
           title="No Runbooks match these filters"
           action={
-            <button type="button" className="sq-btn sq-btn-secondary" onClick={() => { setKeyword(''); setTags([]) }}>
+            <button type="button" className="sq-btn sq-btn-secondary" onClick={() => { setKeyword(''); setTags([]); setPage(1) }}>
               Clear filters
             </button>
           }
@@ -165,7 +142,7 @@ export default function RunbooksListPage() {
     return (
       <ListRows>
         {visibleRunbooks.map((runbook) => {
-          const path = buildRunbookPath(spaceId, projectName ?? '', runbook.id)
+          const path = buildRunbookPath(spaceId, projectName, runbook.id)
           return (
             <ResourceRow
               key={runbook.id}
@@ -175,8 +152,8 @@ export default function RunbooksListPage() {
               badges={runbook.tags?.map((tag) => <StatusChip key={tag} tone="neutral" dot={false}>{tag}</StatusChip>)}
               actions={
                 <>
-                  {canRun && hasPublishedRunbookVersion(runbook) ? (
-                    <button type="button" className="sq-btn sq-btn-secondary sq-btn-sm" onClick={() => navigate(`${path}/run`)}>
+                  {(!access.known || access.canRun) && hasPublishedRunbookVersion(runbook) ? (
+                    <button type="button" className="sq-btn sq-btn-secondary sq-btn-sm" disabled={!access.canRun} onClick={() => navigate(`${path}/run`)}>
                       Run Now
                     </button>
                   ) : null}
@@ -197,12 +174,13 @@ export default function RunbooksListPage() {
     <ListPage
       title="Runbooks"
       description="Automate routine operations in this project."
-      actions={listReady && hasRunbooks ? addRunbook : undefined}
+      actions={!accessDenied && (!listReady || hasRunbooks) ? addRunbook : undefined}
       toolbar={toolbar}
+      footer={listReady && <ListPagination page={currentPage} pageSize={DEFAULT_PAGE_SIZE} total={filteredRunbooks.length} onChange={setPage} />}
     >
-      {access.permissionsError ? (
+      {!access.known ? (
         <div className="p-4">
-          <Alert type="warning" showIcon message="Unable to confirm Runbook permissions." description={access.permissionsError} />
+          <RunbookPermissionsNotice {...access} />
         </div>
       ) : null}
       {renderBody()}

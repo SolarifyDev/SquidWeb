@@ -1,4 +1,5 @@
 import { ApiError, get, post } from 'utils/request'
+import { readFieldErrors, type ApiFieldError } from 'utils/apiErrors'
 import type { DeploymentProcessDto } from 'pages/apis/deploymentProcess'
 import type { EnvironmentDto } from 'pages/apis/environment'
 import type { GetServerTaskLogsParams, ServerTaskLogPageDto } from 'pages/apis/serverTask'
@@ -51,11 +52,21 @@ export interface RunbookRunStatusDto extends RunbookRunDto {
 }
 
 export const RUNBOOK_RUN_PAGE_SIZE = 50
+export const RUNBOOK_API_PAGE_SIZE = 100
 
-export function getRunbookRuns(id: number, projectId: number, spaceId: number, pageIndex: number) {
+export function getRunbookRuns(id: number, projectId: number, spaceId: number, pageIndex: number,
+  pageSize = RUNBOOK_RUN_PAGE_SIZE, signal?: AbortSignal) {
   return get<{ count: number; runs: RunbookRunStatusDto[] }>(`/runbooks/runs/list/${id}`, {
-    params: { projectId, spaceId, pageIndex, pageSize: RUNBOOK_RUN_PAGE_SIZE },
+    params: { projectId, spaceId, pageIndex, pageSize },
     silentLoading: true,
+    signal,
+  })
+}
+
+export function getAllRunbookRuns(id: number, projectId: number, spaceId: number, signal: AbortSignal) {
+  return collectRunbookPages(async (pageIndex) => {
+    const { count, runs } = await getRunbookRuns(id, projectId, spaceId, pageIndex, RUNBOOK_API_PAGE_SIZE, signal)
+    return { count, items: runs }
   })
 }
 
@@ -129,6 +140,8 @@ export interface RunRunbookCommand {
 
 export interface RunbookApiErrorDetails {
   message: string
+  fieldErrors: ApiFieldError[]
+  status?: number
   validationCode?: string
   validationField?: string
   missingPermission?: string
@@ -142,15 +155,64 @@ function normalizeMetadata(input: RunbookMetadataInput) {
   }
 }
 
-export function getRunbooks(params: GetRunbooksRequest) {
+export function getRunbooks(params: GetRunbooksRequest, signal?: AbortSignal) {
   return get<GetRunbooksResponseData>('/runbooks/list', {
     params: {
       projectId: params.projectId,
       spaceId: params.spaceId,
       pageIndex: params.pageIndex ?? 1,
-      pageSize: params.pageSize ?? 100,
+      pageSize: params.pageSize ?? RUNBOOK_API_PAGE_SIZE,
     },
+    signal,
   })
+}
+
+export function getAllRunbooks(projectId: number, spaceId: number, signal: AbortSignal) {
+  return collectRunbookPages(async (pageIndex) => {
+    const { count, runbooks } = await getRunbooks({ projectId, spaceId, pageIndex }, signal)
+    return { count, items: runbooks }
+  })
+}
+
+export function getAllRunbookEnvironments(spaceId: number, signal: AbortSignal) {
+  return collectRunbookPages(async (pageIndex) => {
+    const { items, totalCount } = await get<{ items: EnvironmentDto[]; totalCount: number }>('/v2/environments', {
+      params: { spaceId, skip: (pageIndex - 1) * RUNBOOK_API_PAGE_SIZE, take: RUNBOOK_API_PAGE_SIZE },
+      signal,
+    })
+    return { items, count: totalCount }
+  })
+}
+
+// List and history endpoints expose only paging. Collect every page before filtering.
+export async function collectRunbookPages<T extends { id: number }>(
+  loadPage: (pageIndex: number) => Promise<{ count: number; items: T[] }>, pageSize = RUNBOOK_API_PAGE_SIZE,
+) {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const first = await loadPage(1)
+    const count = first.count
+    const records = new Map(first.items.map((item) => [item.id, item]))
+    if (first.items.length !== Math.min(count, pageSize) || records.size !== first.items.length) continue
+    if (count <= pageSize) return first.items
+
+    for (let index = 2; (index - 1) * pageSize < count; index += 1) {
+      const page = await loadPage(index)
+      if (page.count !== count || page.items.length !== Math.min(pageSize, count - (index - 1) * pageSize)
+        || new Set(page.items.map((item) => item.id)).size !== page.items.length
+        || page.items.some((item) => records.has(item.id))) break
+      for (const item of page.items) records.set(item.id, item)
+    }
+    if (records.size !== count) continue
+
+    // A stable total alone cannot detect changes that shifted all subsequent offsets.
+    const latest = await loadPage(1)
+    if (latest.count === count && latest.items.length === first.items.length
+      && latest.items.every((item, index) => item.id === first.items[index].id)) {
+      for (const item of latest.items) records.set(item.id, item)
+      return [...records.values()]
+    }
+  }
+  throw new Error('Runbook data changed while loading. Retry to refresh the results.')
 }
 
 export function getRunbook(id: number, projectId: number, spaceId?: number) {
@@ -161,6 +223,7 @@ export function getRunbook(id: number, projectId: number, spaceId?: number) {
 
 export function createRunbook(command: CreateRunbookCommand) {
   return post<RunbookDto>('/runbooks/create', {
+    spaceId: command.spaceId,
     Runbook: {
       ProjectId: command.projectId,
       SpaceId: command.spaceId,
@@ -173,7 +236,7 @@ export function updateRunbook(command: UpdateRunbookCommand) {
   return post<RunbookDto>('/runbooks/update', {
     Id: command.id,
     ProjectId: command.projectId,
-    SpaceId: command.spaceId,
+    spaceId: command.spaceId,
     Runbook: { ...normalizeMetadata(command), AllowedEnvironmentIds: command.allowedEnvironmentIds },
   })
 }
@@ -182,7 +245,7 @@ export function copyRunbook(command: CopyRunbookCommand) {
   return post<RunbookDto>('/runbooks/copy', {
     SourceRunbookId: command.sourceRunbookId,
     ProjectId: command.projectId,
-    SpaceId: command.spaceId,
+    spaceId: command.spaceId,
     Name: command.name?.trim() ?? '',
   })
 }
@@ -191,7 +254,7 @@ export function deleteRunbook(command: DeleteRunbookCommand) {
   return post<{ id: number }>('/runbooks/delete', {
     Id: command.id,
     ProjectId: command.projectId,
-    SpaceId: command.spaceId,
+    spaceId: command.spaceId,
   })
 }
 
@@ -210,15 +273,15 @@ export function runRunbook(command: RunRunbookCommand) {
 }
 
 export function cancelRunbookRun(runId: number, spaceId: number) {
-  return post<void>(`/v2/runbooks/runs/${runId}/cancellation`, {}, { params: { spaceId } })
+  return post<void>(`/v2/runbooks/runs/${runId}/cancellation`, {}, { params: { spaceId }, skipSpaceIdInjection: true })
 }
 
-export function getRunbookRun(runId: number) {
-  return get<RunbookRunStatusDto>(`/runbooks/runs/${runId}`, { silentLoading: true })
+export function getRunbookRun(runId: number, spaceId: number, signal?: AbortSignal) {
+  return get<RunbookRunStatusDto>(`/runbooks/runs/${runId}`, { params: { spaceId }, silentLoading: true, signal })
 }
 
-export function getRunbookRunLogs(runId: number, params: GetServerTaskLogsParams = {}) {
-  return get<ServerTaskLogPageDto>(`/runbooks/runs/${runId}/logs`, { params, silentLoading: true })
+export function getRunbookRunLogs(runId: number, spaceId: number, params: GetServerTaskLogsParams, signal?: AbortSignal) {
+  return get<ServerTaskLogPageDto>(`/runbooks/runs/${runId}/logs`, { params: { ...params, spaceId }, silentLoading: true, signal })
 }
 
 export function getRunbookOwnedProcess(
@@ -255,6 +318,8 @@ export function getRunbookApiErrorDetails(error: unknown): RunbookApiErrorDetail
 
   return {
     message: message || 'Request failed',
+    fieldErrors: readFieldErrors(error),
+    status: (error as { response?: { status?: number } } | null)?.response?.status ?? apiError?.code,
     validationCode: typeof payload.validationCode === 'string' ? payload.validationCode : undefined,
     validationField: typeof payload.validationField === 'string' ? payload.validationField : undefined,
     missingPermission: typeof payload.missingPermission === 'string' ? payload.missingPermission : undefined,

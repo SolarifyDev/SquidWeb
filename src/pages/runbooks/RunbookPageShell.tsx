@@ -1,11 +1,8 @@
 import { useMemo, type ReactNode } from 'react'
-import { Button, Dropdown, Tag, type MenuProps } from 'antd'
+import { Alert, Button, Dropdown, Tag, type MenuProps } from 'antd'
 import {
   ArrowLeftOutlined,
-  ClockCircleOutlined,
-  CodeOutlined,
   MoreOutlined,
-  ScheduleOutlined,
 } from '@ant-design/icons'
 import { Link } from 'react-router-dom'
 import PageContainer from 'components/PageContainer'
@@ -15,8 +12,8 @@ import {
   buildRunbookProcessPath,
   buildRunbookRunsPath,
   buildRunbookSettingsPath,
-  buildRunbookTriggersPath,
   buildRunbooksPath,
+  hasPublishedRunbookVersion,
 } from './shared'
 
 export type RunbookTab = 'overview' | 'runs' | 'process' | 'settings'
@@ -31,6 +28,17 @@ const TAB_LABELS: Array<{ key: RunbookTab; label: string }> = [
 const PRIMARY_GREEN_CLASS = 'sq-btn sq-btn-primary'
 const OUTLINE_BLUE_CLASS = 'sq-btn sq-btn-secondary'
 
+export function RunbookPermissionsNotice({ loading, error, refreshPermissions }: {
+  loading: boolean
+  error?: string | null
+  refreshPermissions: () => Promise<void>
+}) {
+  if (loading) return <Alert type="info" showIcon message="Checking Runbook permissions…" />
+  if (!error) return null
+  return <Alert type="warning" showIcon message="Unable to confirm Runbook permissions." description={error}
+    action={<Button size="small" onClick={() => void refreshPermissions()}>Retry permission check</Button>} />
+}
+
 interface RunbookPageShellProps {
   runbook: RunbookDto
   spaceId: string
@@ -44,44 +52,6 @@ interface RunbookPageShellProps {
   aside?: ReactNode
   children: ReactNode
   contentClassName?: string
-  forceAside?: boolean
-  hideProcessAside?: boolean
-}
-
-function ScheduledTriggerAside({ path }: { path: string }) {
-  return (
-    <div className="flex min-h-full flex-col">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 text-[15px] font-semibold text-slate-800">
-          <ClockCircleOutlined className="text-slate-500" />
-          Scheduled Triggers
-        </div>
-      </div>
-      <p className="mb-0 mt-4 text-sm leading-6 text-slate-600">
-        Manage the schedules that run this Runbook automatically.
-      </p>
-      <Link to={path} className="mt-4 inline-flex items-center gap-2 text-sm font-medium text-squid-blue hover:underline">
-        <ScheduleOutlined /> View Runbook Triggers
-      </Link>
-    </div>
-  )
-}
-
-function ProcessAside() {
-  return (
-    <div>
-      <div className="flex items-center gap-2 text-[15px] font-semibold text-slate-800">
-        <CodeOutlined className="text-slate-500" />
-        Script Modules
-      </div>
-      <p className="mb-0 mt-4 text-sm leading-6 text-slate-600">
-        Script modules can be included in Runbook steps to share scripts across projects.
-      </p>
-      <button type="button" className={`${OUTLINE_BLUE_CLASS} mt-5`} disabled>
-        Include
-      </button>
-    </div>
-  )
 }
 
 export default function RunbookPageShell({
@@ -97,12 +67,10 @@ export default function RunbookPageShell({
   aside,
   children,
   contentClassName = '',
-  forceAside = false,
-  hideProcessAside = false,
 }: RunbookPageShellProps) {
   const basePath = buildRunbookPath(spaceId, projectName, runbook.id)
   const listPath = buildRunbooksPath(spaceId, projectName)
-  const showAside = forceAside || Boolean(aside) || (activeTab === 'process' && !hideProcessAside)
+  const showAside = Boolean(aside)
   const tabPaths = useMemo<Record<RunbookTab, string>>(() => ({
     overview: basePath,
     runs: buildRunbookRunsPath(spaceId, projectName, runbook.id),
@@ -128,7 +96,9 @@ export default function RunbookPageShell({
                 {runbook.name}
               </h1>
               <p className="mb-0 mt-1 text-sm text-slate-600" aria-live="polite">
-                {runbook.publishedSnapshot ? `Published version ${runbook.publishedSnapshot.version}` : 'Unpublished'}
+                {runbook.publishedSnapshot
+                  ? `Published version ${runbook.publishedSnapshot.version}`
+                  : hasPublishedRunbookVersion(runbook) ? 'Published' : 'Unpublished'}
               </p>
               {(runbook.tags ?? []).length > 0 ? (
                 <div className="mt-2 flex flex-wrap gap-1">
@@ -192,9 +162,7 @@ export default function RunbookPageShell({
       <div className={`grid min-h-0 flex-1 auto-rows-min overflow-y-auto lg:auto-rows-auto lg:overflow-hidden ${showAside ? 'lg:grid-cols-[minmax(0,1fr)_300px] lg:grid-rows-[minmax(0,1fr)]' : ''}`}>
         <main className={`min-h-0 min-w-0 overflow-y-auto ${contentClassName}`}>{children}</main>
         {showAside ? <aside className="min-h-0 overflow-y-auto border-t border-slate-200 bg-slate-50/60 px-5 py-5 lg:border-l lg:border-t-0">
-          {aside ?? (activeTab === 'process' ? <ProcessAside /> : (
-            <ScheduledTriggerAside path={`${buildRunbookTriggersPath(spaceId, projectName)}?runbook=${runbook.id}`} />
-          ))}
+          {aside}
         </aside> : null}
       </div>
     </>

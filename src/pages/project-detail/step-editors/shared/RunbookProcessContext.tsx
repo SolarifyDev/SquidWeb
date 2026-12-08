@@ -5,6 +5,7 @@ export interface RunbookProcessContextValue {
   projectId: number
   processId: number
   runbookName: string
+  spaceId?: number
 }
 
 const RunbookProcessContext = createContext<RunbookProcessContextValue | null>(null)
