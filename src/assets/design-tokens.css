@@ -1,0 +1,262 @@
+/* Squid Design System — Antigravity / Apple / pequalnp.com inspired editorial minimalism.
+ * Cool mist-slate chrome + quiet alabaster canvas + pure white hairline surfaces + matte obsidian CTAs.
+ */
+
+:root {
+  /* Surface hierarchy */
+  --sq-bg-shell: #eef1f5;
+  --sq-bg-sidebar: #f8f8f7;
+  --sq-bg-canvas: #f6f6f4;
+  --sq-bg-surface: #ffffff;
+  --sq-bg-subtle: #f1f1ee;
+  --sq-bg-hover: rgba(24, 24, 27, 0.032);
+  --sq-bg-active: rgba(0, 113, 227, 0.085);
+
+  /* Crisp hairline rules */
+  --sq-border-hairline: rgba(24, 24, 27, 0.075);
+  --sq-border-subtle: rgba(24, 24, 27, 0.11);
+  --sq-border-control: rgba(24, 24, 27, 0.15);
+  --sq-border-control-hover: rgba(24, 24, 27, 0.28);
+
+  /* Warm obsidian ink scale */
+  --sq-text-primary: #18181b;
+  --sq-text-secondary: #52525b;
+  --sq-text-tertiary: #71717a;
+  --sq-text-quaternary: #a1a1aa;
+
+  /* Harmonious semantic palette: Emerald Jade commit + Apple/Squid Ocean Blue accent + Crimson danger */
+  --sq-primary: #058a54;
+  --sq-primary-hover: #047144;
+  --sq-primary-pressed: #035c37;
+  --sq-primary-soft: rgba(5, 138, 84, 0.09);
+
+  --sq-ink: #18181b;
+  --sq-ink-hover: #09090b;
+  --sq-ink-pressed: #000000;
+
+  --sq-accent: #0071e3;
+  --sq-accent-text: #0066cc;
+  --sq-accent-hover: #0060c2;
+  --sq-accent-pressed: #004fa3;
+  --sq-accent-soft: rgba(0, 113, 227, 0.075);
+  --sq-accent-ring: rgba(0, 113, 227, 0.22);
+
+  --sq-success: #058a54;
+  --sq-success-hover: #047144;
+  --sq-success-soft: rgba(5, 138, 84, 0.09);
+  --sq-warning: #d97706;
+  --sq-warning-soft: rgba(217, 119, 6, 0.10);
+  --sq-danger: #d92d20;
+  --sq-danger-hover: #b42318;
+  --sq-danger-pressed: #912018;
+  --sq-danger-soft: rgba(217, 45, 32, 0.09);
+
+  /* Featherlight elevation — crisp hairline + subtle diffuse depth */
+  --sq-shadow-xs: 0 1px 2px rgba(24, 24, 27, 0.04);
+  --sq-shadow-card: 0 1px 2px rgba(24, 24, 27, 0.025), 0 6px 16px -6px rgba(24, 24, 27, 0.04);
+  --sq-shadow-popover: 0 0 0 1px rgba(24, 24, 27, 0.07), 0 16px 38px -8px rgba(24, 24, 27, 0.14), 0 4px 10px -2px rgba(24, 24, 27, 0.05);
+  --sq-shadow-modal: 0 0 0 1px rgba(24, 24, 27, 0.07), 0 28px 64px -14px rgba(24, 24, 27, 0.20);
+
+  /* Radii & motion */
+  --sq-radius-sm: 8px;
+  --sq-radius-md: 12px;
+  --sq-radius-lg: 16px;
+  --sq-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+html,
+body {
+  font-family: 'Geist', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  color: var(--sq-text-primary);
+  background: var(--sq-bg-shell);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: rgba(0, 113, 227, 0.16);
+  color: var(--sq-text-primary);
+}
+
+/* Subtle macOS-style scrollbars */
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: rgba(24, 24, 27, 0.14);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: rgba(24, 24, 27, 0.26);
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+/* Single authoritative loading skeleton across the entire app — calm, warm alabaster breath */
+.sq-skeleton {
+  border-radius: 6px;
+  background: linear-gradient(
+    100deg,
+    rgba(24, 24, 27, 0.048) 20%,
+    rgba(24, 24, 27, 0.018) 50%,
+    rgba(24, 24, 27, 0.048) 80%
+  );
+  background-size: 220% 100%;
+  animation: sq-skeleton-shimmer 1.95s ease-in-out infinite;
+}
+
+@keyframes sq-skeleton-shimmer {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+
+/* Whisper-thin luminous hairline gliding along a card edge during genuine waits */
+.sq-loading-sheen {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  overflow: hidden;
+  pointer-events: none;
+  transition: opacity 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sq-loading-sheen::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(0, 113, 227, 0.28) 35%,
+    rgba(56, 189, 248, 0.58) 55%,
+    rgba(0, 113, 227, 0.24) 75%,
+    transparent 100%
+  );
+  transform: translateX(-100%);
+  animation: sq-loading-sheen-slide 1.55s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes sq-loading-sheen-slide {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+
+/* Hardware-accelerated silky route entry (transform + opacity only) */
+.sq-page-enter {
+  animation: sq-page-enter 230ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes sq-page-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Smooth async data reveal — glides content into place after loading instead of hard-popping */
+.sq-data-enter {
+  animation: sq-data-enter 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes sq-data-enter {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Gentle skeleton entrance when delayed reveal activates */
+.sq-skeleton-enter {
+  animation: sq-skeleton-enter 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes sq-skeleton-enter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* Subtle breathing dot for minimal borderless chunk loading */
+.sq-breath-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--sq-accent, #0071e3);
+  animation: sq-breath 1.4s ease-in-out infinite;
+}
+
+@keyframes sq-breath {
+  0%, 100% { opacity: 0.24; transform: scale(0.86); }
+  50% { opacity: 0.85; transform: scale(1.06); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sq-skeleton,
+  .sq-loading-sheen::after,
+  .sq-page-enter,
+  .sq-data-enter,
+  .sq-skeleton-enter,
+  .sq-breath-dot {
+    animation: none;
+  }
+}
+
+/* Ant Design modal, message & tooltip luxury polish */
+.ant-modal .ant-modal-content {
+  border-radius: 16px !important;
+  box-shadow: var(--sq-shadow-modal) !important;
+  padding: 22px 24px !important;
+}
+
+.ant-modal .ant-modal-header {
+  margin-bottom: 14px !important;
+}
+
+.ant-modal .ant-modal-title {
+  font-size: 17px !important;
+  font-weight: 600 !important;
+  letter-spacing: -0.015em !important;
+  color: var(--sq-text-primary) !important;
+}
+
+.ant-modal-mask {
+  backdrop-filter: blur(4px);
+  background: rgba(24, 24, 27, 0.24) !important;
+}
+
+.ant-message .ant-message-notice-content {
+  border-radius: 12px !important;
+  box-shadow: var(--sq-shadow-popover) !important;
+  padding: 9px 14px !important;
+  font-size: 13.5px !important;
+  font-weight: 500 !important;
+}
+
+.ant-tooltip .ant-tooltip-inner {
+  border-radius: 8px !important;
+  font-size: 12px !important;
+  padding: 5px 9px !important;
+}

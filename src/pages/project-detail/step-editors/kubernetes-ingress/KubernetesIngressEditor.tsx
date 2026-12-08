@@ -9,8 +9,10 @@ import { IngressSection } from '../kubernetes-containers/sections/IngressSection
 import { ConditionsSection } from '../kubernetes-containers/sections/ConditionsSection'
 import type { StepEditorHandle, StepEditorProps } from '../shared/StepEditorTypes'
 import { StepFormBody } from '../shared/StepFormBody'
+import { SectionGroup } from '../shared/SectionGroup'
 import { StepIcon } from '../shared/StepIcon'
 import { useRunbookProcessContext } from '../shared/RunbookProcessContext'
+import { useStepValidation, type StepFieldIssue } from '../shared/StepValidation'
 
 const ACTION_TYPE = 'Squid.KubernetesDeployIngress'
 
@@ -19,22 +21,27 @@ export const KubernetesIngressEditor = forwardRef<StepEditorHandle, StepEditorPr
     const runbookContext = useRunbookProcessContext()
     const { state, updateField } = useContainersEditorState(step)
     const [saving, setSaving] = useState(false)
+    const validation = useStepValidation()
 
     useEffect(() => {
       onStepNameChange?.(state.stepName)
+      if (state.stepName.trim()) validation.clearField('step-name')
     }, [state.stepName])
 
-    const handleSave = async () => {
+    const handleSave = async (): Promise<boolean> => {
+      const issues: StepFieldIssue[] = []
       if (!state.stepName.trim()) {
-        message.warning('Step name is required')
-        return
+        issues.push({ sectionId: 'step-name', fieldId: 'step-name', label: 'Step Name', message: 'Enter a clear name for this step' })
       }
-
       const ingressError = validateIngressRules(state.ingressRules)
       if (ingressError) {
-        message.warning(ingressError)
-        return
+        issues.push({ sectionId: 'ingress', fieldId: 'ingress-rules', label: 'Ingress Rules', message: ingressError })
       }
+      if (issues.length > 0) {
+        validation.reportIssues(issues)
+        return false
+      }
+      validation.clearAll()
 
       setSaving(true)
       try {
@@ -49,8 +56,10 @@ export const KubernetesIngressEditor = forwardRef<StepEditorHandle, StepEditorPr
 
         message.success(step ? 'Step updated' : 'Step created')
         onSave(saved)
+        return true
       } catch {
         message.error('Failed to save step')
+        return false
       } finally {
         setSaving(false)
       }
@@ -83,10 +92,14 @@ export const KubernetesIngressEditor = forwardRef<StepEditorHandle, StepEditorPr
           </div>
         </div>
 
-        <StepFormBody>
-          <StepNameSection state={state} updateField={updateField} />
-          <TargetTagsSection state={state} updateField={updateField} />
-          <IngressSection state={state} updateField={updateField} showNamespaceSection />
+        <StepFormBody validation={validation.contextValue}>
+          <SectionGroup title="Essentials" description="Name and cluster targeting">
+            <StepNameSection state={state} updateField={updateField} />
+            <TargetTagsSection state={state} updateField={updateField} />
+          </SectionGroup>
+          <div data-section-id="ingress">
+            <IngressSection state={state} updateField={updateField} showNamespaceSection />
+          </div>
           <ConditionsSection state={state} updateField={updateField} projectId={projectId} />
         </StepFormBody>
       </div>

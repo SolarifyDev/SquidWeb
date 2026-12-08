@@ -9,8 +9,10 @@ import { ConfigMapSection } from '../kubernetes-containers/sections/ConfigMapSec
 import { ConditionsSection } from '../kubernetes-containers/sections/ConditionsSection'
 import type { StepEditorHandle, StepEditorProps } from '../shared/StepEditorTypes'
 import { StepFormBody } from '../shared/StepFormBody'
+import { SectionGroup } from '../shared/SectionGroup'
 import { StepIcon } from '../shared/StepIcon'
 import { useRunbookProcessContext } from '../shared/RunbookProcessContext'
+import { useStepValidation, type StepFieldIssue } from '../shared/StepValidation'
 
 const ACTION_TYPE = 'Squid.KubernetesDeployConfigMap'
 
@@ -19,27 +21,30 @@ export const KubernetesConfigMapEditor = forwardRef<StepEditorHandle, StepEditor
     const runbookContext = useRunbookProcessContext()
     const { state, updateField } = useContainersEditorState(step)
     const [saving, setSaving] = useState(false)
+    const validation = useStepValidation()
 
     useEffect(() => {
       onStepNameChange?.(state.stepName)
+      if (state.stepName.trim()) validation.clearField('step-name')
     }, [state.stepName])
 
-    const handleSave = async () => {
+    const handleSave = async (): Promise<boolean> => {
+      const issues: StepFieldIssue[] = []
       if (!state.stepName.trim()) {
-        message.warning('Step name is required')
-        return
+        issues.push({ sectionId: 'step-name', fieldId: 'step-name', label: 'Step Name', message: 'Enter a clear name for this step' })
       }
-
       if (!state.configMapName.trim()) {
-        message.warning('ConfigMap name is required')
-        return
+        issues.push({ sectionId: 'configmap', fieldId: 'configmap-name', label: 'ConfigMap Name', message: 'Enter the ConfigMap name' })
       }
-
       const hasConfigMapItems = state.configMapValues.some((item) => item.key.trim())
       if (!hasConfigMapItems) {
-        message.warning('At least one ConfigMap item is required')
-        return
+        issues.push({ sectionId: 'configmap', fieldId: 'configmap-items', label: 'ConfigMap Values', message: 'Add at least one key-value item' })
       }
+      if (issues.length > 0) {
+        validation.reportIssues(issues)
+        return false
+      }
+      validation.clearAll()
 
       setSaving(true)
       try {
@@ -54,8 +59,10 @@ export const KubernetesConfigMapEditor = forwardRef<StepEditorHandle, StepEditor
 
         message.success(step ? 'Step updated' : 'Step created')
         onSave(saved)
+        return true
       } catch {
         message.error('Failed to save step')
+        return false
       } finally {
         setSaving(false)
       }
@@ -88,10 +95,14 @@ export const KubernetesConfigMapEditor = forwardRef<StepEditorHandle, StepEditor
           </div>
         </div>
 
-        <StepFormBody>
-          <StepNameSection state={state} updateField={updateField} />
-          <TargetTagsSection state={state} updateField={updateField} />
-          <ConfigMapSection state={state} updateField={updateField} showNamespaceSection />
+        <StepFormBody validation={validation.contextValue}>
+          <SectionGroup title="Essentials" description="Name and cluster targeting">
+            <StepNameSection state={state} updateField={updateField} />
+            <TargetTagsSection state={state} updateField={updateField} />
+          </SectionGroup>
+          <div data-section-id="configmap">
+            <ConfigMapSection state={state} updateField={updateField} showNamespaceSection />
+          </div>
           <ConditionsSection state={state} updateField={updateField} projectId={projectId} />
         </StepFormBody>
       </div>

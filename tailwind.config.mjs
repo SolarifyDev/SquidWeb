@@ -5,18 +5,21 @@ export default {
   theme: {
     extend: {
       colors: {
-        'squid-blue': '#0d80d8',
-        'squid-dark': '#0a151e',
-        'squid-green': '#00B065',
-        'squid-sidebar': '#f5f6f8',
+        'squid-blue': '#0071e3',
+        'squid-dark': '#111827',
+        'squid-green': '#059669',
+        'squid-sidebar': '#f8f9fb',
+        'squid-canvas': '#f7f8fa',
+        'squid-shell': '#f2f4f7',
       },
       fontFamily: {
-        sans: ['Geist', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'Helvetica Neue', 'Arial', 'sans-serif'],
-        mono: ['Geist Mono', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'Consolas', 'monospace'],
+        sans: ['Geist', '-apple-system', 'BlinkMacSystemFont', 'SF Pro Text', 'Segoe UI', 'Roboto', 'Helvetica Neue', 'Arial', 'sans-serif'],
+        mono: ['Geist Mono', 'SF Mono', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'Consolas', 'monospace'],
       },
       boxShadow: {
-        card: '0 1px 2px rgba(15,23,42,0.04), 0 1px 3px rgba(15,23,42,0.06)',
-        'card-hover': '0 6px 20px rgba(15,23,42,0.08)',
+        card: '0 1px 2px rgba(15,23,42,0.03), 0 4px 12px -2px rgba(15,23,42,0.04)',
+        'card-hover': '0 1px 2px rgba(15,23,42,0.04), 0 10px 26px -6px rgba(15,23,42,0.08)',
+        popover: '0 0 0 1px rgba(15,23,42,0.06), 0 14px 36px -6px rgba(15,23,42,0.14), 0 4px 10px -2px rgba(15,23,42,0.06)',
       },
       keyframes: {
         'fade-in': { '0%': { opacity: '0' }, '100%': { opacity: '1' } },

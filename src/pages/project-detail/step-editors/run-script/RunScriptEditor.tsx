@@ -1,6 +1,6 @@
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
-import { Alert, AutoComplete, Button, Checkbox, Input, Radio, Select, message } from 'antd'
-import { CopyOutlined, MoreOutlined, ReloadOutlined, SettingOutlined } from '@ant-design/icons'
+import { Alert, AutoComplete, Checkbox, Input, Modal, Radio, Select, message } from 'antd'
+import { CopyOutlined, FullscreenExitOutlined, FullscreenOutlined, ReloadOutlined } from '@ant-design/icons'
 import CodeMirror from '@uiw/react-codemirror'
 import {
   createDeploymentStep,
@@ -19,6 +19,7 @@ import type { StepEditorHandle, StepEditorProps } from '../shared/StepEditorType
 import { StepFormBody } from '../shared/StepFormBody'
 import { SectionGroup } from '../shared/SectionGroup'
 import { StepIcon } from '../shared/StepIcon'
+import { StepField, useStepValidation, type StepFieldIssue } from '../shared/StepValidation'
 import { Val, Default, Empty } from '../shared/Summary'
 import { useRunbookProcessContext } from '../shared/RunbookProcessContext'
 
@@ -364,6 +365,7 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
     const [packageSearchTerm, setPackageSearchTerm] = useState(initialPackageId)
     const [packageSearchOptions, setPackageSearchOptions] = useState<string[]>([])
     const [packageSearchLoading, setPackageSearchLoading] = useState(false)
+    const [fullscreenEditor, setFullscreenEditor] = useState(false)
     const packageSearchRequestId = useRef(0)
 
     const loadFeeds = useCallback(async () => {
@@ -448,47 +450,128 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
       }
     }
 
-    const handleSave = async () => {
+    const validation = useStepValidation()
+
+    const handleSave = async (): Promise<boolean> => {
       const normalizedStepName = stepName.trim()
+      const issues: StepFieldIssue[] = []
+
       if (!normalizedStepName) {
-        message.warning('Step name is required')
-        return
+        issues.push({
+          sectionId: 'step-name',
+          fieldId: 'step-name',
+          label: 'Step Name',
+          message: 'Enter a clear name for this step',
+        })
       }
+
+      if (executionLocation !== 'WorkerPool' && targetTags.length === 0) {
+        issues.push({
+          sectionId: 'target-tags',
+          fieldId: 'target-tags',
+          label: 'Target Tags',
+          message: 'Add at least one target tag (or switch to Run once on a worker)',
+        })
+      }
+
+      if (scriptSource === 'Inline' && !inlineScript.trim()) {
+        issues.push({
+          sectionId: 'inline-script',
+          fieldId: 'inline-script',
+          label: 'Inline Source Code',
+          message: 'Enter the script commands to run',
+        })
+      }
+
+      if (scriptSource === 'GitRepository') {
+        if (!gitRepositoryUrl.trim()) {
+          issues.push({
+            sectionId: 'git-repo',
+            fieldId: 'git-repo-url',
+            label: 'Repository URL',
+            message: 'Enter the Git repository URL',
+          })
+        }
+        if (!gitScriptPath.trim()) {
+          issues.push({
+            sectionId: 'git-repo',
+            fieldId: 'git-script-path',
+            label: 'Script path',
+            message: 'Enter the path to the script inside the repository',
+          })
+        }
+      }
+
+      if (scriptSource === 'Package') {
+        if (!packageFeed.trim()) {
+          issues.push({
+            sectionId: 'script-package',
+            fieldId: 'package-feed',
+            label: 'Package feed',
+            message: 'Select a package feed',
+          })
+        }
+        if (!packageId.trim()) {
+          issues.push({
+            sectionId: 'script-package',
+            fieldId: 'package-id',
+            label: 'Package ID',
+            message: 'Enter or select a package ID',
+          })
+        }
+        if (!packageScriptFile.trim()) {
+          issues.push({
+            sectionId: 'script-package',
+            fieldId: 'package-script-file',
+            label: 'Script file',
+            message: 'Enter the script file path inside the package',
+          })
+        }
+      }
+
+      if (retriesEnabled && (!Number.isFinite(retryCount) || retryCount < 1 || retryCount > 3)) {
+        issues.push({
+          sectionId: 'retries',
+          fieldId: 'retries-count',
+          label: 'Retries',
+          message: 'Retries must be between 1 and 3',
+        })
+      }
+
+      if (!Number.isFinite(stepTimeoutSeconds) || stepTimeoutSeconds < 0) {
+        issues.push({
+          sectionId: 'timeout',
+          fieldId: 'timeout-seconds',
+          label: 'Time out',
+          message: 'Time out must be zero or a positive integer',
+        })
+      }
+
+      if (!Number.isFinite(maxParallelism) || maxParallelism < 0) {
+        issues.push({
+          sectionId: 'rolling',
+          fieldId: 'max-parallelism',
+          label: 'Rolling Deployment',
+          message: 'Max parallelism must be zero or a positive integer',
+        })
+      }
+
+      if (issues.length > 0) {
+        validation.reportIssues(issues)
+        return false
+      }
+
+      validation.clearAll()
 
       if (isRunbook && (executionLocation !== 'DeploymentTarget' || scriptSource !== 'Inline' || scriptSyntax !== 'Bash'
         || startTrigger !== 'StartAfterPrevious' || (conditions.runCondition || 'Success') !== 'Success'
         || !conditions.required || retriesEnabled || stepTimeoutSeconds > 0 || maxParallelism > 0)) {
         message.warning('Runbooks require a sequential, required inline Bash script on deployment targets.')
-        return
-      }
-
-      if (!inlineScript.trim()) {
-        message.warning('Script body is required')
-        return
+        return false
       }
       if (isRunbook && inlineScript.includes('#{')) {
         message.warning('Published Runbooks do not support Squid variable expressions.')
-        return
-      }
-
-      if (retriesEnabled && (!Number.isFinite(retryCount) || retryCount < 1 || retryCount > 3)) {
-        message.warning('Retries must be between 1 and 3')
-        return
-      }
-
-      if (executionLocation !== 'WorkerPool' && targetTags.length === 0) {
-        message.warning('Target tags are required when running on deployment targets')
-        return
-      }
-
-      if (!Number.isFinite(stepTimeoutSeconds) || stepTimeoutSeconds < 0) {
-        message.warning('Time out must be zero or a positive integer')
-        return
-      }
-
-      if (!Number.isFinite(maxParallelism) || maxParallelism < 0) {
-        message.warning('Max parallelism must be zero or a positive integer')
-        return
+        return false
       }
 
       const actionValues: ScriptActionValues = {
@@ -551,8 +634,10 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
           : await createDeploymentStep({ processId, projectId, runbookId: runbookContext?.runbookId, step: nextStep })
         message.success(step ? 'Step updated' : 'Step created')
         onSave(saved)
+        return true
       } catch {
         message.error('Failed to save step')
+        return false
       }
     }
 
@@ -590,110 +675,185 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
         : 'Execute once on a worker.'
 
     return (
-      <div className="flex h-full flex-col">
-        <div className="flex shrink-0 items-center justify-between border-b border-slate-200 px-6 py-4">
-          <div className="flex min-w-0 items-center gap-3">
-            <StepIcon actionType={ACTION_TYPE} size={44} shape="circle" />
+      <div className="flex h-full flex-col bg-[#f6f6f4]">
+        <div className="flex shrink-0 items-center justify-between border-b border-black/[0.07] bg-white px-6 py-4">
+          <div className="flex min-w-0 items-center gap-3.5">
+            <StepIcon actionType={ACTION_TYPE} size={40} shape="circle" />
             <div className="min-w-0">
-              <div className="text-[11px] font-semibold uppercase leading-tight tracking-[0.06em] text-slate-500">Run a Script</div>
-              <div className="flex items-center gap-1.5">
-                {stepIndex != null ? <span className="text-lg font-semibold text-slate-400 tabular-nums">{stepIndex + 1}.</span> : null}
-                <span className="truncate text-lg font-semibold text-slate-900">{displayName}</span>
+              <div className="text-[11px] font-semibold uppercase leading-tight tracking-[0.06em] text-[#71717a]">Run a Script</div>
+              <div className="mt-0.5 flex items-center gap-1.5">
+                {stepIndex != null ? <span className="text-[17px] font-semibold text-[#a1a1aa] tabular-nums">{stepIndex + 1}.</span> : null}
+                <span className="truncate text-[17px] font-semibold tracking-[-0.015em] text-[#18181b]">{displayName}</span>
               </div>
             </div>
           </div>
-
-          <div className="flex items-center gap-2">
-            <button className="sq-btn sq-btn-icon" aria-label="More Step Actions">
-              <MoreOutlined style={{ fontSize: 18 }} />
-            </button>
-          </div>
+          <span className="hidden sm:inline-flex items-center rounded-full border border-black/[0.07] bg-[#fafaf9] px-2.5 py-1 text-[11.5px] font-medium text-[#52525b]">
+            {SCRIPT_SYNTAX_LABELS[scriptSyntax]}
+          </span>
         </div>
 
-        <StepFormBody>
-          <CollapsibleSection title="Step Name" subtitle="A short, memorable, unique name for this step." summary={<Val>{stepName.trim() || DEFAULT_STEP_NAME}</Val>} defaultOpen>
-            <label className="mb-1 block text-xs font-medium text-slate-600">Step name</label>
-            <Input
-              size="small"
-              value={stepName}
-              onChange={(event) => setStepName(event.target.value)}
-              placeholder={DEFAULT_STEP_NAME}
-            />
-          </CollapsibleSection>
-
-          {executionLocation !== 'WorkerPool' ? (
-            <CollapsibleSection title="Target Tags" subtitle="This step will deploy to deployment targets with any of these matching tags." summary={summarizeTargetTags(targetTags)} defaultOpen>
-              <TargetTagSelect
-                value={targetTags}
-                onChange={setTargetTags}
-                placeholder={executionLocation === 'WorkerPoolForRoles' ? 'On behalf of target tags (type to add new)' : 'Runs on targets with tags (type to add new)'}
-              />
-              <div className="text-xs text-slate-500">You need at least one tag to select matching targets.</div>
+        <StepFormBody validation={validation.contextValue}>
+          <SectionGroup title="Essentials" description="Name and execution target">
+            <CollapsibleSection
+              sectionId="step-name"
+              required
+              title="Step Name"
+              subtitle="A short, memorable name for this step."
+              summary={<Val>{stepName.trim() || DEFAULT_STEP_NAME}</Val>}
+              defaultOpen
+            >
+              <StepField
+                label="Step name"
+                required
+                fieldId="step-name"
+                hint="Shown in the deployment process and live task logs."
+                error={validation.fieldError('step-name')}
+              >
+                <Input
+                  value={stepName}
+                  status={validation.fieldError('step-name') ? 'error' : undefined}
+                  onChange={(event) => {
+                    setStepName(event.target.value)
+                    if (event.target.value.trim()) validation.clearField('step-name')
+                  }}
+                  placeholder={DEFAULT_STEP_NAME}
+                />
+              </StepField>
             </CollapsibleSection>
-          ) : null}
+
+            <CollapsibleSection title="Execution Location" subtitle="Where should Squid run this script?" summary={summarizeExecutionLocation(executionLocation)} defaultOpen>
+              <Radio.Group
+                value={executionLocation}
+                onChange={(event) => {
+                  const nextMode = event.target.value as ExecutionLocationMode
+                  setExecutionLocation(nextMode)
+                  if (nextMode === 'WorkerPool') validation.clearSection('target-tags')
+                }}
+                className="flex flex-col gap-2"
+              >
+                <Radio value="WorkerPool" disabled={isRunbook && executionLocation !== 'WorkerPool'}>
+                  <span className="text-[13.5px] text-[#18181b]">Run once on a worker</span>
+                </Radio>
+                <Radio value="WorkerPoolForRoles" disabled={isRunbook && executionLocation !== 'WorkerPoolForRoles'}>
+                  <span className="text-[13.5px] text-[#18181b]">Run on a worker on behalf of each deployment target</span>
+                </Radio>
+                <Radio value="DeploymentTarget">
+                  <span className="text-[13.5px] text-[#18181b]">Run on each deployment target</span>
+                </Radio>
+              </Radio.Group>
+              <p className="m-0 text-[12px] text-[#71717a]">{executionLocationDescription}</p>
+            </CollapsibleSection>
+
+            {executionLocation !== 'WorkerPool' ? (
+              <CollapsibleSection
+                sectionId="target-tags"
+                required
+                title="Target Tags"
+                subtitle="Match deployment targets carrying any of these tags."
+                summary={summarizeTargetTags(targetTags)}
+                defaultOpen
+              >
+                <StepField
+                  label="Target tags"
+                  required
+                  fieldId="target-tags"
+                  hint='Add at least one tag, or switch Execution Location to "Run once on a worker".'
+                  error={validation.fieldError('target-tags')}
+                >
+                  <TargetTagSelect
+                    value={targetTags}
+                    onChange={(next) => {
+                      setTargetTags(next)
+                      if (next.length > 0) validation.clearField('target-tags')
+                    }}
+                    placeholder={executionLocation === 'WorkerPoolForRoles' ? 'On behalf of target tags (type to add new)' : 'Runs on targets with tags (type to add new)'}
+                  />
+                </StepField>
+              </CollapsibleSection>
+            ) : null}
+          </SectionGroup>
 
           {isRunbook && <Alert type="info" showIcon message="Published Runbooks run required, sequential inline Bash scripts on Tentacle targets." />}
-          <SectionGroup title="Script">
-            <CollapsibleSection title="Script Source" subtitle="Select where the script is defined." summary={summarizeScriptSource(scriptSource, packageId)} defaultOpen>
+          <SectionGroup title="Script" description="Source and code editor">
+            <CollapsibleSection title="Script Source" subtitle="Select where the script is defined." summary={summarizeScriptSource(scriptSource, packageId)} defaultOpen={scriptSource !== 'Inline'}>
               <Radio.Group
                 value={scriptSource}
-                onChange={(event) => setScriptSource(event.target.value as ScriptSource)}
+                onChange={(event) => {
+                  setScriptSource(event.target.value as ScriptSource)
+                  validation.clearSection('inline-script')
+                  validation.clearSection('git-repo')
+                  validation.clearSection('script-package')
+                }}
                 className="flex flex-col gap-2"
               >
                 <Radio value="Inline">
-                  <span className="text-sm">Inline script <span className="text-slate-500">(default)</span></span>
+                  <span className="text-[13.5px] text-[#18181b]">Inline script <span className="text-[#a1a1aa]">(default)</span></span>
                 </Radio>
                 <Radio value="GitRepository" disabled={isRunbook && scriptSource !== 'GitRepository'}>
-                  <span className="text-sm">Git repository</span>
+                  <span className="text-[13.5px] text-[#18181b]">Git repository</span>
                 </Radio>
                 <Radio value="Package" disabled={isRunbook && scriptSource !== 'Package'}>
-                  <span className="text-sm">Package</span>
+                  <span className="text-[13.5px] text-[#18181b]">Package</span>
                 </Radio>
               </Radio.Group>
             </CollapsibleSection>
 
             {scriptSource === 'Inline' ? (
               <CollapsibleSection
+                sectionId="inline-script"
+                required
                 title="Inline Source Code"
-                subtitle="Select the script language and enter the body of the script that will be executed."
+                subtitle="Choose the script runtime and write the commands to execute."
                 summary={summarizeInlineScript(scriptSyntax, inlineScript)}
                 defaultOpen
                 fullWidth
               >
-                <div className="ml-[216px] space-y-3">
-                  <div className="rounded-md border border-slate-300 bg-white overflow-hidden">
-                    <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-100 px-3 py-2.5 min-h-[56px] border-b border-slate-300">
-                      <div className="h-10 flex items-center">
-                        <Select
-                          value={scriptSyntax}
-                          className="w-52 script-syntax-select"
-                          options={[
-                            { label: 'PowerShell', value: 'PowerShell' },
-                            { label: 'Bash', value: 'Bash' },
-                            { label: 'C#', value: 'CSharp' },
-                            { label: 'F#', value: 'FSharp' },
-                            { label: 'Python', value: 'Python' },
-                          ].filter(({ value }) => !isRunbook || value === 'Bash' || value === scriptSyntax)}
-                          onChange={(value) => setScriptSyntax(value as ScriptSyntax)}
-                        />
-                      </div>
-                      <div className="flex items-center gap-1 self-center">
-                        <Button type="text" icon={<CopyOutlined />} onClick={handleCopyScript} className="!text-slate-700">
-                          Copy to clipboard
-                        </Button>
-                        <Button type="text" className="!text-slate-700" onClick={() => message.info('Insert variable is not available yet')}>
-                          Insert variable
-                        </Button>
-                        <Button type="text" className="!text-slate-700" onClick={() => message.info('Full screen is not available yet')}>
-                          Enter full screen
-                        </Button>
-                        <Button type="text" icon={<SettingOutlined />} className="!text-slate-700" onClick={() => message.info('Editor settings are not available yet')} />
+                <StepField
+                  fieldId="inline-script"
+                  error={validation.fieldError('inline-script')}
+                  hint="Supports Squid #{Variable} substitution syntax."
+                >
+                  <div className="sq-code-surface overflow-hidden rounded-[12px] border border-black/[0.1] bg-white shadow-[0_1px_2px_rgba(24,24,27,0.03)]">
+                    <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-black/[0.07] bg-[#fafaf9] px-3.5 py-2">
+                      <Select
+                        value={scriptSyntax}
+                        size="middle"
+                        className="w-40"
+                        options={[
+                          { label: 'PowerShell', value: 'PowerShell' },
+                          { label: 'Bash', value: 'Bash' },
+                          { label: 'C#', value: 'CSharp' },
+                          { label: 'F#', value: 'FSharp' },
+                          { label: 'Python', value: 'Python' },
+                        ].filter(({ value }) => !isRunbook || value === 'Bash' || value === scriptSyntax)}
+                        onChange={(value) => setScriptSyntax(value as ScriptSyntax)}
+                      />
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={handleCopyScript}
+                          className="sq-btn sq-btn-quiet sq-btn-sm"
+                        >
+                          <CopyOutlined />
+                          <span>Copy</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setFullscreenEditor(true)}
+                          className="sq-btn sq-btn-quiet sq-btn-sm"
+                        >
+                          <FullscreenOutlined />
+                          <span>Expand</span>
+                        </button>
                       </div>
                     </div>
-                    <div className="min-h-[430px]">
+                    <div className="min-h-[340px]">
                       <CodeMirror
                         value={inlineScript}
-                        onChange={(value) => setInlineScript(value)}
+                        onChange={(value) => {
+                          setInlineScript(value)
+                          if (value.trim()) validation.clearField('inline-script')
+                        }}
                         basicSetup={{
                           lineNumbers: true,
                           foldGutter: true,
@@ -701,73 +861,94 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
                           highlightActiveLineGutter: true,
                           indentOnInput: true,
                         }}
-                        height="430px"
+                        height="340px"
                         className="script-inline-codemirror"
                       />
                     </div>
                   </div>
-
-                  <p className="m-0 text-xs text-slate-500">
-                    Insert variables with <code className="rounded bg-slate-100 px-1 py-0.5">control</code> + <code className="rounded bg-slate-100 px-1 py-0.5">i</code>. Fuzzy search supported.
-                  </p>
-                </div>
+                </StepField>
               </CollapsibleSection>
             ) : null}
 
             {scriptSource === 'GitRepository' ? (
               <CollapsibleSection
+                sectionId="git-repo"
+                required
                 title="Git Repository"
                 subtitle="Configure the repository that contains your script."
                 summary={summarizeGitRepository(gitRepositoryUrl, gitReference, gitScriptPath)}
                 defaultOpen
-                fullWidth
               >
-                <div className="ml-[216px] space-y-4">
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-slate-600">Repository URL</label>
+                <div className="space-y-4">
+                  <StepField
+                    label="Repository URL"
+                    required
+                    fieldId="git-repo-url"
+                    error={validation.fieldError('git-repo-url')}
+                  >
                     <Input
-                      size="small"
                       value={gitRepositoryUrl}
-                      onChange={(event) => setGitRepositoryUrl(event.target.value)}
+                      status={validation.fieldError('git-repo-url') ? 'error' : undefined}
+                      onChange={(event) => {
+                        setGitRepositoryUrl(event.target.value)
+                        if (event.target.value.trim()) validation.clearField('git-repo-url')
+                      }}
                       placeholder="https://github.com/your-org/your-repo.git"
                     />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-slate-600">Reference</label>
+                  </StepField>
+                  <StepField label="Reference" hint="Branch, tag, or commit SHA (defaults to main).">
                     <Input
-                      size="small"
                       value={gitReference}
                       onChange={(event) => setGitReference(event.target.value)}
                       placeholder="main"
                     />
-                    <p className="mb-0 mt-1 text-xs text-slate-500">Branch, tag, or commit SHA.</p>
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-slate-600">Script path</label>
+                  </StepField>
+                  <StepField
+                    label="Script path"
+                    required
+                    fieldId="git-script-path"
+                    hint="Path to the script file inside the repository."
+                    error={validation.fieldError('git-script-path')}
+                  >
                     <Input
-                      size="small"
                       value={gitScriptPath}
-                      onChange={(event) => setGitScriptPath(event.target.value)}
-                      placeholder="scripts/deploy.ps1"
+                      status={validation.fieldError('git-script-path') ? 'error' : undefined}
+                      onChange={(event) => {
+                        setGitScriptPath(event.target.value)
+                        if (event.target.value.trim()) validation.clearField('git-script-path')
+                      }}
+                      placeholder="scripts/deploy.sh"
                     />
-                    <p className="mb-0 mt-1 text-xs text-slate-500">Path to the script file inside the repository.</p>
-                  </div>
+                  </StepField>
                 </div>
               </CollapsibleSection>
             ) : null}
 
             {scriptSource === 'Package' ? (
-              <CollapsibleSection title="Script Package" subtitle="Choose the package containing the script to execute." summary={summarizeScriptPackage(selectedFeedName, packageId, packageScriptFile)} defaultOpen fullWidth>
-                <div className="ml-[216px] space-y-4">
-                  <div className="flex items-end gap-2">
-                    <div className="flex-1">
-                      <label className="mb-1 block text-xs font-medium text-slate-600">Package feed</label>
+              <CollapsibleSection
+                sectionId="script-package"
+                required
+                title="Script Package"
+                subtitle="Choose the package containing the script to execute."
+                summary={summarizeScriptPackage(selectedFeedName, packageId, packageScriptFile)}
+                defaultOpen
+              >
+                <div className="space-y-4">
+                  <StepField
+                    label="Package feed"
+                    required
+                    fieldId="package-feed"
+                    error={validation.fieldError('package-feed')}
+                  >
+                    <div className="flex items-center gap-2">
                       <Select
                         value={packageFeed || undefined}
+                        status={validation.fieldError('package-feed') ? 'error' : undefined}
                         options={packageFeedSelectOptions}
                         onChange={(value) => {
                           const normalizedValue = String(value ?? '').trim()
                           setPackageFeed(normalizedValue)
+                          if (normalizedValue) validation.clearField('package-feed')
                           if (!normalizedValue) {
                             setPackageId('')
                             setPackageSearchTerm('')
@@ -776,111 +957,100 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
                           }
                           setPackageSearchTerm(packageId)
                         }}
-                        size="small"
-                        className="w-full script-package-feed-select"
+                        className="flex-1"
                         showSearch
                         loading={feedsLoading}
                         allowClear
                         optionFilterProp="label"
                         placeholder="Select a feed..."
                       />
+                      <button
+                        type="button"
+                        className="sq-btn sq-btn-square"
+                        aria-label="Refresh feeds"
+                        onClick={() => void loadFeeds()}
+                      >
+                        <ReloadOutlined style={{ fontSize: 13 }} />
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      className="sq-btn sq-btn-square"
-                      aria-label="Refresh feeds"
-                      onClick={() => void loadFeeds()}
-                    >
-                      <ReloadOutlined style={{ fontSize: 13 }} />
-                    </button>
-                  </div>
+                  </StepField>
 
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-slate-600">Package ID</label>
-                    <div className="flex min-h-[28px] items-center gap-2">
-                      <AutoComplete
-                        size="small"
-                        className="w-full min-w-0 script-package-id-autocomplete"
-                        value={packageId}
-                        placeholder="script-package-id"
-                        options={packageSearchOptions.map((value) => ({ value }))}
-                        onSearch={setPackageSearchTerm}
-                        onSelect={(value) => {
-                          setPackageSearchTerm(value)
-                          setPackageId(value)
-                        }}
-                        onChange={(value) => {
-                          setPackageSearchTerm(value)
-                          setPackageId(value)
-                        }}
-                        filterOption={false}
-                        allowClear
-                        notFoundContent={
-                          selectedPackageFeedId && packageSearchTerm.trim()
-                            ? packageSearchLoading
-                              ? 'Searching packages...'
-                              : 'No packages found'
-                            : null
-                        }
-                      />
-                    </div>
-                    <p className="mb-0 mt-4 text-xs leading-relaxed text-slate-500">
-                      Enter the ID of the package.
-                      {selectedFeedName ? <> Searching in <code>{selectedFeedName}</code>.</> : null}
-                    </p>
-                  </div>
-
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-slate-600">Script file</label>
-                    <Input
-                      size="small"
-                      value={packageScriptFile}
-                      onChange={(event) => setPackageScriptFile(event.target.value)}
-                      placeholder="scripts/deploy.ps1"
+                  <StepField
+                    label="Package ID"
+                    required
+                    fieldId="package-id"
+                    hint={
+                      <>
+                        Enter the ID of the package.
+                        {selectedFeedName ? <> Searching in <code>{selectedFeedName}</code>.</> : null}
+                      </>
+                    }
+                    error={validation.fieldError('package-id')}
+                  >
+                    <AutoComplete
+                      className="w-full min-w-0"
+                      value={packageId}
+                      status={validation.fieldError('package-id') ? 'error' : undefined}
+                      placeholder="script-package-id"
+                      options={packageSearchOptions.map((value) => ({ value }))}
+                      onSearch={setPackageSearchTerm}
+                      onSelect={(value) => {
+                        setPackageSearchTerm(value)
+                        setPackageId(value)
+                        if (value.trim()) validation.clearField('package-id')
+                      }}
+                      onChange={(value) => {
+                        setPackageSearchTerm(value)
+                        setPackageId(value)
+                        if (value.trim()) validation.clearField('package-id')
+                      }}
+                      filterOption={false}
+                      allowClear
+                      notFoundContent={
+                        selectedPackageFeedId && packageSearchTerm.trim()
+                          ? packageSearchLoading
+                            ? 'Searching packages...'
+                            : 'No packages found'
+                          : null
+                      }
                     />
-                    <p className="mb-0 mt-1 text-xs leading-relaxed text-slate-500">
-                      This field supports glob patterns, for example <code>scripts/*.ps1</code>.
-                    </p>
-                  </div>
+                  </StepField>
+
+                  <StepField
+                    label="Script file"
+                    required
+                    fieldId="package-script-file"
+                    hint={<>Supports glob patterns, for example <code>scripts/*.sh</code>.</>}
+                    error={validation.fieldError('package-script-file')}
+                  >
+                    <Input
+                      value={packageScriptFile}
+                      status={validation.fieldError('package-script-file') ? 'error' : undefined}
+                      onChange={(event) => {
+                        setPackageScriptFile(event.target.value)
+                        if (event.target.value.trim()) validation.clearField('package-script-file')
+                      }}
+                      placeholder="scripts/deploy.sh"
+                    />
+                  </StepField>
                 </div>
               </CollapsibleSection>
             ) : null}
           </SectionGroup>
 
-          {!isRunbook && <CollapsibleSection title="Referenced Packages" subtitle="Add packages to be referenced by your scripts at execution-time." summary={<Empty>No packages have been referenced</Empty>} defaultOpen>
-            <div className="flex justify-end">
-              <button
-                type="button"
-                className="sq-btn sq-btn-secondary sq-btn-sm"
-              >
-                Add
-              </button>
-            </div>
-            <div className="h-12 rounded border border-dashed border-slate-200 bg-slate-50" />
-          </CollapsibleSection>}
-
-          <CollapsibleSection title="Execution Location" subtitle="Where will Squid run this step?" summary={summarizeExecutionLocation(executionLocation)} defaultOpen fullWidth>
-            <div className="ml-[216px] space-y-3">
-              <Radio.Group
-                value={executionLocation}
-                onChange={(event) => setExecutionLocation(event.target.value as ExecutionLocationMode)}
-                className="flex flex-col gap-2"
-              >
-                <Radio value="WorkerPool" disabled={isRunbook && executionLocation !== 'WorkerPool'}>
-                  <span className="text-sm">Run once on a worker</span>
-                </Radio>
-                <Radio value="WorkerPoolForRoles" disabled={isRunbook && executionLocation !== 'WorkerPoolForRoles'}>
-                  <span className="text-sm">Run on a worker on behalf of each deployment target</span>
-                </Radio>
-                <Radio value="DeploymentTarget">
-                  <span className="text-sm">Run on each deployment target</span>
-                </Radio>
-              </Radio.Group>
-              <p className="m-0 text-xs text-slate-500">{executionLocationDescription}</p>
-            </div>
-          </CollapsibleSection>
-
-          <CollapsibleSection title="Conditions" subtitle="Configure when and where this step should run." summary={summarizeConditions(conditions)} defaultOpen fullWidth>
+          <CollapsibleSection
+            sectionId="conditions-advanced"
+            error={
+              validation.sectionError('retries') ??
+              validation.sectionError('rolling') ??
+              validation.sectionError('timeout')
+            }
+            title="Conditions & Advanced"
+            subtitle="Environments, channels, run conditions, retries, rolling deployment, and timeout."
+            summary={summarizeConditions(conditions)}
+            defaultOpen={false}
+            fullWidth
+          >
             <StepConditionsSection
               value={conditions}
               onChange={setConditions}
@@ -890,32 +1060,31 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
               requiredLocked={isRunbook && conditions.required}
               hideRootSection
               afterRunCondition={(
-                <CollapsibleSection title="Start Trigger" subtitle="Control whether this step waits for the previous step to complete, or runs in parallel with it." summary={summarizeStartTrigger(startTrigger)} defaultOpen>
+                <CollapsibleSection title="Start Trigger" subtitle="Control whether this step waits for the previous step to complete, or runs in parallel with it." summary={summarizeStartTrigger(startTrigger)} defaultOpen={false}>
                   <Radio.Group
                     value={startTrigger}
                     onChange={(event) => setStartTrigger(event.target.value as StartTriggerMode)}
                     className="flex flex-col gap-2"
                   >
                     <Radio value="StartWithPrevious" disabled={isRunbook && startTrigger !== 'StartWithPrevious'}>
-                      <span className="text-sm">Run in parallel with the previous step</span>
+                      <span className="text-[13.5px]">Run in parallel with the previous step</span>
                     </Radio>
                     <Radio value="StartAfterPrevious">
-                      <span className="text-sm">Wait for all previous steps to complete, then start</span>
+                      <span className="text-[13.5px]">Wait for all previous steps to complete, then start</span>
                     </Radio>
                   </Radio.Group>
                 </CollapsibleSection>
               )}
             />
 
-            {(!isRunbook || retriesEnabled) && <CollapsibleSection title="Retries" subtitle="Upon failure, this step will automatically retry." summary={summarizeRetries(retriesEnabled, retryCount)} defaultOpen>
+            {(!isRunbook || retriesEnabled) && <CollapsibleSection sectionId="retries" title="Retries" subtitle="Upon failure, this step will automatically retry." summary={summarizeRetries(retriesEnabled, retryCount)} defaultOpen={false}>
               <Checkbox checked={retriesEnabled} onChange={(event) => setRetriesEnabled(event.target.checked)}>
-                <span className="text-sm">Allow retries (max. 3)</span>
+                <span className="text-[13.5px]">Allow retries (max. 3)</span>
               </Checkbox>
               {retriesEnabled ? (
                 <div className="max-w-[180px]">
-                  <label className="mb-1 block text-xs font-medium text-slate-600">Retries</label>
+                  <label className="mb-1 block text-[12px] font-medium text-[#52525b]">Retries</label>
                   <Input
-                    size="small"
                     type="number"
                     min={1}
                     max={3}
@@ -934,22 +1103,22 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
             </CollapsibleSection>}
 
             {(!isRunbook || maxParallelism > 0) && <CollapsibleSection
+              sectionId="rolling"
               title="Rolling Deployment"
-              subtitle="Configure a rolling deployment to control the number of deployment targets this step can deploy to at once."
+              subtitle="Control how many deployment targets this step deploys to simultaneously."
               summary={summarizeRollingDeployment(maxParallelism)}
-              defaultOpen
+              defaultOpen={false}
             >
               <Checkbox
                 checked={maxParallelism > 0}
                 onChange={(event) => setMaxParallelism(event.target.checked ? Math.max(maxParallelism, 1) : 0)}
               >
-                <span className="text-sm">Configure a rolling deployment</span>
+                <span className="text-[13.5px]">Configure a rolling deployment</span>
               </Checkbox>
               {maxParallelism > 0 ? (
                 <div className="mt-2 max-w-[220px]">
-                  <label className="mb-1 block text-xs font-medium text-slate-600">Maximum parallel targets</label>
+                  <label className="mb-1 block text-[12px] font-medium text-[#52525b]">Maximum parallel targets</label>
                   <Input
-                    size="small"
                     type="number"
                     min={1}
                     value={String(maxParallelism)}
@@ -967,14 +1136,14 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
             </CollapsibleSection>}
 
             {(!isRunbook || stepTimeoutSeconds > 0) && <CollapsibleSection
+              sectionId="timeout"
               title="Time out"
-              subtitle="If this step is still running after the set time has lapsed, the task will fail."
+              subtitle="Fail the task if this step runs longer than the specified limit."
               summary={summarizeTimeout(stepTimeoutSeconds)}
-              defaultOpen
+              defaultOpen={false}
             >
-              <label className="mb-1 block text-xs font-medium text-slate-600">Time out after seconds (0 means never time out)</label>
+              <label className="mb-1 block text-[12px] font-medium text-[#52525b]">Time out after seconds (0 means never time out)</label>
               <Input
-                size="small"
                 type="number"
                 min={0}
                 value={String(stepTimeoutSeconds)}
@@ -990,86 +1159,68 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
             </CollapsibleSection>}
           </CollapsibleSection>
         </StepFormBody>
+
+        <Modal
+          open={fullscreenEditor}
+          onCancel={() => setFullscreenEditor(false)}
+          footer={null}
+          width="90vw"
+          centered
+          destroyOnHidden
+          title={
+            <div className="flex items-center justify-between pr-8">
+              <div className="flex items-center gap-2.5">
+                <span className="text-[15px] font-semibold text-[#18181b]">{displayName}</span>
+                <span className="rounded-full bg-[#f4f4f5] px-2 py-0.5 text-[11px] font-medium text-[#52525b]">
+                  {SCRIPT_SYNTAX_LABELS[scriptSyntax]}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button type="button" onClick={handleCopyScript} className="sq-btn sq-btn-quiet sq-btn-sm">
+                  <CopyOutlined /> Copy
+                </button>
+                <button type="button" onClick={() => setFullscreenEditor(false)} className="sq-btn sq-btn-secondary sq-btn-sm">
+                  <FullscreenExitOutlined /> Done
+                </button>
+              </div>
+            </div>
+          }
+        >
+          <div className="overflow-hidden rounded-[12px] border border-black/[0.09]">
+            <CodeMirror
+              value={inlineScript}
+              onChange={(value) => setInlineScript(value)}
+              basicSetup={{
+                lineNumbers: true,
+                foldGutter: true,
+                highlightActiveLine: true,
+                highlightActiveLineGutter: true,
+                indentOnInput: true,
+              }}
+              height="70vh"
+              className="script-inline-codemirror"
+            />
+          </div>
+        </Modal>
+
         <style>{`
-          .script-syntax-select.ant-select-single {
-            height: 40px !important;
-          }
-          .script-syntax-select.ant-select:not(.ant-select-customize-input) .ant-select-selector {
-            background: #eef2f7 !important;
-            border: 1px solid #94a3b8 !important;
-            border-radius: 8px !important;
-            height: 40px !important;
-            display: flex !important;
-            align-items: center !important;
-            padding: 0 12px !important;
-            box-shadow: none !important;
-          }
-          .script-syntax-select.ant-select-focused:not(.ant-select-disabled):not(.ant-select-customize-input) .ant-select-selector {
-            border-color: #3b82f6 !important;
-            box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.16) !important;
-          }
-          .script-syntax-select.ant-select-single .ant-select-selection-item,
-          .script-syntax-select.ant-select-single .ant-select-selection-placeholder {
-            line-height: 40px !important;
-            display: flex !important;
-            align-items: center !important;
-          }
-          .script-syntax-select .ant-select-arrow {
-            top: 50% !important;
-            transform: translateY(-50%) !important;
-            margin-top: 0 !important;
-            display: flex !important;
-            align-items: center !important;
-          }
-          .script-package-id-autocomplete.ant-select .ant-select-selector {
-            min-height: 31px !important;
-            height: 31px !important;
-            display: flex !important;
-            align-items: center !important;
-          }
-          .script-package-feed-select.ant-select .ant-select-selector {
-            min-height: 31px !important;
-            height: 31px !important;
-            display: flex !important;
-            align-items: center !important;
-          }
-          .script-package-feed-select.ant-select .ant-select-selection-item,
-          .script-package-feed-select.ant-select .ant-select-selection-placeholder {
-            line-height: 29px !important;
-          }
-          .script-package-feed-select.ant-select .ant-select-selection-search-input {
-            height: 29px !important;
-            line-height: 29px !important;
-          }
-          .script-package-feed-select .ant-select-arrow {
-            top: 50% !important;
-            transform: translateY(-50%) !important;
-            margin-top: 0 !important;
-          }
-          .script-package-id-autocomplete.ant-select .ant-select-selection-item,
-          .script-package-id-autocomplete.ant-select .ant-select-selection-placeholder {
-            line-height: 29px !important;
-          }
-          .script-package-id-autocomplete.ant-select .ant-select-selection-search-input {
-            height: 29px !important;
-          }
           .script-inline-codemirror .cm-editor {
-            height: 430px !important;
-            min-height: 430px !important;
+            min-height: 340px;
             border: 0 !important;
             outline: none !important;
           }
           .script-inline-codemirror .cm-scroller {
-            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace !important;
-            line-height: 1.5 !important;
+            font-family: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important;
+            line-height: 1.6 !important;
           }
           .script-inline-codemirror .cm-content {
-            font-size: 15px !important;
-            padding: 8px 12px !important;
+            font-size: 13.5px !important;
+            padding: 10px 14px !important;
           }
           .script-inline-codemirror .cm-gutters {
-            border-right: 1px solid #cbd5e1 !important;
-            background: #f8fafc !important;
+            border-right: 1px solid rgba(24, 24, 27, 0.07) !important;
+            background: #fafaf9 !important;
+            color: #a1a1aa !important;
           }
           .script-inline-codemirror .cm-focused {
             outline: none !important;

@@ -1,59 +1,64 @@
-import Project from 'pages/project'
-import ProjectGroupDetail from 'pages/project-group-detail'
-import NotFound from 'pages/notfound'
-import Tasks from 'pages/tasks'
-import VariableSets from 'pages/variablesets'
-import VariableSetDetail from 'pages/variablesets/detail'
-import LegacyVariableSetsRedirect from 'pages/variablesets/LegacyVariableSetsRedirect'
-import ExternalFeeds from 'pages/externalfeeds'
-import SquidPackages from 'pages/packages'
-import SquidPackageDetail from 'pages/packages/detail'
-import CertificatesPage from 'pages/certificates'
-import Lifecycles from 'pages/lifecycles'
-import DeploymentTargets from 'pages/deploymentTargets'
-import AddDeploymentTargetPage from 'pages/deploymentTargets/add'
-import DeploymentTargetDetailPage from 'pages/deploymentTargets/detail'
-import Environments from 'pages/Environments/index'
-import MachinePolicies from 'pages/machinePolicies'
-import MachinePolicyDetail from 'pages/machinePolicies/detail'
-import Accounts from 'pages/accounts'
-import AccountsCreatePage from 'pages/accounts/create'
-import AccountsDetailPage from 'pages/accounts/detail'
-import InfrastructureOverviewPage from 'pages/infrastructure/overview'
-import OpenClawDirectChatPage from 'pages/chat'
-import ChatEntryPage from 'pages/chat/entry'
-import ProjectDetail from "pages/project-detail";
-import ImportProjects from "pages/project/ImportProjects";
-import Deployments from "pages/project-detail/Deployments";
-import Process from "pages/project-detail/DeploymentProcess";
-import ProjectVariables from "pages/project-detail/ProjectVariables";
-import ProjectVariableSets from "pages/project-detail/ProjectVariableSets";
-import ProjectAllVariables from "pages/project-detail/ProjectAllVariables";
-import ProjectVariablePreview from "pages/project-detail/ProjectVariablePreview";
-import ProjectTasks from "pages/project-detail/ProjectTasks";
-import Channels from "pages/project-detail/Channels";
-import ChannelDetail from "pages/project-detail/ChannelDetail";
-import Releases from "pages/project-detail/Releases";
-import ReleasesCreate from "pages/project-detail/ReleasesCreate";
-import ReleaseDetail from "pages/project-detail/ReleaseDetail";
-import DeployCreate from "pages/project-detail/DeployCreate";
-import DeploymentDetail from "pages/project-detail/DeploymentDetail";
-import LegacyProjectDetailRedirect from "pages/project-detail/LegacyProjectDetailRedirect";
-import ProjectSettings from "pages/project-detail/ProjectSettings";
-import DeploymentSettings from "pages/project-detail/DeploymentSettings";
-import ProjectVersionControl from "pages/project-detail/ProjectVersionControl";
-import RunbooksListPage from "pages/runbooks/RunbooksListPage";
-import RunbookCreatePage from "pages/runbooks/RunbookCreatePage";
-import RunbookDetailLayout from "pages/runbooks/RunbookDetailLayout";
-import RunbookOverviewPage from "pages/runbooks/RunbookOverviewPage";
-import RunbookProcessPage from "pages/runbooks/RunbookProcessPage";
-import { RunbookPublishPage, RunbookRunPage } from "pages/runbooks/RunbookWorkflowPage";
-import { RunbookAuditPage, RunbookRunDetailPage } from "pages/runbooks/RunbookHistoryPages";
-import RunbookRunsPage from "pages/runbooks/RunbookRunsPage";
-import RunbookSettingsPage from "pages/runbooks/RunbookSettingsPage";
-import RunbookTriggersPage from "pages/runbooks/RunbookTriggersPage";
-import SettingsPage from 'pages/settings'
-import PersonalSettingsPage from 'pages/account/PersonalSettingsPage'
+import { lazy } from 'react'
+import { pageLoaders } from './prefetch'
+
+const Project = lazy(pageLoaders.Project)
+const ProjectGroupDetail = lazy(pageLoaders.ProjectGroupDetail)
+const ImportProjects = lazy(pageLoaders.ImportProjects)
+const NotFound = lazy(pageLoaders.NotFound)
+const Tasks = lazy(pageLoaders.Tasks)
+const VariableSets = lazy(pageLoaders.VariableSets)
+const VariableSetDetail = lazy(pageLoaders.VariableSetDetail)
+const LegacyVariableSetsRedirect = lazy(pageLoaders.LegacyVariableSetsRedirect)
+const ExternalFeeds = lazy(pageLoaders.ExternalFeeds)
+const SquidPackages = lazy(pageLoaders.SquidPackages)
+const SquidPackageDetail = lazy(pageLoaders.SquidPackageDetail)
+const CertificatesPage = lazy(pageLoaders.CertificatesPage)
+const Lifecycles = lazy(pageLoaders.Lifecycles)
+const DeploymentTargets = lazy(pageLoaders.DeploymentTargets)
+const AddDeploymentTargetPage = lazy(pageLoaders.AddDeploymentTargetPage)
+const DeploymentTargetDetailPage = lazy(pageLoaders.DeploymentTargetDetailPage)
+const Environments = lazy(pageLoaders.Environments)
+const MachinePolicies = lazy(pageLoaders.MachinePolicies)
+const MachinePolicyDetail = lazy(pageLoaders.MachinePolicyDetail)
+const Accounts = lazy(pageLoaders.Accounts)
+const AccountsCreatePage = lazy(pageLoaders.AccountsCreatePage)
+const AccountsDetailPage = lazy(pageLoaders.AccountsDetailPage)
+const InfrastructureOverviewPage = lazy(pageLoaders.InfrastructureOverviewPage)
+const OpenClawDirectChatPage = lazy(pageLoaders.OpenClawDirectChatPage)
+const ChatEntryPage = lazy(pageLoaders.ChatEntryPage)
+const ProjectDetail = lazy(pageLoaders.ProjectDetail)
+const Deployments = lazy(pageLoaders.Deployments)
+const Process = lazy(pageLoaders.Process)
+const ProjectVariables = lazy(pageLoaders.ProjectVariables)
+const ProjectVariableSets = lazy(pageLoaders.ProjectVariableSets)
+const ProjectAllVariables = lazy(pageLoaders.ProjectAllVariables)
+const ProjectVariablePreview = lazy(pageLoaders.ProjectVariablePreview)
+const ProjectTasks = lazy(pageLoaders.ProjectTasks)
+const Channels = lazy(pageLoaders.Channels)
+const ChannelDetail = lazy(pageLoaders.ChannelDetail)
+const Releases = lazy(pageLoaders.Releases)
+const ReleasesCreate = lazy(pageLoaders.ReleasesCreate)
+const ReleaseDetail = lazy(pageLoaders.ReleaseDetail)
+const DeployCreate = lazy(pageLoaders.DeployCreate)
+const DeploymentDetail = lazy(pageLoaders.DeploymentDetail)
+const LegacyProjectDetailRedirect = lazy(pageLoaders.LegacyProjectDetailRedirect)
+const ProjectSettings = lazy(pageLoaders.ProjectSettings)
+const DeploymentSettings = lazy(pageLoaders.DeploymentSettings)
+const ProjectVersionControl = lazy(pageLoaders.ProjectVersionControl)
+const SettingsPage = lazy(pageLoaders.SettingsPage)
+const PersonalSettingsPage = lazy(pageLoaders.PersonalSettingsPage)
+const RunbooksListPage = lazy(() => import('pages/runbooks/RunbooksListPage'))
+const RunbookCreatePage = lazy(() => import('pages/runbooks/RunbookCreatePage'))
+const RunbookDetailLayout = lazy(() => import('pages/runbooks/RunbookDetailLayout'))
+const RunbookOverviewPage = lazy(() => import('pages/runbooks/RunbookOverviewPage'))
+const RunbookProcessPage = lazy(() => import('pages/runbooks/RunbookProcessPage'))
+const RunbookPublishPage = lazy(() => import('pages/runbooks/RunbookWorkflowPage').then((module) => ({ default: module.RunbookPublishPage })))
+const RunbookRunPage = lazy(() => import('pages/runbooks/RunbookWorkflowPage').then((module) => ({ default: module.RunbookRunPage })))
+const RunbookAuditPage = lazy(() => import('pages/runbooks/RunbookHistoryPages').then((module) => ({ default: module.RunbookAuditPage })))
+const RunbookRunDetailPage = lazy(() => import('pages/runbooks/RunbookHistoryPages').then((module) => ({ default: module.RunbookRunDetailPage })))
+const RunbookRunsPage = lazy(() => import('pages/runbooks/RunbookRunsPage'))
+const RunbookSettingsPage = lazy(() => import('pages/runbooks/RunbookSettingsPage'))
+const RunbookTriggersPage = lazy(() => import('pages/runbooks/RunbookTriggersPage'))
 
 const routes = [
   {

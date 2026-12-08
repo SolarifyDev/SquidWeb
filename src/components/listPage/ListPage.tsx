@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom'
 import { Dropdown, Modal } from 'antd'
 import type { MenuProps } from 'antd'
 import { CloseOutlined, LeftOutlined, MoreOutlined, RightOutlined, SearchOutlined } from '@ant-design/icons'
+import { useSaveShortcut, useUnsavedLeaveWarning } from 'components/ui/useSaveShortcut'
+import { CalmLoadingPlaceholder } from 'components/ui/SmoothLoading'
 import PageContainer from 'components/PageContainer'
 import { pageCount, rangeLabel } from './listModel'
 import './listPage.css'
@@ -34,10 +36,10 @@ export function ListPage({ title, description, actions, toolbar, footer, childre
 
 export function ListHeader({ title, description, actions }: Pick<ListPageProps, 'title' | 'description' | 'actions'>) {
   return (
-    <div className="mb-5 flex items-start justify-between gap-4">
+    <div className="mb-6 flex items-start justify-between gap-4">
       <div className="min-w-0">
-        <h1 className="m-0 text-[22px] font-semibold tracking-[-0.02em] text-slate-900">{title}</h1>
-        {description ? <p className="m-0 mt-1 max-w-[680px] text-[13.5px] leading-5 text-slate-500">{description}</p> : null}
+        <h1 className="m-0 text-[24px] font-semibold tracking-[-0.025em] text-slate-900 leading-tight">{title}</h1>
+        {description ? <p className="m-0 mt-1.5 max-w-[680px] text-[13.5px] leading-5 text-slate-500">{description}</p> : null}
       </div>
       {actions ? <div className="flex flex-shrink-0 items-center gap-2">{actions}</div> : null}
     </div>
@@ -113,7 +115,7 @@ interface ResourceRowProps {
 
 // One resource per row: icon tile, name (link colour), badges, one-line summary; trailing meta + row actions.
 export function ResourceRow({ to, onClick, icon, title, badges, description, meta, actions }: ResourceRowProps) {
-  const body = <ResourceRowBody icon={icon} title={title} badges={badges} description={description} meta={meta} actions={actions} />
+  const body = <ResourceRowBody icon={icon} title={title} badges={badges} description={description} meta={meta} actions={actions} navigable={Boolean(to)} />
 
   if (to) return <Link to={to} className="sq-list-row" data-interactive="true">{body}</Link>
 
@@ -128,7 +130,7 @@ export function ResourceRow({ to, onClick, icon, title, badges, description, met
   return <div className="sq-list-row">{body}</div>
 }
 
-function ResourceRowBody({ icon, title, badges, description, meta, actions }: Omit<ResourceRowProps, 'to' | 'onClick'>) {
+function ResourceRowBody({ icon, title, badges, description, meta, actions, navigable }: Omit<ResourceRowProps, 'to' | 'onClick'> & { navigable?: boolean }) {
   return (
     <>
       {icon ? <span className="sq-list-row-icon">{icon}</span> : null}
@@ -141,6 +143,7 @@ function ResourceRowBody({ icon, title, badges, description, meta, actions }: Om
       </div>
       {meta ? <div className="hidden flex-shrink-0 items-center gap-3 text-[12.5px] text-slate-500 sm:flex">{meta}</div> : null}
       {actions ? <RowActions>{actions}</RowActions> : null}
+      {navigable && !actions ? <RightOutlined className="sq-list-row-chevron flex-shrink-0 text-[10px]" aria-hidden="true" /> : null}
     </>
   )
 }
@@ -183,11 +186,11 @@ export function ListGroup({ title, count, children }: { title: React.ReactNode; 
 export type StatusTone = 'success' | 'warning' | 'danger' | 'info' | 'neutral'
 
 const TONE_STYLE: Record<StatusTone, { dot: string; chip: string; text: string }> = {
-  success: { dot: '#00874d', chip: 'rgba(0, 135, 77, 0.09)', text: '#006b3d' },
+  success: { dot: '#059669', chip: 'rgba(5, 150, 105, 0.09)', text: '#047857' },
   warning: { dot: '#d97706', chip: 'rgba(217, 119, 6, 0.1)', text: '#92400e' },
-  danger: { dot: '#d63d3d', chip: 'rgba(214, 61, 61, 0.09)', text: '#9f1d1d' },
-  info: { dot: '#0d80d8', chip: 'rgba(13, 128, 216, 0.09)', text: '#0a5c9c' },
-  neutral: { dot: '#94a3b8', chip: '#f1f5f9', text: '#475569' },
+  danger: { dot: '#dc2626', chip: 'rgba(220, 38, 38, 0.09)', text: '#b91c1c' },
+  info: { dot: '#0071e3', chip: 'rgba(0, 113, 227, 0.09)', text: '#005bb5' },
+  neutral: { dot: '#94a3b8', chip: '#f3f4f6', text: '#4b5563' },
 }
 
 export function StatusDot({ tone, label }: { tone: StatusTone; label?: string }) {
@@ -197,7 +200,7 @@ export function StatusDot({ tone, label }: { tone: StatusTone; label?: string })
 export function StatusChip({ tone, children, dot = true }: { tone: StatusTone; children: React.ReactNode; dot?: boolean }) {
   const style = TONE_STYLE[tone]
   return (
-    <span className="sq-chip" style={{ background: style.chip, color: style.text }}>
+    <span className="sq-chip" data-tone={tone} style={{ background: style.chip, color: style.text }}>
       {dot ? <span className="sq-dot" style={{ width: 6, height: 6, background: style.dot }} /> : null}
       {children}
     </span>
@@ -216,7 +219,7 @@ interface EmptyStateProps {
 // Never just "No items found": say what this list is for and offer the next step.
 export function EmptyState({ icon, title, description, action }: EmptyStateProps) {
   return (
-    <div className="flex flex-col items-center px-6 py-12 text-center">
+    <div className="sq-data-enter flex flex-col items-center px-6 py-12 text-center">
       {icon ? <span className="mb-3 inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-[22px] text-slate-500">{icon}</span> : null}
       <div className="text-[15px] font-semibold text-slate-800">{title}</div>
       {description ? <p className="m-0 mt-1 max-w-[420px] text-[13px] leading-5 text-slate-500">{description}</p> : null}
@@ -231,24 +234,19 @@ export function NoMatches({ query, onClear }: { query: string; onClear: () => vo
       icon={<SearchOutlined />}
       title={`Nothing matches “${query.trim()}”`}
       description="Check the spelling or try a shorter filter."
-      action={<button type="button" className="sq-btn sq-btn-secondary" onClick={onClear}>Clear filter</button>}
+      action={<button type="button" className="sq-btn sq-btn-neutral" onClick={onClear}>Clear filter</button>}
     />
   )
 }
 
 export function ListSkeleton({ rows = 4 }: { rows?: number }) {
   return (
-    <div aria-busy="true" aria-label="Loading">
-      {Array.from({ length: rows }, (_, index) => (
-        <div key={index} className="sq-list-row">
-          <span className="sq-skeleton h-9 w-9 flex-shrink-0 rounded-[9px]" />
-          <div className="flex-1 space-y-2">
-            <div className="sq-skeleton h-3" style={{ width: `${32 + ((index * 17) % 30)}%` }} />
-            <div className="sq-skeleton h-2.5" style={{ width: `${48 + ((index * 11) % 30)}%` }} />
-          </div>
-        </div>
-      ))}
-    </div>
+    <CalmLoadingPlaceholder
+      rows={rows}
+      minHeight={Math.max(150, Math.min(rows, 5) * 58)}
+      label="Loading"
+      variant="list"
+    />
   )
 }
 
@@ -295,7 +293,7 @@ interface DetailHeaderProps {
 // Sticky detail header: back link, name, unsaved marker and one Save button (greyed until there is something to save, ⌘/Ctrl+S).
 export function DetailHeader({ backTo, backLabel, title, icon, badges, dirty = false, saving = false, onSave, saveLabel = 'Save', menu, extra }: DetailHeaderProps) {
   useSaveShortcut(onSave && dirty && !saving ? onSave : undefined)
-  useLeaveWarning(dirty)
+  useUnsavedLeaveWarning(dirty)
 
   return (
     <div className="sq-detail-header">
@@ -324,31 +322,86 @@ export function SaveButton({ dirty, saving, onSave, label = 'Save' }: { dirty: b
   )
 }
 
-function useSaveShortcut(onSave: (() => void) | undefined) {
-  const latest = useRef(onSave)
-  latest.current = onSave
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 's') return
-
-      event.preventDefault()
-      latest.current?.()
-    }
-
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [])
+export interface DetailTabItem<T extends string = string> {
+  key: T
+  label: React.ReactNode
+  extra?: React.ReactNode
 }
 
-function useLeaveWarning(dirty: boolean) {
-  useEffect(() => {
-    if (!dirty) return
+/** Single unified Apple/Linear hairline tab bar shared across Targets, Accounts, Machine Policies & detail pages. */
+export function DetailTabs<T extends string>({
+  tabs,
+  active,
+  onChange,
+  label = 'Section tabs',
+}: {
+  tabs: Array<DetailTabItem<T>>
+  active: T
+  onChange: (key: T) => void
+  label?: string
+}) {
+  return (
+    <nav className="mb-5 flex items-center gap-1 border-b border-[var(--sq-border-hairline)]" role="tablist" aria-label={label}>
+      {tabs.map((tab) => {
+        const selected = active === tab.key
+        return (
+          <button
+            key={tab.key}
+            type="button"
+            role="tab"
+            aria-selected={selected}
+            onClick={() => onChange(tab.key)}
+            className={[
+              'relative -mb-px inline-flex items-center gap-1.5 border-0 bg-transparent px-3.5 py-2.5 text-[13.5px] transition-colors cursor-pointer select-none',
+              selected
+                ? 'font-semibold text-[#18181b]'
+                : 'font-medium text-[#71717a] hover:text-[#18181b]',
+            ].join(' ')}
+          >
+            {tab.label}
+            {tab.extra}
+            {selected ? (
+              <span className="absolute inset-x-2 bottom-0 h-[2px] rounded-full bg-squid-blue" aria-hidden="true" />
+            ) : null}
+          </button>
+        )
+      })}
+    </nav>
+  )
+}
 
-    const onBeforeUnload = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = '' }
-    window.addEventListener('beforeunload', onBeforeUnload)
-    return () => window.removeEventListener('beforeunload', onBeforeUnload)
-  }, [dirty])
+/** Segmented Expand all / Collapse all toolbar pill shared across detail settings & step editors. */
+export function SectionExpandBar({
+  onExpandAll,
+  onCollapseAll,
+  hint,
+}: {
+  onExpandAll: () => void
+  onCollapseAll: () => void
+  hint?: React.ReactNode
+}) {
+  return (
+    <div className="mb-3 flex items-center justify-between gap-3">
+      <div className="text-[12px] text-[#71717a]">{hint ?? null}</div>
+      <div className="inline-flex items-center rounded-lg border border-black/[0.08] bg-white p-0.5 shadow-[0_1px_2px_rgba(24,24,27,0.03)]">
+        <button
+          type="button"
+          className="rounded-[6px] border-0 bg-transparent px-2.5 py-1 text-[11.5px] font-medium text-[#52525b] transition-colors hover:bg-black/[0.04] hover:text-[#18181b] cursor-pointer"
+          onClick={onExpandAll}
+        >
+          Expand all
+        </button>
+        <span className="h-3 w-px bg-black/[0.08]" aria-hidden />
+        <button
+          type="button"
+          className="rounded-[6px] border-0 bg-transparent px-2.5 py-1 text-[11.5px] font-medium text-[#52525b] transition-colors hover:bg-black/[0.04] hover:text-[#18181b] cursor-pointer"
+          onClick={onCollapseAll}
+        >
+          Collapse all
+        </button>
+      </div>
+    </div>
+  )
 }
 
 // ── Delete ───────────────────────────────────────────────────────────────────

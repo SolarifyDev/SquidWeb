@@ -2,8 +2,8 @@ import React, { useState, useEffect, useMemo, useCallback } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Select, Radio, message, Checkbox } from 'antd'
 import { CloseCircleFilled, ExclamationCircleFilled, SearchOutlined } from '@ant-design/icons'
-import PageContainer from 'components/PageContainer'
-import { getProjects } from 'pages/apis/project'
+import { useDelayedLoading } from 'components/ui/SmoothLoading'
+import { resolveActiveProject, useProjectContext } from './ProjectContext'
 import { getReleases, type ReleaseDto } from 'pages/apis/release'
 import { getChannels, type ChannelDto } from 'pages/apis/channel'
 import { getEnvironments, type EnvironmentDto } from 'pages/apis/environment'
@@ -61,8 +61,7 @@ interface PreviewValidation {
 
 const PREVIEW_DEBOUNCE_MS = 400
 const FAILURE_MODES: FailureMode[] = ['Off', 'EnvironmentDefault', 'On']
-const TOGGLE_BTN = 'text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-400 transition-colors hover:text-squid-blue'
-const UNDERLINE_INPUT = 'w-full border-0 border-b border-slate-300 bg-transparent px-0 py-2 text-sm text-slate-700 focus:border-squid-blue focus:outline-none'
+const ROUNDED_INPUT = 'mt-1.5 w-full rounded-[10px] border border-black/[0.12] bg-white px-3 py-2 text-[13.5px] text-[#18181b] outline-none transition-all focus:border-squid-blue focus:ring-[3px] focus:ring-squid-blue/15'
 
 // ── Data loading ─────────────────────────────────────────────────────────────
 
@@ -107,9 +106,9 @@ function DeployHeader({ basePath, release, disabledReason, deploying, onDeploy, 
         {disabledReason && !deploying && <span key={disabledReason} className="sq-swap text-[13px] text-slate-500">{disabledReason}</span>}
         <DeployButton deploying={deploying} disabledReason={disabledReason} onDeploy={onDeploy} />
       </>}
-      controls={<div className="mt-2 flex justify-end gap-4">
-        <button type="button" className={TOGGLE_BTN} onClick={() => onExpandAll(true)}>Expand all</button>
-        <button type="button" className={TOGGLE_BTN} onClick={() => onExpandAll(false)}>Collapse all</button>
+      controls={<div className="mt-2 flex justify-end gap-2">
+        <button type="button" className="sq-btn sq-btn-quiet sq-btn-sm" onClick={() => onExpandAll(true)}>Expand all</button>
+        <button type="button" className="sq-btn sq-btn-quiet sq-btn-sm" onClick={() => onExpandAll(false)}>Collapse all</button>
       </div>}
     />
   )
@@ -142,18 +141,24 @@ function DeployErrorCard({ error }: { error: string }) {
 }
 
 function PageSkeleton() {
+  const revealed = useDelayedLoading(true, 150)
+
   return (
-    <PageContainer>
-      <div className="space-y-4" aria-busy="true">
-        <div className="space-y-3 rounded-xl border border-slate-200/70 bg-[#fbfaf8] px-6 py-5 shadow-card">
-          <span className="dc-skeleton block h-3 w-28" />
-          <span className="dc-skeleton block h-6 w-64" />
+    <div
+      className="mx-auto w-full max-w-[1160px] transition-opacity duration-300 ease-out"
+      style={{ opacity: revealed ? 1 : 0 }}
+    >
+      <div className="space-y-4" aria-busy="true" aria-label="Loading deployment options">
+        <div className="relative overflow-hidden space-y-3 rounded-[14px] border border-black/[0.08] bg-white px-6 py-5 shadow-card">
+          <div className="sq-loading-sheen" style={{ opacity: revealed ? 1 : 0 }} aria-hidden="true" />
+          <span className="sq-skeleton block h-3 w-28" />
+          <span className="sq-skeleton block h-6 w-64" />
         </div>
-        <div className="divide-y divide-slate-100 rounded-xl border border-slate-200/70 bg-white shadow-card">
-          {[220, 120, 180, 260].map((width) => <div key={width} className="flex gap-4 px-5 py-4"><span className="dc-skeleton block h-3 w-[180px]" /><span className="dc-skeleton block h-3" style={{ width }} /></div>)}
+        <div className="divide-y divide-black/[0.05] rounded-[14px] border border-black/[0.08] bg-white shadow-card">
+          {[220, 120, 180, 260].map((width) => <div key={width} className="flex gap-4 px-5 py-4"><span className="sq-skeleton block h-3 w-[180px]" /><span className="sq-skeleton block h-3" style={{ width }} /></div>)}
         </div>
       </div>
-    </PageContainer>
+    </div>
   )
 }
 
@@ -176,13 +181,13 @@ function EnvironmentsSection({ selectedEnvIds, options, selectedNames, defaultOp
 function QueueTimeInputs({ queueTime, queueTimeExpiry, onQueueTimeChange, onQueueTimeExpiryChange }: { queueTime: string; queueTimeExpiry: string; onQueueTimeChange: (value: string) => void; onQueueTimeExpiryChange: (value: string) => void }) {
   return (
     <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
-      <label className="block text-[13px] font-medium text-slate-700">
+      <label className="block text-[12.5px] font-medium text-[#52525b]">
         Queue time
-        <input type="datetime-local" value={queueTime} onChange={(e) => onQueueTimeChange(e.target.value)} className={UNDERLINE_INPUT} />
+        <input type="datetime-local" value={queueTime} onChange={(e) => onQueueTimeChange(e.target.value)} className={ROUNDED_INPUT} />
       </label>
-      <label className="block text-[13px] font-medium text-slate-700">
+      <label className="block text-[12.5px] font-medium text-[#52525b]">
         Queue time expiry
-        <input type="datetime-local" value={queueTimeExpiry} onChange={(e) => onQueueTimeExpiryChange(e.target.value)} className={UNDERLINE_INPUT} />
+        <input type="datetime-local" value={queueTimeExpiry} onChange={(e) => onQueueTimeExpiryChange(e.target.value)} className={ROUNDED_INPUT} />
       </label>
     </div>
   )
@@ -202,11 +207,11 @@ function WhenSection({ mode, queueTime, queueTimeExpiry, onModeChange, onQueueTi
 
 function StepFilterBar({ filterText, onFilterChange, onExcludeAll, onIncludeAll }: { filterText: string; onFilterChange: (value: string) => void; onExcludeAll: () => void; onIncludeAll: () => void }) {
   return (
-    <div className="flex flex-wrap items-center gap-3">
-      <div className="flex max-w-[16rem] flex-1 items-center gap-2 border-b border-slate-300 pb-1.5 focus-within:border-squid-blue">
-        <SearchOutlined className="flex-shrink-0 text-slate-400" />
-        <input type="search" value={filterText} onChange={(e) => onFilterChange(e.target.value)} placeholder="Filter by name…" aria-label="Filter steps by name" className="flex-1 border-0 bg-transparent text-sm text-slate-700 outline-none placeholder:text-slate-400" />
-      </div>
+    <div className="flex flex-wrap items-center gap-2.5">
+      <label className="flex h-8 max-w-[17rem] flex-1 items-center gap-2 rounded-lg border border-black/[0.1] bg-[#fafaf9] px-2.5 transition-colors focus-within:border-squid-blue focus-within:bg-white focus-within:ring-[3px] focus-within:ring-squid-blue/12">
+        <SearchOutlined className="flex-shrink-0 text-[12px] text-[#a1a1aa]" />
+        <input type="search" value={filterText} onChange={(e) => onFilterChange(e.target.value)} placeholder="Filter steps…" aria-label="Filter steps by name" className="flex-1 border-0 bg-transparent text-[13px] text-[#18181b] outline-none placeholder:text-[#a1a1aa]" />
+      </label>
       <button type="button" className="sq-btn sq-btn-quiet sq-btn-sm" title="Excludes every step that isn't required" onClick={onExcludeAll}>Select all</button>
       <button type="button" className="sq-btn sq-btn-quiet sq-btn-sm" title="Clears all excluded steps" onClick={onIncludeAll}>Deselect all</button>
     </div>
@@ -295,10 +300,10 @@ function TargetEditor({ mode, specificIds, excludedIds, options, overlappingName
 
 function PreviewCard({ count, children }: { count: number; children: React.ReactNode }) {
   return (
-    <section className="animate-step-enter overflow-hidden rounded-xl border border-slate-200/70 bg-white shadow-card" style={{ animationDelay: '80ms' }}>
-      <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 bg-[#fbfaf8] px-5 py-3.5 shadow-[inset_0_-1px_0_rgba(15,23,42,0.07)]">
-        <h2 className="m-0 text-sm font-semibold text-slate-800">Preview and customize</h2>
-        <span className="text-[13px] text-slate-500"><span className="tabular-nums">{pluralize(count, 'deployment')}</span> will be created. Expand a row to customize it.</span>
+    <section className="animate-step-enter overflow-hidden rounded-[14px] border border-black/[0.08] bg-white shadow-card" style={{ animationDelay: '80ms' }}>
+      <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 bg-[#fafaf9] px-5 py-3.5 shadow-[inset_0_-1px_0_rgba(24,24,27,0.06)]">
+        <h2 className="m-0 text-[13.5px] font-semibold text-[#18181b]">Preview and customize</h2>
+        <span className="text-[12.5px] text-[#71717a]"><span className="tabular-nums font-medium text-[#3f3f46]">{pluralize(count, 'deployment')}</span> will be created. Expand a row to customize it.</span>
       </div>
       {children}
     </section>
@@ -337,6 +342,7 @@ const DeployCreate: React.FC = () => {
   const [deployError, setDeployError] = useState<string | null>(null)
   const [expandAllSignal, setExpandAllSignal] = useState<ExpandAllSignal | null>(null)
 
+  const { project: contextProject } = useProjectContext()
   const basePath = `/${spaceId}/projects/${encodeURIComponent(projectName ?? '')}`
 
   useEffect(() => {
@@ -349,8 +355,7 @@ const DeployCreate: React.FC = () => {
 
     ;(async () => {
       try {
-        const projRes = await getProjects({ pageSize: 500 })
-        const foundProject = projRes.projects.find((p) => p.slug === projectName || p.name === projectName) ?? null
+        const foundProject = await resolveActiveProject(projectName, contextProject)
         if (!foundProject) return
 
         const [chanRes, progRes, envRes, machineRes, stepRes] = await Promise.all([
@@ -573,7 +578,7 @@ const DeployCreate: React.FC = () => {
   const previewEnvIds = selectedEnvIds.filter((id) => envMap.has(id))
 
   return (
-    <PageContainer>
+    <div className="mx-auto w-full max-w-[1160px] px-6 py-5 sq-page-enter">
       <ExpandAllContext.Provider value={expandAllSignal}>
         <div className="space-y-4">
           <DeployHeader basePath={basePath} release={release} disabledReason={disabledReason} deploying={deploying} onDeploy={submit} onExpandAll={broadcastExpandAll} />
@@ -595,7 +600,7 @@ const DeployCreate: React.FC = () => {
           )}
         </div>
       </ExpandAllContext.Provider>
-    </PageContainer>
+    </div>
   )
 }
 

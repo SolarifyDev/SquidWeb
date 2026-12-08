@@ -9,8 +9,10 @@ import { ServiceSection } from '../kubernetes-containers/sections/ServiceSection
 import { ConditionsSection } from '../kubernetes-containers/sections/ConditionsSection'
 import type { StepEditorHandle, StepEditorProps } from '../shared/StepEditorTypes'
 import { StepFormBody } from '../shared/StepFormBody'
+import { SectionGroup } from '../shared/SectionGroup'
 import { StepIcon } from '../shared/StepIcon'
 import { useRunbookProcessContext } from '../shared/RunbookProcessContext'
+import { useStepValidation, type StepFieldIssue } from '../shared/StepValidation'
 
 const ACTION_TYPE = 'Squid.KubernetesDeployService'
 
@@ -19,27 +21,38 @@ export const KubernetesServiceEditor = forwardRef<StepEditorHandle, StepEditorPr
     const runbookContext = useRunbookProcessContext()
     const { state, updateField } = useContainersEditorState(step)
     const [saving, setSaving] = useState(false)
+    const validation = useStepValidation()
 
     useEffect(() => {
       onStepNameChange?.(state.stepName)
+      if (state.stepName.trim()) validation.clearField('step-name')
     }, [state.stepName])
 
-    const handleSave = async () => {
+    useEffect(() => {
+      if (state.targetRoles.trim()) validation.clearField('target-tags')
+    }, [state.targetRoles])
+
+    useEffect(() => {
+      if (state.serviceName.trim()) validation.clearSection('service')
+    }, [state.serviceName, state.servicePorts])
+
+    const handleSave = async (): Promise<boolean> => {
+      const issues: StepFieldIssue[] = []
       if (!state.stepName.trim()) {
-        message.warning('Step name is required')
-        return
+        issues.push({ sectionId: 'step-name', fieldId: 'step-name', label: 'Step Name', message: 'Enter a clear name for this step' })
       }
-
       if (!state.serviceName.trim()) {
-        message.warning('Service name is required')
-        return
+        issues.push({ sectionId: 'service', fieldId: 'service-name', label: 'Service Name', message: 'Enter the Kubernetes Service name' })
       }
-
       const hasServicePorts = state.servicePorts.some((port) => port.port.trim())
       if (!hasServicePorts) {
-        message.warning('At least one service port is required')
-        return
+        issues.push({ sectionId: 'service', fieldId: 'service-ports', label: 'Service Ports', message: 'Add at least one service port' })
       }
+      if (issues.length > 0) {
+        validation.reportIssues(issues)
+        return false
+      }
+      validation.clearAll()
 
       setSaving(true)
       try {
@@ -54,8 +67,10 @@ export const KubernetesServiceEditor = forwardRef<StepEditorHandle, StepEditorPr
 
         message.success(step ? 'Step updated' : 'Step created')
         onSave(saved)
+        return true
       } catch {
         message.error('Failed to save step')
+        return false
       } finally {
         setSaving(false)
       }
@@ -88,10 +103,14 @@ export const KubernetesServiceEditor = forwardRef<StepEditorHandle, StepEditorPr
           </div>
         </div>
 
-        <StepFormBody>
-          <StepNameSection state={state} updateField={updateField} />
-          <TargetTagsSection state={state} updateField={updateField} />
-          <ServiceSection state={state} updateField={updateField} showNamespaceSection />
+        <StepFormBody validation={validation.contextValue}>
+          <SectionGroup title="Essentials" description="Name and cluster targeting">
+            <StepNameSection state={state} updateField={updateField} />
+            <TargetTagsSection state={state} updateField={updateField} />
+          </SectionGroup>
+          <div data-section-id="service">
+            <ServiceSection state={state} updateField={updateField} showNamespaceSection />
+          </div>
           <ConditionsSection state={state} updateField={updateField} projectId={projectId} />
         </StepFormBody>
       </div>

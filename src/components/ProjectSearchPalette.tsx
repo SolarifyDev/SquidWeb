@@ -67,13 +67,26 @@ function useSearchContext(open: boolean, spaceId: number, spaceSlug: string) {
   return { groupNames, resources, recent };
 }
 
-function useCtrlSpaceToFocus(focus: () => void) {
+function isMacPlatform(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return /mac|iphone|ipad|ipod/i.test(navigator.platform || navigator.userAgent);
+}
+
+function useSearchShortcut(focus: () => void) {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.isComposing) return;
+
+      const isCmdOrCtrlK = (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k';
+      if (isCmdOrCtrlK) {
+        event.preventDefault();
+        focus();
+        return;
+      }
+
       const target = event.target as HTMLElement | null;
       const isEditing = target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA' || target?.isContentEditable === true;
-
-      if (!event.ctrlKey || event.code !== 'Space' || isEditing || event.isComposing) return;
+      if (!event.ctrlKey || event.code !== 'Space' || isEditing) return;
 
       event.preventDefault();
       focus();
@@ -145,7 +158,8 @@ const ProjectSearchPalette: React.FC = () => {
 
   const close = useCallback(() => setOpen(false), []);
   const focusSearch = useCallback(() => { inputRef.current?.focus(); setOpen(true); }, []);
-  useCtrlSpaceToFocus(focusSearch);
+  const shortcutLabel = useMemo(() => (isMacPlatform() ? '⌘K' : 'Ctrl K'), []);
+  useSearchShortcut(focusSearch);
   useCloseOnOutsideClick(containerRef, open, close);
 
   const select = (entry: SearchEntry) => {
@@ -173,6 +187,7 @@ const ProjectSearchPalette: React.FC = () => {
 
   return (
     <div ref={containerRef} className="relative flex-shrink-0">
+      {open ? <div className="sq-search-backdrop" onClick={close} aria-hidden /> : null}
       <div className="sq-search-box" data-open={open}>
         <SearchOutlined className="flex-shrink-0 text-slate-400" />
         <input
@@ -186,12 +201,12 @@ const ProjectSearchPalette: React.FC = () => {
           autoComplete="off"
           spellCheck={false}
           value={query}
-          placeholder="Search or switch projects…"
+          placeholder="Search projects, targets, settings…"
           onChange={(event) => { setQuery(event.target.value); setOpen(true); }}
           onFocus={() => setOpen(true)}
           onKeyDown={onKeyDown}
         />
-        {query ? <button type="button" className="sq-btn sq-btn-icon !h-7 !w-7" aria-label="Clear search" onClick={() => { setQuery(''); inputRef.current?.focus(); }}><CloseOutlined style={{ fontSize: 11 }} /></button> : open ? null : <kbd className="sq-search-hint">Ctrl Space</kbd>}
+        {query ? <button type="button" className="sq-btn sq-btn-icon !h-7 !w-7" aria-label="Clear search" onClick={() => { setQuery(''); inputRef.current?.focus(); }}><CloseOutlined style={{ fontSize: 11 }} /></button> : open ? null : <kbd className="sq-search-hint">{shortcutLabel}</kbd>}
       </div>
 
       {open ? (

@@ -15,7 +15,9 @@ import { StepConditionsSection, type StepConditionsValue, type StepEnvironmentMo
 import { TargetTagSelect } from '../shared/TargetTagSelect'
 import type { StepEditorHandle, StepEditorProps } from '../shared/StepEditorTypes'
 import { StepFormBody } from '../shared/StepFormBody'
+import { SectionGroup } from '../shared/SectionGroup'
 import { StepIcon } from '../shared/StepIcon'
+import { StepField, useStepValidation, type StepFieldIssue } from '../shared/StepValidation'
 import { Val, Default, Empty } from '../shared/Summary'
 import { useRunbookProcessContext } from '../shared/RunbookProcessContext'
 
@@ -221,12 +223,32 @@ export const HealthCheckEditor = forwardRef<StepEditorHandle, StepEditorProps>(
       onStepNameChange?.(stepName)
     }, [stepName, onStepNameChange])
 
-    const handleSave = async () => {
+    const validation = useStepValidation()
+
+    const handleSave = async (): Promise<boolean> => {
       const normalizedStepName = stepName.trim()
+      const issues: StepFieldIssue[] = []
       if (!normalizedStepName) {
-        message.warning('Step name is required')
-        return
+        issues.push({
+          sectionId: 'step-name',
+          fieldId: 'step-name',
+          label: 'Step Name',
+          message: 'Enter a clear name for this health check step',
+        })
       }
+      if (targetTags.length === 0) {
+        issues.push({
+          sectionId: 'target-tags',
+          fieldId: 'target-tags',
+          label: 'Target Tags',
+          message: 'Select at least one target tag to check',
+        })
+      }
+      if (issues.length > 0) {
+        validation.reportIssues(issues)
+        return false
+      }
+      validation.clearAll()
 
       const actionEnvironments = conditions.environmentMode === 'include' ? conditions.environmentIds : []
       const actionExcludedEnvironments = conditions.environmentMode === 'exclude' ? conditions.environmentIds : []
@@ -278,8 +300,10 @@ export const HealthCheckEditor = forwardRef<StepEditorHandle, StepEditorProps>(
           : await createDeploymentStep({ processId, projectId, runbookId: runbookContext?.runbookId, step: nextStep })
         message.success(step ? 'Step updated' : 'Step created')
         onSave(saved)
+        return true
       } catch {
         message.error('Failed to save step')
+        return false
       }
     }
 
@@ -318,26 +342,41 @@ export const HealthCheckEditor = forwardRef<StepEditorHandle, StepEditorProps>(
           </button>
         </div>
 
-        <StepFormBody>
-          <CollapsibleSection title="Step Name" subtitle="A short, memorable, unique name for this step." summary={<Val>{stepName.trim() || DEFAULT_STEP_NAME}</Val>} defaultOpen>
-            <label className="mb-1 block text-xs font-medium text-slate-600">Step name</label>
-            <Input
-              size="small"
-              value={stepName}
-              onChange={(event) => setStepName(event.target.value)}
-              placeholder={DEFAULT_STEP_NAME}
-            />
-            <Button type="link" className="!h-auto !px-0 !text-xs">Add notes</Button>
-          </CollapsibleSection>
+        <StepFormBody validation={validation.contextValue}>
+          <SectionGroup title="Essentials" description="Name and target matching">
+            <CollapsibleSection sectionId="step-name" required title="Step Name" subtitle="A short, memorable, unique name for this step." summary={<Val>{stepName.trim() || DEFAULT_STEP_NAME}</Val>} defaultOpen>
+              <StepField label="Step name" required fieldId="step-name" error={validation.fieldError('step-name')}>
+                <Input
+                  value={stepName}
+                  status={validation.fieldError('step-name') ? 'error' : undefined}
+                  onChange={(event) => {
+                    setStepName(event.target.value)
+                    if (event.target.value.trim()) validation.clearField('step-name')
+                  }}
+                  placeholder={DEFAULT_STEP_NAME}
+                />
+              </StepField>
+            </CollapsibleSection>
 
-          <CollapsibleSection title="Target Tags" subtitle="This step will deploy to deployment targets with any of these matching tags." summary={summarizeTargetTags(targetTags)} defaultOpen>
-            <TargetTagSelect
-              value={targetTags}
-              onChange={setTargetTags}
-              placeholder="On behalf of target tags (type to add new)"
-            />
-            <div className="text-xs text-slate-500">You need at least one tag to select matching targets.</div>
-          </CollapsibleSection>
+            <CollapsibleSection sectionId="target-tags" required title="Target Tags" subtitle="This step will check deployment targets with any of these matching tags." summary={summarizeTargetTags(targetTags)} defaultOpen>
+              <StepField
+                label="Target tags"
+                required
+                fieldId="target-tags"
+                hint="Select at least one tag matching the targets you want to health check."
+                error={validation.fieldError('target-tags')}
+              >
+                <TargetTagSelect
+                  value={targetTags}
+                  onChange={(next) => {
+                    setTargetTags(next)
+                    if (next.length > 0) validation.clearField('target-tags')
+                  }}
+                  placeholder="On behalf of target tags (type to add new)"
+                />
+              </StepField>
+            </CollapsibleSection>
+          </SectionGroup>
 
           <CollapsibleSection title="Health check" subtitle="Configure health check behavior." summary={summarizeHealthCheck(healthCheckType, errorHandling)} defaultOpen fullWidth>
             <CollapsibleSection title="Health check type" subtitle="Choose to perform a full health check or a connection-only test." summary={summarizeHealthCheckType(healthCheckType)} defaultOpen>

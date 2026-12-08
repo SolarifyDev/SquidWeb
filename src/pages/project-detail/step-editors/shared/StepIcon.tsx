@@ -153,7 +153,7 @@ function resolveIcon(actionType: string): IconSpec {
 
 function CornerBadge({ badge, size }: { badge: Badge; size: number }) {
   return (
-    <span className="absolute -bottom-[3px] -right-[3px] flex items-center justify-center rounded-full bg-white ring-1 ring-slate-300" style={{ width: size, height: size }}>
+    <span className="sq-step-icon-badge absolute -bottom-[3px] -right-[3px] flex items-center justify-center rounded-full bg-white ring-1 ring-slate-300" style={{ width: size, height: size }}>
       <svg viewBox="0 0 16 16" width={size - 3} height={size - 3} fill="none" stroke="#334155" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
         {BADGE_GLYPHS[badge]}
       </svg>
@@ -171,7 +171,9 @@ interface StepIconProps {
 
 export function StepIcon({ actionType, size = 28, shape = 'tile', dimmed = false, className = '' }: StepIconProps) {
   const { mark, badge } = resolveIcon(actionType)
-  const frame = shape === 'circle' ? 'rounded-full bg-[#eef5fc]' : 'rounded-[5px] bg-white ring-1 ring-slate-200'
+  const frame = shape === 'circle'
+    ? 'sq-step-icon-circle rounded-full bg-[#eef5fc]'
+    : 'sq-step-icon-tile rounded-[5px] bg-white ring-1 ring-slate-200'
   const inset = Math.round(size * (shape === 'circle' ? 0.2 : 0.12))
   const badgeSize = Math.max(12, Math.round(size * 0.46))
 

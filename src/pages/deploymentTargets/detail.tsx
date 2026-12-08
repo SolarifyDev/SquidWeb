@@ -3,11 +3,12 @@ import { message } from 'antd'
 import type { MenuProps } from 'antd'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import PageContainer from 'components/PageContainer'
-import { DetailHeader, EmptyState, ListSkeleton, StatusChip, StatusDot, confirmDelete } from 'components/listPage/ListPage'
+import { DetailHeader, DetailTabs, EmptyState, ListSkeleton, SectionExpandBar, StatusChip, StatusDot, confirmDelete } from 'components/listPage/ListPage'
 import { isDirty } from 'components/listPage/listModel'
 import { showDeleteFailure } from 'components/deleteFailure'
 import DocumentChangeHistory from 'components/changeHistory/DocumentChangeHistory'
 import { ExpandAllContext, type ExpandAllSignal } from 'pages/project-detail/step-editors/shared/CollapsibleSection'
+import { StepValidationBanner, StepValidationContext, useStepValidation, type StepFieldIssue } from 'pages/project-detail/step-editors/shared/StepValidation'
 import { deleteMachines, updateMachine, type GenerateKubernetesAgentUpgradeScriptData, type MachineDto } from 'pages/apis/machine'
 import { getEvents } from 'pages/apis/events'
 import { useSpace } from 'contexts/SpaceContext'
@@ -25,19 +26,6 @@ type TabKey = 'settings' | 'connectivity' | 'deployments' | 'events'
 
 const TAB_KEYS: TabKey[] = ['settings', 'connectivity', 'deployments', 'events']
 
-function TabNav({ tabs, active, onChange }: { tabs: Array<{ key: TabKey; label: string; extra?: React.ReactNode }>; active: TabKey; onChange: (key: TabKey) => void }) {
-  return (
-    <nav className="mb-5 flex gap-1 border-b border-slate-200" role="tablist">
-      {tabs.map((tab) => (
-        <button key={tab.key} type="button" role="tab" aria-selected={active === tab.key} onClick={() => onChange(tab.key)} className={`-mb-px inline-flex items-center gap-1.5 border-0 border-b-2 bg-transparent px-3 py-2.5 text-[13.5px] font-medium transition-colors cursor-pointer ${active === tab.key ? 'border-sky-600 text-slate-900' : 'border-transparent text-slate-500 hover:text-slate-800'}`}>
-          {tab.label}
-          {tab.extra}
-        </button>
-      ))}
-    </nav>
-  )
-}
-
 function AgentUpgradeBadge({ data, agentVersion }: { data: GenerateKubernetesAgentUpgradeScriptData | null; agentVersion: string | null }) {
   if (!data) return null
   if (data.needsUpgrade) return <StatusChip tone="warning">Update available: {data.latestVersion}</StatusChip>
@@ -52,28 +40,45 @@ function PlaceholderTab({ title }: { title: string }) {
 function useExpandAll() {
   const [signal, setSignal] = useState<ExpandAllSignal | null>(null)
   const expandAll = () => setSignal((prev) => ({ open: true, version: (prev?.version ?? 0) + 1 }))
-  return { signal, expandAll }
+  const collapseAll = () => setSignal((prev) => ({ open: false, version: (prev?.version ?? 0) + 1 }))
+  return { signal, expandAll, collapseAll }
+}
+
+function issueForTargetError(errorText: string): StepFieldIssue {
+  const lower = errorText.toLowerCase()
+  if (lower.includes('name')) return { sectionId: 'target-name', fieldId: 'target-name', label: 'Display Name', message: errorText }
+  if (lower.includes('environment')) return { sectionId: 'target-environments', fieldId: 'target-environments', label: 'Environments', message: errorText }
+  if (lower.includes('tag') || lower.includes('role')) return { sectionId: 'target-tags', fieldId: 'target-tags', label: 'Target Tags', message: errorText }
+  if (lower.includes('url')) return { sectionId: 'target-url', fieldId: 'target-url', label: 'OpenClaw Details', message: errorText }
+  if (lower.includes('account') || lower.includes('token') || lower.includes('auth')) return { sectionId: 'target-auth', fieldId: 'target-auth', label: 'Authentication', message: errorText }
+  return { sectionId: 'target-name', fieldId: 'target-name', label: 'Target Settings', message: errorText }
 }
 
 // The Settings tab's edits, compared with the loaded target for "dirty"; edits belong to one target id.
 function useSettingsForm(machine: MachineDto | null, setMachine: (machine: MachineDto) => void, onSaved: () => void) {
   const [edits, setEdits] = useState<{ id: number; values: TargetSettingsForm } | null>(null)
   const [saving, setSaving] = useState(false)
+  const validation = useStepValidation()
   const baseline = useMemo(() => (machine ? settingsFromMachine(machine) : null), [machine])
   const form = machine && edits?.id === machine.id ? edits.values : baseline
 
   const change = useCallback((patch: Partial<TargetSettingsForm>) => {
     if (!machine || !form) return
     setEdits({ id: machine.id, values: { ...form, ...patch } })
-  }, [form, machine])
+    validation.clearAll()
+  }, [form, machine, validation])
 
   const save = useCallback(async () => {
     if (!machine || !form) return
 
     const payload = buildUpdatePayload(machine, form)
-    if (typeof payload === 'string') { message.warning(payload); return }
-    if (!payload) { setEdits(null); return }
+    if (typeof payload === 'string') {
+      validation.reportIssues([issueForTargetError(payload)])
+      return
+    }
+    if (!payload) { setEdits(null); validation.clearAll(); return }
 
+    validation.clearAll()
     setSaving(true)
     try {
       setMachine(await updateMachine(payload))
@@ -85,9 +90,9 @@ function useSettingsForm(machine: MachineDto | null, setMachine: (machine: Machi
     } finally {
       setSaving(false)
     }
-  }, [form, machine, onSaved, setMachine])
+  }, [form, machine, onSaved, setMachine, validation])
 
-  return { form, change, save, saving, dirty: !!form && !!baseline && isDirty(baseline, form) }
+  return { form, change, save, saving, validation, dirty: !!form && !!baseline && isDirty(baseline, form) }
 }
 
 const DeploymentTargetDetailPage: React.FC = () => {
@@ -106,7 +111,7 @@ const DeploymentTargetDetailPage: React.FC = () => {
   const [historyVersion, setHistoryVersion] = useState(0)
   const bumpHistory = useCallback(() => setHistoryVersion((version) => version + 1), [])
   const settings = useSettingsForm(machine, data.setMachine, bumpHistory)
-  const { signal, expandAll } = useExpandAll()
+  const { signal, expandAll, collapseAll } = useExpandAll()
 
   const showTab = useCallback((key: TabKey) => navigate(`${listPath}/${targetId}/${key}`, { replace: true }), [listPath, navigate, targetId])
   const showEvents = useCallback(() => showTab('events'), [showTab])
@@ -178,13 +183,16 @@ const DeploymentTargetDetailPage: React.FC = () => {
         menu={menu}
       />
 
-      <TabNav tabs={tabs} active={activeTab} onChange={showTab} />
+      <DetailTabs tabs={tabs} active={activeTab} onChange={showTab} label="Deployment target sections" />
 
       {activeTab === 'settings' && (
-        <ExpandAllContext.Provider value={signal}>
-          <div className="mb-3 flex justify-end"><button type="button" className="sq-btn sq-btn-quiet sq-btn-sm" onClick={expandAll}>Expand all</button></div>
-          <SettingsTab machine={machine} form={settings.form} onChange={settings.change} environments={data.environments} accounts={data.accounts} targetTagOptions={data.targetTagOptions} agentUpgradeData={agentUpgrade.data} agentUpgradeError={agentUpgrade.error} spaceId={space.id} spaceSlug={space.slug} onMachineSaved={(updated) => { data.setMachine(updated); bumpHistory() }} />
-        </ExpandAllContext.Provider>
+        <StepValidationContext.Provider value={settings.validation.contextValue}>
+          <ExpandAllContext.Provider value={signal}>
+            <SectionExpandBar onExpandAll={expandAll} onCollapseAll={collapseAll} />
+            <StepValidationBanner issues={settings.validation.issues} onJump={settings.validation.jumpToIssue} />
+            <SettingsTab machine={machine} form={settings.form} onChange={settings.change} environments={data.environments} accounts={data.accounts} targetTagOptions={data.targetTagOptions} agentUpgradeData={agentUpgrade.data} agentUpgradeError={agentUpgrade.error} spaceId={space.id} spaceSlug={space.slug} onMachineSaved={(updated) => { data.setMachine(updated); bumpHistory() }} />
+          </ExpandAllContext.Provider>
+        </StepValidationContext.Provider>
       )}
 
       {activeTab === 'connectivity' && (

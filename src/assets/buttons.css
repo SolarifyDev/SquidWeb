@@ -1,20 +1,26 @@
-/* Squid button system — one shape, colour by intent (mirrors Octopus: primary / loud / secondary / quiet / destructive).
- * Usage: <button className="sq-btn sq-btn-secondary">…</button>; add `is-loading` (or aria-busy="true") while waiting.
+/* Squid semantic button system — Octopus Deploy operational clarity harmonized with Apple/Google studio polish.
+ * - primary     : Emerald Jade solid (#058a54) — commit, save, create, deploy, proceed (at most 1 per header)
+ * - loud        : Squid Ocean Blue solid (#0071e3) — brand CTA (Sign in, Add Step, modal Done)
+ * - secondary   : Crisp White + Ocean Blue hairline — parallel actions (Deploy…, Add Step, Re-deploy…, Change)
+ * - neutral     : Crisp White + Warm Slate hairline — escape/utility (Cancel, Discard, Ignore, Close)
+ * - quiet       : Borderless Ocean Blue ghost — lightweight toolbar utilities (Copy, Download, Filter, Show Snapshot)
+ * - destructive : Refined Crimson solid (#d92d20) — irreversible delete, abort, cancel running task
  */
 
 :root {
-  --sq-btn-blue: #0d80d8;
-  --sq-btn-blue-hover: #0b6cb8;
-  --sq-btn-blue-pressed: #095699;
-  --sq-btn-green: #00874d;
-  --sq-btn-green-hover: #006a3d;
-  --sq-btn-green-pressed: #00502e;
-  --sq-btn-red: #d63d3d;
-  --sq-btn-red-hover: #aa3030;
-  --sq-btn-red-pressed: #802424;
-  --sq-btn-disabled-bg: #f1f5f9;
-  --sq-btn-disabled-border: #e2e8f0;
-  --sq-btn-disabled-text: #94a3b8;
+  --sq-btn-green: var(--sq-primary, #058a54);
+  --sq-btn-green-hover: var(--sq-primary-hover, #047144);
+  --sq-btn-green-pressed: var(--sq-primary-pressed, #035c37);
+  --sq-btn-blue: var(--sq-accent, #0071e3);
+  --sq-btn-blue-text: var(--sq-accent-text, #0066cc);
+  --sq-btn-blue-hover: var(--sq-accent-hover, #0060c2);
+  --sq-btn-blue-pressed: var(--sq-accent-pressed, #004fa3);
+  --sq-btn-red: var(--sq-danger, #d92d20);
+  --sq-btn-red-hover: var(--sq-danger-hover, #b42318);
+  --sq-btn-red-pressed: var(--sq-danger-pressed, #912018);
+  --sq-btn-disabled-bg: #f1f3f5;
+  --sq-btn-disabled-border: rgba(24, 24, 27, 0.08);
+  --sq-btn-disabled-text: #9ca3af;
 }
 
 .sq-btn {
@@ -23,66 +29,175 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 34px;
-  padding: 0 14px;
+  height: 36px;
+  padding: 0 15px;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: 9px;
   font-size: 13.5px;
-  font-weight: 600;
+  font-weight: 500;
+  letter-spacing: -0.006em;
   line-height: 1;
   white-space: nowrap;
   cursor: pointer;
   user-select: none;
   text-decoration: none;
-  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, box-shadow 150ms ease, transform 120ms ease;
+  transition:
+    background-color 140ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    border-color 140ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    color 140ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    box-shadow 140ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    transform 100ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 .sq-btn:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 3px rgba(13, 128, 216, 0.28);
+  box-shadow: 0 0 0 3px var(--sq-accent-ring, rgba(0, 113, 227, 0.22));
 }
 
 .sq-btn:active:not(:disabled):not(.is-loading) {
-  transform: scale(0.97);
+  transform: translateY(1px) scale(0.988);
 }
 
 .sq-btn-sm {
-  height: 28px;
-  padding: 0 10px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 8px;
   font-size: 12.5px;
 }
 
 /* ── Intents ───────────────────────────────────────────────────────────── */
 
-.sq-btn-primary { background: var(--sq-btn-green); color: #fff; }
-.sq-btn-primary:hover { background: var(--sq-btn-green-hover); }
-.sq-btn-primary:active { background: var(--sq-btn-green-pressed); }
+/* Emerald Jade commit/ship/save primary CTA (Octopus semantic clarity, Apple tactile polish) */
+.sq-btn-primary {
+  background: var(--sq-btn-green);
+  border-color: rgba(3, 92, 55, 0.14);
+  color: #ffffff;
+  box-shadow: 0 1px 2px rgba(5, 138, 84, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
 
-.sq-btn-loud { background: var(--sq-btn-blue); color: #fff; }
-.sq-btn-loud:hover { background: var(--sq-btn-blue-hover); }
-.sq-btn-loud:active { background: var(--sq-btn-blue-pressed); }
+.sq-btn-primary:hover {
+  background: var(--sq-btn-green-hover);
+  color: #ffffff;
+  box-shadow: 0 2px 6px rgba(5, 138, 84, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
 
-.sq-btn-secondary { background: rgba(13, 128, 216, 0.01); border-color: rgba(13, 128, 216, 0.55); color: var(--sq-btn-blue); }
-.sq-btn-secondary:hover { background: rgba(13, 128, 216, 0.08); border-color: var(--sq-btn-blue); }
-.sq-btn-secondary:active { background: rgba(13, 128, 216, 0.16); }
+.sq-btn-primary:active {
+  background: var(--sq-btn-green-pressed);
+  box-shadow: none;
+}
 
-.sq-btn-quiet { background: transparent; color: var(--sq-btn-blue); padding: 0 10px; }
-.sq-btn-quiet:hover { background: rgba(13, 128, 216, 0.08); }
-.sq-btn-quiet:active { background: rgba(13, 128, 216, 0.16); }
+/* Emphasized brand accent CTA (Sign in, Add Step, primary non-commit flows) */
+.sq-btn-loud {
+  background: var(--sq-btn-blue);
+  border-color: rgba(0, 79, 163, 0.14);
+  color: #ffffff;
+  box-shadow: 0 1px 2px rgba(0, 113, 227, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.15);
+}
 
-.sq-btn-neutral { background: #fff; border-color: #cbd5e1; color: #334155; }
-.sq-btn-neutral:hover { background: #f8fafc; border-color: #94a3b8; }
-.sq-btn-neutral:active { background: #f1f5f9; }
+.sq-btn-loud:hover {
+  background: var(--sq-btn-blue-hover);
+  color: #ffffff;
+  box-shadow: 0 2px 6px rgba(0, 113, 227, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.15);
+}
 
-.sq-btn-destructive { background: var(--sq-btn-red); color: #fff; }
-.sq-btn-destructive:hover { background: var(--sq-btn-red-hover); }
-.sq-btn-destructive:active { background: var(--sq-btn-red-pressed); }
+.sq-btn-loud:active {
+  background: var(--sq-btn-blue-pressed);
+  box-shadow: none;
+}
 
-.sq-btn-icon { width: 34px; padding: 0; background: transparent; color: #64748b; border-radius: 999px; }
-.sq-btn-icon:hover { background: rgba(15, 23, 42, 0.06); color: #334155; }
-.sq-btn-icon:active { background: rgba(15, 23, 42, 0.1); }
+/* Secondary operational outline — refined Squid/Octopus blue hairline on pure white */
+.sq-btn-secondary {
+  background: #ffffff;
+  border-color: rgba(0, 113, 227, 0.36);
+  color: var(--sq-btn-blue-text);
+  box-shadow: 0 1px 2px rgba(0, 113, 227, 0.04);
+}
 
-/* ── Disabled & waiting: greyed, no hover, no press ────────────────────── */
+.sq-btn-secondary:hover {
+  background: rgba(0, 113, 227, 0.055);
+  border-color: var(--sq-btn-blue);
+  color: var(--sq-btn-blue-hover);
+  box-shadow: 0 1px 3px rgba(0, 113, 227, 0.09);
+}
+
+.sq-btn-secondary:active {
+  background: rgba(0, 113, 227, 0.11);
+  border-color: var(--sq-btn-blue-pressed);
+  color: var(--sq-btn-blue-pressed);
+}
+
+/* Neutral escape/utility — calm slate hairline (Cancel, Close, Discard, Ignore) */
+.sq-btn-neutral {
+  background: #ffffff;
+  border-color: rgba(24, 24, 27, 0.15);
+  color: #3f3f46;
+  box-shadow: 0 1px 2px rgba(24, 24, 27, 0.03);
+}
+
+.sq-btn-neutral:hover {
+  background: #f5f5f3;
+  border-color: rgba(24, 24, 27, 0.25);
+  color: #18181b;
+}
+
+.sq-btn-neutral:active {
+  background: #ecece8;
+}
+
+/* Quiet borderless utility — toolbar actions (Copy, Download, Show Snapshot, Filters) */
+.sq-btn-quiet {
+  background: transparent;
+  color: var(--sq-btn-blue-text);
+  padding: 0 10px;
+}
+
+.sq-btn-quiet:hover {
+  background: var(--sq-accent-soft, rgba(0, 113, 227, 0.075));
+  color: var(--sq-btn-blue-hover);
+}
+
+.sq-btn-quiet:active {
+  background: rgba(0, 113, 227, 0.13);
+}
+
+/* Destructive / irreversible action */
+.sq-btn-destructive {
+  background: var(--sq-btn-red);
+  border-color: rgba(145, 32, 24, 0.14);
+  color: #ffffff;
+  box-shadow: 0 1px 2px rgba(217, 45, 32, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+.sq-btn-destructive:hover {
+  background: var(--sq-btn-red-hover);
+  color: #ffffff;
+  box-shadow: 0 2px 6px rgba(217, 45, 32, 0.26);
+}
+
+.sq-btn-destructive:active {
+  background: var(--sq-btn-red-pressed);
+  box-shadow: none;
+}
+
+.sq-btn-icon {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  background: transparent;
+  color: #64748b;
+  border-radius: 9px;
+}
+
+.sq-btn-icon:hover {
+  background: rgba(0, 113, 227, 0.075);
+  color: var(--sq-btn-blue-text);
+}
+
+.sq-btn-icon:active {
+  background: rgba(0, 113, 227, 0.13);
+}
+
+/* ── Disabled & waiting ────────────────────────────────────────────────── */
 
 .sq-btn:disabled,
 .sq-btn.is-loading,
@@ -90,6 +205,7 @@
   background: var(--sq-btn-disabled-bg);
   border-color: var(--sq-btn-disabled-border);
   color: var(--sq-btn-disabled-text);
+  box-shadow: none;
   cursor: not-allowed;
   transform: none;
 }
@@ -124,7 +240,24 @@
   .sq-btn-spinner { animation-duration: 1.6s; }
 }
 
-/* Compact square icon button (row actions: edit / remove / move) */
-.sq-btn-square { width: 28px; height: 28px; padding: 0; background: #fff; border-color: #e2e8f0; color: #64748b; }
-.sq-btn-square:hover:not(:disabled) { background: #f8fafc; border-color: #cbd5e1; color: #334155; }
-.sq-btn-square:active:not(:disabled) { background: #f1f5f9; }
+/* Compact square icon button (row actions & pagination) */
+.sq-btn-square {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 8px;
+  background: #ffffff;
+  border-color: rgba(24, 24, 27, 0.14);
+  color: #52525b;
+  box-shadow: 0 1px 2px rgba(24, 24, 27, 0.03);
+}
+
+.sq-btn-square:hover:not(:disabled) {
+  background: rgba(0, 113, 227, 0.055);
+  border-color: rgba(0, 113, 227, 0.36);
+  color: var(--sq-btn-blue-text);
+}
+
+.sq-btn-square:active:not(:disabled) {
+  background: rgba(0, 113, 227, 0.11);
+}

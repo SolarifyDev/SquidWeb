@@ -1,4 +1,7 @@
-import { get, post } from 'utils/request'
+import { apiV2, getPage, type PageWindow } from 'utils/request'
+
+// The legacy list answered every user (it ignored paging), so the canonical pages are read to the end.
+const ALL_USERS: PageWindow = { skip: 0, take: Number.POSITIVE_INFINITY }
 
 export interface UserDto {
   id: number
@@ -22,8 +25,10 @@ export interface GetUsersResponseData {
 
 export interface CreateUserCommand {
   userName: string
+  displayName: string
+  /** Ignored by the server for a service account, which cannot sign in. */
   password: string
-  displayName?: string
+  isService: boolean
 }
 
 function toUserDto(raw: any): UserDto | null {
@@ -74,18 +79,18 @@ function extractUsers(payload: any): UserDto[] {
   return Array.from(dedup.values())
 }
 
-export async function getUsers(params?: GetUsersRequest): Promise<GetUsersResponseData> {
-  const query = {
-    ...(params?.pageIndex != null ? { pageIndex: params.pageIndex } : {}),
-    ...(params?.pageSize != null ? { pageSize: params.pageSize } : {}),
-  }
+/** Every user, as the legacy list answered whatever page it was asked for; the page argument stays for the callers that pass it. */
+export async function getUsers(_params?: GetUsersRequest): Promise<GetUsersResponseData> {
+  const page = await getPage<any>('/v2/users', ALL_USERS)
 
-  const data = await get<any>('/users/list', { params: query })
-  return { users: extractUsers(data) }
+  return { users: extractUsers(page.items) }
 }
 
 export async function createUser(command: CreateUserCommand): Promise<UserDto> {
-  const data = await post<any, CreateUserCommand>('/users/create', command)
+  const data = await apiV2.post<any, CreateUserCommand>('/v2/users', command)
+
+  if (data?.isSucceeded === false) throw new Error('The server did not create the user.')
+
   const candidates = [data?.userAccount, data?.user, data]
 
   for (const candidate of candidates) {

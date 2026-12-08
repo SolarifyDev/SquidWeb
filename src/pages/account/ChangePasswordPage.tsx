@@ -1,5 +1,6 @@
 import { FormEvent, useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
+import { ExclamationCircleFilled } from '@ant-design/icons'
 import { changePassword } from 'pages/apis/account'
 import { clearMustChangePasswordRequirement, getAuthUser } from 'utils/auth'
 
@@ -11,6 +12,9 @@ function readRedirect(search: string) {
   if (redirect.startsWith('/users/change-password')) return '/Spaces-1/projects'
   return redirect
 }
+
+const INPUT_CLASS =
+  'w-full h-11 rounded-[10px] border border-slate-900/[0.14] bg-white px-3.5 text-[14px] text-slate-900 placeholder:text-slate-400 outline-none transition-all duration-150 hover:border-slate-900/[0.26] focus:border-squid-blue focus:ring-[3px] focus:ring-squid-blue/15'
 
 export default function ChangePasswordPage() {
   const navigate = useNavigate()
@@ -60,66 +64,78 @@ export default function ChangePasswordPage() {
   }
 
   return (
-    <div className="min-h-screen w-full flex items-center justify-center px-6 py-10 bg-slate-50">
-      <div className="w-full max-w-[520px] rounded-2xl border border-slate-200 bg-white shadow-[0_18px_40px_rgba(15,23,42,0.08)] p-7">
-        <div className="mb-6">
-          <div className="text-xs uppercase tracking-[0.12em] text-slate-500 font-semibold">Security</div>
-          <h1 className="m-0 mt-2 text-2xl font-semibold text-slate-900">Change your password</h1>
-          <p className="mt-2 mb-0 text-sm text-slate-500">
-            You must update your password before continuing into Squid.
+    <div
+      className="min-h-screen w-full flex items-center justify-center px-5 py-12"
+      style={{
+        background:
+          'radial-gradient(ellipse 80% 55% at 50% -10%, rgba(0, 113, 227, 0.08) 0%, rgba(247, 248, 250, 0) 70%), linear-gradient(180deg, #f8f9fb 0%, #f1f3f6 100%)',
+      }}
+    >
+      <div className="w-full max-w-[440px] rounded-[22px] border border-slate-900/[0.07] bg-white/95 backdrop-blur-xl shadow-[0_1px_2px_rgba(15,23,42,0.04),0_24px_60px_-14px_rgba(15,23,42,0.12)] px-8 py-9 animate-slide-up">
+        <div className="mb-7">
+          <div className="text-[11px] uppercase tracking-[0.1em] text-squid-blue font-semibold">Security</div>
+          <h1 className="m-0 mt-1.5 text-[24px] font-semibold tracking-[-0.025em] text-slate-900">Change your password</h1>
+          <p className="mt-2 mb-0 text-[14px] text-slate-500">
+            Update your password before continuing into Squid.
           </p>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-slate-700">Current password</label>
+            <label htmlFor="cp-current" className="mb-1.5 block text-[13px] font-medium text-slate-700">Current password</label>
             <input
+              id="cp-current"
               type="password"
               value={currentPassword}
               onChange={(event) => setCurrentPassword(event.target.value)}
               autoComplete="current-password"
-              className="w-full h-11 rounded-lg border border-slate-300 px-3 text-sm text-slate-800 outline-none focus:border-squid-blue focus:ring-2 focus:ring-blue-100"
+              autoFocus
+              className={INPUT_CLASS}
               placeholder="Enter current password"
             />
           </div>
 
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-slate-700">New password</label>
+            <label htmlFor="cp-new" className="mb-1.5 block text-[13px] font-medium text-slate-700">New password</label>
             <input
+              id="cp-new"
               type="password"
               value={newPassword}
               onChange={(event) => setNewPassword(event.target.value)}
               autoComplete="new-password"
-              className="w-full h-11 rounded-lg border border-slate-300 px-3 text-sm text-slate-800 outline-none focus:border-squid-blue focus:ring-2 focus:ring-blue-100"
+              className={INPUT_CLASS}
               placeholder="At least 6 characters"
             />
           </div>
 
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-slate-700">Confirm new password</label>
+            <label htmlFor="cp-confirm" className="mb-1.5 block text-[13px] font-medium text-slate-700">Confirm new password</label>
             <input
+              id="cp-confirm"
               type="password"
               value={confirmPassword}
               onChange={(event) => setConfirmPassword(event.target.value)}
               autoComplete="new-password"
-              className="w-full h-11 rounded-lg border border-slate-300 px-3 text-sm text-slate-800 outline-none focus:border-squid-blue focus:ring-2 focus:ring-blue-100"
+              className={INPUT_CLASS}
               placeholder="Re-enter new password"
             />
           </div>
 
-          {error ? (
-            <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
-              {error}
+          {error && (
+            <div role="alert" className="flex items-start gap-2.5 rounded-[10px] border border-rose-200/80 bg-rose-50/80 px-3.5 py-2.5 text-[13px] text-rose-700">
+              <ExclamationCircleFilled className="mt-0.5 flex-shrink-0 text-rose-500" />
+              <span>{error}</span>
             </div>
-          ) : null}
+          )}
 
           <button
             type="submit"
             disabled={!canSubmit}
-            className="w-full h-11 rounded-lg border-0 text-white font-semibold text-sm transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
-            style={{ backgroundColor: '#0d80d8' }}
+            aria-busy={submitting}
+            className="sq-btn sq-btn-primary !mt-6 w-full !h-11 !rounded-[10px] !text-[14px]"
           >
-            {submitting ? 'Updating password...' : 'Save password'}
+            {submitting ? <span className="sq-btn-spinner" aria-hidden /> : null}
+            {submitting ? 'Updating…' : 'Update password'}
           </button>
         </form>
       </div>

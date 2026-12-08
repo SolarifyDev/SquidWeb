@@ -14,11 +14,13 @@ import { ConfigMapSection } from './sections/ConfigMapSection'
 import { SecretSection } from './sections/SecretSection'
 import { ConditionsSection } from './sections/ConditionsSection'
 import { StepFormBody } from '../shared/StepFormBody'
+import { SectionGroup } from '../shared/SectionGroup'
 import { StepIcon } from '../shared/StepIcon'
+import { useStepValidation, type StepFieldIssue } from '../shared/StepValidation'
 
 
 export interface KubernetesContainersEditorHandle {
-  save: () => Promise<void>
+  save: () => Promise<boolean | void>
 }
 
 interface KubernetesContainersEditorProps {
@@ -36,16 +38,40 @@ export const KubernetesContainersEditor = forwardRef<KubernetesContainersEditorH
     const runbookContext = useRunbookProcessContext()
     const { state, updateField } = useContainersEditorState(step)
     const [saving, setSaving] = useState(false)
+    const validation = useStepValidation()
 
     useEffect(() => {
       onStepNameChange?.(state.stepName)
+      if (state.stepName.trim()) validation.clearField('step-name')
     }, [state.stepName])
 
-    const handleSave = async () => {
+    useEffect(() => {
+      if (state.targetRoles.trim()) validation.clearField('target-tags')
+    }, [state.targetRoles])
+
+    const handleSave = async (): Promise<boolean> => {
+      const issues: StepFieldIssue[] = []
       if (!state.stepName.trim()) {
-        message.warning('Step name is required')
-        return
+        issues.push({
+          sectionId: 'step-name',
+          fieldId: 'step-name',
+          label: 'Step Name',
+          message: 'Enter a clear name for this step',
+        })
       }
+      if (!state.targetRoles.trim()) {
+        issues.push({
+          sectionId: 'target-tags',
+          fieldId: 'target-tags',
+          label: 'Target Tags',
+          message: 'Select at least one Kubernetes cluster target tag',
+        })
+      }
+      if (issues.length > 0) {
+        validation.reportIssues(issues)
+        return false
+      }
+      validation.clearAll()
 
       setSaving(true)
       try {
@@ -60,8 +86,10 @@ export const KubernetesContainersEditor = forwardRef<KubernetesContainersEditorH
 
         message.success(step ? 'Step updated' : 'Step created')
         onSave(saved)
+        return true
       } catch {
         message.error('Failed to save step')
+        return false
       } finally {
         setSaving(false)
       }
@@ -101,9 +129,11 @@ export const KubernetesContainersEditor = forwardRef<KubernetesContainersEditorH
         </div>
 
         {/* Scrollable body */}
-        <StepFormBody>
-          <StepNameSection state={state} updateField={updateField} />
-          <TargetTagsSection state={state} updateField={updateField} />
+        <StepFormBody validation={validation.contextValue}>
+          <SectionGroup title="Essentials" description="Name and cluster targeting">
+            <StepNameSection state={state} updateField={updateField} />
+            <TargetTagsSection state={state} updateField={updateField} />
+          </SectionGroup>
           <DeploymentSection state={state} updateField={updateField} />
           <ServiceSection state={state} updateField={updateField} />
           <IngressSection state={state} updateField={updateField} />

@@ -1,4 +1,4 @@
-import { get, post, type RequestConfig } from 'utils/request'
+import { apiV2, getPage, pageWindow, type RequestConfig } from 'utils/request'
 
 // 对应后端 VariableSetOwnerType 枚举
 export enum VariableSetOwnerType {
@@ -95,7 +95,6 @@ export interface GetVariableSetsRequest {
   ownerType?: VariableSetOwnerType
   ownerId?: number
   spaceId?: number
-  keyword?: string
 }
 
 // 对应 GetVariableSetsResponseData
@@ -143,31 +142,30 @@ export interface VariableSetItem {
   description?: string
 }
 
-export function GetVariableSets(params?: GetVariableSetsRequest, config?: RequestConfig) {
-  const query = {
-    pageIndex: params?.pageIndex ?? 1,
-    pageSize: params?.pageSize ?? 1000,
+export async function GetVariableSets(params?: GetVariableSetsRequest, config?: RequestConfig): Promise<GetVariableSetsResponseData> {
+  const filters = {
     ...(params?.ownerType ? { ownerType: params.ownerType } : {}),
     ...(params?.ownerId ? { ownerId: params.ownerId } : {}),
     ...(params?.spaceId ? { spaceId: params.spaceId } : {}),
-    ...(params?.keyword ? { keyword: params.keyword } : {}),
   }
 
-  return get<GetVariableSetsResponseData>('/variable-sets/list', { params: query, ...config })
+  const page = await getPage<VariableSetDto>('/v2/variable-sets', pageWindow(params?.pageIndex ?? 1, params?.pageSize ?? 1000), filters, config)
+
+  return { count: page.totalCount, variableSets: page.items }
 }
 
 export function GetVariableSet(id: number) {
-  return get<GetVariableSetResponseData>(`/variable-sets/detail/${id}`)
+  return apiV2.get<GetVariableSetResponseData>(`/v2/variable-sets/${id}`)
     .then((res) => normalizeVariableSet(res.variableSet))
 }
 
 export function CreateVariableSet(command: CreateVariableSetCommand) {
-  return post<CreateVariableSetResponseData>('/variable-sets/create', command)
+  return apiV2.post<CreateVariableSetResponseData>('/v2/variable-sets', command)
     .then((res) => normalizeVariableSet(res.variableSet))
 }
 
 export function UpdateVariableSet(command: UpdateVariableSetCommand) {
-  return post<UpdateVariableSetResponseData>('/variable-sets/update', command)
+  return apiV2.put<UpdateVariableSetResponseData>(`/v2/variable-sets/${command.id}`, command)
     .then((res) => normalizeVariableSet(res.variableSet))
 }
 
@@ -298,7 +296,6 @@ export function formatVariableSetRouteId(id: number | string): string {
 export async function loadVariableSets(
   setLoading: React.Dispatch<React.SetStateAction<boolean>>,
   spaceId?: number,
-  keyword?: string,
 ) {
   try {
     setLoading(true)
@@ -306,7 +303,6 @@ export async function loadVariableSets(
       pageIndex: 1,
       pageSize: 1000,
       spaceId,
-      keyword,
       ownerType: VariableSetOwnerType.LibraryVariableSet,
     })
     const items: VariableSetItem[] = res.variableSets.map((raw) => {

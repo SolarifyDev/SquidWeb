@@ -1,4 +1,4 @@
-import { ApiError, axiosInstance, get, post, put, type RequestConfig } from 'utils/request'
+import { apiV2, getPage, pageWindow, type RequestConfig } from 'utils/request'
 
 export type DeploymentActivityLogNodeTypeValue = number | 'Task' | 'Step' | 'Action' | 'LogEntry'
 export type DeploymentActivityLogNodeStatusValue = number | 'Pending' | 'Running' | 'Success' | 'Failed' | null
@@ -165,36 +165,38 @@ export interface GetServerTaskListParams {
   pageSize?: number
 }
 
-export function getServerTaskList(params: GetServerTaskListParams) {
-  const query = {
+export function getServerTaskList(params: GetServerTaskListParams): Promise<GetServerTaskListResponseData> {
+  const filters = {
     projectId: params.projectId,
     ...(params.state ? { state: params.state } : {}),
-    pageIndex: params.pageIndex ?? 1,
-    pageSize: params.pageSize ?? 30,
   }
 
-  return get<GetServerTaskListResponseData>('/tasks', { params: query })
+  return getPage<ServerTaskListItemDto>('/v2/tasks', pageWindow(params.pageIndex ?? 1, params.pageSize ?? 30), filters)
 }
 
+/** A task that does not exist resolves as null, as the legacy route answered (typed as before). */
 export function getServerTask(taskId: number, config?: RequestConfig) {
-  return get<ServerTaskSummaryDto | null>(`/tasks/${taskId}`, config)
+  return apiV2.getOrNull<ServerTaskSummaryDto>(`/v2/tasks/${taskId}`, config) as Promise<ServerTaskSummaryDto | null>
 }
 
 export function getServerTaskDetails(taskId: number, params?: GetServerTaskDetailsParams, config?: RequestConfig) {
-  return get<ServerTaskDetailsDto>(`/tasks/${taskId}/details`, { params, ...config })
+  return apiV2.get<ServerTaskDetailsDto>(`/v2/tasks/${taskId}/details`, { params, ...config })
 }
 
 export function getServerTaskLogs(taskId: number, params?: GetServerTaskLogsParams, config?: RequestConfig) {
-  return get<ServerTaskLogPageDto>(`/tasks/${taskId}/logs`, { params, ...config })
+  return apiV2.get<ServerTaskLogPageDto>(`/v2/tasks/${taskId}/logs`, { params, ...config })
 }
 
 export function getServerTaskNodeLogs(taskId: number, nodeId: number, params?: GetServerTaskLogsParams) {
-  return get<ServerTaskLogPageDto>(`/tasks/${taskId}/nodes/${nodeId}/logs`, { params })
+  return apiV2.get<ServerTaskLogPageDto>(`/v2/tasks/${taskId}/nodes/${nodeId}/logs`, { params })
 }
 
 export function cancelServerTask(taskId: number) {
-  return post<void>(`/tasks/${taskId}/cancel`)
+  return apiV2.post<void>(`/v2/tasks/${taskId}/cancellation`)
 }
+
+// The legacy route answered every pending interruption at once; the canonical list pages, so read pages until one comes back short.
+const ALL_ROWS = { skip: 0, take: Number.MAX_SAFE_INTEGER }
 
 export function getServerTaskInterruptions(taskId: number, config?: RequestConfig) {
   const normalizeInterruptionType = (value: unknown): InterruptionType => {
@@ -268,69 +270,14 @@ export function getServerTaskInterruptions(taskId: number, config?: RequestConfi
     }
   }
 
-  const pickInterruptions = (value: any): InterruptionDto[] => {
-    if (Array.isArray(value)) return value.map(normalizeInterruption)
-    if (!value || typeof value !== 'object') return []
-    const interruptions = (value as any).interruptions ?? (value as any).Interruptions
-    return Array.isArray(interruptions) ? interruptions.map(normalizeInterruption) : []
-  }
-
-  return axiosInstance
-    .get(`/tasks/${taskId}/interruptions`, config)
-    .then((res) => {
-      const body = res.data as any
-
-      // Standard wrapped contract: { code, msg, data }
-      if (body && typeof body === 'object' && 'code' in body && 'msg' in body && 'data' in body) {
-        if (body.code !== 200) {
-          throw new ApiError(body.msg || 'Request failed', Number(body.code) || 400, res.status, body)
-        }
-        const interruptions = pickInterruptions(body.data)
-        if (interruptions.length > 0 || (body.data && typeof body.data === 'object')) {
-          return { interruptions } as GetPendingInterruptionsResponse
-        }
-        return { interruptions: [] } as GetPendingInterruptionsResponse
-      }
-
-      // GlobalExceptionFilter fallback shape: { code, msg } (without data)
-      if (body && typeof body === 'object' && 'code' in body && 'msg' in body && !('data' in body) && !('interruptions' in body) && !('Interruptions' in body)) {
-        throw new ApiError(body.msg || 'Request failed', Number(body.code) || 400, res.status, body)
-      }
-
-      // Flat contract: { code, msg, interruptions }
-      if (body && typeof body === 'object' && 'code' in body && 'msg' in body && 'interruptions' in body) {
-        if (body.code !== 200) {
-          throw new ApiError(body.msg || 'Request failed', Number(body.code) || 400, res.status, body)
-        }
-        return { interruptions: pickInterruptions(body) } as GetPendingInterruptionsResponse
-      }
-
-      // Flat PascalCase contract: { code, msg, Interruptions }
-      if (body && typeof body === 'object' && 'code' in body && 'msg' in body && 'Interruptions' in body) {
-        if (body.code !== 200) {
-          throw new ApiError(body.msg || 'Request failed', Number(body.code) || 400, res.status, body)
-        }
-        return { interruptions: pickInterruptions(body) } as GetPendingInterruptionsResponse
-      }
-
-      // Raw model: { interruptions: [...] }
-      if (body && typeof body === 'object' && 'interruptions' in body) {
-        return { interruptions: pickInterruptions(body) } as GetPendingInterruptionsResponse
-      }
-
-      // Raw PascalCase model: { Interruptions: [...] }
-      if (body && typeof body === 'object' && 'Interruptions' in body) {
-        return { interruptions: pickInterruptions(body) } as GetPendingInterruptionsResponse
-      }
-
-      throw new Error('Unexpected interruptions response format.')
-    })
+  return getPage<unknown>(`/v2/tasks/${taskId}/interruptions`, ALL_ROWS, {}, config)
+    .then((page): GetPendingInterruptionsResponse => ({ interruptions: page.items.map(normalizeInterruption) }))
 }
 
 export function takeInterruptionResponsibility(interruptionId: number, body: TakeResponsibilityBody) {
-  return put<void, TakeResponsibilityBody>(`/interruptions/${interruptionId}/responsible`, body)
+  return apiV2.post<void, TakeResponsibilityBody>(`/v2/interruptions/${interruptionId}/responsibility`, body)
 }
 
 export function submitInterruption(interruptionId: number, body: SubmitInterruptionBody) {
-  return post<void, SubmitInterruptionBody>(`/interruptions/${interruptionId}/submit`, body)
+  return apiV2.post<void, SubmitInterruptionBody>(`/v2/interruptions/${interruptionId}/submission`, body)
 }

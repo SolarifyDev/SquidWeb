@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { useBeforeUnload } from 'react-router-dom';
-import { Dropdown, Tabs, message } from 'antd';
-import { MoreOutlined } from '@ant-design/icons';
+import { Dropdown, message } from 'antd';
+import { MoreOutlined, UndoOutlined } from '@ant-design/icons';
+import { useSaveShortcut, useUnsavedLeaveWarning } from 'components/ui/useSaveShortcut';
 import { GetVariableSet, UpdateVariableSet, VariableDto, VariableSetDto } from 'pages/apis/variableSet';
+import { peekViewCache, writeViewCache } from 'utils/readCache';
 import { VariablesTable } from './VariablesTable';
 import { useVariablesEditing } from './useVariablesEditing';
 import { ScopeDimension, normalizeVariablesForUpdate } from './variableModel';
@@ -16,7 +17,11 @@ const MIN_SAVING_FEEDBACK_MS = 400;
 interface VariablesWorkspaceProps {
   variableSetId: number | null;
   title: React.ReactNode;
+  subtitle?: React.ReactNode;
   breadcrumb?: React.ReactNode;
+  headerExtra?: React.ReactNode;
+  /** When true (inside ProjectDetail's unified surface sheet), renders flush without an outer card border. */
+  embedded?: boolean;
   dimensions: ScopeDimension[];
   scopeOptionsLoading: boolean;
   activeTab: VariablesTab;
@@ -43,50 +48,84 @@ function delay(ms: number) {
   return new Promise((resolve) => window.setTimeout(resolve, ms));
 }
 
-function useSaveShortcut(enabled: boolean, onSave: () => void) {
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 's') return;
-
-      event.preventDefault();
-      if (enabled) onSave();
-    };
-
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [enabled, onSave]);
-}
-
 function SaveButton({ dirty, saving, onSave }: { dirty: boolean; saving: boolean; onSave: () => void }) {
   return (
-    <button type="button" title="Save (⌘S)" className="sq-btn sq-btn-primary min-w-[72px]" disabled={!dirty || saving} aria-busy={saving} onClick={onSave}>
-      {saving ? <><span className="sq-btn-spinner" aria-hidden />Saving…</> : 'Save'}
+    <button
+      type="button"
+      title="Save (⌘S)"
+      className="sq-btn sq-btn-primary min-w-[78px]"
+      disabled={!dirty || saving}
+      aria-busy={saving}
+      onClick={onSave}
+    >
+      {saving ? (
+        <>
+          <span className="sq-btn-spinner" aria-hidden />
+          Saving…
+        </>
+      ) : (
+        'Save'
+      )}
     </button>
   );
 }
 
-function ComingSoon({ label }: { label: string }) {
-  return <div className="py-16 text-center text-sm text-slate-400">{label} coming soon</div>;
-}
-
-export function VariablesWorkspace({ variableSetId, title, breadcrumb, dimensions, scopeOptionsLoading, activeTab, onTabChange, onLoaded }: VariablesWorkspaceProps) {
-  const [variableSet, setVariableSet] = useState<VariableSetDto | null>(null);
-  const [loading, setLoading] = useState(false);
+export function VariablesWorkspace({
+  variableSetId,
+  title,
+  subtitle,
+  breadcrumb,
+  headerExtra,
+  embedded = false,
+  dimensions,
+  scopeOptionsLoading,
+  onLoaded,
+}: VariablesWorkspaceProps) {
+  const cacheKey = variableSetId != null ? `variable-set:${variableSetId}` : '';
+  const initialCached = cacheKey ? peekViewCache<VariableSetDto>(cacheKey) : undefined;
+  const [variableSet, setVariableSet] = useState<VariableSetDto | null>(() => initialCached ?? null);
+  const [loading, setLoading] = useState(() => variableSetId != null && !initialCached);
   const [saving, setSaving] = useState(false);
   const editing = useVariablesEditing(variableSetId ?? 0);
   const { reset } = editing;
 
-  const applyLoaded = useCallback((data: VariableSetDto) => {
-    setVariableSet(data);
-    reset(visibleVariables(data));
-    onLoaded?.(data);
-  }, [reset, onLoaded]);
+  const applyLoaded = useCallback(
+    (data: VariableSetDto) => {
+      setVariableSet(data);
+      reset(visibleVariables(data));
+      onLoaded?.(data);
+    },
+    [reset, onLoaded],
+  );
 
   useEffect(() => {
     if (variableSetId == null) return;
 
-    setLoading(true);
-    GetVariableSet(variableSetId).then(applyLoaded).catch(() => message.error('Failed to load variables')).finally(() => setLoading(false));
+    const warm = cacheKey ? peekViewCache<VariableSetDto>(cacheKey) : undefined;
+    if (warm) {
+      applyLoaded(warm);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
+
+    let cancelled = false;
+    GetVariableSet(variableSetId)
+      .then((fresh) => {
+        if (cancelled) return;
+        if (cacheKey) writeViewCache(cacheKey, fresh);
+        applyLoaded(fresh);
+      })
+      .catch(() => {
+        if (!cancelled && !warm) message.error('Failed to load variables');
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, [variableSetId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const save = useCallback(async () => {
@@ -94,54 +133,105 @@ export function VariablesWorkspace({ variableSetId, title, breadcrumb, dimension
 
     setSaving(true);
     try {
-      const command = { id: variableSet.id, ownerId: variableSet.ownerId, ownerType: variableSet.ownerType, spaceId: variableSet.spaceId, Name: (variableSet.name ?? '').trim(), Description: (variableSet.description ?? '').trim(), variables: normalizeVariablesForUpdate(editing.variablesToSave()) };
+      const command = {
+        id: variableSet.id,
+        ownerId: variableSet.ownerId,
+        ownerType: variableSet.ownerType,
+        spaceId: variableSet.spaceId,
+        Name: (variableSet.name ?? '').trim(),
+        Description: (variableSet.description ?? '').trim(),
+        variables: normalizeVariablesForUpdate(editing.variablesToSave()),
+      };
       await Promise.all([UpdateVariableSet(command), delay(MIN_SAVING_FEEDBACK_MS)]);
-      applyLoaded(await GetVariableSet(variableSet.id));
+      const refreshed = await GetVariableSet(variableSet.id);
+      if (cacheKey) writeViewCache(cacheKey, refreshed);
+      applyLoaded(refreshed);
       message.success('Variables saved');
     } catch {
       message.error('Failed to save variables');
     } finally {
       setSaving(false);
     }
-  }, [variableSet, saving, editing, applyLoaded]);
+  }, [variableSet, saving, editing, applyLoaded, cacheKey]);
 
-  useSaveShortcut(editing.isDirty, save);
+  useSaveShortcut(editing.isDirty && !saving ? save : undefined);
+  useUnsavedLeaveWarning(editing.isDirty);
 
-  useBeforeUnload(useCallback((event) => {
-    if (!editing.isDirty) return;
-    event.preventDefault();
-    event.returnValue = '';
-  }, [editing.isDirty]));
-
-  const overflowItems = [{ key: 'discard', label: 'Discard unsaved changes', disabled: !editing.isDirty, danger: true }];
-
-  const tabItems = [
-    { key: 'variables', label: 'Variables', children: <VariablesTable editing={editing} dimensions={dimensions} scopeOptionsLoading={scopeOptionsLoading} loading={loading} /> },
-    { key: 'templates', label: 'Variable Templates', children: <ComingSoon label="Variable Templates" /> },
-    { key: 'usage', label: 'Usage', children: <ComingSoon label="Usage" /> },
-    { key: 'settings', label: 'Settings', children: <ComingSoon label="Settings" /> },
+  const overflowItems = [
+    { key: 'discard', label: 'Discard unsaved changes', disabled: !editing.isDirty, danger: true },
   ];
 
   return (
-    <div className="overflow-visible rounded-xl border border-slate-200/70 bg-white shadow-card">
-      <div className="border-b border-slate-200 px-6 pb-4 pt-4">
+    <div
+      className={
+        embedded
+          ? 'flex min-h-full flex-col overflow-visible sq-page-enter'
+          : 'mx-auto w-full max-w-[1280px] overflow-visible rounded-[14px] border border-[var(--sq-border-hairline)] bg-[var(--sq-bg-surface)] shadow-card sq-page-enter'
+      }
+    >
+      <div className="border-b border-[var(--sq-border-hairline)] px-6 py-4">
         {breadcrumb}
-        <div className={`flex items-center justify-between gap-4 ${breadcrumb ? 'mt-1.5' : ''}`}>
-          <div className="flex min-w-0 items-center gap-3">
-            <h1 className="m-0 truncate text-2xl font-semibold text-slate-900">{title}</h1>
-            {editing.isDirty && <span className="sq-var-pill sq-var-pill-amber animate-fade-in">Unsaved changes</span>}
+        <div className={`flex flex-wrap items-center justify-between gap-4 ${breadcrumb ? 'mt-1.5' : ''}`}>
+          <div className="min-w-0">
+            <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+              <h1 className="m-0 truncate text-[21px] font-semibold tracking-[-0.02em] text-[var(--sq-text-primary)] leading-tight">
+                {title}
+              </h1>
+              {editing.isDirty ? (
+                <span className="sq-var-pill sq-var-pill-amber animate-fade-in">
+                  {editing.modifiedCount > 0
+                    ? `${editing.modifiedCount} unsaved ${editing.modifiedCount === 1 ? 'change' : 'changes'}`
+                    : 'Unsaved changes'}
+                </span>
+              ) : null}
+              {editing.draft.canCommit ? (
+                <span className="sq-var-pill sq-var-pill-blue animate-fade-in">
+                  Draft ready — press Enter or Add to list
+                </span>
+              ) : null}
+            </div>
+            {subtitle ? (
+              <p className="m-0 mt-1 text-[13px] text-[#71717a]">{subtitle}</p>
+            ) : null}
           </div>
+
           <div className="flex items-center gap-2">
+            {headerExtra}
+            {editing.isDirty ? (
+              <button
+                type="button"
+                className="sq-btn sq-btn-neutral"
+                disabled={saving}
+                onClick={editing.discardAll}
+              >
+                <UndoOutlined className="text-[12px]" />
+                <span>Discard</span>
+              </button>
+            ) : null}
             <SaveButton dirty={editing.isDirty} saving={saving} onSave={save} />
-            <Dropdown trigger={['click']} placement="bottomRight" menu={{ items: overflowItems, onClick: ({ key }) => key === 'discard' && editing.discardAll() }}>
-              <button type="button" className="sq-btn sq-btn-icon" aria-label="More actions"><MoreOutlined /></button>
+            <Dropdown
+              trigger={['click']}
+              placement="bottomRight"
+              menu={{
+                items: overflowItems,
+                onClick: ({ key }) => key === 'discard' && editing.discardAll(),
+              }}
+            >
+              <button type="button" className="sq-btn sq-btn-icon" aria-label="More actions">
+                <MoreOutlined />
+              </button>
             </Dropdown>
           </div>
         </div>
       </div>
 
-      <div className="px-6">
-        <Tabs items={tabItems} activeKey={activeTab} onChange={(key) => onTabChange(key as VariablesTab)} className="[&_.ant-tabs-nav]:mb-0 [&_.ant-tabs-tab]:px-3 [&_.ant-tabs-tab]:py-3" />
+      <div className="px-6 py-4">
+        <VariablesTable
+          editing={editing}
+          dimensions={dimensions}
+          scopeOptionsLoading={scopeOptionsLoading}
+          loading={loading}
+        />
       </div>
     </div>
   );

@@ -11,6 +11,7 @@ interface SettingsDetailPanelProps {
   children?: ReactNode
 }
 
+/** Unified smooth collapsible row matching CollapsibleSection's 0fr -> 1fr CSS Grid motion. */
 export function SettingsDetailPanel({
   title,
   subtitle,
@@ -21,29 +22,37 @@ export function SettingsDetailPanel({
   children,
 }: SettingsDetailPanelProps) {
   return (
-    <div className={hasBorder ? 'border-b border-gray-200' : ''}>
-      <div
-        className="grid items-start py-4 pl-6 pr-6 cursor-pointer select-none"
-        style={{ gridTemplateColumns: '260px 1fr auto' }}
+    <div className={hasBorder ? 'border-b border-[var(--sq-border-hairline)]' : ''}>
+      <button
+        type="button"
+        aria-expanded={isOpen}
+        aria-label={isOpen ? `Collapse ${title}` : `Expand ${title}`}
         onClick={onToggle}
+        className="w-full border-0 bg-transparent text-left grid grid-cols-1 md:grid-cols-[240px_1fr_auto] items-start gap-2 md:gap-4 py-4 px-6 cursor-pointer select-none transition-colors hover:bg-[var(--sq-bg-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-squid-blue/25"
       >
-        <div className="text-base font-bold text-gray-900 pt-0.5">{title}</div>
-        <div className={subtitlePlaceholder ? 'text-sm text-gray-400 pt-0.5' : 'text-sm text-gray-500 pt-0.5'}>{subtitle}</div>
-        <button
-          type="button"
-          aria-label={isOpen ? `Collapse ${title}` : `Expand ${title}`}
-          className="text-gray-400 hover:text-gray-600 transition-colors"
-        >
-          <DownOutlined className={`transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`} style={{ fontSize: 12 }} />
-        </button>
-      </div>
-      {isOpen ? (
-        <div className="grid pl-6 pr-6 pb-5" style={{ gridTemplateColumns: '260px 1fr' }}>
-          <div />
-          <div>{children}</div>
+        <span className="text-[14px] font-semibold tracking-[-0.01em] text-[#18181b] pt-0.5">{title}</span>
+        <span className={`text-[13.5px] leading-5 pt-0.5 ${subtitlePlaceholder ? 'text-[#9ca3af]' : 'text-[#52525b]'}`}>
+          {subtitle}
+        </span>
+        <span className="hidden md:inline-flex items-center justify-center h-6 w-6 text-[#8a8a93]">
+          <DownOutlined
+            className={`transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`}
+            style={{ fontSize: 11 }}
+          />
+        </span>
+      </button>
+
+      <div
+        className="grid transition-[grid-template-rows] duration-200 ease-[cubic-bezier(0.2,0.8,0.2,1)]"
+        style={{ gridTemplateRows: isOpen ? '1fr' : '0fr' }}
+      >
+        <div className="min-h-0 overflow-hidden">
+          <div className="grid grid-cols-1 md:grid-cols-[240px_1fr] gap-2 md:gap-4 px-6 pb-5 pt-1">
+            <div className="hidden md:block" />
+            <div className="min-w-0">{children}</div>
+          </div>
         </div>
-      ) : null}
+      </div>
     </div>
   )
 }
-

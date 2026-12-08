@@ -1,20 +1,17 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { Button, Dropdown, Input, Modal, Radio, Select, Spin, message } from 'antd'
+import { Button, Dropdown, Input, Modal, Radio, Select, message } from 'antd'
 import type { MenuProps } from 'antd'
 import {
   AimOutlined,
   ApartmentOutlined,
-  AppstoreOutlined,
   MehOutlined,
   CalendarOutlined,
-  CloudOutlined,
   CodeOutlined,
   CoffeeOutlined,
   CommentOutlined,
   CopyOutlined,
   CreditCardOutlined,
   DashboardOutlined,
-  DownOutlined,
   EditOutlined,
   EnvironmentOutlined,
   EyeOutlined,
@@ -36,11 +33,16 @@ import {
   UploadOutlined,
 } from '@ant-design/icons'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import PageContainer from 'components/PageContainer'
+import { SettingsDetailPanel } from 'pages/settings/components/DetailFormTemplate'
+import { useSaveShortcut, useUnsavedLeaveWarning } from 'components/ui/useSaveShortcut'
+import { CalmLoadingPlaceholder } from 'components/ui/SmoothLoading'
 import { useSpace } from 'contexts/SpaceContext'
-import { deleteProjects, getProject, getProjects, updateProject, type ProjectDto } from 'pages/apis/project'
+import { deleteProjects, getProject, updateProject, type ProjectDto } from 'pages/apis/project'
 import { getProjectGroups, type ProjectGroupDto } from 'pages/apis/projectGroup'
 import { getLifecycles, type LifecycleDto } from 'pages/apis/lifecycle'
+import { peekViewCache, writeViewCache } from 'utils/readCache'
+import { resolveActiveProject, useProjectContext } from './ProjectContext'
+import { ProjectPageHeader } from './ProjectPageHeader'
 
 type SectionKey =
   | 'name'
@@ -86,9 +88,9 @@ interface IconOption {
 }
 
 const DEFAULT_EXPANDED: Record<SectionKey, boolean> = {
-  name: false,
+  name: true,
   enabled: false,
-  logo: true,
+  logo: false,
   description: false,
   projectGroup: false,
   lifecycle: false,
@@ -163,48 +165,42 @@ function toProjectSlug(value: string): string {
 function DetailPanel({
   title,
   subtitle,
-  subtitlePlaceholder = false,
   isOpen,
   onToggle,
   children,
   hasBorder = true,
 }: DetailPanelProps) {
   return (
-    <div className={hasBorder ? 'border-b border-gray-200' : ''}>
-      <div
-        className="grid items-start py-4 pl-6 pr-6 cursor-pointer select-none"
-        style={{ gridTemplateColumns: '260px 1fr auto' }}
-        onClick={onToggle}
-      >
-        <div className="text-base font-bold text-gray-900 pt-0.5">{title}</div>
-        <div className={subtitlePlaceholder ? 'text-sm text-gray-400 pt-0.5' : 'text-sm text-gray-500 pt-0.5'}>{subtitle}</div>
-        <button
-          type="button"
-          aria-label={isOpen ? `Collapse ${title}` : `Expand ${title}`}
-          className="text-gray-400 hover:text-gray-600 transition-colors"
-        >
-          <DownOutlined className={`transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`} style={{ fontSize: 12 }} />
-        </button>
-      </div>
-      {isOpen ? (
-        <div className="grid pl-6 pr-6 pb-5" style={{ gridTemplateColumns: '260px 1fr' }}>
-          <div />
-          <div>{children}</div>
-        </div>
-      ) : null}
-    </div>
+    <SettingsDetailPanel
+      title={title}
+      subtitle={subtitle}
+      isOpen={isOpen}
+      onToggle={onToggle}
+      hasBorder={hasBorder}
+    >
+      {children}
+    </SettingsDetailPanel>
   )
+}
+
+interface ProjectSettingsSnapshot {
+  project: ProjectDto
+  projectGroups: ProjectGroupDto[]
+  lifecycles: LifecycleDto[]
 }
 
 const ProjectSettings: React.FC = () => {
   const { spaceId, projectName } = useParams<{ spaceId: string; projectName: string }>()
   const { space } = useSpace()
   const navigate = useNavigate()
+  const { project: contextProject } = useProjectContext()
+  const cacheKey = projectName ? `project-settings:${spaceId ?? 'Spaces-1'}:${projectName}` : ''
+  const cached = cacheKey ? peekViewCache<ProjectSettingsSnapshot>(cacheKey) : undefined
 
-  const [loading, setLoading] = useState(false)
-  const [project, setProject] = useState<ProjectDto | null>(null)
-  const [projectGroups, setProjectGroups] = useState<ProjectGroupDto[]>([])
-  const [lifecycles, setLifecycles] = useState<LifecycleDto[]>([])
+  const [loading, setLoading] = useState(() => !cached)
+  const [project, setProject] = useState<ProjectDto | null>(() => cached?.project ?? null)
+  const [projectGroups, setProjectGroups] = useState<ProjectGroupDto[]>(() => cached?.projectGroups ?? [])
+  const [lifecycles, setLifecycles] = useState<LifecycleDto[]>(() => cached?.lifecycles ?? [])
   const [expanded, setExpanded] = useState<Record<SectionKey, boolean>>(DEFAULT_EXPANDED)
   const [logoTab, setLogoTab] = useState<'icon' | 'customImage'>('icon')
   const [slugEditable, setSlugEditable] = useState(false)
@@ -213,30 +209,41 @@ const ProjectSettings: React.FC = () => {
   const [showDeleteProjectModal, setShowDeleteProjectModal] = useState(false)
   const [deleteProjectConfirmation, setDeleteProjectConfirmation] = useState('')
 
-  const [form, setForm] = useState<ProjectSettingsFormState>({
-    name: '',
-    slug: '',
-    enabled: true,
-    description: '',
-    projectGroupId: null,
-    lifecycleId: null,
-    discreteChannelRelease: false,
-    allowIgnoreChannelRules: false,
+  const [form, setForm] = useState<ProjectSettingsFormState>(() => ({
+    name: cached?.project.name ?? '',
+    slug: cached?.project.slug ?? '',
+    enabled: cached ? !cached.project.isDisabled : true,
+    description: cached ? parseProjectDescription(cached.project) : '',
+    projectGroupId: cached?.project.projectGroupId ?? null,
+    lifecycleId: cached?.project.lifecycleId ?? null,
+    discreteChannelRelease: cached ? !!cached.project.discreteChannelRelease : false,
+    allowIgnoreChannelRules: cached ? !!cached.project.allowIgnoreChannelRules : false,
     iconSearch: '',
     iconCategory: '',
     iconColor: '#3CA4F3',
     selectedIcon: 'rocket',
     customImageUrl: '',
-  })
+  }))
 
   useEffect(() => {
     if (!projectName) return
-    setLoading(true)
+    const warm = cacheKey ? peekViewCache<ProjectSettingsSnapshot>(cacheKey) : undefined
+    if (warm) {
+      setProject(warm.project)
+      setProjectGroups(warm.projectGroups)
+      setLifecycles(warm.lifecycles)
+      setLoading(false)
+    } else {
+      setLoading(true)
+    }
+
+    let cancelled = false
+    const silent = Boolean(warm)
 
     ;(async () => {
       try {
-        const projectRes = await getProjects({ pageSize: 1000, keyword: projectName })
-        const foundProject = projectRes.projects.find((item) => item.slug === projectName || item.name === projectName) ?? null
+        const foundProject = await resolveActiveProject(projectName, contextProject, { silentLoading: silent })
+        if (cancelled) return
         if (!foundProject) {
           setProject(null)
           return
@@ -244,13 +251,23 @@ const ProjectSettings: React.FC = () => {
 
         const [projectDetail, projectGroupRes, lifecycleRes] = await Promise.all([
           getProject(foundProject.id),
-          getProjectGroups({ pageSize: 1000 }),
-          getLifecycles({ pageSize: 1000 }),
+          getProjectGroups({ pageSize: 1000 }, silent ? { silentLoading: true } : undefined),
+          getLifecycles({ pageSize: 1000 }, silent ? { silentLoading: true } : undefined),
         ])
+        if (cancelled) return
 
+        const nextGroups = projectGroupRes.projectGroups ?? []
+        const nextLifecycles = lifecycleRes.lifecycles ?? []
         setProject(projectDetail)
-        setProjectGroups(projectGroupRes.projectGroups ?? [])
-        setLifecycles(lifecycleRes.lifecycles ?? [])
+        setProjectGroups(nextGroups)
+        setLifecycles(nextLifecycles)
+        if (cacheKey) {
+          writeViewCache<ProjectSettingsSnapshot>(cacheKey, {
+            project: projectDetail,
+            projectGroups: nextGroups,
+            lifecycles: nextLifecycles,
+          })
+        }
         setSlugEditable(false)
         setForm((previous) => ({
           ...previous,
@@ -265,12 +282,16 @@ const ProjectSettings: React.FC = () => {
         }))
       } catch (error) {
         console.error('Failed to load project settings', error)
-        setProject(null)
+        if (!cancelled && !warm) setProject(null)
       } finally {
-        setLoading(false)
+        if (!cancelled) setLoading(false)
       }
     })()
-  }, [projectName])
+
+    return () => {
+      cancelled = true
+    }
+  }, [projectName, cacheKey, contextProject?.id])
 
   const lifecycleListPath = `/${spaceId}/lifecycles`
 
@@ -312,9 +333,6 @@ const ProjectSettings: React.FC = () => {
   ])
 
   const overflowMenuItems: MenuProps['items'] = [
-    { key: 'copy', label: 'Copy project' },
-    { key: 'audit', label: 'Audit trail' },
-    { type: 'divider' },
     { key: 'delete', label: 'Delete project', danger: true },
   ]
 
@@ -325,10 +343,6 @@ const ProjectSettings: React.FC = () => {
     if (key === 'delete') {
       setDeleteProjectConfirmation('')
       setShowDeleteProjectModal(true)
-      return
-    }
-    if (key === 'audit') {
-      message.info('Audit Trail is not available yet.')
     }
   }
 
@@ -469,73 +483,81 @@ const ProjectSettings: React.FC = () => {
     }
   }
 
-  if (loading) {
-    return (
-      <div className="h-full flex items-center justify-center bg-white">
-        <Spin />
-      </div>
-    )
-  }
+  useSaveShortcut(isDirty && !saving ? handleSave : undefined)
+  useUnsavedLeaveWarning(isDirty)
 
-  if (!project) {
+  if (!loading && !project) {
     return (
-      <div className="h-full flex items-center justify-center bg-white">
-        <div className="text-sm text-slate-600">Project not found.</div>
+      <div className="mx-auto w-full max-w-[1160px] rounded-[14px] border border-black/[0.08] bg-white px-6 py-16 text-center text-[13.5px] text-[#71717a] shadow-card sq-data-enter">
+        Project not found.
       </div>
     )
   }
 
   return (
-    <PageContainer>
-      <div className="border border-slate-200/70 rounded-xl bg-white overflow-hidden shadow-card">
-          <div className="px-6 pt-4 pb-3 border-b border-gray-200">
-            <div className="flex items-start justify-between gap-3">
-              <h1 className="text-2xl font-semibold text-gray-900 m-0 min-w-0">Project Settings</h1>
-              <div className="flex items-center gap-2 shrink-0">
-                <Button
-                  type="primary"
-                  disabled={!isDirty || saving}
-                  loading={saving}
-                  title="Save"
+    <div className="flex min-h-full flex-col sq-page-enter">
+      <div>
+          <ProjectPageHeader
+            title="Project Settings"
+            badge={
+              isDirty ? (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200/90 bg-amber-50 px-2.5 py-0.5 text-[11.5px] font-medium text-amber-700 animate-fade-in">
+                  <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+                  Unsaved
+                </span>
+              ) : null
+            }
+            actions={
+              <>
+                <button
+                  type="button"
+                  className="sq-btn sq-btn-quiet sq-btn-sm"
+                  disabled={loading}
+                  onClick={() => {
+                    const next = !allExpanded
+                    setExpanded({
+                      name: next,
+                      enabled: next,
+                      logo: next,
+                      description: next,
+                      projectGroup: next,
+                      lifecycle: next,
+                      discreteChannels: next,
+                      ignoreChannelRules: next,
+                    })
+                  }}
+                >
+                  {allExpanded ? 'Collapse all' : 'Expand all'}
+                </button>
+                <button
+                  type="button"
+                  className="sq-btn sq-btn-primary min-w-[76px]"
+                  disabled={loading || !isDirty || saving}
+                  aria-busy={saving}
+                  title="Save (⌘S)"
                   onClick={handleSave}
                 >
-                  Save
-                </Button>
+                  {saving ? <><span className="sq-btn-spinner" aria-hidden />Saving…</> : 'Save'}
+                </button>
                 <Dropdown
                   menu={{ items: overflowMenuItems, onClick: handleOverflowClick }}
                   trigger={['click']}
                   placement="bottomRight"
-                  disabled={deletingProject}
+                  disabled={loading || deletingProject}
                 >
-                  <Button icon={<MoreOutlined />} aria-label="Overflow Menu Button" disabled={deletingProject} />
+                  <button type="button" className="sq-btn sq-btn-icon" aria-label="Overflow Menu Button" disabled={loading || deletingProject}>
+                    <MoreOutlined />
+                  </button>
                 </Dropdown>
-              </div>
-            </div>
+              </>
+            }
+          />
 
-            <div className="flex justify-end pt-2">
-              <button
-                type="button"
-                className="text-xs text-gray-500 hover:text-gray-700 uppercase font-semibold tracking-wide bg-transparent border-0 cursor-pointer"
-                onClick={() => {
-                  const next = !allExpanded
-                  setExpanded({
-                    name: next,
-                    enabled: next,
-                    logo: next,
-                    description: next,
-                    projectGroup: next,
-                    lifecycle: next,
-                    discreteChannels: next,
-                    ignoreChannelRules: next,
-                  })
-                }}
-              >
-                {allExpanded ? 'COLLAPSE ALL' : 'EXPAND ALL'}
-              </button>
-            </div>
-          </div>
-
-          <DetailPanel
+          {loading ? (
+            <CalmLoadingPlaceholder rows={4} minHeight={300} label="Loading project settings" variant="detail" />
+          ) : (
+            <div className="sq-data-enter">
+              <DetailPanel
             title="Name"
             subtitle={(
               <span className="inline-flex flex-col leading-5">
@@ -639,35 +661,20 @@ const ProjectSettings: React.FC = () => {
 
               {logoTab === 'icon' ? (
                 <div>
-                  <div className="mb-3">
-                    <div className="relative border-b border-slate-300">
-                      <SearchOutlined className="pointer-events-none absolute left-0 top-1/2 -translate-y-1/2 text-slate-400 text-[14px]" />
-                      <input
-                        value={form.iconSearch}
-                        onChange={(event) => setForm((previous) => ({ ...previous, iconSearch: event.target.value }))}
-                        placeholder="Icon search"
-                        className="w-full h-9 border-0 bg-transparent pl-5 text-[15px] leading-none text-slate-600 placeholder:text-slate-500 outline-none"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="mb-4">
-                    <label className="block text-[13px] leading-none font-medium text-slate-500 mb-2">Icon category</label>
-                    <div className="relative">
-                      <select
-                        value={form.iconCategory}
-                        onChange={(event) => setForm((previous) => ({ ...previous, iconCategory: event.target.value }))}
-                        className="w-full h-9 appearance-none border-0 border-b border-slate-300 bg-transparent pr-8 text-[15px] leading-none text-slate-600 outline-none"
-                      >
-                        <option value="">All categories...</option>
-                        {iconCategoryOptions.map((item) => (
-                          <option key={item.value} value={item.value}>
-                            {item.label}
-                          </option>
-                        ))}
-                      </select>
-                      <DownOutlined className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-squid-blue" />
-                    </div>
+                  <div className="mb-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <Input
+                      value={form.iconSearch}
+                      onChange={(event) => setForm((previous) => ({ ...previous, iconSearch: event.target.value }))}
+                      placeholder="Search icons..."
+                      prefix={<SearchOutlined className="text-[#a1a1aa]" />}
+                      allowClear
+                    />
+                    <Select
+                      value={form.iconCategory}
+                      onChange={(value) => setForm((previous) => ({ ...previous, iconCategory: value }))}
+                      options={[{ value: '', label: 'All categories' }, ...iconCategoryOptions]}
+                      className="w-full"
+                    />
                   </div>
 
                   <div className="grid grid-cols-8 gap-2">
@@ -780,13 +787,11 @@ const ProjectSettings: React.FC = () => {
 
           <DetailPanel
             title="Discrete Channel Releases"
-            subtitle="Choose if channel release are treated independently or for the entire project."
+            subtitle="Choose whether channel releases are treated independently or across the entire project."
             isOpen={expanded.discreteChannels}
             onToggle={() => setExpanded((previous) => ({ ...previous, discreteChannels: !previous.discreteChannels }))}
           >
-            <div className="max-w-[900px]">
-              <div className="text-sm font-semibold text-slate-800 mb-2">Discrete channel releases</div>
-
+            <div className="max-w-[700px]">
               <Radio.Group
                 value={form.discreteChannelRelease ? 'true' : 'false'}
                 onChange={(event) => setForm((previous) => ({ ...previous, discreteChannelRelease: event.target.value === 'true' }))}
@@ -794,24 +799,22 @@ const ProjectSettings: React.FC = () => {
               >
                 <div>
                   <Radio value="false">
-                    Considered for the entire project <span className="text-slate-400">(default)</span>
+                    <span className="text-[13.5px] text-[#18181b]">Considered for the entire project <span className="text-[#a1a1aa]">(default)</span></span>
                   </Radio>
-                  <div className="text-sm text-slate-600 mt-1 pl-6">
-                    Any channel release will supersede existing channel releases.
+                  <div className="text-[12.5px] text-[#71717a] mt-1 pl-6">
+                    Any channel release supersedes existing channel releases on the project dashboard.
                   </div>
                 </div>
 
                 <div>
-                  <Radio value="true">Treat independently from other channels</Radio>
-                  <div className="text-sm text-slate-600 mt-1 pl-6">
-                    Releases from different channels will be treated independently when displayed on the dashboard and when applying retention policies.
+                  <Radio value="true">
+                    <span className="text-[13.5px] text-[#18181b]">Treat independently from other channels</span>
+                  </Radio>
+                  <div className="text-[12.5px] text-[#71717a] mt-1 pl-6">
+                    Releases from different channels are tracked independently on the dashboard and when applying retention policies.
                   </div>
                 </div>
               </Radio.Group>
-
-              <div className="text-sm text-slate-600 mt-4">
-                Selecting <code className="px-1 rounded bg-slate-100">Treat independently from other channels</code> will cause the latest releases from each channel to be displayed on the dashboard.
-              </div>
             </div>
           </DetailPanel>
 
@@ -822,9 +825,7 @@ const ProjectSettings: React.FC = () => {
             onToggle={() => setExpanded((previous) => ({ ...previous, ignoreChannelRules: !previous.ignoreChannelRules }))}
             hasBorder={false}
           >
-            <div className="max-w-[900px]">
-              <div className="text-sm font-semibold text-slate-800 mb-2">Allow Ignore Channel Rules</div>
-
+            <div className="max-w-[700px]">
               <Radio.Group
                 value={form.allowIgnoreChannelRules ? 'true' : 'false'}
                 onChange={(event) => setForm((previous) => ({ ...previous, allowIgnoreChannelRules: event.target.value === 'true' }))}
@@ -832,67 +833,72 @@ const ProjectSettings: React.FC = () => {
               >
                 <div>
                   <Radio value="false">
-                    Channel rules cannot be ignored <span className="text-slate-400">(default)</span>
+                    <span className="text-[13.5px] text-[#18181b]">Channel rules cannot be ignored <span className="text-[#a1a1aa]">(default)</span></span>
                   </Radio>
-                  <div className="text-sm text-slate-600 mt-1 pl-6">
-                    Channel rules cannot be ignored when creating releases.
+                  <div className="text-[12.5px] text-[#71717a] mt-1 pl-6">
+                    Enforces configured version and branch rules for every new release.
                   </div>
                 </div>
 
                 <div>
-                  <Radio value="true">Channel rules can be ignored</Radio>
-                  <div className="text-sm text-slate-600 mt-1 pl-6">
-                    Channel rules can be ignored when creating releases.
+                  <Radio value="true">
+                    <span className="text-[13.5px] text-[#18181b]">Channel rules can be ignored</span>
+                  </Radio>
+                  <div className="text-[12.5px] text-[#71717a] mt-1 pl-6">
+                    Allows bypassing channel rules when creating releases.
                   </div>
                 </div>
               </Radio.Group>
 
-              <div className="mt-4 rounded-md border border-amber-200 bg-amber-50 px-4 py-3">
-                <div className="flex items-start gap-2.5">
-                  <WarningOutlined className="text-amber-600 mt-0.5" />
-                  <div>
-                    <div className="text-sm font-semibold text-amber-900">Not recommended</div>
-                    <div className="text-sm text-amber-800 mt-1 leading-6">
-                      Allowing channel rules to be ignored when creating releases is not recommended.
-                      This can allow releases containing pre-release packages or Git resources to be deployed
-                      to protected environments such as Production.
+              {form.allowIgnoreChannelRules ? (
+                <div className="mt-4 rounded-[10px] border border-amber-200 bg-amber-50/80 px-4 py-3">
+                  <div className="flex items-start gap-2.5">
+                    <WarningOutlined className="text-amber-600 mt-0.5" />
+                    <div>
+                      <div className="text-[13px] font-semibold text-amber-900">Not recommended for production pipelines</div>
+                      <div className="text-[12.5px] text-amber-800 mt-0.5 leading-relaxed">
+                        Bypassing channel rules can permit pre-release packages or untrusted Git references to be deployed to protected environments.
+                      </div>
                     </div>
                   </div>
                 </div>
-              </div>
+              ) : null}
             </div>
           </DetailPanel>
+            </div>
+          )}
         </div>
 
         <Modal
           open={showDeleteProjectModal}
           onCancel={handleCancelProjectDeletion}
           title="Are you sure you want to delete this project?"
-          width={720}
+          width={600}
           footer={[
-            <Button
+            <button
               key="cancel"
+              type="button"
               onClick={handleCancelProjectDeletion}
               disabled={deletingProject}
-              className="border-blue-600 text-blue-600 hover:bg-blue-50"
+              className="sq-btn sq-btn-neutral mr-2"
             >
               Cancel
-            </Button>,
-            <Button
+            </button>,
+            <button
               key="delete"
-              type="primary"
-              danger
-              loading={deletingProject}
+              type="button"
               disabled={!canConfirmProjectDeletion || deletingProject}
+              aria-busy={deletingProject}
               onClick={handleConfirmProjectDeletion}
+              className="sq-btn sq-btn-destructive"
             >
-              Delete
-            </Button>,
+              {deletingProject ? <><span className="sq-btn-spinner" aria-hidden />Deleting…</> : 'Delete project'}
+            </button>,
           ]}
         >
-          <div className="mb-5 border-l-4 border-red-500 bg-red-50 px-4 py-3 text-sm text-red-900">
+          <div className="mb-4 rounded-[10px] border border-rose-200 bg-rose-50 px-4 py-3 text-[13px] text-rose-900">
             <div className="mb-1 flex items-center gap-2 font-semibold">
-              <WarningOutlined className="text-red-500" />
+              <WarningOutlined className="text-rose-500" />
               <span>This is a destructive action</span>
             </div>
             <div>
@@ -901,8 +907,8 @@ const ProjectSettings: React.FC = () => {
             </div>
           </div>
 
-          <label className="mb-2 block text-sm font-medium text-slate-800">
-            Please type in the name of the project ({projectDisplayName}) to confirm.
+          <label className="mb-2 block text-[13px] font-medium text-[#18181b]">
+            Type <strong className="font-semibold">{projectDisplayName}</strong> to confirm.
           </label>
           <Input
             autoFocus
@@ -911,7 +917,7 @@ const ProjectSettings: React.FC = () => {
             placeholder={projectDisplayName}
           />
         </Modal>
-    </PageContainer>
+    </div>
   )
 }
 
