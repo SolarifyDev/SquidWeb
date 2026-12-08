@@ -1,12 +1,13 @@
 import React, { useState, useEffect, useRef } from 'react'
 import { useParams, useBeforeUnload, useLocation, useNavigate, useOutletContext } from 'react-router-dom'
-import { Dropdown, Modal, Select, message, type MenuProps } from 'antd'
+import { Alert, Dropdown, Modal, Select, message, type MenuProps } from 'antd'
 import { ArrowLeftOutlined, MenuFoldOutlined, MenuUnfoldOutlined, MoreOutlined, PlusOutlined, RightOutlined, SearchOutlined, SwapOutlined } from '@ant-design/icons'
 import { useSaveShortcut } from 'components/ui/useSaveShortcut'
 import { CalmLoadingPlaceholder } from 'components/ui/SmoothLoading'
 import { peekViewCache, writeViewCache } from 'utils/readCache'
 import { resolveActiveProject, useProjectContext } from './ProjectContext'
 import { getProjects, updateProject, type ProjectDto } from 'pages/apis/project'
+import { collectRunbookPages, getAllRunbookEnvironments, getRunbookApiErrorDetails, RUNBOOK_API_PAGE_SIZE } from 'pages/apis/runbook'
 import { resolveProjectByRouteName } from 'pages/runbooks/shared'
 import { getLifecycles, LifecycleDto } from 'pages/apis/lifecycle'
 import { getProjectProgression } from 'pages/apis/projectProgression'
@@ -795,7 +796,7 @@ function StepDetailPanel({ step, spaceId }: { step: DeploymentStepDto; spaceId: 
 
 // ── Editor sidebar step item ───────────────────────────────────────────────────
 
-function StepListRow({ index, actionType, name, selected, dimmed = false, draft = false, onClick, onMoreClick }: { index: number; actionType?: string; name: string; selected: boolean; dimmed?: boolean; draft?: boolean; onClick: () => void; onMoreClick?: (trigger: HTMLButtonElement) => void }) {
+function StepListRow({ index, actionType, name, selected, dimmed = false, draft = false, onClick, onMoreClick, moreDisabled = false }: { index: number; actionType?: string; name: string; selected: boolean; dimmed?: boolean; draft?: boolean; onClick: () => void; onMoreClick?: (trigger: HTMLButtonElement) => void; moreDisabled?: boolean }) {
   const boxState = selected
     ? 'border-squid-blue/35 bg-white shadow-[0_1px_2px_rgba(0,113,227,0.08),0_0_0_2px_rgba(0,113,227,0.08)]'
     : 'border-transparent bg-transparent hover:bg-white/80 hover:border-black/[0.07]'
@@ -822,13 +823,14 @@ function StepListRow({ index, actionType, name, selected, dimmed = false, draft 
           {draft && <span className="ml-1.5 inline-flex items-center rounded-full bg-amber-100 px-1.5 py-0.5 align-middle text-[9.5px] font-semibold uppercase tracking-wide text-amber-700">Draft</span>}
         </span>
 
-        {onMoreClick ? (
+        {onMoreClick || moreDisabled ? (
           <button
             type="button"
-            className={`flex-shrink-0 rounded-md border-0 bg-transparent p-1 transition-[opacity,background-color] duration-150 hover:bg-black/[0.06] focus-visible:opacity-100 cursor-pointer ${selected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}
+            disabled={moreDisabled}
+            className={`flex-shrink-0 rounded-md border-0 bg-transparent p-1 transition-[opacity,background-color] duration-150 hover:bg-black/[0.06] focus-visible:opacity-100 cursor-pointer disabled:cursor-not-allowed ${selected || moreDisabled ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}
             onClick={(e) => {
               e.stopPropagation()
-              onMoreClick(e.currentTarget)
+              onMoreClick?.(e.currentTarget)
             }}
             aria-label="Step options"
           >
@@ -840,8 +842,8 @@ function StepListRow({ index, actionType, name, selected, dimmed = false, draft 
   )
 }
 
-function StepItem({ step, index, selected, onClick, onMoreClick }: { step: DeploymentStepDto; index: number; total: number; selected: boolean; spaceId: string; onClick: () => void; onMoreClick: (step: DeploymentStepDto, trigger: HTMLButtonElement) => void }) {
-  return <StepListRow index={index} actionType={step.actions[0]?.actionType} name={step.name} selected={selected} dimmed={step.isDisabled} onClick={onClick} onMoreClick={(trigger) => onMoreClick(step, trigger)} />
+function StepItem({ step, index, selected, onClick, onMoreClick, moreDisabled = false }: { step: DeploymentStepDto; index: number; total: number; selected: boolean; spaceId: string; onClick: () => void; onMoreClick?: (step: DeploymentStepDto, trigger: HTMLButtonElement) => void; moreDisabled?: boolean }) {
+  return <StepListRow index={index} actionType={step.actions[0]?.actionType} name={step.name} selected={selected} dimmed={step.isDisabled} onClick={onClick} onMoreClick={onMoreClick ? (trigger) => onMoreClick(step, trigger) : undefined} moreDisabled={moreDisabled} />
 }
 
 // ── Draft step item (new step being created, not yet saved) ───────────────────
@@ -858,18 +860,21 @@ function scopedEnvironmentNames(step: DeploymentStepDto, envMap: Record<number, 
   return Array.from(new Set((step.actions ?? []).flatMap((action) => action.environments ?? []).map((id) => envMap[id]).filter(Boolean)))
 }
 
-function EnvironmentScopeLine({ names }: { names: string[] }) {
+function EnvironmentScopeLine({ names, excluded = false }: { names: string[]; excluded?: boolean }) {
   return (
     <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
       <EnvironmentScopeIcon />
-      {names.length === 0 ? <span>Runs for any environment</span> : <><span>Runs only in</span>{names.map((name) => <EnvironmentScopeChip key={name} label={name} />)}</>}
+      {names.length === 0 ? <span>Runs for any environment</span> : <><span>{excluded ? 'Skips' : 'Runs only in'}</span>{names.map((name) => <EnvironmentScopeChip key={name} label={name} />)}</>}
     </div>
   )
 }
 
-function OverviewStepItem({ step, index, isLast, envMap, onClick }: { step: DeploymentStepDto; index: number; isLast: boolean; envMap: Record<number, string>; onClick: () => void }) {
+function OverviewStepItem({ step, index, isLast, envMap, isRunbook, onClick }: { step: DeploymentStepDto; index: number; isLast: boolean; envMap: Record<number, string>; isRunbook: boolean; onClick: () => void }) {
   const firstAction = step.actions[0]
   const description = firstAction ? actionSummary(firstAction.actionType) : ''
+  const includedIds = [...new Set(step.actions.flatMap((action) => action.environments ?? []))]
+  const excludedIds = [...new Set(step.actions.flatMap((action) => action.excludedEnvironments ?? []))]
+  const scopeNames = (ids: number[]) => [...new Set(ids.map((id) => envMap[id] ?? `Environment #${id}`))]
 
   return (
     <div className="relative flex items-stretch gap-3.5 animate-step-enter" style={{ animationDelay: `${index * 30}ms` }}>
@@ -906,7 +911,10 @@ function OverviewStepItem({ step, index, isLast, envMap, onClick }: { step: Depl
 
           {description ? <div className={`mt-0.5 text-[13px] leading-5 ${step.isDisabled ? 'text-[#a1a1aa]' : 'text-[#52525b]'}`}>{description}</div> : null}
 
-          <EnvironmentScopeLine names={scopedEnvironmentNames(step, envMap)} />
+          {isRunbook ? <>
+            {includedIds.length > 0 || excludedIds.length === 0 ? <EnvironmentScopeLine names={scopeNames(includedIds)} /> : null}
+            {excludedIds.length > 0 ? <EnvironmentScopeLine names={scopeNames(excludedIds)} excluded /> : null}
+          </> : <EnvironmentScopeLine names={scopedEnvironmentNames(step, envMap)} />}
         </div>
 
         <span className="mt-2.5 flex flex-shrink-0 items-center gap-1 text-[12px] font-medium text-[#71717a] opacity-0 transition-all duration-150 group-hover:opacity-100 group-hover:text-squid-blue">
@@ -996,6 +1004,7 @@ function ProcessOverview({
   lifecycleOptions,
   isRunbook,
   runbookName,
+  canEdit,
   embedded,
   envMap,
   onAddStep,
@@ -1010,6 +1019,7 @@ function ProcessOverview({
   lifecycleOptions: LifecycleDto[]
   isRunbook: boolean
   runbookName?: string
+  canEdit: boolean
   embedded?: boolean
   envMap: Record<number, string>
   onAddStep: () => void
@@ -1080,6 +1090,7 @@ function ProcessOverview({
             type="button"
             title="Add Step"
             onClick={onAddStep}
+            disabled={!canEdit}
             className="sq-btn sq-btn-loud"
           >
             <PlusOutlined />
@@ -1102,7 +1113,7 @@ function ProcessOverview({
             />
           </label>
           {embedded ? (
-            <button type="button" onClick={onAddStep} className="sq-btn sq-btn-loud sq-btn-sm">
+            <button type="button" onClick={onAddStep} disabled={!canEdit} className="sq-btn sq-btn-loud sq-btn-sm">
               <PlusOutlined />
               <span>Add Step</span>
             </button>
@@ -1140,7 +1151,7 @@ function ProcessOverview({
                   Clear filter
                 </button>
               ) : (
-                <button type="button" onClick={onAddStep} className="sq-btn sq-btn-loud mt-5">
+                <button type="button" onClick={onAddStep} disabled={!canEdit} className="sq-btn sq-btn-loud mt-5">
                   <PlusOutlined />
                   <span>Add your first step</span>
                 </button>
@@ -1155,6 +1166,7 @@ function ProcessOverview({
                   index={i}
                   isLast={i === filtered.length - 1}
                   envMap={envMap}
+                  isRunbook={isRunbook}
                   onClick={() => onStepClick(step)}
                 />
               ))}
@@ -1352,7 +1364,12 @@ function ProcessOverview({
 // ── Page ──────────────────────────────────────────────────────────────────────
 
 export interface ProcessEditorProps {
-  runbookContext?: RunbookProcessContextValue | null
+  runbookContext?: (RunbookProcessContextValue & {
+    project: ProjectDto
+    canEdit: boolean
+    onProcessChanged: () => void
+    onEditDenied: (message: string) => void
+  }) | null
   embedded?: boolean
 }
 
@@ -1377,6 +1394,15 @@ export function resolveProcessSelection(
   }
 }
 
+function loadRunbookSteps(processId: number, projectId: number, runbookId: number, spaceId: number, signal: AbortSignal) {
+  return collectRunbookPages(async (pageIndex) => {
+    const { count, steps } = await getDeploymentSteps({
+      processId, projectId, runbookId, spaceId, pageIndex, pageSize: RUNBOOK_API_PAGE_SIZE,
+    }, signal)
+    return { count, items: steps }
+  })
+}
+
 const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded = false }) => {
   const location = useLocation()
   const navigate = useNavigate()
@@ -1395,6 +1421,7 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
     : undefined
   const [mode, setMode] = useState<'overview' | 'editor'>('overview')
   const [loading, setLoading] = useState(() => !cachedProcess)
+  const [runbookLoadError, setRunbookLoadError] = useState('')
   const [steps, setSteps] = useState<DeploymentStepDto[]>(() => cachedProcess?.steps ?? [])
   const [lifecycle, setLifecycle] = useState<LifecycleDto | null>(() => cachedProcess?.lifecycle ?? null)
   const [lifecycleOptions, setLifecycleOptions] = useState<LifecycleDto[]>(() => cachedProcess?.lifecycleOptions ?? [])
@@ -1428,6 +1455,12 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
   const encodedProjectName = encodeURIComponent(projectName ?? '')
   const runbookId = runbookContext?.runbookId
   const isRunbookContext = Boolean(runbookContext)
+  const canEditProcess = runbookContext?.canEdit ?? true
+  const runbookProject = runbookContext?.project
+  const runbookSpaceId = runbookProject?.spaceId
+  const runbookProcessId = runbookContext && resolveProcessSelection(runbookContext.project, runbookContext).processId
+  const hasScopedRunbookSteps = isRunbookContext && steps.some((step) => step.actions.some((action) =>
+    action.environments?.length || action.excludedEnvironments?.length))
   const processBasePath = isRunbookContext
     ? `/${spaceId}/projects/${encodedProjectName}/operations/runbooks/${runbookContext?.runbookId}/process`
     : `/${spaceId}/projects/${encodedProjectName}/deployments/process`
@@ -1462,13 +1495,15 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
     }
 
     let cancelled = false
+    const controller = isRunbookContext ? new AbortController() : undefined
     const silent = Boolean(warm)
+    setRunbookLoadError('')
 
     ;(async () => {
       try {
         let project: ProjectDto | null | undefined
         if (isRunbookContext) {
-          project = await resolveProjectByRouteName(projectName)
+          project = runbookProject ?? await resolveProjectByRouteName(projectName, runbookContext?.spaceId ?? 1)
         } else {
           project = await resolveActiveProject(projectName, contextProject, { silentLoading: silent })
           if (!project) {
@@ -1476,26 +1511,23 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
             project = fallbackRes?.projects.find((p) => p.slug === projectName || p.name === projectName) ?? null
           }
         }
-        if (cancelled || !project) return
+        if (cancelled || controller?.signal.aborted || !project) return
         setProjectDetail(project)
         setProjectId(project.id)
         const selection = resolveProcessSelection(project, runbookContext)
         setProcessId(selection.processId)
 
-        const stepsRes = await getDeploymentSteps({
-          processId: selection.processId,
-          ...(selection.isRunbook ? { projectId: selection.projectId ?? undefined, runbookId: selection.runbookId ?? undefined } : {}),
-          pageSize: 500,
-        })
-        if (cancelled) return
-        const normalizedSteps = normalizeSteps([...stepsRes.steps])
-
-        if (isRunbookContext) {
-          setSteps(normalizedSteps)
+        if (selection.isRunbook && selection.runbookId != null && project.spaceId != null) {
+          const allSteps = await loadRunbookSteps(selection.processId, project.id, selection.runbookId, project.spaceId, controller!.signal)
+          if (cancelled || controller?.signal.aborted) return
+          setSteps(normalizeSteps(allSteps))
           setLifecycle(null)
           setLifecycleOptions([])
           setEnvMap({})
         } else {
+          const stepsRes = await getDeploymentSteps({ processId: selection.processId, pageSize: 500 })
+          if (cancelled) return
+          const normalizedSteps = normalizeSteps([...stepsRes.steps])
           const [lifecyclesRes, progressionRes] = await Promise.all([
             getLifecycles({ pageSize: 1000 }, silent ? { silentLoading: true } : undefined),
             getProjectProgression(project.id),
@@ -1521,16 +1553,36 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
             })
           }
         }
-      } catch {
-        // silently handle
+      } catch (caught) {
+        if (isRunbookContext && !controller?.signal.aborted) {
+          const details = getRunbookApiErrorDetails(caught)
+          setRunbookLoadError(details.status === 403 ? 'You do not have permission to view these Runbook steps.' : details.message)
+        }
       } finally {
-        if (!cancelled) setLoading(false)
+        if (!cancelled && !controller?.signal.aborted) setLoading(false)
       }
     })()
     return () => {
       cancelled = true
+      controller?.abort()
     }
-  }, [isRunbookContext, projectName, processCacheKey, contextProject?.id, runbookContext?.processId, runbookContext?.projectId, runbookId])
+  }, [isRunbookContext, projectName, processCacheKey, contextProject?.id, runbookProcessId, runbookProject, runbookId])
+
+  useEffect(() => {
+    if (!hasScopedRunbookSteps || runbookSpaceId == null) return
+    const controller = new AbortController()
+    void getAllRunbookEnvironments(runbookSpaceId, controller.signal).then((environments) => {
+      if (!controller.signal.aborted) setEnvMap(Object.fromEntries(environments.map(({ id, name }) => [id, name])))
+    }).catch(() => {
+      // Scope summaries fall back to environment IDs.
+    })
+    return () => controller.abort()
+  }, [hasScopedRunbookSteps, runbookSpaceId])
+
+  const refreshRunbookState = () => {
+    if (runbookContext) runbookContext.onProcessChanged()
+    else runbookDetailContext?.processState.reload()
+  }
 
   const handleLifecycleChange = async (nextLifecycleId: number) => {
     if (!projectDetail || isRunbookContext) return
@@ -1711,7 +1763,7 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
       setDraftStepName('')
       setUnsavedChanges(false)
       if (isRunbookContext) {
-        runbookDetailContext?.processState.reload()
+        refreshRunbookState()
         navigate(projectName
           ? `/${spaceId}/projects/${encodedProjectName}/operations/runbooks/${runbookContext?.runbookId}`
           : processBasePath, { replace: true })
@@ -1771,6 +1823,7 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
   }
 
   const requestEditorNavigation = (action: EditorNavigationAction) => {
+    if (!canEditProcess && ['showAddPanel', 'startTemplate', 'editDraft'].includes(action.type)) return
     const shouldConfirmUnsaved = hasUnsavedEditorChanges && action.type === 'toOverview'
 
     if (!shouldConfirmUnsaved) {
@@ -1796,8 +1849,19 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
 
   const closeStepOverflowMenu = () => setStepOverflowMenu(null)
 
+  const reportStepError = (caught: unknown, fallback: string) => {
+    if (runbookContext) {
+      const details = getRunbookApiErrorDetails(caught)
+      if (details.status === 403) {
+        runbookContext.onEditDenied(details.message)
+        return
+      }
+    }
+    message.error(fallback)
+  }
+
   const handleToggleStepDisabled = async () => {
-    if (!overflowStep) return
+    if (!canEditProcess || !overflowStep) return
     const stepToUpdate = overflowStep
     const nextIsDisabled = !stepToUpdate.isDisabled
     const nextStep = {
@@ -1823,13 +1887,14 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
         ))
       }
       message.success(saved.isDisabled ? 'Step disabled' : 'Step enabled')
-    } catch {
-      message.error('Failed to update step')
+      if (isRunbookContext) refreshRunbookState()
+    } catch (caught) {
+      reportStepError(caught, 'Failed to update step')
     }
   }
 
   const handleDeleteStep = () => {
-    if (!overflowStep) return
+    if (!canEditProcess || !overflowStep) return
     const stepToDelete = overflowStep
     closeStepOverflowMenu()
     Modal.confirm({
@@ -1839,13 +1904,13 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
       okButtonProps: { danger: true },
       onOk: async () => {
         try {
-          const res = await deleteDeploymentSteps(stepToDelete.processId, [stepToDelete.id])
+          const res = await deleteDeploymentSteps(stepToDelete.processId, [stepToDelete.id], { projectId, runbookId })
           if (res.failIds?.length) {
             message.error('Failed to delete step')
             return
           }
           setSteps((prev) => prev.filter((s) => s.id !== stepToDelete.id))
-          if (isRunbookContext) runbookDetailContext?.processState.reload()
+          if (isRunbookContext) refreshRunbookState()
           if (selectedStepId === stepToDelete.id) {
             setSelectedStepId(null)
             setEditingTemplate(null)
@@ -1853,14 +1918,15 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
             updateEditorDeepLink({ editor: true })
           }
           message.success('Step deleted')
-        } catch {
-          message.error('Failed to delete step')
+        } catch (caught) {
+          reportStepError(caught, 'Failed to delete step')
         }
       },
     })
   }
 
   const openReorderDialog = () => {
+    if (!canEditProcess) return
     const sorted = [...steps].sort((a, b) => a.stepOrder - b.stepOrder)
     setReorderItems(sorted.map((step) => ({ id: step.id, name: step.name })))
     setDraggingStepId(null)
@@ -1959,7 +2025,9 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
 
       const fullList = result && result.length === reorderedAll.length
         ? result
-        : (await getDeploymentSteps({ processId, projectId: projectId ?? undefined, ...(runbookId ? { runbookId } : {}), pageSize: 500 })).steps
+        : runbookId != null && projectId != null && runbookSpaceId != null
+          ? await loadRunbookSteps(processId, projectId, runbookId, runbookSpaceId, new AbortController().signal)
+          : (await getDeploymentSteps({ processId, projectId: projectId ?? undefined, pageSize: 500 })).steps
 
       const nextSteps = normalizeSteps((fullList && fullList.length > 0 ? fullList : reorderedAll)
         .map((step) => ({
@@ -1969,7 +2037,7 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
         })))
 
       setSteps(nextSteps)
-      if (isRunbookContext) runbookDetailContext?.processState.reload()
+      if (isRunbookContext) refreshRunbookState()
       setEditingTemplate((prev) => {
         if (!prev?.step) return prev
         const latest = nextSteps.find((step) => step.id === prev.step!.id)
@@ -1983,8 +2051,8 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
 
       setReorderDialogOpen(false)
       message.success('Step order updated')
-    } catch {
-      message.error('Failed to reorder steps')
+    } catch (caught) {
+      reportStepError(caught, 'Failed to reorder steps')
     } finally {
       setReorderSaving(false)
       setDraggingStepId(null)
@@ -2002,7 +2070,7 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
   }
 
   const isDraftEditorActive = Boolean(editingTemplate && !editingTemplate.step)
-  const canSave = Boolean(editingTemplate) && !saving
+  const canSave = canEditProcess && Boolean(editingTemplate) && !saving
 
   const handleSaveClick = async () => {
     const activeEditor = isDraftEditorActive ? draftEditorRef.current : editorRef.current
@@ -2025,6 +2093,10 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
 
   useSaveShortcut(mode === 'editor' && canSave ? handleSaveClick : undefined)
 
+  if (runbookLoadError) {
+    return <Alert type="warning" showIcon message="Unable to load Runbook steps." description={runbookLoadError} />
+  }
+
   if (mode === 'overview') {
     return (
       <ProcessOverview
@@ -2035,6 +2107,7 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
         lifecycleOptions={lifecycleOptions}
         isRunbook={isRunbookContext}
         runbookName={runbookContext?.runbookName}
+        canEdit={canEditProcess}
         embedded={embedded}
         envMap={envMap}
         onAddStep={() => requestEditorNavigation({ type: 'showAddPanel' })}
@@ -2098,7 +2171,7 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
               Create Release
             </button>
           ) : null}
-          <button type="button" title="Add Step" onClick={() => requestEditorNavigation({ type: 'showAddPanel' })} className={LINK_BTN}>
+          <button type="button" title="Add Step" disabled={!canEditProcess} onClick={() => requestEditorNavigation({ type: 'showAddPanel' })} className={LINK_BTN}>
             <PlusOutlined />
             <span>Add Step</span>
           </button>
@@ -2163,7 +2236,8 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
                       selected={selectedStepId === step.id}
                       spaceId={spaceId}
                       onClick={() => requestEditorNavigation({ type: 'selectStep', stepId: step.id })}
-                      onMoreClick={openStepOverflowMenu}
+                      onMoreClick={canEditProcess ? openStepOverflowMenu : undefined}
+                      moreDisabled={!canEditProcess}
                     />
                   ))}
                   {draftTemplateActionType && draftMatchesFilter && (
@@ -2189,8 +2263,9 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
             <div className="flex-shrink-0 border-t border-black/[0.06] p-2.5">
               <button
                 type="button"
+                disabled={!canEditProcess}
                 onClick={() => requestEditorNavigation({ type: 'showAddPanel' })}
-                className="flex w-full items-center justify-center gap-1.5 rounded-[9px] border border-dashed border-black/[0.14] bg-white/80 py-2 text-[12.5px] font-medium text-[#52525b] transition-colors hover:border-squid-blue/50 hover:bg-white hover:text-squid-blue cursor-pointer"
+                className="flex w-full items-center justify-center gap-1.5 rounded-[9px] border border-dashed border-black/[0.14] bg-white/80 py-2 text-[12.5px] font-medium text-[#52525b] transition-colors hover:border-squid-blue/50 hover:bg-white hover:text-squid-blue disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
               >
                 <PlusOutlined style={{ fontSize: 11 }} />
                 <span>Add step</span>
@@ -2201,12 +2276,13 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
 
         {/* Right panel */}
         <div className="flex-1 min-w-0 overflow-hidden">
-          {draftTemplateActionType && STEP_EDITOR_MAP[draftTemplateActionType] ? (() => {
+          {canEditProcess && draftTemplateActionType && STEP_EDITOR_MAP[draftTemplateActionType] ? (() => {
             const DraftEditorComponent = STEP_EDITOR_MAP[draftTemplateActionType]
             const draftEditorKey = `draft:${draftTemplateActionType}`
             return (
               <div className={isDraftEditorActive ? 'h-full animate-step-enter' : 'hidden'} onChangeCapture={() => setUnsavedChanges(true)} onInputCapture={() => setUnsavedChanges(true)}>
                 <DraftEditorComponent
+                  onPermissionDenied={runbookContext?.onEditDenied}
                   key={draftEditorKey}
                   ref={draftEditorRef}
                   step={null}
@@ -2228,7 +2304,7 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
                     setEditingTemplate({ actionType: normalizedSavedStep.actions[0]?.actionType ?? draftTemplateActionType, step: normalizedSavedStep })
                     setSelectedStepId(normalizedSavedStep.id)
                     setUnsavedChanges(false)
-                    if (isRunbookContext) runbookDetailContext?.processState.reload()
+                    if (isRunbookContext) refreshRunbookState()
                     updateEditorDeepLink({ editor: true, actionId: getPrimaryActionId(normalizedSavedStep) })
 
                     if (pendingSaveRouteLeaveRef.current) {
@@ -2251,13 +2327,14 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
             )
           })() : null}
 
-          {editingTemplate && editingTemplate.step && STEP_EDITOR_MAP[editingTemplate.actionType] ? (() => {
+          {canEditProcess && editingTemplate && editingTemplate.step && STEP_EDITOR_MAP[editingTemplate.actionType] ? (() => {
             const EditorComponent = STEP_EDITOR_MAP[editingTemplate.actionType]
             const editorInstanceKey = `${editingTemplate.actionType}:${editingTemplate.step.id}`
             return (
               <div key={editorInstanceKey} className={isDraftEditorActive ? 'hidden' : 'h-full animate-step-enter'} onChangeCapture={() => setUnsavedChanges(true)} onInputCapture={() => setUnsavedChanges(true)}>
                 <CollapseByDefaultContext.Provider value>
                   <EditorComponent
+                    onPermissionDenied={runbookContext?.onEditDenied}
                     key={editorInstanceKey}
                     ref={editorRef}
                     step={editingTemplate.step}
@@ -2281,7 +2358,7 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
                       ))
                       setSelectedStepId(normalizedSavedStep.id)
                       setUnsavedChanges(false)
-                      if (isRunbookContext) runbookDetailContext?.processState.reload()
+                      if (isRunbookContext) refreshRunbookState()
                       updateEditorDeepLink({ editor: true, actionId: getPrimaryActionId(normalizedSavedStep) })
 
                       if (pendingSaveRouteLeaveRef.current) {
@@ -2304,7 +2381,25 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
             )
           })() : null}
 
-          {!isDraftEditorActive && (!(editingTemplate && editingTemplate.step && STEP_EDITOR_MAP[editingTemplate.actionType])) ? (
+          {!canEditProcess ? (
+            selectedStep ? (
+              ['Squid.Script', 'Octopus.Script'].includes(selectedStep.actions[0]?.actionType) ? (
+                <CollapseByDefaultContext.Provider value>
+                  <RunScriptEditor
+                    key={selectedStep.id}
+                    readOnly
+                    step={selectedStep}
+                    processId={processId}
+                    projectId={projectId}
+                    spaceId={spaceId}
+                    stepIndex={steps.findIndex((item) => item.id === selectedStep.id)}
+                    onSave={() => {}}
+                    onPermissionDenied={runbookContext?.onEditDenied}
+                  />
+                </CollapseByDefaultContext.Provider>
+              ) : <StepDetailPanel step={selectedStep} spaceId={spaceId} />
+            ) : <div className="p-6 text-sm text-[#71717a]">Select a step to view its configuration.</div>
+          ) : !isDraftEditorActive && (!(editingTemplate && editingTemplate.step && STEP_EDITOR_MAP[editingTemplate.actionType])) ? (
             selectedStep ? (
               <StepDetailPanel step={selectedStep} spaceId={spaceId} />
             ) : (
@@ -2320,7 +2415,7 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
         </div>
       </div>
 
-      {stepOverflowMenu && overflowStep && (
+      {canEditProcess && stepOverflowMenu && overflowStep && (
         <div
           ref={overflowMenuRef}
           className="fixed z-50 min-w-[144px] rounded-[11px] border border-black/[0.08] bg-white p-1 shadow-[0_12px_32px_-8px_rgba(24,24,27,0.16)]"
@@ -2348,7 +2443,7 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
 
       <Modal
         title="Reorder steps"
-        open={reorderDialogOpen}
+        open={canEditProcess && reorderDialogOpen}
         onCancel={closeReorderDialog}
         width={560}
         maskClosable={!reorderSaving}

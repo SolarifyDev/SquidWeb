@@ -1,4 +1,4 @@
-import { Alert, Button, Spin, Tag } from 'antd'
+import { Alert, Button, Spin } from 'antd'
 import {
   CheckCircleFilled,
   ClockCircleOutlined,
@@ -16,10 +16,9 @@ import {
 import { useProjectRunbookContext } from './useProjectRunbookContext'
 
 export default function RunbookOverviewPage() {
-  const { runbook, canEdit, canRun, processState, preview } = useOutletContext<RunbookDetailOutletContext>()
+  const { runbook, canEdit, canRun, permissionsKnown, processState } = useOutletContext<RunbookDetailOutletContext>()
   const { spaceId, projectName } = useProjectRunbookContext()
   const latestTask = processState.runs[0] ?? null
-  const latestPreview = preview.runs[0]
   const latestStatus = latestTask ? classifyRunbookRun(latestTask) : null
   const runsPath = buildRunbookRunsPath(spaceId, projectName ?? '', runbook.id)
 
@@ -36,27 +35,12 @@ export default function RunbookOverviewPage() {
         </section>
       ) : null}
 
-      {preview.snapshot ? (
-        <div className="mb-5 flex flex-wrap items-center gap-2 rounded border border-blue-100 bg-blue-50 px-4 py-3 text-sm text-slate-700">
-          <Tag color="blue">Preview snapshot</Tag>
-          <strong>{preview.snapshot.name}</strong>
-          <span className="text-slate-500">{formatRunbookTaskDateTime(preview.snapshot.publishedAt)}</span>
-        </div>
-      ) : null}
-
       {processState.processUnavailable ? (
         <Alert className="mb-5" type="warning" showIcon message="Unable to load the Runbook process."
           action={<Button size="small" onClick={processState.reload}>Retry</Button>} />
       ) : null}
 
-      {latestPreview ? (
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded border border-slate-200 px-4 py-3 text-sm text-slate-700">
-          <span><Tag color="blue">Latest preview run</Tag> {latestPreview.environment} · {latestPreview.snapshot}</span>
-          <Link to={`${runsPath}/preview/${latestPreview.id}`} className="text-squid-blue hover:underline">Preview details</Link>
-        </div>
-      ) : null}
-
-      {!processState.hasProcess && !latestTask && !latestPreview && !processState.processUnavailable ? (
+      {!processState.hasProcess && !latestTask && !processState.processUnavailable ? (
         <section className="flex flex-1 items-center justify-center py-4">
           <div className="grid w-full max-w-[860px] items-center gap-6 md:grid-cols-[minmax(0,1fr)_300px]">
             <div>
@@ -97,7 +81,7 @@ export default function RunbookOverviewPage() {
             </div>
           </div>
         </section>
-      ) : !latestPreview && !processState.runsUnavailable && (processState.hasProcess || preview.snapshot) ? (
+      ) : !processState.runsUnavailable && !processState.runsDenied && processState.hasProcess ? (
         <section className="flex flex-1 flex-col items-center justify-start pt-5 text-center">
           <p className="m-0 text-sm font-semibold text-slate-800">
             There are no runs for this Runbook yet. {canRun && hasPublishedRunbookVersion(runbook) ? <Link to="run" className="text-squid-blue hover:underline">Run now</Link> : null}
@@ -111,12 +95,12 @@ export default function RunbookOverviewPage() {
         </section>
       ) : null}
 
-      {processState.runsUnavailable ? (
-        <Alert className="mt-4" type="warning" showIcon message="Runbook task history is currently unavailable."
+      {processState.runsUnavailable || processState.runsDenied ? (
+        <Alert className="mt-4" type="warning" showIcon message={processState.runsDenied ? 'RunbookView is required to view run history.' : 'Runbook task history is currently unavailable.'}
           action={<Button size="small" onClick={processState.reload}>Retry</Button>} />
       ) : null}
 
-      {!canEdit ? (
+      {permissionsKnown && !canEdit ? (
         <Alert
           className="mt-4"
           type="warning"

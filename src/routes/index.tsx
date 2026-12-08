@@ -52,13 +52,11 @@ const RunbookCreatePage = lazy(() => import('pages/runbooks/RunbookCreatePage'))
 const RunbookDetailLayout = lazy(() => import('pages/runbooks/RunbookDetailLayout'))
 const RunbookOverviewPage = lazy(() => import('pages/runbooks/RunbookOverviewPage'))
 const RunbookProcessPage = lazy(() => import('pages/runbooks/RunbookProcessPage'))
-const RunbookPublishPage = lazy(() => import('pages/runbooks/RunbookWorkflowPage').then((module) => ({ default: module.RunbookPublishPage })))
 const RunbookRunPage = lazy(() => import('pages/runbooks/RunbookWorkflowPage').then((module) => ({ default: module.RunbookRunPage })))
 const RunbookAuditPage = lazy(() => import('pages/runbooks/RunbookHistoryPages').then((module) => ({ default: module.RunbookAuditPage })))
 const RunbookRunDetailPage = lazy(() => import('pages/runbooks/RunbookHistoryPages').then((module) => ({ default: module.RunbookRunDetailPage })))
 const RunbookRunsPage = lazy(() => import('pages/runbooks/RunbookRunsPage'))
 const RunbookSettingsPage = lazy(() => import('pages/runbooks/RunbookSettingsPage'))
-const RunbookTriggersPage = lazy(() => import('pages/runbooks/RunbookTriggersPage'))
 
 const routes = [
   {
@@ -345,11 +343,6 @@ const routes = [
                 redirect: "runbooks",
               },
               {
-                path: "operations/triggers",
-                component: RunbookTriggersPage,
-                name: "RunbookTriggers",
-              },
-              {
                 path: "operations/runbooks",
                 component: RunbooksListPage,
                 name: "Runbooks",
@@ -393,11 +386,6 @@ const routes = [
                     path: "run",
                     component: RunbookRunPage,
                     name: "RunbookRun",
-                  },
-                  {
-                    path: "publish",
-                    component: RunbookPublishPage,
-                    name: "RunbookPublish",
                   },
                   {
                     path: "audit",

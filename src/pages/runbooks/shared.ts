@@ -1,6 +1,7 @@
 import type { ServerTaskListItemDto } from 'pages/apis/serverTask'
 import type { RunbookDto, RunbookRunStatusDto } from 'pages/apis/runbook'
 import { getProjects, type ProjectDto } from 'pages/apis/project'
+import { get } from 'utils/request'
 
 const PROJECT_LOOKUP_TTL_MS = 30_000
 const projectLookupCache = new Map<string, { project: ProjectDto | null; expiresAt: number }>()
@@ -12,6 +13,10 @@ export const RUNBOOK_TAGS_MAX_COUNT = 50
 
 export function hasPublishedRunbookVersion(runbook: RunbookDto) {
   return Boolean(runbook.publishedSnapshotId ?? runbook.publishedSnapshot?.id)
+}
+
+export function isActiveRunbookRun(state: string) {
+  return ['pending', 'executing', 'cancelling'].includes(state.trim().toLowerCase())
 }
 
 export type RunbookTaskCategory = 'running' | 'waiting' | 'needsApproval' | 'completed'
@@ -74,32 +79,37 @@ export function findProjectByRouteName(projects: ProjectDto[], projectName: stri
   return projects.find((project) => project.slug === projectName || project.name === projectName)
 }
 
-export async function resolveProjectByRouteName(projectName: string | undefined) {
+export async function resolveProjectByRouteName(projectName: string | undefined, spaceId: number) {
   if (!projectName) return null
 
-  const cached = projectLookupCache.get(projectName)
+  const key = `${spaceId}:${projectName}`
+  const cached = projectLookupCache.get(key)
   if (cached && cached.expiresAt > Date.now()) return cached.project
 
-  const response = await getProjects({ pageSize: 500 })
-  const matched = findProjectByRouteName(response.projects ?? [], projectName)
+  const findInSpace = (projects: ProjectDto[]) => findProjectByRouteName(projects.filter((project) => project.spaceId === spaceId), projectName)
+  const response = await getProjects({ pageSize: 500, spaceId })
+  const matched = findInSpace(response.projects ?? [])
   if (matched) {
-    projectLookupCache.set(projectName, { project: matched, expiresAt: Date.now() + PROJECT_LOOKUP_TTL_MS })
+    projectLookupCache.set(key, { project: matched, expiresAt: Date.now() + PROJECT_LOOKUP_TTL_MS })
     return matched
   }
 
-  const fallback = await getProjects({ pageSize: 100, keyword: projectName })
-  const resolved = findProjectByRouteName(fallback.projects ?? [], projectName) ?? null
-  projectLookupCache.set(projectName, { project: resolved, expiresAt: Date.now() + PROJECT_LOOKUP_TTL_MS })
+  const pageSize = 100
+  let resolved: ProjectDto | null = null
+  // The legacy project list does not define an ordering across pages.
+  for (let skip = 0; ; skip += pageSize) {
+    const fallback = await get<{ items: ProjectDto[]; totalCount: number }>('/v2/projects', {
+      params: { skip, take: pageSize, keyword: projectName, spaceId },
+    })
+    resolved = findInSpace(fallback.items) ?? null
+    if (resolved || fallback.items.length < pageSize || skip + pageSize >= fallback.totalCount) break
+  }
+  projectLookupCache.set(key, { project: resolved, expiresAt: Date.now() + PROJECT_LOOKUP_TTL_MS })
   return resolved
 }
 
 export function clearProjectLookupCache() {
   projectLookupCache.clear()
-}
-
-export function upsertProjectLookupCache(project: ProjectDto) {
-  projectLookupCache.set(project.slug, { project, expiresAt: Date.now() + PROJECT_LOOKUP_TTL_MS })
-  projectLookupCache.set(project.name, { project, expiresAt: Date.now() + PROJECT_LOOKUP_TTL_MS })
 }
 
 export function buildProjectBasePath(spaceId: string, projectName: string) {
@@ -120,10 +130,6 @@ export function buildRunbookProcessPath(spaceId: string, projectName: string, ru
 
 export function buildRunbookRunsPath(spaceId: string, projectName: string, runbookId: number) {
   return `${buildRunbookPath(spaceId, projectName, runbookId)}/runs`
-}
-
-export function buildRunbookTriggersPath(spaceId: string, projectName: string) {
-  return `${buildProjectBasePath(spaceId, projectName)}/operations/triggers`
 }
 
 export function buildRunbookSettingsPath(spaceId: string, projectName: string, runbookId: number) {
@@ -212,8 +218,11 @@ export function resolveRunbookValidationField(error: {
 
 export function isRunbookPermissionError(error: {
   message: string
+  status?: number
   missingPermission?: string
 }) {
+  if (error.status === 403) return true
+  if (error.status != null && error.status >= 500) return false
   const missingPermission = error.missingPermission?.trim()
   if (missingPermission === 'RunbookView' || missingPermission === 'RunbookEdit') return true
 

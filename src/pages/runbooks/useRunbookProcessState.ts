@@ -1,127 +1,152 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { getDeploymentSteps } from 'pages/apis/deploymentProcess'
-import type { ServerTaskListItemDto } from 'pages/apis/serverTask'
-import { getRunbookRuns, type RunbookDto, type RunbookRunStatusDto } from 'pages/apis/runbook'
+import { getAllRunbookRuns, getRunbookApiErrorDetails, getRunbookRuns, RUNBOOK_RUN_PAGE_SIZE, type RunbookDto, type RunbookRunStatusDto } from 'pages/apis/runbook'
+import { getAuthUser } from 'utils/auth'
+import { isActiveRunbookRun, isRunbookPermissionError } from './shared'
 
 const EMPTY_RUNS: RunbookRunStatusDto[] = []
-
-export function taskBelongsToRunbook(
-  task: Pick<ServerTaskListItemDto, 'name' | 'description'>,
-  runbook: Pick<RunbookDto, 'id' | 'name'>,
-) {
-  const haystack = `${task.name} ${task.description}`.toLowerCase()
-  const runbookName = runbook.name.trim().toLowerCase()
-  const idMatch = [...haystack.matchAll(/\brunbook[: -](\d+)\b/g)].map((match) => Number(match[1]))
-  return idMatch.length > 0
-    ? idMatch.includes(runbook.id)
-    : runbookName.length > 0 && haystack.includes(`${runbookName} snapshot`)
-}
+type HistoryMode = 'overview' | 'runs'
+type History = { runs: RunbookRunStatusDto[]; count: number }
+type HistoryResult = { key: string; data?: History; error?: 'denied' | 'unavailable' }
+const HISTORY_CACHE_MS = 15_000
 
 export type RunbookProcessState = {
-  stepCount: number | null
-  steps: string[]
-  processId: number | null
   hasProcess: boolean
   runs: RunbookRunStatusDto[]
-  runCount: number
   loading: boolean
   processLoading: boolean
   processUnavailable: boolean
   runsLoading: boolean
   runsUnavailable: boolean
+  runsDenied: boolean
+  runCount: number
+  searchingHistory: boolean
+  setSearchHistory: (search: boolean) => void
   reload: () => void
 }
 
 export function useRunbookProcessState(
   projectId: number | null,
   runbook: RunbookDto | null,
-  historyKey: string | null,
-  pageIndex: number,
+  historyMode: HistoryMode | null,
+  page: number,
 ): RunbookProcessState {
   const [stepCount, setStepCount] = useState<number | null>(null)
-  const [steps, setSteps] = useState<string[]>([])
   const [processLoading, setProcessLoading] = useState(true)
   const [processUnavailable, setProcessUnavailable] = useState(false)
-  const [history, setHistory] = useState<{ runs: RunbookRunStatusDto[]; count: number } | null>(null)
-  const [runsUnavailable, setRunsUnavailable] = useState(false)
+  const [history, setHistory] = useState<HistoryResult>()
+  const [searchHistory, setSearchHistory] = useState(false)
+  const historyCache = useRef(new Map<string, { data: History; expires: number }>())
   const [reloadKey, setReloadKey] = useState(0)
   const runbookId = runbook?.id ?? null
   const spaceId = runbook?.spaceId
   const processId = runbook?.processId ?? null
+  const userId = getAuthUser()?.id
+  const historyScope = `${userId ?? ''}:${spaceId}:${projectId}:${runbookId}`
+  const scanHistory = historyMode === 'runs' && searchHistory
+  const requestPage = historyMode === 'runs' && !scanHistory ? page : 1
+  const historyKey = historyMode == null ? null : `${historyScope}:${historyMode}:${scanHistory ? 'all' : requestPage}`
 
   useEffect(() => {
     if (!projectId || !runbookId || !processId) {
       setStepCount(0)
-      setSteps([])
       setProcessLoading(false)
       setProcessUnavailable(false)
       return
     }
 
-    let active = true
+    const controller = new AbortController()
     setProcessLoading(true)
     setProcessUnavailable(false)
     setStepCount(null)
-    setSteps([])
     void getDeploymentSteps({
       processId,
       projectId,
       runbookId,
+      spaceId,
       pageIndex: 1,
-      pageSize: 500,
-    }).then((response) => {
-      if (!active) return
+      pageSize: 1,
+    }, controller.signal).then((response) => {
+      if (controller.signal.aborted) return
       setStepCount(response.count ?? response.steps?.length ?? 0)
-      setSteps([...(response.steps ?? [])].sort((a, b) => a.stepOrder - b.stepOrder).map((step) => step.name))
     }).catch(() => {
-      if (active) setProcessUnavailable(true)
+      if (!controller.signal.aborted) setProcessUnavailable(true)
     }).finally(() => {
-      if (active) setProcessLoading(false)
+      if (!controller.signal.aborted) setProcessLoading(false)
     })
 
-    return () => {
-      active = false
-    }
-  }, [processId, projectId, reloadKey, runbookId])
+    return () => controller.abort()
+  }, [processId, projectId, reloadKey, runbookId, spaceId])
 
   useEffect(() => {
-    if (!projectId || !runbookId || !spaceId || !historyKey) return
-
-    let active = true
-    setRunsUnavailable(false)
-    setHistory(null)
-    void getRunbookRuns(runbookId, projectId, spaceId, pageIndex)
-      .then((response) => {
-        if (!active) return
-        setHistory(response)
-      })
-      .catch(() => {
-        if (!active) return
-        setHistory({ runs: EMPTY_RUNS, count: 0 })
-        setRunsUnavailable(true)
-      })
-
-    return () => {
-      active = false
+    if (!projectId || !runbookId || !spaceId || !historyMode || !historyKey) return
+    const controller = new AbortController()
+    let timer: number | undefined
+    const isCurrent = () => !controller.signal.aborted && getAuthUser()?.id === userId
+    const scheduleRefresh = (data: History) => {
+      if (historyMode === 'runs' && !scanHistory && data.runs.some((run) => isActiveRunbookRun(run.state))) {
+        timer = window.setTimeout(() => { void load(data) }, HISTORY_CACHE_MS)
+      }
     }
-  }, [projectId, reloadKey, runbookId, spaceId, historyKey, pageIndex])
+    const load = async (previous?: History) => {
+      if (!isCurrent()) return
+      try {
+        const data = scanHistory
+          ? await getAllRunbookRuns(runbookId, projectId, spaceId, controller.signal).then((runs) => ({ runs, count: runs.length }))
+          : await getRunbookRuns(runbookId, projectId, spaceId, requestPage,
+            historyMode === 'overview' ? 1 : RUNBOOK_RUN_PAGE_SIZE, controller.signal)
+        if (!isCurrent()) return
+        for (const [key, entry] of historyCache.current) {
+          if (entry.expires <= Date.now() || !key.startsWith(`${historyScope}:`)) historyCache.current.delete(key)
+        }
+        if (userId != null) historyCache.current.set(historyKey, { data, expires: Date.now() + HISTORY_CACHE_MS })
+        setHistory({ key: historyKey, data })
+        scheduleRefresh(data)
+      } catch (caught) {
+        if (!isCurrent()) return
+        const details = getRunbookApiErrorDetails(caught)
+        const denied = details.status === 401 || isRunbookPermissionError(details)
+        if (denied) historyCache.current.clear()
+        const keepPrevious = !denied && details.status !== 404
+        setHistory({ key: historyKey, data: keepPrevious ? previous : undefined, error: denied ? 'denied' : 'unavailable' })
+        if (keepPrevious && previous) scheduleRefresh(previous)
+      }
+    }
+
+    const cached = historyCache.current.get(historyKey)
+    if (cached && cached.expires > Date.now()) {
+      setHistory({ key: historyKey, data: cached.data })
+      scheduleRefresh(cached.data)
+    } else {
+      setHistory(undefined)
+      void load()
+    }
+    return () => {
+      controller.abort()
+      if (timer != null) window.clearTimeout(timer)
+    }
+  }, [historyKey, historyMode, historyScope, projectId, reloadKey, requestPage, runbookId, scanHistory, spaceId, userId])
 
   const reload = useCallback(() => {
+    historyCache.current.clear()
     setReloadKey((value) => value + 1)
   }, [])
 
+  const currentHistory = history?.key === historyKey ? history : undefined
+  const runsLoading = historyMode != null && currentHistory == null
+
   return {
-    stepCount,
-    steps,
-    processId,
     hasProcess: stepCount != null && stepCount > 0,
-    runs: history?.runs ?? EMPTY_RUNS,
-    runCount: history?.count ?? 0,
-    loading: processLoading || (historyKey != null && history == null),
+    runs: currentHistory?.data?.runs ?? EMPTY_RUNS,
+    runCount: currentHistory?.data?.count ?? 0,
+    loading: processLoading || runsLoading,
     processLoading,
     processUnavailable,
-    runsLoading: historyKey != null && history == null,
-    runsUnavailable,
+    runsLoading,
+    runsUnavailable: currentHistory?.error === 'unavailable',
+    runsDenied: currentHistory?.error === 'denied',
+    searchingHistory: searchHistory,
+    setSearchHistory,
     reload,
   }
 }

@@ -195,13 +195,11 @@ export default function PersonalSettingsPage() {
         <div className="rounded-xl border border-slate-200 bg-white shadow-sm px-6 py-5">
           <div className="grid items-start gap-4" style={{ gridTemplateColumns: '260px 1fr' }}>
             <div className="text-base font-bold text-slate-900">Profile Picture</div>
-            <div className="flex">
+            <div className="flex items-center gap-3 text-sm text-slate-600">
               <div className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-sm font-semibold text-slate-700 shadow-sm">
                 {avatarInitial}
               </div>
-              <span className="ml-3 text-sm text-slate-500">
-                Your profile avatar is generated from your display name.
-              </span>
+              <span className="ml-3 text-sm text-slate-500">You can change your picture at Gravatar.com.</span>
             </div>
           </div>
         </div>

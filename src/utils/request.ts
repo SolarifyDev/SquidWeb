@@ -147,13 +147,26 @@ function shouldInjectSpaceId(path: string) {
   return !isSystemScopedApiPath(path)
 }
 
+function readSpaceIdParam(data: unknown) {
+  if (data instanceof URLSearchParams) return data.get(SPACE_ID_PARAM) ?? data.get('SpaceId')
+  if (!data || typeof data !== 'object') return undefined
+  return Object.entries(data).find(([key, value]) => key.toLowerCase() === 'spaceid' && value != null)?.[1]
+}
+
+function positiveSpaceId(value: unknown) {
+  if (typeof value !== 'number' && typeof value !== 'string') return null
+  const id = Number(value)
+  return Number.isSafeInteger(id) && id > 0 ? id : null
+}
+
 function appendSpaceIdToBody(data: unknown, spaceId: number) {
   if (data == null) return { [SPACE_ID_PARAM]: spaceId }
   if (data instanceof FormData || data instanceof URLSearchParams) return data
   if (typeof data === 'object' && !Array.isArray(data)) {
     const nextBody = data as Record<string, unknown>
-    if (nextBody[SPACE_ID_PARAM] != null) return nextBody
-    return { ...nextBody, [SPACE_ID_PARAM]: spaceId }
+    if (readSpaceIdParam(nextBody) != null) return nextBody
+    const withoutSpace = Object.fromEntries(Object.entries(nextBody).filter(([key]) => key.toLowerCase() !== 'spaceid'))
+    return { ...withoutSpace, [SPACE_ID_PARAM]: spaceId }
   }
   return data
 }
@@ -172,22 +185,23 @@ instance.interceptors.request.use(
 
     const method = String(config.method ?? 'get').toLowerCase()
     const path = normalizeApiPath(config.url)
+    const scoped = shouldInjectSpaceId(path)
     const currentSpaceId = getCurrentSpaceId()
+    const requestSpaceId = positiveSpaceId(config.headers.get(SPACE_ID_HEADER))
+      ?? (scoped ? positiveSpaceId(readSpaceIdParam(config.params)) ?? positiveSpaceId(readSpaceIdParam(config.data)) : null)
+      ?? currentSpaceId
 
-    if (currentSpaceId != null) {
-      if (!config.headers) {
-        config.headers = {} as any
-      }
-      ;(config.headers as any)[SPACE_ID_HEADER] = String(currentSpaceId)
+    if (requestSpaceId != null) {
+      config.headers.set(SPACE_ID_HEADER, String(requestSpaceId), false)
     }
 
     if (
-      currentSpaceId != null
-      && shouldInjectSpaceId(path)
+      requestSpaceId != null
+      && scoped
       && !(config as RequestConfig).skipSpaceIdInjection
       && (method === 'post' || method === 'put' || method === 'patch')
     ) {
-      config.data = appendSpaceIdToBody(config.data, currentSpaceId)
+      config.data = appendSpaceIdToBody(config.data, requestSpaceId)
     }
 
     if (!(config as any).silentLoading) {
