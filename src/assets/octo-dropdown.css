@@ -145,6 +145,25 @@ select.appearance-none {
   border-bottom-color: #0071e3 !important;
 }
 
+/* Opt-in underline select, the dropdown counterpart of .octo-underline-input. */
+.octo-underline-select.ant-select:not(.ant-select-customize-input) .ant-select-selector {
+  border: 0 !important;
+  border-bottom: 1px solid #cbd5e1 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  padding-left: 0 !important;
+}
+
+.octo-underline-select.ant-select-focused:not(.ant-select-disabled):not(.ant-select-customize-input) .ant-select-selector {
+  border-bottom-color: #0071e3 !important;
+  box-shadow: none !important;
+}
+
+.octo-underline-select.ant-select:hover:not(.ant-select-disabled):not(.ant-select-customize-input) .ant-select-selector {
+  border-bottom-color: #94a3b8 !important;
+}
+
 /* Retention count + unit: two side-by-side cells, each a rounded bordered box. */
 .retention-control {
   display: inline-flex;

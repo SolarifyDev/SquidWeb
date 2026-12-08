@@ -1,30 +1,56 @@
-import { useId, useState, type ReactNode } from 'react'
+import { Fragment, useId, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { Link } from 'react-router-dom'
+import { InfoCircleOutlined } from '@ant-design/icons'
 import { Form, type FormInstance } from 'antd'
 import { useSaveShortcut, useUnsavedLeaveWarning } from 'components/ui/useSaveShortcut'
 import { SettingsDetailPanel } from 'pages/settings/components/DetailFormTemplate'
 import { ProjectPageHeader } from './ProjectPageHeader'
+
+export interface TriggerEditorSection {
+  title: string
+  /** Summary shown in the collapsed row. */
+  hint: ReactNode
+  /** Replaces the collapsed summary while the section is expanded, mirroring Octopus' row copy. */
+  expandedHint?: ReactNode
+  group?: string
+  defaultOpen?: boolean
+  content: ReactNode
+}
 
 interface TriggerEditorFormProps<T extends object> {
   form: FormInstance<T>
   initial: T
   title: string
   cancelPath: string
+  /** Breadcrumb label; defaults to the trigger list wording shared by every trigger type. */
+  backLabel?: string
   editing: boolean
   saving: boolean
   saveDisabled: boolean
+  /** Octopus labels the commit button "Save" for existing triggers. */
+  saveLabel?: string
+  /** Full-width notice under the page header, e.g. "This trigger is currently disabled". */
+  banner?: ReactNode
+  /** Octopus keeps Save greyed out until the form has actually changed. */
+  requireDirty?: boolean
   onFinish: (values: T) => void
-  sections: { title: string; hint: string; defaultOpen?: boolean; content: ReactNode }[]
+  sections: TriggerEditorSection[]
   children?: ReactNode
+  /** Rendered after the collapsible sections, e.g. the read-only History block. */
+  afterSections?: ReactNode
 }
 
 export default function TriggerEditorForm<T extends object>({
-  form, initial, title, cancelPath, editing, saving, saveDisabled, onFinish, sections, children,
+  form, initial, title, cancelPath, backLabel, editing, saving, saveDisabled, saveLabel, banner,
+  requireDirty = false, onFinish, sections, children, afterSections,
 }: TriggerEditorFormProps<T>) {
   const formId = useId()
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const [dirty, setDirty] = useState(false)
+
+  const sectionOpen = (section: TriggerEditorSection) => expanded[section.title] ?? section.defaultOpen ?? true
+  const allOpen = sections.length > 0 && sections.every(sectionOpen)
 
   const handleExpandChange = (open: boolean) => {
     setExpanded(Object.fromEntries(sections.map((section) => [section.title, open])))
@@ -39,7 +65,7 @@ export default function TriggerEditorForm<T extends object>({
         breadcrumb={
           <nav aria-label="Breadcrumb" className="text-[13px]">
             <Link to={cancelPath} className="text-[var(--sq-accent-text)] hover:underline">
-              {editing ? 'Trigger details' : 'Choose a type'}
+              {backLabel ?? (editing ? 'Trigger details' : 'Choose a type')}
             </Link>
           </nav>
         }
@@ -53,37 +79,24 @@ export default function TriggerEditorForm<T extends object>({
           ) : null
         }
         actions={
-          <>
-            <div className="mr-1 inline-flex items-center rounded-lg border border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)] p-0.5">
-              <button
-                type="button"
-                className="cursor-pointer rounded-[6px] border-0 bg-transparent px-2.5 py-1 text-[11.5px] font-medium text-[var(--sq-text-secondary)] transition-colors hover:bg-[var(--sq-bg-surface)] hover:text-[var(--sq-text-primary)]"
-                onClick={() => handleExpandChange(true)}
-              >
-                Expand all
-              </button>
-              <span className="h-3 w-px bg-[var(--sq-border-hairline)]" aria-hidden />
-              <button
-                type="button"
-                className="cursor-pointer rounded-[6px] border-0 bg-transparent px-2.5 py-1 text-[11.5px] font-medium text-[var(--sq-text-secondary)] transition-colors hover:bg-[var(--sq-bg-surface)] hover:text-[var(--sq-text-primary)]"
-                onClick={() => handleExpandChange(false)}
-              >
-                Collapse all
-              </button>
-            </div>
-            <button
-              type="submit"
-              form={formId}
-              title={editing ? 'Save changes (⌘S)' : 'Create Trigger (⌘S)'}
-              className="sq-btn sq-btn-primary min-w-[76px]"
-              disabled={saveDisabled || saving}
-              aria-busy={saving}
-            >
-              {saving ? <><span className="sq-btn-spinner" aria-hidden />Saving…</> : editing ? 'Save changes' : 'Create Trigger'}
-            </button>
-          </>
+          <button
+            type="submit"
+            form={formId}
+            title={editing ? 'Save changes (⌘S)' : 'Create Trigger (⌘S)'}
+            className="sq-btn sq-btn-primary min-w-[76px]"
+            disabled={saveDisabled || saving || (requireDirty && !dirty)}
+            aria-busy={saving}
+          >
+            {saving ? <><span className="sq-btn-spinner" aria-hidden />Saving…</> : editing ? (saveLabel ?? 'Save changes') : 'Create Trigger'}
+          </button>
         }
       />
+      {banner ? (
+        <div className="flex items-center gap-2 border-b border-amber-200/90 bg-amber-50 px-6 py-2.5 text-[13px] text-amber-800">
+          <InfoCircleOutlined aria-hidden />
+          <span>{banner}</span>
+        </div>
+      ) : null}
       <Form<T>
         id={formId}
         form={form}
@@ -103,28 +116,59 @@ export default function TriggerEditorForm<T extends object>({
         disabled={saving}
       >
         <div className="space-y-3 px-6 py-4 empty:hidden">{children}</div>
-        {sections.map(({ title: sectionTitle, hint, defaultOpen = true, content }, index) => {
-          const open = expanded[sectionTitle] ?? defaultOpen
-          return (
-            <SettingsDetailPanel
-              key={sectionTitle}
-              title={sectionTitle}
-              subtitle={hint}
-              isOpen={open}
-              onToggle={() => setExpanded((prev) => ({ ...prev, [sectionTitle]: !open }))}
-              hasBorder={index < sections.length - 1}
+        {sections.length > 0 && (
+          <div className="flex justify-end gap-4 px-6 pb-1.5 pt-1">
+            <button
+              type="button"
+              className="cursor-pointer border-0 bg-transparent p-0 text-[11px] font-medium uppercase tracking-[0.04em] text-[var(--sq-text-secondary)] transition-colors hover:text-[var(--sq-accent-text)]"
+              aria-expanded={allOpen}
+              onClick={() => handleExpandChange(true)}
             >
-              <div
-                data-trigger-section={sectionTitle}
-                ref={(node) => { if (node) node.inert = !open }}
-                className="max-w-[640px] [&>.ant-form-item:last-child]:mb-0 [&_.ant-select]:max-w-[420px]"
+              EXPAND ALL
+            </button>
+            {sections.some(sectionOpen) && (
+              <button
+                type="button"
+                className="cursor-pointer border-0 bg-transparent p-0 text-[11px] font-medium uppercase tracking-[0.04em] text-[var(--sq-text-secondary)] transition-colors hover:text-[var(--sq-accent-text)]"
+                aria-expanded={!allOpen}
+                onClick={() => handleExpandChange(false)}
               >
-                {content}
-              </div>
-            </SettingsDetailPanel>
+                COLLAPSE ALL
+              </button>
+            )}
+          </div>
+        )}
+        {sections.map(({ title: sectionTitle, hint, expandedHint, group, content }, index) => {
+          const open = sectionOpen(sections[index])
+          const startsGroup = !!group && sections[index - 1]?.group !== group
+          return (
+            <Fragment key={sectionTitle}>
+              {startsGroup && (
+                <div className="border-b border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)] px-6 py-2.5 text-[13px] font-semibold text-[var(--sq-text-primary)]">
+                  {group}
+                </div>
+              )}
+              <SettingsDetailPanel
+                title={sectionTitle}
+                subtitle={open && expandedHint ? expandedHint : hint}
+                isOpen={open}
+                onToggle={() => setExpanded((prev) => ({ ...prev, [sectionTitle]: !open }))}
+                hasBorder={index < sections.length - 1}
+                compact
+              >
+                <div
+                  data-trigger-section={sectionTitle}
+                  ref={(node) => { if (node) node.inert = !open }}
+                  className="max-w-[500px] [&>.ant-form-item:last-child]:mb-0"
+                >
+                  {content}
+                </div>
+              </SettingsDetailPanel>
+            </Fragment>
           )
         })}
       </Form>
+      {afterSections}
     </div>
   )
 }

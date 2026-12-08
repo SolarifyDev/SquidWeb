@@ -1,0 +1,162 @@
+import { useEffect, useState } from 'react'
+import { getChannels, type ChannelDto } from 'pages/apis/channel'
+import { getDeploymentProcess, getDeploymentStep, getDeploymentSteps, type DeploymentStepDto } from 'pages/apis/deploymentProcess'
+import { getLifecycles, type LifecycleDto } from 'pages/apis/lifecycle'
+import { getProject } from 'pages/apis/project'
+import { getProjectGitTriggerSources, type ProjectTriggerScope } from 'pages/apis/projectTrigger'
+import {
+  gitRepositorySourcesFromApi,
+  inspectGitRepositoryTriggers,
+  type GitRepositorySourceOption,
+} from './gitRepositoryTriggerModel'
+import { triggerErrorMessage } from './projectTriggerUi'
+import { loadPages } from './useTriggerTargets'
+
+/**
+ * The paged step list is the cheapest way to discover the deployment process, but not every backend includes the
+ * actions (and therefore the Git repository properties) in it. Try the whole-process snapshot next, then read each
+ * step individually, so a Git source is never reported as missing just because the list was trimmed.
+ */
+async function loadProcessSteps(processId: number): Promise<DeploymentStepDto[]> {
+  const paged = await loadPages(async (pageIndex, pageSize) => {
+    const page = await getDeploymentSteps({ processId, pageIndex, pageSize })
+    return { count: page.count, items: page.steps }
+  })
+  if (paged.some((step) => step.actions?.length)) return paged
+
+  try {
+    const process = await getDeploymentProcess(processId)
+    if (process?.steps?.some((step) => step.actions?.length)) return process.steps
+  } catch {
+    // Fall through to the per-step reads.
+  }
+
+  return Promise.all(paged.map(async (step) => {
+    if (step.actions?.length) return step
+    try {
+      const detail = await getDeploymentStep(processId, step.id)
+      return { ...step, actions: detail?.actions ?? [], properties: detail?.properties ?? step.properties ?? [] }
+    } catch {
+      return step
+    }
+  }))
+}
+
+export interface GitRepositoryTriggerOptions {
+  channels: ChannelDto[]
+  sources: GitRepositorySourceOption[]
+  lifecycles: LifecycleDto[]
+  loadingChannels: boolean
+  loadingSources: boolean
+  loadingLifecycles: boolean
+  channelError: string
+  sourceError: string
+  lifecycleError: string
+  retryChannels: () => void
+  retrySources: () => void
+  retryLifecycles: () => void
+}
+
+/**
+ * Loads the three lists the Git repository trigger editor needs: the project's channels, the Git repositories
+ * referenced by its deployment process (the trigger source inventory), and the space's lifecycles for the preview.
+ */
+export function useGitRepositoryTriggerOptions(scope: ProjectTriggerScope): GitRepositoryTriggerOptions {
+  const [channels, setChannels] = useState<ChannelDto[]>([])
+  const [sources, setSources] = useState<GitRepositorySourceOption[]>([])
+  const [lifecycles, setLifecycles] = useState<LifecycleDto[]>([])
+  const [loadingChannels, setLoadingChannels] = useState(true)
+  const [loadingSources, setLoadingSources] = useState(true)
+  const [loadingLifecycles, setLoadingLifecycles] = useState(true)
+  const [channelError, setChannelError] = useState('')
+  const [sourceError, setSourceError] = useState('')
+  const [lifecycleError, setLifecycleError] = useState('')
+  const [channelAttempt, setChannelAttempt] = useState(0)
+  const [sourceAttempt, setSourceAttempt] = useState(0)
+  const [lifecycleAttempt, setLifecycleAttempt] = useState(0)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    setLoadingChannels(true)
+    setChannelError('')
+    loadPages(async (pageIndex, pageSize) => {
+      const page = await getChannels({ projectId: scope.projectId, pageIndex, pageSize }, {
+        signal: controller.signal, silentLoading: true,
+      })
+      return { count: page.count, items: page.channels }
+    }).then((items) => {
+      if (controller.signal.aborted) return
+      setChannels(items.filter((channel) => channel.spaceId === scope.spaceId && channel.projectId === scope.projectId))
+    }).catch((err: unknown) => {
+      if (!controller.signal.aborted) setChannelError(triggerErrorMessage(err, 'Failed to load channels.'))
+    }).finally(() => {
+      if (!controller.signal.aborted) setLoadingChannels(false)
+    })
+    return () => controller.abort()
+  }, [scope.projectId, scope.spaceId, channelAttempt])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    setLoadingSources(true)
+    setSourceError('')
+    async function load() {
+      try {
+        // Canonical 3.4.2 aggregate: one request instead of paging steps and patching missing action properties.
+        const page = await getProjectGitTriggerSources(
+          { projectId: scope.projectId, take: 500 },
+          { signal: controller.signal, silentLoading: true },
+        )
+        if (controller.signal.aborted) return
+        setSources(gitRepositorySourcesFromApi(page.items))
+        return
+      } catch {
+        if (controller.signal.aborted) return
+        // Older Engine builds without the aggregate route keep working through the deployment-process scan.
+      }
+      const project = await getProject(scope.projectId)
+      if (controller.signal.aborted) return
+      if (!project?.deploymentProcessId) throw new Error('The project deployment process is unavailable.')
+      const steps = await loadProcessSteps(project.deploymentProcessId)
+      if (controller.signal.aborted) return
+      setSources(inspectGitRepositoryTriggers(steps).sources)
+    }
+    load().catch((err: unknown) => {
+      if (!controller.signal.aborted) setSourceError(triggerErrorMessage(err, 'Failed to load Git repository sources.'))
+    }).finally(() => {
+      if (!controller.signal.aborted) setLoadingSources(false)
+    })
+    return () => controller.abort()
+  }, [scope.projectId, sourceAttempt])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    setLoadingLifecycles(true)
+    setLifecycleError('')
+    getLifecycles({ pageIndex: 1, pageSize: 1000 }, { signal: controller.signal, silentLoading: true })
+      .then((result) => {
+        if (!controller.signal.aborted) setLifecycles(result.lifecycles)
+      })
+      .catch((err: unknown) => {
+        if (!controller.signal.aborted) setLifecycleError(triggerErrorMessage(err, 'Failed to load lifecycles.'))
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoadingLifecycles(false)
+      })
+    return () => controller.abort()
+  }, [scope.spaceId, lifecycleAttempt])
+
+  return {
+    channels,
+    sources,
+    lifecycles,
+    loadingChannels,
+    loadingSources,
+    loadingLifecycles,
+    channelError,
+    sourceError,
+    lifecycleError,
+    retryChannels: () => setChannelAttempt((value) => value + 1),
+    retrySources: () => setSourceAttempt((value) => value + 1),
+    retryLifecycles: () => setLifecycleAttempt((value) => value + 1),
+  }
+}

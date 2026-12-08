@@ -3,272 +3,594 @@ import { AxiosError, AxiosHeaders } from 'axios'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { getChannels, type ChannelDto } from 'pages/apis/channel'
-import { getDeploymentAccounts, type DeploymentAccountDto } from 'pages/apis/deploymentAccount'
-import { createProjectTrigger, getProjectTrigger, updateProjectTrigger, type ProjectTriggerDetail } from 'pages/apis/projectTrigger'
+import { getDeploymentProcess, getDeploymentStep, getDeploymentSteps, type DeploymentActionDto, type DeploymentStepDto } from 'pages/apis/deploymentProcess'
+import { getLifecycles, type LifecycleDto } from 'pages/apis/lifecycle'
+import { getProject, type ProjectDto } from 'pages/apis/project'
+import { createProjectTrigger, getProjectGitTriggerSources, getProjectTrigger, getProjectTriggerHistory, updateProjectTrigger, type ProjectTriggerDetail } from 'pages/apis/projectTrigger'
 import GitRepositoryTriggerEditor, { gitRepositoryCreateRelease, GitRepositoryTriggerSummary } from './GitRepositoryTriggerEditor'
-import { isGitBranch, isGitRepositoryUrl } from './gitRepositoryTriggerModel'
+import { inspectGitRepositoryTriggers, isEngineSupportedGitUrl, isGitBranch, isGitRepositoryUrl, readGitRepositorySources } from './gitRepositoryTriggerModel'
 
-const permissions = vi.hoisted(() => new Set(['ChannelView', 'AccountView']))
-vi.mock('contexts/PermissionContext', () => ({ usePermissions: () => ({ hasPermission: (permission: string) => permissions.has(permission) }) }))
 vi.mock('pages/apis/channel', () => ({ getChannels: vi.fn() }))
-vi.mock('pages/apis/deploymentAccount', () => ({ getDeploymentAccounts: vi.fn() }))
-vi.mock('pages/apis/projectTrigger', () => ({ createProjectTrigger: vi.fn(), getProjectTrigger: vi.fn(), updateProjectTrigger: vi.fn() }))
+vi.mock('pages/apis/deploymentProcess', () => ({
+  getDeploymentProcess: vi.fn(),
+  getDeploymentStep: vi.fn(),
+  getDeploymentSteps: vi.fn(),
+}))
+vi.mock('pages/apis/lifecycle', () => ({ getLifecycles: vi.fn() }))
+vi.mock('pages/apis/project', () => ({ getProject: vi.fn() }))
+vi.mock('pages/apis/projectTrigger', () => ({
+  createProjectTrigger: vi.fn(),
+  getProjectGitTriggerSources: vi.fn(),
+  getProjectTrigger: vi.fn(),
+  getProjectTriggerHistory: vi.fn(),
+  updateProjectTrigger: vi.fn(),
+}))
+
 const scope = { spaceId: 1, projectId: 17 }
 const repository = { url: 'https://example.com/team/repo.git', branch: 'main', includePaths: [], excludePaths: [] }
+const project = { id: 17, name: 'Web', slug: 'web', spaceId: 1, deploymentProcessId: 11, lifecycleId: 5 } as ProjectDto
+const channel = {
+  id: 4, name: 'Default', projectId: 17, spaceId: 1, lifecycleId: 5, isDefault: true,
+  description: '', slug: 'default', versionRules: [],
+} as ChannelDto
+const lifecycle = {
+  id: 5, name: 'Default lifecycle', slug: 'default', description: null, spaceId: 1, json: '',
+  lastModifiedOn: null, lastModifiedBy: '',
+  lifecycle: {
+    id: 5, name: 'Default lifecycle', description: null, dataVersion: null, spaceId: 1, slug: 'default',
+    releaseRetentionUnit: 0, releaseRetentionQuantity: 0, releaseRetentionKeepForever: false,
+    tentacleRetentionUnit: 0, tentacleRetentionQuantity: 0, tentacleRetentionKeepForever: false,
+  },
+  phases: [
+    { id: 1, lifecycleId: 5, name: 'TEST', sortOrder: 1, automaticDeploymentTargetIds: [], optionalDeploymentTargetIds: [], minimumEnvironmentsBeforePromotion: 0, isOptionalPhase: false, isPriorityPhase: false },
+    { id: 2, lifecycleId: 5, name: 'PRD', sortOrder: 2, automaticDeploymentTargetIds: [], optionalDeploymentTargetIds: [], minimumEnvironmentsBeforePromotion: 0, isOptionalPhase: false, isPriorityPhase: false },
+    { id: 3, lifecycleId: 5, name: 'UAT', sortOrder: 3, automaticDeploymentTargetIds: [], optionalDeploymentTargetIds: [], minimumEnvironmentsBeforePromotion: 0, isOptionalPhase: true, isPriorityPhase: false },
+  ],
+} as LifecycleDto
 const trigger = {
   ...scope, ...gitRepositoryCreateRelease, id: 31, revision: 2, name: 'Original', description: '  untouched  ',
   isAvailable: true, isDisabled: false, executionUserId: 8,
   lastCheckedAt: null, lastOutcome: null, nextDueAt: null,
   createdDate: '', createdBy: 8, lastModifiedDate: '', lastModifiedBy: 8,
-  configuration: { schemaVersion: 1, channelId: 4, repositories: [{ ...repository, accountId: 7 }] },
+  configuration: { schemaVersion: 1, channelId: 4, repositories: [{ ...repository, includePaths: ['src/**'] }] },
 } as ProjectTriggerDetail
-const channel = { ...scope, id: 4, name: 'Default channel', isDefault: true } as ChannelDto
-const account = { id: 7, spaceId: 1, name: 'Git account', accountType: 1, environmentIds: [] } as unknown as DeploymentAccountDto
 const change = { id: 31, revision: 3, isDisabled: false, isDeleted: false, executionUserId: 8 }
+
+function action(id: number, name: string, url: string, branch: string): DeploymentActionDto {
+  return {
+    id, stepId: id, actionOrder: 1, name, actionType: 'Squid.Script', workerPoolId: null,
+    isDisabled: false, isRequired: false, canBeUsedForProjectVersioning: false, createdAt: '',
+    properties: [
+      { id: id * 10, actionId: id, propertyName: 'Squid.Action.Git.RepositoryUrl', propertyValue: url },
+      { id: id * 10 + 1, actionId: id, propertyName: 'Squid.Action.Git.Reference', propertyValue: branch },
+    ],
+    environments: [], excludedEnvironments: [], channels: [],
+  }
+}
+
+function step(id: number, name: string, actionName: string, url: string, branch: string): DeploymentStepDto {
+  return {
+    id, processId: 11, stepOrder: id, name, stepType: 'Action', condition: 'Success',
+    startTrigger: 'StartWithPrevious', packageRequirement: 'LetOctopusDecide', isDisabled: false, isRequired: false,
+    createdAt: '', properties: [], actions: [action(id, actionName, url, branch)],
+  }
+}
+
+const primaryStep = step(3, 'Deploy web', 'Run script', repository.url, 'main')
+const secondaryStep = step(4, 'Apply config', 'Apply manifests', 'https://example.com/team/config.git', 'release/2026.12')
+
 function requestError(status: number, data: Record<string, unknown>) {
   return new AxiosError('Request failed', undefined, undefined, undefined, {
     config: { headers: new AxiosHeaders() }, data, headers: {}, status, statusText: 'Error',
   })
 }
+
 function renderEditor(existing?: ProjectTriggerDetail) {
   const onSaved = vi.fn()
-  render(<MemoryRouter><GitRepositoryTriggerEditor scope={scope} trigger={existing} cancelPath="/triggers" onNotFound={vi.fn()} onSaved={onSaved} /></MemoryRouter>)
-  return onSaved
+  const onNotFound = vi.fn()
+  render(
+    <MemoryRouter>
+      <GitRepositoryTriggerEditor
+        scope={scope}
+        trigger={existing}
+        projectLifecycleId={5}
+        cancelPath="/triggers"
+        onNotFound={onNotFound}
+        onSaved={onSaved}
+      />
+    </MemoryRouter>,
+  )
+  return { onSaved, onNotFound }
 }
-async function fillCreate() {
-  fireEvent.change(screen.getByLabelText('Name'), { target: { value: '  Git release  ' } })
-  fireEvent.change(screen.getByLabelText('Repository 1 URL'), { target: { value: repository.url } })
-  fireEvent.change(screen.getByLabelText('Repository 1 branch'), { target: { value: repository.branch } })
+
+function expandAll() {
+  const expand = screen.queryByRole('button', { name: 'EXPAND ALL' })
+  if (expand) fireEvent.click(expand)
+}
+
+async function selectDefaultChannel() {
   await waitFor(() => expect(screen.getByRole('combobox', { name: 'Channel' })).not.toBeDisabled())
 }
-function save(edit = false) { fireEvent.click(screen.getByRole('button', { name: edit ? 'Save changes' : 'Create Trigger' })) }
+
+async function addPrimarySource() {
+  const search = screen.getByRole('textbox', { name: 'Search by step or repository' })
+  fireEvent.change(search, { target: { value: 'Run script' } })
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'repo (main)' }))
+}
 
 beforeEach(() => {
   vi.resetAllMocks()
-  permissions.clear()
-  permissions.add('ChannelView')
-  permissions.add('AccountView')
+  vi.mocked(getProject).mockResolvedValue(project)
   vi.mocked(getChannels).mockResolvedValue({ count: 1, channels: [channel] })
-  vi.mocked(getDeploymentAccounts).mockResolvedValue({ count: 1, deploymentAccounts: [account] })
+  vi.mocked(getDeploymentSteps).mockResolvedValue({ count: 2, steps: [primaryStep, secondaryStep] })
+  vi.mocked(getDeploymentStep).mockResolvedValue(primaryStep)
+  vi.mocked(getDeploymentProcess).mockResolvedValue({ id: 11, steps: [] } as unknown as Awaited<ReturnType<typeof getDeploymentProcess>>)
+  vi.mocked(getLifecycles).mockResolvedValue({ count: 1, lifecycles: [lifecycle] } as Awaited<ReturnType<typeof getLifecycles>>)
   vi.mocked(createProjectTrigger).mockResolvedValue(change)
   vi.mocked(updateProjectTrigger).mockResolvedValue(change)
+  vi.mocked(getProjectTriggerHistory).mockResolvedValue({ totalCount: 0, items: [] })
 })
 
-it('creates with the default channel, exact configuration, trimmed name, raw description and creation-only disabled flag', async () => {
-  const onSaved = renderEditor()
-  await fillCreate()
+it('uses the canonical Git trigger sources API instead of scanning deployment steps', async () => {
+  vi.mocked(getProjectGitTriggerSources).mockResolvedValue({
+    totalCount: 1,
+    items: [{
+      repositoryUrl: 'https://example.com/team/api.git',
+      defaultBranch: 'release/2026.12',
+      isAvailable: true,
+      unavailableReason: null,
+      stepIds: [45],
+      stepNames: ['Deploy api'],
+      actionNames: ['Run script'],
+    }],
+  })
+  renderEditor()
+
+  expect(await screen.findByRole('checkbox', { name: 'api (release/2026.12)' })).toBeInTheDocument()
+  expect(screen.getByText('Deploy api')).toBeInTheDocument()
+  expect(getDeploymentSteps).not.toHaveBeenCalled()
+})
+
+it('starts with every section expanded like the Octopus create page and can collapse them', async () => {
+  renderEditor()
+
+  expect(screen.getByRole('heading', { name: 'Create Git Repository Trigger' })).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Triggers' })).toHaveAttribute('href', '/triggers')
+  expect(screen.getByRole('button', { name: 'Collapse Name' })).toHaveAttribute('aria-expanded', 'true')
+  expect(screen.getByText('Enter a name for your release trigger.')).toBeInTheDocument()
+  expect(screen.getByText('Enter a description for your trigger.')).toBeInTheDocument()
+  expect(screen.getByText('Trigger Action')).toBeInTheDocument()
+  expect(screen.getByText('Select the Git repositories that will be used to trigger release creation.')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Create Trigger' })).toBeDisabled()
+
+  expandAll()
+
+  expect(screen.getByRole('button', { name: 'Collapse Name' })).toHaveAttribute('aria-expanded', 'true')
+  expect(screen.getByText('Enter a name for your release trigger.')).toBeInTheDocument()
+  expect(screen.getByText('Enter a description for your trigger.')).toBeInTheDocument()
+  expect(screen.getByText('Select the channel to use when selecting Git resources for the release')).toBeInTheDocument()
+  expect(screen.getByText('Select the Git repositories that will be used to trigger release creation.')).toBeInTheDocument()
+  expect(screen.queryByText('Please enter a name for your release trigger')).not.toBeInTheDocument()
+  expect(screen.getByLabelText('Name')).toBeVisible()
+  await selectDefaultChannel()
+
+  fireEvent.click(screen.getByRole('button', { name: 'COLLAPSE ALL' }))
+  expect(screen.getByRole('button', { name: 'Expand Name' })).toHaveAttribute('aria-expanded', 'false')
+  expect(screen.getByText('Please enter a name for your release trigger')).toBeInTheDocument()
+})
+
+it('creates a trigger from a searched deployment-process repository', async () => {
+  const { onSaved } = renderEditor()
+  expandAll()
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: '  Git release  ' } })
   fireEvent.change(screen.getByLabelText('Description'), { target: { value: '  preserve this\n  ' } })
-  fireEvent.click(screen.getByRole('switch', { name: 'Create as disabled' }))
-  save()
+  await selectDefaultChannel()
+  await addPrimarySource()
+
+  expect(screen.getByText('Deploy web')).toBeInTheDocument()
+  expect(screen.queryByText('File path filters')).not.toBeInTheDocument()
+
+  const save = screen.getByRole('button', { name: 'Create Trigger' })
+  await waitFor(() => expect(save).not.toBeDisabled())
+  fireEvent.click(save)
+
   await waitFor(() => expect(createProjectTrigger).toHaveBeenCalledWith({
-    ...scope, ...gitRepositoryCreateRelease, name: 'Git release', description: '  preserve this\n  ', isDisabled: true,
-    configuration: { schemaVersion: 1, channelId: 4, repositories: [repository] },
+    ...scope,
+    ...gitRepositoryCreateRelease,
+    name: 'Git release',
+    description: '  preserve this\n  ',
+    isDisabled: false,
+    configuration: {
+      schemaVersion: 1,
+      channelId: 4,
+      repositories: [{ ...repository, includePaths: [], excludePaths: [] }],
+    },
   }))
   expect(onSaved).toHaveBeenCalledWith(change)
-  expect(getChannels).toHaveBeenCalledWith({ ...scope, pageIndex: 1, pageSize: 100 }, expect.objectContaining({ silentLoading: true }))
-  expect(getDeploymentAccounts).toHaveBeenCalledWith({ spaceId: 1, pageIndex: 1, pageSize: 100 }, expect.objectContaining({ silentLoading: true }))
-  expect(screen.getByRole('link', { name: 'Cancel' })).toHaveAttribute('href', '/triggers')
+  expect(getProject).toHaveBeenCalledWith(17)
+  expect(getDeploymentSteps).toHaveBeenCalledWith({ processId: 11, pageIndex: 1, pageSize: 100 })
+  expect(getChannels).toHaveBeenCalledWith({ projectId: 17, pageIndex: 1, pageSize: 100 }, expect.objectContaining({ silentLoading: true }))
 })
 
-it('shows saved values and preserves missing IDs without changing to default or anonymous', async () => {
-  vi.mocked(getDeploymentAccounts).mockResolvedValue({ count: 0, deploymentAccounts: [] })
-  const existing = { ...trigger, configuration: { ...trigger.configuration, channelId: 99 } }
-  renderEditor(existing)
+it('shows the selected channel lifecycle preview and links to its editor', async () => {
+  renderEditor()
+  expandAll()
+  await selectDefaultChannel()
+
+  expect(await screen.findByText('Lifecycle preview')).toBeInTheDocument()
+  expect(screen.getByText("Here's how releases created by this trigger will be deployed:")).toBeInTheDocument()
+  for (const phase of ['TEST', 'PRD', 'UAT']) expect(screen.getByText(phase)).toBeInTheDocument()
+  expect(screen.getByText('Optional')).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: /Edit lifecycle/ })).toHaveAttribute('href', '/Spaces-1/lifecycles?lifecycleId=5')
+})
+
+it('lists every repository without a click, searches by step or repository and keeps selections across searches', async () => {
+  renderEditor()
+  expandAll()
+  await selectDefaultChannel()
+
+  const search = screen.getByRole('textbox', { name: 'Search by step or repository' })
+  expect(search).toBeInTheDocument()
+  expect(screen.getByText('Repository', { selector: 'span' })).toBeInTheDocument()
+  expect(screen.getByText('Step', { selector: 'span' })).toBeInTheDocument()
+  expect(screen.getByRole('checkbox', { name: 'repo (main)' })).toBeInTheDocument()
+  expect(screen.getByRole('checkbox', { name: 'config (release/2026.12)' })).toBeInTheDocument()
+
+  fireEvent.change(search, { target: { value: 'manifests' } })
+  expect(screen.queryByRole('checkbox', { name: 'repo (main)' })).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('checkbox', { name: 'config (release/2026.12)' }))
+  expect(screen.getByRole('checkbox', { name: 'config (release/2026.12)' })).toBeChecked()
+
+  fireEvent.change(search, { target: { value: 'Deploy web' } })
+  expect(screen.getByRole('checkbox', { name: 'repo (main)' })).not.toBeChecked()
+  fireEvent.click(screen.getByRole('checkbox', { name: 'repo (main)' }))
+  expect(screen.getByRole('checkbox', { name: 'repo (main)' })).toBeChecked()
+
+  fireEvent.change(search, { target: { value: 'nothing matches this' } })
+  expect(screen.getByText('No repositories match “nothing matches this”.')).toBeInTheDocument()
+
+  fireEvent.change(search, { target: { value: '' } })
+  expect(screen.getByRole('checkbox', { name: 'repo (main)' })).toBeChecked()
+  expect(screen.getByRole('checkbox', { name: 'config (release/2026.12)' })).toBeChecked()
+
+  fireEvent.click(screen.getByRole('checkbox', { name: 'config (release/2026.12)' }))
+  expect(screen.getByRole('checkbox', { name: 'repo (main)' })).toBeChecked()
+  expect(screen.getByRole('checkbox', { name: 'config (release/2026.12)' })).not.toBeChecked()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Collapse Trigger sources' }))
+  expect(screen.getByText('1 repository will be watched for new commits')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Expand Trigger sources' }))
+
+  fireEvent.click(screen.getByRole('checkbox', { name: 'repo (main)' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Collapse Trigger sources' }))
+  expect(screen.getByText('No repositories selected')).toBeInTheDocument()
+})
+
+it('shows saved values and saves an edited name while keeping stored path filters', async () => {
+  renderEditor(trigger)
+
   expect(screen.getByLabelText('Name')).toHaveValue('Original')
   expect(screen.getByLabelText('Description')).toHaveValue('  untouched  ')
-  expect(screen.getByLabelText('Repository 1 URL')).toHaveValue(repository.url)
-  expect(screen.getByLabelText('Repository 1 branch')).toHaveValue('main')
-  expect(screen.getByText('Channel #99')).toBeInTheDocument()
-  expect(screen.getByText('Account #7')).toBeInTheDocument()
+  await waitFor(() => expect(screen.getByText('Default', { selector: '.ant-select-selection-item' })).toBeInTheDocument())
+  expect(await screen.findByRole('checkbox', { name: 'repo (main)' })).toBeChecked()
+  expect(screen.getByText('Deploy web')).toBeInTheDocument()
+  expect(screen.queryByText('File path filters')).not.toBeInTheDocument()
   expect(screen.queryByRole('switch')).not.toBeInTheDocument()
+
   fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Renamed' } })
-  save(true)
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
   await waitFor(() => expect(updateProjectTrigger).toHaveBeenCalledWith({
-    ...scope, ...gitRepositoryCreateRelease, triggerId: 31, expectedRevision: 2, name: 'Renamed',
-    description: trigger.description, configuration: existing.configuration,
+    ...scope,
+    ...gitRepositoryCreateRelease,
+    triggerId: 31,
+    expectedRevision: 2,
+    name: 'Renamed',
+    description: trigger.description,
+    configuration: trigger.configuration,
   }))
 })
 
-it('adds and removes multiple repositories and individual arbitrary include/exclude paths', async () => {
-  renderEditor()
-  await fillCreate()
-  fireEvent.click(screen.getByRole('button', { name: 'Add repository' }))
-  fireEvent.change(screen.getByLabelText('Repository 2 URL'), { target: { value: 'https://example.com/second.git' } })
-  fireEvent.change(screen.getByLabelText('Repository 2 branch'), { target: { value: 'feature/new' } })
-  fireEvent.click(screen.getAllByRole('button', { name: 'Add include paths' })[0])
-  fireEvent.change(screen.getByLabelText('Repository 1 Include paths 1'), { target: { value: 'src/**/[custom]' } })
-  fireEvent.click(screen.getAllByRole('button', { name: 'Add include paths' })[0])
-  fireEvent.change(screen.getByLabelText('Repository 1 Include paths 2'), { target: { value: 'remove-me' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Remove repository 1 Include paths 2' }))
-  fireEvent.click(screen.getAllByRole('button', { name: 'Add exclude paths' })[1])
-  fireEvent.change(screen.getByLabelText('Repository 2 Exclude paths 1'), { target: { value: 'docs/**' } })
-  save()
-  await waitFor(() => expect(createProjectTrigger).toHaveBeenCalledWith(expect.objectContaining({ configuration: {
-    schemaVersion: 1, channelId: 4, repositories: [
-      { ...repository, includePaths: ['src/**/[custom]'] },
-      { url: 'https://example.com/second.git', branch: 'feature/new', includePaths: [], excludePaths: ['docs/**'] },
-    ],
-  } })))
-  fireEvent.click(screen.getByRole('button', { name: 'Remove repository 1' }))
-  expect(screen.getByLabelText('Repository 1 URL')).toHaveValue('https://example.com/second.git')
+it('keeps an unchecked saved repository visible and searchable so it can be selected again', async () => {
+  const stale = {
+    ...trigger,
+    configuration: {
+      schemaVersion: 1,
+      channelId: 4,
+      repositories: [{ url: 'https://example.com/old/repo.git', branch: 'main', includePaths: ['src/**'], excludePaths: [] }],
+    },
+  }
+  renderEditor(stale)
+
+  expect(await screen.findByText('Not referenced by the deployment process')).toBeInTheDocument()
+  const saved = (screen.getAllByRole('checkbox', { name: 'repo (main)' }) as HTMLInputElement[])
+    .find((checkbox) => checkbox.checked)
+  expect(saved).toBeTruthy()
+  fireEvent.click(saved!)
+
+  // The row must stay so the user can re-select it instead of it vanishing until a page reload.
+  expect(screen.getByText('Not referenced by the deployment process')).toBeInTheDocument()
+  const search = screen.getByRole('textbox', { name: 'Search by step or repository' })
+  fireEvent.change(search, { target: { value: 'old' } })
+  const unchecked = screen.getByRole('checkbox', { name: 'repo (main)' }) as HTMLInputElement
+  expect(unchecked.checked).toBe(false)
+  fireEvent.click(unchecked)
+  expect(unchecked.checked).toBe(true)
 })
 
-it.each(['http://example.com/repo', 'https://user:password@example.com/repo', 'https://@example.com/repo', 'https://example.com/repo?', 'https://example.com/repo#', 'https:example.com/repo', 'https:///example.com/repo', 'https://example.com/a b'])('rejects unsafe or non-absolute repository URL %s', (url) => {
+it('allows an invalid saved repository to be unselected', async () => {
+  const invalid = {
+    ...trigger,
+    configuration: {
+      schemaVersion: 1,
+      channelId: 4,
+      repositories: [{ url: 'http://example.com/legacy/repo.git', branch: 'main', includePaths: [], excludePaths: [] }],
+    },
+  }
+  renderEditor(invalid)
+
+  expect(await screen.findByText(/absolute HTTPS repository URLs/)).toBeInTheDocument()
+  const checked = (screen.getAllByRole('checkbox', { name: 'repo (main)' }) as HTMLInputElement[])
+    .find((checkbox) => checkbox.checked)
+  expect(checked).toBeTruthy()
+  expect(checked!.disabled).toBe(false)
+  fireEvent.click(checked!)
+  expect(checked!.checked).toBe(false)
+})
+
+it('treats a trailing slash as the same repository as the deployment-process source', async () => {
+  vi.mocked(getProjectGitTriggerSources).mockResolvedValue({
+    totalCount: 1,
+    items: [{
+      repositoryUrl: 'https://example.com/team/repo.git',
+      defaultBranch: 'main',
+      isAvailable: true,
+      unavailableReason: null,
+      stepNames: ['Deploy web'],
+    }],
+  })
+  const withSlash = {
+    ...trigger,
+    configuration: {
+      schemaVersion: 1,
+      channelId: 4,
+      repositories: [{ url: 'https://example.com/team/repo.git/', branch: 'main', includePaths: [], excludePaths: [] }],
+    },
+  }
+  renderEditor(withSlash)
+
+  await waitFor(() => expect(screen.getAllByRole('checkbox', { name: 'repo (main)' })).toHaveLength(1))
+  expect(screen.getByRole('checkbox', { name: 'repo (main)' })).toBeChecked()
+})
+
+it('keeps only the search field when the deployment process has no Git repositories', async () => {
+  vi.mocked(getDeploymentSteps).mockResolvedValue({ count: 0, steps: [] })
+  renderEditor()
+  expandAll()
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Git release' } })
+
+  expect(screen.getByLabelText('Search by step or repository')).toBeVisible()
+  expect(screen.getByText('New commits pushed to the repositories you select will trigger release creation.')).toBeInTheDocument()
+  expect(screen.queryByText(/No Git repositories are referenced/)).not.toBeInTheDocument()
+  expect(screen.queryByText(/Scanned \d+ deployment step/)).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Add repository manually' })).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Create Trigger' })).toBeDisabled()
+})
+
+it('disables deployment-process sources the Engine cannot watch', async () => {
+  const sshStep = step(6, 'Deploy legacy', 'Run script', 'ssh://git@example.com/team/legacy.git', 'main')
+  vi.mocked(getDeploymentSteps).mockResolvedValue({ count: 1, steps: [sshStep] })
+  renderEditor()
+  expandAll()
+  await selectDefaultChannel()
+
+  const checkbox = await screen.findByRole('checkbox', { name: 'legacy (main)' })
+  expect(checkbox).toBeDisabled()
+  expect(screen.getByText(/only watch absolute HTTPS/)).toBeInTheDocument()
+})
+
+it('retries failed channel and source requests', async () => {
+  vi.mocked(getChannels).mockRejectedValueOnce(requestError(403, { msg: 'Denied' }))
+  vi.mocked(getDeploymentSteps).mockRejectedValueOnce(new Error('Process unavailable'))
+  renderEditor()
+  expandAll()
+
+  expect(await screen.findByText('Channel list unavailable')).toBeInTheDocument()
+  expect(await screen.findByText('Git repository sources unavailable')).toBeInTheDocument()
+  expect(screen.getByRole('combobox', { name: 'Channel' })).toBeDisabled()
+
+  for (const retry of screen.getAllByRole('button', { name: 'Retry' })) fireEvent.click(retry)
+
+  await waitFor(() => expect(screen.getByRole('combobox', { name: 'Channel' })).not.toBeDisabled())
+  await waitFor(() => expect(screen.getByRole('textbox', { name: 'Search by step or repository' })).toBeInTheDocument())
+})
+
+it('keeps the draft after a 409 and saves against the reloaded revision', async () => {
+  const latest = {
+    ...trigger,
+    revision: 5,
+    description: 'server description',
+    configuration: { schemaVersion: 1, channelId: 8, repositories: [{ ...repository, branch: 'server' }] },
+  }
+  vi.mocked(updateProjectTrigger).mockRejectedValueOnce(requestError(409, { msg: 'Revision conflict' }))
+  vi.mocked(getProjectTrigger).mockResolvedValue(latest)
+  renderEditor(trigger)
+
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'My draft' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(await screen.findByText(/Latest revision is 5/)).toBeInTheDocument()
+  expect(screen.getByLabelText('Name')).toHaveValue('My draft')
+
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).not.toBeDisabled())
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+  await waitFor(() => expect(updateProjectTrigger).toHaveBeenLastCalledWith(expect.objectContaining({
+    expectedRevision: 5,
+    name: 'My draft',
+    description: 'server description',
+    configuration: latest.configuration,
+  })))
+})
+
+it('inserts markdown formatting from the description controls', async () => {
+  renderEditor()
+  expandAll()
+  fireEvent.click(screen.getByRole('button', { name: 'Show markdown controls' }))
+
+  expect(screen.getByRole('toolbar', { name: 'Markdown controls' })).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Bold' }))
+  expect(screen.getByLabelText('Description')).toHaveValue('**bold text**')
+
+  fireEvent.click(screen.getByRole('button', { name: 'Hide markdown controls' }))
+  expect(screen.queryByRole('toolbar', { name: 'Markdown controls' })).not.toBeInTheDocument()
+})
+
+it('summarizes the selected channel, repositories and path filters', () => {
+  render(<GitRepositoryTriggerSummary configuration={{
+    schemaVersion: 1,
+    channelId: 4,
+    repositories: [{ ...repository, includePaths: ['src/**'], excludePaths: ['docs/**'] }],
+  }} />)
+  const summary = within(screen.getByText('Configuration').closest('.ant-descriptions') as HTMLElement)
+  expect(summary.getByText('Channel #4')).toBeInTheDocument()
+  expect(summary.getByText(/https:\/\/example.com\/team\/repo.git — main/)).toBeInTheDocument()
+  expect(summary.getByText('Include paths: src/**')).toBeInTheDocument()
+  expect(summary.getByText('Exclude paths: docs/**')).toBeInTheDocument()
+})
+
+it('extracts only valid Git sources from enabled deployment actions', () => {
+  const disabled = { ...secondaryStep, isDisabled: true }
+  const sources = readGitRepositorySources([primaryStep, disabled])
+  expect(sources).toEqual([{
+    id: `${repository.url}#main`,
+    url: repository.url,
+    branch: 'main',
+    stepIds: [3],
+    stepNames: ['Deploy web'],
+    actionNames: ['Run script'],
+    isSupported: true,
+    unsupportedReason: null,
+  }])
+})
+
+it('merges one repository referenced by several steps instead of repeating it', () => {
+  const secondReference = step(5, 'Deploy worker', 'Run script', repository.url, 'main')
+  secondReference.actions[0].properties = [
+    { id: 50, actionId: 5, propertyName: 'Squid.Action.Git.RepositoryUrl', propertyValue: repository.url },
+    { id: 51, actionId: 5, propertyName: 'Squid.Action.Git.Reference', propertyValue: 'main' },
+  ]
+
+  expect(readGitRepositorySources([primaryStep, secondReference])).toEqual([{
+    id: `${repository.url}#main`,
+    url: repository.url,
+    branch: 'main',
+    stepIds: [3, 5],
+    stepNames: ['Deploy web', 'Deploy worker'],
+    actionNames: ['Run script'],
+    isSupported: true,
+    unsupportedReason: null,
+  }])
+})
+
+it('recognizes Git properties written under another namespace or a legacy short name', () => {
+  const namespaced = step(6, 'Deploy api', 'Run script', repository.url, 'main')
+  namespaced.actions[0].properties = [
+    { id: 60, actionId: 6, propertyName: 'Octopus.Action.Git.RepositoryUrl', propertyValue: 'https://example.com/team/api.git' },
+    { id: 61, actionId: 6, propertyName: 'Octopus.Action.Git.Reference', propertyValue: 'dev' },
+  ]
+  const legacy = step(7, 'Deploy worker', 'Run script', repository.url, 'main')
+  legacy.actions[0].properties = [
+    { id: 70, actionId: 7, propertyName: 'GitRepositoryUrl', propertyValue: 'git@example.com:team/worker.git' },
+    { id: 71, actionId: 7, propertyName: 'GitReference', propertyValue: 'main' },
+  ]
+
+  expect(readGitRepositorySources([namespaced, legacy])).toEqual([
+    {
+      id: 'https://example.com/team/api.git#dev', url: 'https://example.com/team/api.git', branch: 'dev',
+      stepIds: [6], stepNames: ['Deploy api'], actionNames: ['Run script'], isSupported: true, unsupportedReason: null,
+    },
+    {
+      id: 'git@example.com:team/worker.git#main', url: 'git@example.com:team/worker.git', branch: 'main',
+      stepIds: [7], stepNames: ['Deploy worker'], actionNames: ['Run script'], isSupported: false,
+      unsupportedReason: 'Engine can only watch absolute HTTPS repository URLs. Change this step to use an HTTPS remote before selecting it.',
+    },
+  ])
+})
+
+it('falls back to step properties and accepts variable expressions', () => {
+  const stepLevel = step(8, 'Deploy k8s', 'Apply manifests', repository.url, 'main')
+  stepLevel.actions[0].properties = []
+  stepLevel.properties = [
+    { id: 80, stepId: 8, propertyName: 'Squid.Action.Git.RepositoryUrl', propertyValue: 'https://example.com/team/k8s.git' },
+    { id: 81, stepId: 8, propertyName: 'Squid.Action.Git.Reference', propertyValue: 'main' },
+  ]
+  const variable = step(9, 'Deploy var', 'Run script', repository.url, 'main')
+  variable.actions[0].properties = [
+    { id: 90, actionId: 9, propertyName: 'Squid.Action.Git.RepositoryUrl', propertyValue: '#{Project.GitUrl}' },
+  ]
+
+  expect(readGitRepositorySources([stepLevel, variable])).toEqual([
+    {
+      id: 'https://example.com/team/k8s.git#main', url: 'https://example.com/team/k8s.git', branch: 'main',
+      stepIds: [8], stepNames: ['Deploy k8s'], actionNames: ['Apply manifests'], isSupported: true, unsupportedReason: null,
+    },
+    {
+      id: '#{Project.GitUrl}#main', url: '#{Project.GitUrl}', branch: 'main',
+      stepIds: [9], stepNames: ['Deploy var'], actionNames: ['Run script'], isSupported: false,
+      unsupportedReason: 'This step uses a variable expression. Replace it with an absolute HTTPS URL before selecting it.',
+    },
+  ])
+})
+
+it('reports what the deployment process contributed when no repository is found', () => {
+  const empty = { ...primaryStep, id: 12, actions: [] as DeploymentActionDto[] }
+  const disabledAction = step(10, 'Paused', 'Run script', repository.url, 'main')
+  disabledAction.actions[0].isDisabled = true
+
+  const inspection = inspectGitRepositoryTriggers([empty, disabledAction])
+
+  expect(inspection.sources).toEqual([])
+  expect(inspection.diagnostics).toEqual({
+    stepCount: 2,
+    actionCount: 1,
+    gitPropertyNames: ['Squid.Action.Git.Reference', 'Squid.Action.Git.RepositoryUrl'],
+    rejectedUrls: [],
+  })
+  expect(inspectGitRepositoryTriggers(undefined).diagnostics)
+    .toEqual({ stepCount: 0, actionCount: 0, gitPropertyNames: [], rejectedUrls: [] })
+})
+
+it('names the repositories it had to reject because the address is not absolute', () => {
+  const relative = step(11, 'Deploy legacy', 'Run script', repository.url, 'main')
+  relative.actions[0].properties = [
+    { id: 110, actionId: 11, propertyName: 'Squid.Action.Git.RepositoryUrl', propertyValue: 'team/repo' },
+  ]
+
+  const inspection = inspectGitRepositoryTriggers([relative])
+
+  expect(inspection.sources).toEqual([])
+  expect(inspection.diagnostics.rejectedUrls).toEqual([
+    { stepName: 'Deploy legacy', actionName: 'Run script', url: 'team/repo' },
+  ])
+})
+
+it.each(['https://user:password@example.com/repo', 'https://@example.com/repo', 'http://user:pass@example.com/repo', 'https://example.com/repo?', 'https://example.com/repo#', 'https:example.com/repo', 'https:///example.com/repo', 'https://example.com/a b', 'not-a-url'])('rejects unsafe or non-absolute repository URL %s', (url) => {
   expect(isGitRepositoryUrl(url)).toBe(false)
+})
+it.each(['https://example.com/team/repo.git', 'http://gitlab.internal/team/repo.git', 'ssh://git@example.com/team/repo.git', 'git@example.com:team/repo.git'])('accepts repository URL %s', (url) => {
+  expect(isGitRepositoryUrl(url)).toBe(true)
+})
+it.each(['https://example.com/team/repo.git', 'https://gitlab.internal/team/repo.git'])('accepts Engine HTTPS repository URL %s', (url) => {
+  expect(isEngineSupportedGitUrl(url)).toBe(true)
+})
+it.each([
+  'http://gitlab.internal/team/repo.git', 'ssh://git@example.com/team/repo.git', 'git@example.com:team/repo.git',
+  'https://user:password@example.com/repo.git', 'https://example.com/repo.git?ref=main', 'https://example.com/repo.git#main',
+  '#{Project.GitUrl}', 'not-a-url',
+])('rejects URL the Engine cannot watch %s', (url) => {
+  expect(isEngineSupportedGitUrl(url)).toBe(false)
 })
 it.each(['', 'refs/heads/main', '-main', 'feature/*', 'foo?', 'foo[bar]', 'foo..bar', 'foo@{bar', '.hidden', 'foo/.hidden', 'main.lock', 'foo//bar', 'foo/', 'foo.', 'a b', '@', 'a\\b', 'a:b', 'a~b', 'a^b'])('rejects invalid or non-short branch %s', (branch) => {
   expect(isGitBranch(branch)).toBe(false)
 })
 it.each(['main', 'feature/new', 'release/v1.2', '分支', 'feature/@name'])('accepts explicit Git branch %s', (branch) => expect(isGitBranch(branch)).toBe(true))
-
-it('validates names and source fields and opens collapsed sections', async () => {
-  renderEditor()
-  const section = screen.getByLabelText('Name').closest('details')
-  section?.removeAttribute('open')
-  save()
-  await waitFor(() => expect(screen.getByText('Enter a name of 1–200 characters.')).toBeVisible())
-  expect(section).toHaveAttribute('open')
-  expect(await screen.findByText(/Enter an absolute HTTPS URL/)).toBeInTheDocument()
-  expect(await screen.findByText(/Enter a valid short Git branch name/)).toBeInTheDocument()
-  expect(createProjectTrigger).not.toHaveBeenCalled()
-  await fillCreate()
-  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'x'.repeat(201) } })
-  save()
-  expect(await screen.findByText('Enter a name of 1–200 characters.')).toBeInTheDocument()
-  fireEvent.change(screen.getByLabelText('Name'), { target: { value: `  ${'x'.repeat(200)}  ` } })
-  save()
-  await waitFor(() => expect(createProjectTrigger).toHaveBeenCalled())
-})
-
-it('keeps draft fields after 409 and merges untouched fields from the latest revision', async () => {
-  const latest = { ...trigger, revision: 5, description: 'server description', configuration: { schemaVersion: 1, channelId: 8, repositories: [{ ...repository, branch: 'server' }] } }
-  vi.mocked(updateProjectTrigger).mockRejectedValueOnce(requestError(409, { msg: 'Revision conflict' }))
-  vi.mocked(getProjectTrigger).mockResolvedValue(latest)
-  renderEditor(trigger)
-  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'My draft' } })
-  save(true)
-  expect(await screen.findByText(/Latest revision is 5/)).toBeInTheDocument()
-  expect(screen.getByLabelText('Name')).toHaveValue('My draft')
-  save(true)
-  await waitFor(() => expect(updateProjectTrigger).toHaveBeenLastCalledWith(expect.objectContaining({
-    expectedRevision: 5, name: 'My draft', description: 'server description', configuration: latest.configuration,
-  })))
-})
-
-it('replaces the entire changed repository list while preserving the latest channel and extra configuration on conflict', async () => {
-  vi.mocked(updateProjectTrigger).mockRejectedValueOnce(requestError(409, { msg: 'Conflict' }))
-  vi.mocked(getProjectTrigger).mockResolvedValue({ ...trigger, revision: 7, configuration: { ...trigger.configuration, channelId: 8, extra: true } })
-  renderEditor(trigger)
-  fireEvent.change(screen.getByLabelText('Repository 1 branch'), { target: { value: 'draft' } })
-  save(true)
-  await screen.findByText(/Latest revision is 7/)
-  save(true)
-  await waitFor(() => expect(updateProjectTrigger).toHaveBeenLastCalledWith(expect.objectContaining({
-    expectedRevision: 7, configuration: { ...trigger.configuration, channelId: 8, extra: true, repositories: [{ ...repository, accountId: 7, branch: 'draft' }] },
-  })))
-})
-
-it.each([{ configuration: null }, { triggerType: 'Other' }, { actionType: 'Other' }])('blocks saving after latest configuration or type becomes unavailable: %j', async (patch) => {
-  vi.mocked(updateProjectTrigger).mockRejectedValueOnce(requestError(409, { msg: 'Conflict' }))
-  vi.mocked(getProjectTrigger).mockResolvedValue({ ...trigger, ...patch, revision: 5 })
-  renderEditor(trigger)
-  save(true)
-  await screen.findByText(/no editable configuration/)
-  expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
-})
-
-it('requires a successful latest revision read before retrying a conflicted save', async () => {
-  vi.mocked(updateProjectTrigger).mockRejectedValueOnce(requestError(409, { msg: 'Conflict' }))
-  vi.mocked(getProjectTrigger).mockRejectedValueOnce(new Error('Revision unavailable')).mockResolvedValue({ ...trigger, revision: 6 })
-  renderEditor(trigger)
-  save(true)
-  expect(await screen.findByText('Revision unavailable')).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
-  fireEvent.click(screen.getByRole('button', { name: 'Reload revision' }))
-  await screen.findByText(/Latest revision is 6/)
-  expect(screen.getByRole('button', { name: 'Save changes' })).not.toBeDisabled()
-})
-
-it('loads all pages and offers only channels and unrestricted username/password accounts in this space', async () => {
-  vi.mocked(getChannels).mockResolvedValueOnce({ count: 2, channels: [{ ...channel, id: 20, spaceId: 2 }] }).mockResolvedValueOnce({ count: 2, channels: [channel] })
-  vi.mocked(getDeploymentAccounts).mockResolvedValueOnce({ count: 5, deploymentAccounts: [
-    { ...account, id: 8, name: 'Wrong type', accountType: 2 }, { ...account, id: 9, name: 'Restricted', environmentIds: [1] },
-    { ...account, id: 10, name: 'Other space', spaceId: 2 },
-  ] }).mockResolvedValueOnce({ count: 5, deploymentAccounts: [account, { ...account, id: 11, name: 'Second Git account' }] })
-  renderEditor()
-  await fillCreate()
-  await waitFor(() => expect(getDeploymentAccounts).toHaveBeenCalledTimes(2))
-  expect(getChannels).toHaveBeenLastCalledWith({ ...scope, pageIndex: 2, pageSize: 100 }, expect.anything())
-  expect(getDeploymentAccounts).toHaveBeenLastCalledWith({ spaceId: 1, pageIndex: 2, pageSize: 100 }, expect.anything())
-  fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Repository 1 account' }))
-  expect(await screen.findByText('Git account')).toBeInTheDocument()
-  expect(screen.getByText('Second Git account')).toBeInTheDocument()
-  expect(screen.queryByText('Restricted')).not.toBeInTheDocument()
-  expect(screen.queryByText('Wrong type')).not.toBeInTheDocument()
-  expect(screen.queryByText('Other space')).not.toBeInTheDocument()
-  fireEvent.click(screen.getByText('Second Git account'))
-  save()
-  await waitFor(() => expect(createProjectTrigger).toHaveBeenCalledWith(expect.objectContaining({
-    configuration: { schemaVersion: 1, channelId: 4, repositories: [{ ...repository, accountId: 11 }] },
-  })))
-})
-
-it('exposes retry actions for failed auxiliary requests and blocks creating with an unloaded channel', async () => {
-  vi.mocked(getChannels).mockRejectedValueOnce(requestError(403, { msg: 'Denied', missingPermission: 'ChannelView', suggestedRoles: ['Channel manager'] }))
-  vi.mocked(getDeploymentAccounts).mockRejectedValueOnce(new Error('Accounts unavailable'))
-  renderEditor()
-  expect(await screen.findByText(/Denied Missing permission: ChannelView. Suggested roles: Channel manager./)).toBeInTheDocument()
-  expect(await screen.findByText('Accounts unavailable')).toBeInTheDocument()
-  expect(screen.getByRole('combobox', { name: 'Channel' })).toBeDisabled()
-  expect(screen.getByRole('combobox', { name: 'Repository 1 account' })).toBeDisabled()
-  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Draft' } })
-  fireEvent.change(screen.getByLabelText('Repository 1 URL'), { target: { value: repository.url } })
-  fireEvent.change(screen.getByLabelText('Repository 1 branch'), { target: { value: 'main' } })
-  save()
-  expect(await screen.findByText('Select a channel.')).toBeInTheDocument()
-  expect(createProjectTrigger).not.toHaveBeenCalled()
-  fireEvent.click(screen.getByRole('button', { name: 'Retry channels' }))
-  fireEvent.click(screen.getByRole('button', { name: 'Retry accounts' }))
-  await waitFor(() => expect(screen.getByRole('combobox', { name: 'Channel' })).not.toBeDisabled())
-  await waitFor(() => expect(screen.getByRole('combobox', { name: 'Repository 1 account' })).not.toBeDisabled())
-  save()
-  await waitFor(() => expect(createProjectTrigger).toHaveBeenCalled())
-})
-
-it('allows anonymous creation without AccountView and explains missing channel permission', async () => {
-  permissions.delete('AccountView')
-  renderEditor()
-  await fillCreate()
-  expect(screen.getByText(/Missing permission: AccountView/)).toBeInTheDocument()
-  expect(getDeploymentAccounts).not.toHaveBeenCalled()
-  save()
-  await waitFor(() => expect(createProjectTrigger).toHaveBeenCalled())
-})
-
-it('does not request or select channels without ChannelView', async () => {
-  permissions.delete('ChannelView')
-  renderEditor()
-  expect(screen.getByText(/Missing permission: ChannelView/)).toBeInTheDocument()
-  expect(screen.getByRole('combobox', { name: 'Channel' })).toBeDisabled()
-  expect(getChannels).not.toHaveBeenCalled()
-  await waitFor(() => expect(screen.getByRole('combobox', { name: 'Repository 1 account' })).not.toBeDisabled())
-})
-
-it('limits the repository list to ten sources and keeps at least one', async () => {
-  renderEditor()
-  expect(screen.getByRole('button', { name: 'Remove repository 1' })).toBeDisabled()
-  for (let index = 1; index < 10; index++) fireEvent.click(screen.getByRole('button', { name: 'Add repository' }))
-  expect(screen.getByRole('button', { name: 'Add repository' })).toBeDisabled()
-  expect(screen.getByLabelText('Repository 10 URL')).toBeInTheDocument()
-  await waitFor(() => expect(screen.getByRole('combobox', { name: 'Channel' })).not.toBeDisabled())
-})
-
-it('summarizes repository branches, IDs and path filters', () => {
-  render(<GitRepositoryTriggerSummary configuration={{ ...trigger.configuration, repositories: [{ ...repository, accountId: 7, includePaths: ['src/**'], excludePaths: ['docs/**'] }] }} />)
-  const summary = within(screen.getByText('Configuration').closest('.ant-descriptions') as HTMLElement)
-  expect(summary.getByText('Channel #4')).toBeInTheDocument()
-  expect(summary.getByText(/https:\/\/example.com\/team\/repo.git — main/)).toBeInTheDocument()
-  expect(summary.getByText('Account #7')).toBeInTheDocument()
-  expect(summary.getByText('Include paths: src/**')).toBeInTheDocument()
-  expect(summary.getByText('Exclude paths: docs/**')).toBeInTheDocument()
-})

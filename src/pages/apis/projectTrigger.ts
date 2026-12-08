@@ -37,6 +37,28 @@ export interface ProjectTriggerSummary extends ProjectTriggerType {
 
 export interface ProjectTriggerDetail extends ProjectTriggerSummary {
   configuration: Record<string, unknown> | null
+  /** Populated by the Git trigger API increment; null/absent when no release was ever created. */
+  lastReleaseId?: number | null
+  lastReleaseVersion?: string | null
+  lastReleaseCreatedAt?: string | null
+}
+
+/** One repository referenced by the project's deployment process, merged across every step that uses it. */
+export interface ProjectTriggerGitSource {
+  deploymentActionSlug?: string
+  deploymentActionId?: number
+  deploymentActionIds?: number[]
+  stepId?: number
+  stepIds?: number[]
+  stepName?: string
+  stepNames?: string[]
+  actionName?: string
+  actionNames?: string[]
+  gitDependencyName?: string
+  repositoryUrl: string
+  defaultBranch: string
+  isAvailable: boolean
+  unavailableReason: string | null
 }
 
 export interface ProjectTriggerRun extends ProjectTriggerType {
@@ -59,6 +81,7 @@ export interface ProjectTriggerRun extends ProjectTriggerType {
   gitBranch?: string | null
   gitCommit?: string | null
   gitRepositoryKey?: string | null
+  gitRepositoryUrl?: string | null
 }
 
 export interface ProjectTriggerPage<T> {
@@ -106,6 +129,18 @@ export function getProjectTrigger({ triggerId, ...params }: ProjectTriggerKey, c
 
 export function getProjectTriggerHistory({ triggerId, ...params }: ProjectTriggerKey & TriggerPageParams, config?: RequestConfig) {
   return get<ProjectTriggerPage<ProjectTriggerRun>>(`${PROJECT_TRIGGERS_PATH}/${triggerId}/history`, { ...config, params })
+}
+
+/** Canonical aggregate introduced by 3.4.2: one call returns every Git repository the deployment process references. */
+export function getProjectGitTriggerSources(
+  { projectId, keyword, take = 500 }: { projectId: number; keyword?: string; take?: number },
+  config?: RequestConfig,
+) {
+  return get<ProjectTriggerPage<ProjectTriggerGitSource>>(`/v2/projects/${projectId}/git-trigger-sources`, {
+    ...config,
+    // The canonical route binds projectId from the path; sending it in the query keeps older Engine builds working too.
+    params: { projectId, ...(keyword?.trim() ? { keyword: keyword.trim() } : {}), take },
+  })
 }
 
 export function createProjectTrigger(command: ProjectTriggerWrite & { isDisabled: boolean }) {
