@@ -1,8 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { Button, Checkbox, Dropdown, Input, Modal, Spin, message } from 'antd'
-import { DownOutlined, FilterOutlined, MoreOutlined, SearchOutlined } from '@ant-design/icons'
+import { DownOutlined, MoreOutlined, SearchOutlined } from '@ant-design/icons'
 import { Link as RouterLink, useParams } from 'react-router-dom'
-import { getProjects, updateProject, type ProjectDto } from 'pages/apis/project'
+import { updateProject, type ProjectDto } from 'pages/apis/project'
+import { CalmLoadingPlaceholder } from 'components/ui/SmoothLoading'
+import { resolveActiveProject, useProjectContext } from './ProjectContext'
+import { ProjectPageHeader } from './ProjectPageHeader'
 import {
   formatVariableSetRouteId,
   GetVariableSet,
@@ -69,9 +72,10 @@ const sanitizeVariables = (
 
 const ProjectVariableSets: React.FC = () => {
   const { projectName, spaceId } = useParams<{ projectName: string; spaceId: string }>()
+  const { project: contextProject } = useProjectContext()
 
   const [loading, setLoading] = useState(false)
-  const [project, setProject] = useState<ProjectDto | null>(null)
+  const [project, setProject] = useState<ProjectDto | null>(() => contextProject ?? null)
   const [sections, setSections] = useState<VariableSetSection[]>([])
   const [expandedBySetId, setExpandedBySetId] = useState<Record<number, boolean>>({})
   const [searchText, setSearchText] = useState('')
@@ -88,9 +92,7 @@ const ProjectVariableSets: React.FC = () => {
     setLoading(true)
 
     try {
-      const projectRes = await getProjects({ pageSize: 1000, keyword: projectName })
-      const foundProject =
-        projectRes.projects.find((p) => p.slug === projectName || p.name === projectName) ?? null
+      const foundProject = await resolveActiveProject(projectName, contextProject)
       setProject(foundProject)
 
       if (!foundProject) {
@@ -291,62 +293,87 @@ const ProjectVariableSets: React.FC = () => {
   }
 
   return (
-    <div className="rounded-xl border border-slate-200 overflow-hidden flex flex-col min-h-full p-6 gap-4 bg-white">
-      <div className="rounded-lg border border-slate-200 bg-white px-5 py-4">
-        <div className="flex items-center justify-between gap-3">
-          <h1 className="text-2xl font-semibold text-slate-800 m-0">Variable Sets</h1>
-          <Button type="primary" onClick={() => void handleOpenIncludeModal()} disabled={!project}>
-            Include Variable Sets
-          </Button>
+    <div className="flex min-h-full flex-col sq-page-enter">
+      <ProjectPageHeader
+        title="Variable Sets"
+        description="Reusable library variable sets included in this project's deployments."
+        badge={
+          !loading && sections.length > 0 ? (
+            <span className="rounded-full bg-[var(--sq-bg-subtle)] px-2.5 py-0.5 text-[12px] font-medium tabular-nums text-[var(--sq-text-secondary)]">
+              {sections.length}
+            </span>
+          ) : null
+        }
+        actions={
+          <>
+            {filteredSections.length > 0 ? (
+              <button
+                type="button"
+                className="sq-btn sq-btn-quiet sq-btn-sm"
+                onClick={toggleAll}
+              >
+                {allExpanded ? 'Collapse all' : 'Expand all'}
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="sq-btn sq-btn-primary"
+              onClick={() => void handleOpenIncludeModal()}
+              disabled={!project}
+            >
+              Include Variable Sets
+            </button>
+          </>
+        }
+      />
+
+      <div className="flex flex-wrap items-center gap-3 border-b border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)]/40 px-6 py-3">
+        <Input
+          value={searchText}
+          onChange={(e) => setSearchText(e.target.value)}
+          placeholder="Filter by variable name…"
+          prefix={<SearchOutlined className="text-[var(--sq-text-quaternary)]" />}
+          allowClear
+          className="!w-72"
+        />
+      </div>
+
+      <div className="flex-1">
+        <div className="grid grid-cols-[24%_38%_23%_15%] border-b border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)]/40 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--sq-text-tertiary)]">
+          <div className="px-6 py-2.5">Name</div>
+          <div className="px-4 py-2.5">Value</div>
+          <div className="px-4 py-2.5">Scope</div>
+          <div className="px-6 py-2.5">Source</div>
         </div>
-      </div>
 
-      <div className="text-right">
-        <button
-          type="button"
-          className="text-xs font-semibold tracking-wide text-squid-blue hover:underline"
-          onClick={toggleAll}
-          disabled={filteredSections.length === 0}
-        >
-          {allExpanded ? 'COLLAPSE ALL' : 'EXPAND ALL'}
-        </button>
-      </div>
-
-      <div className="rounded-lg border border-slate-200 bg-white p-4">
-        <div className="flex flex-wrap items-center gap-3">
-          <Input
-            value={searchText}
-            onChange={(e) => setSearchText(e.target.value)}
-            placeholder="By variable name"
-            prefix={<SearchOutlined className="text-slate-400" />}
-            allowClear
-            className="w-[300px]"
-          />
-          <Button icon={<FilterOutlined />} type="text" className="!text-slate-600 hover:!text-slate-900">
-            Show advanced filters
-          </Button>
-        </div>
-      </div>
-
-      <div className="rounded-lg border border-slate-200 bg-white overflow-hidden">
-        <Spin spinning={loading}>
-          <div className="grid grid-cols-[24%_38%_23%_15%] border-b border-slate-200 bg-white text-sm font-semibold text-slate-700">
-            <div className="px-3 py-2">Name</div>
-            <div className="px-3 py-2">Value</div>
-            <div className="px-3 py-2">Scope</div>
-            <div className="px-3 py-2">Source</div>
+        {loading && sections.length === 0 ? (
+          <div className="px-6 py-5">
+            <CalmLoadingPlaceholder rows={3} minHeight={164} label="Loading variable sets" variant="grid" />
           </div>
-
-          {!project ? (
-            <div className="py-12 text-center text-sm text-slate-400">Project not found.</div>
-          ) : filteredSections.length === 0 ? (
-            <div className="py-12 text-center text-sm text-slate-400">
-              {sections.length === 0
-                ? 'No included variable sets.'
-                : 'No variables match the current filter.'}
+        ) : !project ? (
+          <div className="sq-data-enter py-16 text-center text-sm text-[var(--sq-text-tertiary)]">Project not found.</div>
+        ) : filteredSections.length === 0 ? (
+          <div className="sq-data-enter px-6 py-16 text-center">
+            <div className="text-[14.5px] font-semibold text-[var(--sq-text-primary)]">
+              {sections.length === 0 ? 'No included variable sets' : 'No matching variables'}
             </div>
-          ) : (
-            <div>
+            <div className="mt-1 text-[13px] text-[var(--sq-text-tertiary)]">
+              {sections.length === 0
+                ? 'Include shared library variable sets to reuse configuration across projects.'
+                : 'Try clearing the filter to view all variables in included sets.'}
+            </div>
+            {sections.length === 0 ? (
+              <button
+                type="button"
+                className="sq-btn sq-btn-secondary mt-4"
+                onClick={() => void handleOpenIncludeModal()}
+              >
+                Include Variable Sets
+              </button>
+            ) : null}
+          </div>
+        ) : (
+          <div className="sq-data-enter">
               {filteredSections.map((section) => {
                 const expanded = !!expandedBySetId[section.id]
                 const actionItems = [
@@ -361,9 +388,9 @@ const ProjectVariableSets: React.FC = () => {
                   { key: 'remove', label: 'Remove', danger: true },
                 ]
                 return (
-                  <div key={section.id} className="border-b border-slate-200 last:border-b-0">
+                  <div key={section.id} className="border-b border-[var(--sq-border-hairline)] last:border-b-0">
                     <div
-                      className="flex items-center justify-between bg-slate-50 px-3 py-2 cursor-pointer hover:bg-slate-100/70 transition-colors"
+                      className="flex items-center justify-between bg-[var(--sq-bg-subtle)]/55 px-6 py-2.5 cursor-pointer hover:bg-[var(--sq-bg-hover)] transition-colors"
                       onClick={() =>
                         setExpandedBySetId((prev) => ({
                           ...prev,
@@ -371,8 +398,8 @@ const ProjectVariableSets: React.FC = () => {
                         }))
                       }
                     >
-                      <h3 className="m-0 text-sm font-semibold text-slate-800">{section.name}</h3>
-                      <div className="flex items-center">
+                      <h3 className="m-0 text-sm font-semibold text-[var(--sq-text-primary)]">{section.name}</h3>
+                      <div className="flex items-center gap-1">
                         <Dropdown
                           trigger={['click']}
                           menu={{
@@ -413,7 +440,7 @@ const ProjectVariableSets: React.FC = () => {
                     {expanded ? (
                       <div>
                         {section.variables.length === 0 ? (
-                          <div className="px-3 py-6 text-sm text-slate-400">No variables in this set.</div>
+                          <div className="px-6 py-6 text-sm text-[var(--sq-text-tertiary)]">No variables in this set.</div>
                         ) : (() => {
                           const orderedVariables = [...section.variables].sort((a, b) => {
                             const aName = (a.name ?? '').trim().toLowerCase()
@@ -438,48 +465,39 @@ const ProjectVariableSets: React.FC = () => {
                             return (
                               <div
                                 key={variable.id}
-                                className="grid grid-cols-[24%_38%_23%_15%] border-t border-gray-100 text-sm min-h-[48px]"
+                                className="grid grid-cols-[24%_38%_23%_15%] border-t border-[var(--sq-border-hairline)] text-[13px] min-h-[48px] hover:bg-[var(--sq-bg-hover)] transition-colors"
                               >
-                                <div className="px-3 py-2 font-mono text-slate-700 break-all flex items-center">
+                                <div className="px-6 py-2.5 font-mono text-[var(--sq-text-primary)] break-words flex items-center">
                                   <div className="w-full">
                                     {showName ? currentName : <div className="h-5" />}
                                   </div>
                                 </div>
-                                <div className="px-3 py-2 font-mono text-slate-700 break-all flex items-center">
+                                <div className="px-4 py-2.5 font-mono text-[var(--sq-text-secondary)] break-words flex items-center">
                                   <div className="w-full">
-                                    {variable.isSensitive ? '********' : (variable.value || '-')}
+                                    {variable.isSensitive ? '••••••••' : (variable.value || '—')}
                                   </div>
                                 </div>
-                                <div className="px-3 py-2 text-slate-600 break-all flex items-center">
+                                <div className="px-4 py-2.5 text-[var(--sq-text-secondary)] break-words flex items-center">
                                   <div className="w-full">
                                     {scopeValues.length > 0 ? (
                                       <div className="flex flex-wrap gap-1">
                                         {scopeValues.map((scope, scopeIndex) => (
                                           <span
                                             key={`${section.id}-${variable.id}-scope-${scopeIndex}`}
-                                            className="inline-flex items-center rounded-full border border-slate-200 bg-slate-100 px-1.5 py-0.5 text-xs text-slate-700 max-w-full"
+                                            className="sq-var-chip"
                                           >
-                                            <span className="mr-1 inline-flex h-4 w-4 items-center justify-center rounded-full bg-slate-300 text-slate-700">
-                                              <svg
-                                                className="h-3 w-3 fill-current"
-                                                viewBox="0 0 200 200"
-                                                aria-hidden="true"
-                                              >
-                                                <path d="M14 30v35h172V30zm26 26H23V39h17zM14 83v35h95V83zm26 26H23V92h17zM14 134v35h172v-35zm26 26H23v-17h17z" />
-                                              </svg>
-                                            </span>
-                                            <span className="break-all">{scope}</span>
+                                            <span className="truncate">{scope}</span>
                                           </span>
                                         ))}
                                       </div>
                                     ) : (
-                                      '-'
+                                      <span className="text-[var(--sq-text-quaternary)]">—</span>
                                     )}
                                   </div>
                                 </div>
-                                <div className="px-3 py-2 text-slate-500 break-all flex items-center">
+                                <div className="px-6 py-2.5 text-[var(--sq-text-tertiary)] break-words flex items-center">
                                   {spaceId ? (
-                                    <RouterLink className="text-squid-blue hover:underline" to={`/${spaceId}/library/variables/${formatVariableSetRouteId(section.id)}`} target="_self">
+                                    <RouterLink className="text-[var(--sq-accent-text)] font-medium no-underline hover:underline" to={`/${spaceId}/library/variables/${formatVariableSetRouteId(section.id)}`} target="_self">
                                       {section.name}
                                     </RouterLink>
                                   ) : (
@@ -497,7 +515,6 @@ const ProjectVariableSets: React.FC = () => {
               })}
             </div>
           )}
-        </Spin>
       </div>
 
       <Modal

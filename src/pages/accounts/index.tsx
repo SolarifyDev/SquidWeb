@@ -9,6 +9,7 @@ import { matchesQuery } from 'components/listPage/listModel';
 import { useSpace } from 'contexts/SpaceContext';
 import { getEnvironments } from 'pages/apis/environment';
 import { DeploymentAccountDto, getDeploymentAccounts } from 'pages/apis/deploymentAccount';
+import { peekViewCache, writeViewCache } from 'utils/readCache';
 
 type AccountGroupTitle =
   | 'Azure Accounts'
@@ -250,19 +251,27 @@ function environmentSummary(environments: string[]): string {
 const AccountsPage: React.FC = () => {
   const navigate = useNavigate();
   const { space } = useSpace();
+  const cacheKey = `accounts:${space.id}`;
+  const initialCached = peekViewCache<AccountViewModel[]>(cacheKey);
 
-  const [loading, setLoading] = useState(true);
-  const [accounts, setAccounts] = useState<AccountViewModel[]>([]);
+  const [loading, setLoading] = useState(() => !initialCached);
+  const [accounts, setAccounts] = useState<AccountViewModel[]>(() => initialCached ?? []);
   const [query, setQuery] = useState('');
 
   useEffect(() => {
     let mounted = true;
+    const warm = peekViewCache<AccountViewModel[]>(cacheKey);
+    if (warm) {
+      setAccounts(warm);
+      setLoading(false);
+    }
+
     const load = async () => {
-      setLoading(true);
+      if (!warm) setLoading(true);
       try {
         const [accountRes, envRes] = await Promise.all([
           getDeploymentAccounts({ pageSize: 1000, spaceId: space.id }),
-          getEnvironments({ pageSize: 1000, spaceId: space.id }),
+          getEnvironments({ pageSize: 1000, spaceId: space.id }, warm ? { silentLoading: true } : undefined),
         ]);
 
         if (!mounted) return;
@@ -284,10 +293,11 @@ const AccountsPage: React.FC = () => {
           };
         });
 
+        writeViewCache(cacheKey, mapped);
         setAccounts(mapped);
       } catch (error) {
         console.error('Failed to load accounts', error);
-        if (mounted) {
+        if (mounted && !warm) {
           setAccounts([]);
           message.error('Failed to load accounts');
         }
@@ -296,11 +306,11 @@ const AccountsPage: React.FC = () => {
       }
     };
 
-    load();
+    void load();
     return () => {
       mounted = false;
     };
-  }, [space.id]);
+  }, [space.id, cacheKey]);
 
   const groupedAccounts = useMemo(() => groupAccounts(accounts.filter((account) => accountMatches(account, query))), [accounts, query]);
 

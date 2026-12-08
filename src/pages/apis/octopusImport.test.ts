@@ -4,7 +4,7 @@ const request = vi.fn();
 vi.mock('utils/request', () => ({ axiosInstance: { request: (...args: unknown[]) => request(...args) } }));
 
 const {
-  connectOctopusImport, extractOctopusImport, fetchOctopusImportHistory, getOctopusImportProjects, listOctopusImportSessions, listOctopusServerProjects,
+  confirmOctopusImport, connectOctopusImport, extractOctopusImport, getOctopusImportStatus, probeOctopusServer, uploadOctopusImport, fetchOctopusImportHistory, getOctopusImportProjects, listOctopusImportSessions, listOctopusServerProjects,
   previewOctopusImport, selectOctopusImportProjects, validateOctopusImport, isRetryableAfter, confirmationFailureMessage,
   OctopusImportSessionState, OctopusImportConfirmationFailureReason,
 } = await import('./octopusImport');
@@ -22,7 +22,7 @@ describe('octopusImport api', () => {
       spaceId: 1, serverUrl: 'https://octopus.example.com', apiKey: 'API-SECRET', octopusSpaceId: 'Spaces-1',
     });
     expect(config.params).toBeUndefined();
-    expect(config.url).toBe('/octopus-import/connect');
+    expect(config.url).toBe('/v2/octopus-imports/connections');
   });
 
   it('connectsWithoutATarget_SendsOnlyTheSpace', async () => {
@@ -79,7 +79,7 @@ describe('octopusImport api', () => {
 
     const config = request.mock.calls[0][0];
     expect(config.method).toBe('GET');
-    expect(config.url).toBe('/octopus-import/s/projects');
+    expect(config.url).toBe('/v2/octopus-imports/s/projects');
     expect(config.params).toEqual({ spaceId: 1 });
     expect(config.data).toBeUndefined();
   });
@@ -87,15 +87,51 @@ describe('octopusImport api', () => {
   it.each([
     [['Projects-1', 'Projects-2']],
     [null],
-  ])('putsTheSelection_SerialisingWholeSpaceAsNull %#', async projectIds => {
+  ])('postsTheSelection_SerialisingWholeSpaceAsNull %#', async projectIds => {
     request.mockResolvedValue({ status: 200, data: { code: 200, msg: null, data: { sessionId: 's' } } });
 
     await selectOctopusImportProjects('s', 1, projectIds);
 
     const config = request.mock.calls[0][0];
-    expect(config.method).toBe('PUT');
-    expect(config.url).toBe('/octopus-import/s/projects/selection');
+    expect(config.method).toBe('POST');
+    expect(config.url).toBe('/v2/octopus-imports/s/project-selection');
     expect(JSON.parse(config.data)).toEqual({ spaceId: 1, projectIds });
+  });
+
+  it.each([
+    ['upload', () => uploadOctopusImport(new File(['x'], 'export.zip'), 'pw', 1), 'POST', '/v2/octopus-imports/uploads', undefined],
+    ['extract', () => extractOctopusImport('s', 1), 'POST', '/v2/octopus-imports/s/extraction', { spaceId: 1 }],
+    ['preview', () => previewOctopusImport('s', 1), 'GET', '/v2/octopus-imports/s/preview', { spaceId: 1 }],
+    ['validate', () => validateOctopusImport('s', 1, { generatedAt: '', resources: [], requiredInputs: [], diagnostics: [], hasBlockers: false }), 'POST', '/v2/octopus-imports/s/validation', { spaceId: 1 }],
+    ['confirm', () => confirmOctopusImport('s', 1, undefined, true), 'POST', '/v2/octopus-imports/s/confirmation', { spaceId: 1, runInBackground: true }],
+    ['probe', () => probeOctopusServer({ serverUrl: 'u', apiKey: 'k' }, 1), 'POST', '/v2/octopus-imports/server-probes', undefined],
+    ['fetch', () => fetchOctopusImportHistory('s', 1, { serverUrl: 'u', apiKey: 'k' }, null), 'POST', '/v2/octopus-imports/s/history-fetch', undefined],
+    ['status', () => getOctopusImportStatus('s', 1), 'GET', '/v2/octopus-imports/s', { spaceId: 1 }],
+  ])('sendsTheCanonicalRoute %s', async (_name, call, method, url, params) => {
+    request.mockResolvedValue({ status: 200, data: { code: 200, msg: null, data: null } });
+
+    await call();
+
+    const config = request.mock.calls[0][0];
+    expect(config.method).toBe(method);
+    expect(config.url).toBe(url);
+    expect(config.params).toEqual(params);
+  });
+
+  it('readsACanonical201Create_AsTheCode200CallersCheck', async () => {
+    request.mockResolvedValue({ status: 201, data: { code: 201, msg: null, data: { session: { sessionId: 's' } } } });
+
+    const envelope = await connectOctopusImport(1, null);
+
+    expect(envelope).toEqual({ code: 200, msg: null, data: { session: { sessionId: 's' } }, errorKind: null });
+  });
+
+  it('keepsTheEnvelopeOfACanonical404_SoAMissingSessionStillReadsAsCode404', async () => {
+    request.mockResolvedValue({ status: 404, data: { code: 404, msg: 'Session not found', data: null, errorKind: 'SessionNotFound' } });
+
+    const envelope = await getOctopusImportStatus('s', 1);
+
+    expect(envelope).toEqual({ code: 404, msg: 'Session not found', data: null, errorKind: 'SessionNotFound' });
   });
 
   // Extracting a 100 MB export, or planning a project with thousands of releases, outlasts the default one-minute wait.

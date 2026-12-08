@@ -1,4 +1,5 @@
-import { ApiError, axiosInstance, get, post, type RequestConfig } from 'utils/request'
+import axios from 'axios'
+import { ApiError, apiV2, axiosInstance, type RequestConfig } from 'utils/request'
 import type { ServerTaskDetailsDto } from './serverTask'
 
 export interface CreateDeploymentCommand {
@@ -110,19 +111,43 @@ export interface GetDeploymentRequest {
 }
 
 export function createDeployment(command: CreateDeploymentCommand, config?: RequestConfig<CreateDeploymentCommand>) {
-  return post<CreateDeploymentResponseData, CreateDeploymentCommand>('/deployments/create', command, config)
+  return apiV2.post<CreateDeploymentResponseData, CreateDeploymentCommand>('/v2/deployments', command, config)
 }
 
 export function getDeployment(id: number, params?: GetDeploymentRequest) {
-  return get<GetDeploymentResponseData>(`/deployments/${id}`, { params })
+  return apiV2.get<GetDeploymentResponseData>(`/v2/deployments/${id}`, { params })
 }
 
-export function previewDeployment(
-  request: PreviewDeploymentRequest,
-  config?: RequestConfig<PreviewDeploymentRequest>,
-) {
+/** The payload as the canonical preview's query string: arrays as repeated keys, form values as `formValues[name]=value`. */
+export function previewQueryString(payload: object) {
+  const query = new URLSearchParams()
+
+  for (const [key, value] of Object.entries(payload)) {
+    if (value == null) continue
+    if (Array.isArray(value)) value.forEach((item) => query.append(key, String(item)))
+    else if (typeof value === 'object') Object.entries(value as Record<string, string>).forEach(([name, formValue]) => query.append(`${key}[${name}]`, String(formValue ?? '')))
+    else query.append(key, String(value))
+  }
+
+  return query.toString()
+}
+
+/** A refused preview (400/403/404) still carries the `{ code, msg }` envelope: the same ApiError the legacy route's HTTP 200 + code gave. */
+function previewErrorOf(error: unknown) {
+  if (!axios.isAxiosError(error) || !error.response) return error
+
+  const body = error.response.data as any
+
+  if (!body || typeof body !== 'object' || !('code' in body)) return error
+
+  return new ApiError(body.msg || 'Request failed', Number(body.code) || error.response.status, error.response.status, body)
+}
+
+/** The canonical preview is a GET (the payload in the query); a successful answer is the bare preview result, not an envelope. */
+export function previewDeployment(request: PreviewDeploymentRequest, config?: RequestConfig) {
   return axiosInstance
-    .post('/deployments/preview', request, config)
+    .get('/v2/deployments/preview', { ...config, params: request.deploymentRequestPayload, paramsSerializer: previewQueryString })
+    .catch((error) => { throw previewErrorOf(error) })
     .then((res) => {
       const body = res.data as any
 

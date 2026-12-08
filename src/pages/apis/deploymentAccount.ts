@@ -1,4 +1,4 @@
-import { get, post, type RequestConfig } from 'utils/request'
+import { apiV2, deleteEach, getPage, pageWindow, post, type RequestConfig } from 'utils/request'
 import { CONNECTION_TEST_TIMEOUT_MS, type ConnectionTestResult } from 'pages/apis/connectionTest'
 
 export enum DeploymentAccountType {
@@ -234,12 +234,12 @@ export interface GetDeploymentAccountsResponseData {
 }
 
 export function createDeploymentAccount(command: CreateDeploymentAccountCommand) {
-  return post<{ deploymentAccount: DeploymentAccountDto }>('/deployment-accounts/create', command)
+  return apiV2.post<{ deploymentAccount: DeploymentAccountDto }>('/v2/deployment-accounts', command)
     .then((res) => res.deploymentAccount)
 }
 
 export function updateDeploymentAccount(command: UpdateDeploymentAccountCommand) {
-  return post<{ deploymentAccount: DeploymentAccountDto }>('/deployment-accounts/update', command)
+  return apiV2.put<{ deploymentAccount: DeploymentAccountDto }>(`/v2/deployment-accounts/${command.id}`, command)
     .then((res) => res.deploymentAccount)
 }
 
@@ -249,31 +249,26 @@ export function deleteDeploymentAccount(command: DeleteDeploymentAccountCommand)
     throw new Error('Delete deployment account requires an id')
   }
 
-  return post<unknown>('/deployment-accounts/delete', {
-    ...command,
-    id: resolvedId,
-    ids: command.ids ?? [resolvedId],
-  })
+  // One canonical DELETE per id; ids the server did not find come back as failIds, as the legacy bulk delete answered.
+  return deleteEach(command.ids ?? [resolvedId], (id) => `/v2/deployment-accounts/${id}`)
 }
 
-export function getDeploymentAccounts(params?: GetDeploymentAccountsRequest, config?: RequestConfig) {
-  const query = {
-    pageIndex: params?.pageIndex ?? 1,
-    pageSize: params?.pageSize ?? 1000,
-    ...(params?.spaceId ? { spaceId: params.spaceId } : {}),
-  }
+export async function getDeploymentAccounts(params?: GetDeploymentAccountsRequest, config?: RequestConfig): Promise<GetDeploymentAccountsResponseData> {
+  const filters = params?.spaceId ? { spaceId: params.spaceId } : {}
+  const page = await getPage<DeploymentAccountDto>('/v2/deployment-accounts', pageWindow(params?.pageIndex ?? 1, params?.pageSize ?? 1000), filters, config)
 
-  return get<GetDeploymentAccountsResponseData>('/deployment-accounts/list', { params: query, ...config })
+  return { count: page.totalCount, deploymentAccounts: page.items }
 }
 
 export function testDraftDeploymentAccount(command: TestDraftDeploymentAccountCommand) {
-  return post<ConnectionTestResult>('/deployment-accounts/test', command, { timeout: CONNECTION_TEST_TIMEOUT_MS })
+  return apiV2.post<ConnectionTestResult>('/v2/deployment-accounts/connection-tests', command, { timeout: CONNECTION_TEST_TIMEOUT_MS })
 }
 
 export function testDeploymentAccount(accountId: number, command: TestSavedDeploymentAccountCommand = {}) {
-  return post<ConnectionTestResult>(`/deployment-accounts/${accountId}/test`, command, { timeout: CONNECTION_TEST_TIMEOUT_MS })
+  return apiV2.post<ConnectionTestResult>(`/v2/deployment-accounts/${accountId}/connection-tests`, command, { timeout: CONNECTION_TEST_TIMEOUT_MS })
 }
 
+// No canonical route: testing an account through the targets that use it stays on the legacy route.
 export function testDeploymentAccountTargets(accountId: number) {
   return post<AccountTargetTestResult[]>(`/deployment-accounts/${accountId}/test-targets`, {}, { timeout: CONNECTION_TEST_TIMEOUT_MS })
 }

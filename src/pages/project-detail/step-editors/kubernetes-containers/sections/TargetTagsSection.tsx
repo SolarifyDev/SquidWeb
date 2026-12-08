@@ -1,5 +1,6 @@
 import React from 'react'
 import { CollapsibleSection } from '../../shared/CollapsibleSection'
+import { StepField, useStepValidationContext } from '../../shared/StepValidation'
 import { Empty, Val } from '../../shared/Summary'
 import { TargetTagSelect } from '../../shared/TargetTagSelect'
 import type { ContainersEditorState } from '../types'
@@ -16,16 +17,33 @@ function summarizeTargetTags(tags: string[]): React.ReactNode {
 }
 
 export function TargetTagsSection({ state, updateField }: TargetTagsSectionProps) {
+  const validation = useStepValidationContext()
+  const error = validation.fieldError('target-tags')
   const tags = state.targetRoles
     ? state.targetRoles.split(',').map((s) => s.trim()).filter(Boolean)
     : []
 
   return (
-    <CollapsibleSection title="Target Tags" subtitle="Targets that this step will run on." summary={summarizeTargetTags(tags)} defaultOpen>
-      <TargetTagSelect
-        value={tags}
-        onChange={(values) => updateField('targetRoles', values.join(', '))}
-      />
+    <CollapsibleSection
+      sectionId="target-tags"
+      required
+      title="Target Tags"
+      subtitle="Targets that this step will run on."
+      summary={summarizeTargetTags(tags)}
+      defaultOpen
+    >
+      <StepField
+        label="Target tags"
+        required
+        fieldId="target-tags"
+        hint="Choose tags matching your Kubernetes cluster deployment targets."
+        error={error}
+      >
+        <TargetTagSelect
+          value={tags}
+          onChange={(values) => updateField('targetRoles', values.join(', '))}
+        />
+      </StepField>
     </CollapsibleSection>
   )
 }

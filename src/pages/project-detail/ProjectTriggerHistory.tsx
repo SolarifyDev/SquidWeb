@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { Alert, Button, Table, Tag, type TableColumnsType } from 'antd'
+import { Alert, ConfigProvider, Table, type TableColumnsType } from 'antd'
+import { StatusChip, type StatusTone } from 'components/listPage/ListPage'
 import { usePermissions } from 'contexts/PermissionContext'
 import { useSpace } from 'contexts/SpaceContext'
 import {
@@ -10,15 +11,16 @@ import {
   type ProjectTriggerRun,
 } from 'pages/apis/projectTrigger'
 import { formatTriggerDate, triggerErrorMessage, TRIGGER_PAGE_SIZE } from './projectTriggerUi'
+import { TriggerSection } from './TriggerSection'
 import { useTriggerTargets } from './useTriggerTargets'
 
-const runStates: Record<string, { label: string; color?: string }> = {
-  Pending: { label: 'Pending' },
-  AwaitingDispatch: { label: 'Awaiting dispatch', color: 'blue' },
-  Dispatched: { label: 'Dispatched', color: 'blue' },
-  Skipped: { label: 'Skipped' },
-  Failed: { label: 'Failed', color: 'red' },
-  ReleaseCreated: { label: 'Release created', color: 'green' },
+const runStates: Record<string, { label: string; tone: StatusTone }> = {
+  Pending: { label: 'Pending', tone: 'neutral' },
+  AwaitingDispatch: { label: 'Awaiting dispatch', tone: 'info' },
+  Dispatched: { label: 'Dispatched', tone: 'info' },
+  Skipped: { label: 'Skipped', tone: 'neutral' },
+  Failed: { label: 'Failed', tone: 'danger' },
+  ReleaseCreated: { label: 'Release created', tone: 'success' },
 }
 
 const runColumns: TableColumnsType<ProjectTriggerRun> = [
@@ -28,8 +30,10 @@ const runColumns: TableColumnsType<ProjectTriggerRun> = [
     title: 'Status',
     render: (_, run) => (
       <>
-        <Tag color={runStates[run.status]?.color}>{runStates[run.status]?.label ?? run.status}</Tag>
-        {run.reason && <div className="mt-1 text-sm text-slate-600 break-words">{run.reason}</div>}
+        <StatusChip tone={runStates[run.status]?.tone ?? 'neutral'}>
+          {runStates[run.status]?.label ?? run.status}
+        </StatusChip>
+        {run.reason && <div className="mt-1 text-sm text-[var(--sq-text-secondary)] break-words">{run.reason}</div>}
       </>
     ),
   },
@@ -51,6 +55,8 @@ export default function ProjectTriggerHistory({ projectId, spaceId, triggerId }:
   const environmentNames = useMemo(() => new Map(environments.map(({ id, name }) => [id, name])), [environments])
   const machineNames = useMemo(() => new Map(machines.map(({ id, name }) => [id, name])), [machines])
   const columns: TableColumnsType<ProjectTriggerRun> = [
+    ...(result.items.some((run) => run.triggerType === 'Scheduled' || run.scheduledAt)
+      ? [{ title: 'Scheduled', dataIndex: 'scheduledAt', render: formatTriggerDate }] : []),
     ...runColumns,
     ...(result.items.some((run) => run.gitBranch || run.gitCommit || run.gitRepositoryKey) ? [{
       title: 'Git source',
@@ -75,7 +81,7 @@ export default function ProjectTriggerHistory({ projectId, spaceId, triggerId }:
     {
       title: 'Related records',
       render: (_, run) => (
-        <div className="flex flex-col gap-1 text-squid-blue">
+        <div className="flex flex-col gap-1 text-[var(--sq-accent-text)]">
           {run.releaseId != null && (
             <Link to={`${projectPath}/releases/by-id/${run.releaseId}`} className="hover:underline">Release #{run.releaseId}</Link>
           )}
@@ -116,32 +122,40 @@ export default function ProjectTriggerHistory({ projectId, spaceId, triggerId }:
   }, [projectId, spaceId, triggerId, pageIndex, reload])
 
   return (
-    <section aria-labelledby="trigger-history-heading" className="overflow-hidden rounded-lg border border-slate-200 bg-white">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
-        <h2 id="trigger-history-heading" className="m-0 text-lg font-semibold text-slate-800">Run history</h2>
-        <Button onClick={() => setReload((value) => value + 1)} loading={loading}>Refresh history</Button>
-      </div>
+    <TriggerSection
+      title="Run history" headingId="trigger-history-heading" delayMs={120}
+      actions={
+        <button type="button" className="sq-btn sq-btn-quiet sq-btn-sm" disabled={loading} aria-busy={loading} onClick={() => setReload((value) => value + 1)}>
+          Refresh history
+        </button>
+      }
+    >
       {error ? (
-        <Alert className="m-4" type="error" showIcon message={error} />
+        <Alert className="mx-6 my-4" type="error" showIcon message={error} />
+      ) : !loading && result.items.length === 0 && result.totalCount === 0 ? (
+        <p className="m-0 px-6 py-5 text-sm text-[var(--sq-text-tertiary)]">No trigger runs yet.</p>
       ) : (
-        <Table<ProjectTriggerRun>
-          rowKey="id"
-          columns={columns}
-          dataSource={result.items}
-          loading={loading}
-          scroll={{ x: 'max-content' }}
-          locale={{ emptyText: <div className="py-6">No trigger runs yet.</div> }}
-          pagination={{
-            current: pageIndex,
-            pageSize: TRIGGER_PAGE_SIZE,
-            total: result.totalCount,
-            showSizeChanger: false,
-            hideOnSinglePage: true,
-            className: 'px-4',
-            onChange: setPageIndex,
-          }}
-        />
+        <ConfigProvider theme={{ components: { Table: { headerBorderRadius: 0 } } }}>
+          <Table<ProjectTriggerRun>
+            className="[&_.ant-table-cell:first-child]:!ps-6"
+            size="small"
+            rowKey="id"
+            columns={columns}
+            dataSource={result.items}
+            loading={loading}
+            scroll={{ x: 'max-content' }}
+            locale={{ emptyText: <div className="py-6">No trigger runs yet.</div> }}
+            pagination={{
+              current: pageIndex,
+              pageSize: TRIGGER_PAGE_SIZE,
+              total: result.totalCount,
+              showSizeChanger: false,
+              hideOnSinglePage: true,
+              onChange: setPageIndex,
+            }}
+          />
+        </ConfigProvider>
       )}
-    </section>
+    </TriggerSection>
   )
 }

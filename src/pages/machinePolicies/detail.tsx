@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react'
-import { Tabs, message } from 'antd'
+import { message } from 'antd'
 import { useNavigate, useParams } from 'react-router-dom'
 import PageContainer from 'components/PageContainer'
-import { DetailHeader, EmptyState, ListSkeleton, StatusChip, confirmDelete } from 'components/listPage/ListPage'
+import { DetailHeader, DetailTabs, EmptyState, ListSkeleton, SectionExpandBar, StatusChip, confirmDelete } from 'components/listPage/ListPage'
 import { isDirty } from 'components/listPage/listModel'
 import { showDeleteFailure } from 'components/deleteFailure'
 import { apiErrorMessage } from 'utils/apiErrors'
@@ -120,7 +120,14 @@ const MachinePolicyDetail: React.FC = () => {
   return (
     <PageContainer>
       <DetailHeader backTo={basePath} backLabel="Machine Policies" title={title} badges={badges} dirty={dirty} saving={saving} onSave={save} menu={menu} />
-      {isCreate ? null : <Tabs className="mb-2" activeKey={activeTab} onChange={changeTab} items={[{ key: 'details', label: 'Details' }, { key: 'usage', label: 'Usage' }]} />}
+      {isCreate ? null : (
+        <DetailTabs
+          active={activeTab}
+          onChange={changeTab}
+          label="Machine policy sections"
+          tabs={[{ key: 'details', label: 'Details' }, { key: 'usage', label: 'Usage' }]}
+        />
+      )}
       {renderBody()}
     </PageContainer>
   )
@@ -138,12 +145,9 @@ function PolicyForm({ collapsed, signal, onExpandAll, sectionProps }: PolicyForm
   return (
     <CollapseByDefaultContext.Provider value={collapsed}>
       <ExpandAllContext.Provider value={signal}>
-        <div className="mb-2 flex justify-end gap-1">
-          <button type="button" className="sq-btn sq-btn-quiet sq-btn-sm" onClick={() => onExpandAll(true)}>Expand all</button>
-          <button type="button" className="sq-btn sq-btn-quiet sq-btn-sm" onClick={() => onExpandAll(false)}>Collapse all</button>
-        </div>
+        <SectionExpandBar onExpandAll={() => onExpandAll(true)} onCollapseAll={() => onExpandAll(false)} />
 
-        <div className="space-y-3 pb-10">
+        <div className="space-y-4 pb-10">
           <GeneralSections {...sectionProps} />
           <HealthCheckSections {...sectionProps} />
           <ConnectivitySections {...sectionProps} />

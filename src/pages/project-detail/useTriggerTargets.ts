@@ -1,10 +1,14 @@
 import { useEffect, useState } from 'react'
+import { getChannels } from 'pages/apis/channel'
 import { getEnvironments, type EnvironmentDto } from 'pages/apis/environment'
 import { getMachines, type MachineDto } from 'pages/apis/machine'
 import type { RequestConfig } from 'utils/request'
 import { triggerErrorMessage } from './projectTriggerUi'
 
-async function loadPages<T>(fetchPage: (pageIndex: number, pageSize: number) => Promise<{ count: number; items: T[] }>) {
+const pendingEnvironmentNames = new Map<number, Promise<Map<number, string>>>()
+const pendingChannelNames = new Map<number, Promise<Map<number, string>>>()
+
+export async function loadPages<T>(fetchPage: (pageIndex: number, pageSize: number) => Promise<{ count: number; items: T[] }>) {
   const items: T[] = []
   const pageSize = 100
   for (let pageIndex = 1; ; pageIndex += 1) {
@@ -19,6 +23,31 @@ export function loadTriggerEnvironments(spaceId: number, config?: RequestConfig)
     const { count, environments } = await getEnvironments({ spaceId, pageIndex, pageSize }, config)
     return { count, items: environments }
   })
+}
+
+export function loadTriggerEnvironmentNames(spaceId: number) {
+  const pending = pendingEnvironmentNames.get(spaceId)
+  if (pending) return pending
+
+  const request = loadTriggerEnvironments(spaceId, { silentLoading: true })
+    .then((environments) => new Map(environments.map(({ id, name }) => [id, name])))
+    .finally(() => pendingEnvironmentNames.delete(spaceId))
+  pendingEnvironmentNames.set(spaceId, request)
+  return request
+}
+
+export function loadTriggerChannelNames(projectId: number) {
+  const pending = pendingChannelNames.get(projectId)
+  if (pending) return pending
+
+  const request = loadPages(async (pageIndex, pageSize) => {
+    const result = await getChannels({ projectId, pageIndex, pageSize }, { silentLoading: true })
+    return { count: result.count, items: result.channels }
+  })
+    .then((channels) => new Map(channels.map(({ id, name }) => [id, name])))
+    .finally(() => pendingChannelNames.delete(projectId))
+  pendingChannelNames.set(projectId, request)
+  return request
 }
 
 export function useTriggerTargets(spaceId: number, includeMachines: boolean) {

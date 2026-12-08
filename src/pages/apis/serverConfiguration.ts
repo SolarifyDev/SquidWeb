@@ -1,4 +1,4 @@
-import { axiosInstance, type ApiResponse } from 'utils/request'
+import { apiV2 } from 'utils/request'
 
 export interface ServerConfigurationDto {
   serverUrl: string
@@ -19,17 +19,7 @@ function normalizeServerConfiguration(payload: Record<string, unknown>): ServerC
 }
 
 export async function getServerConfiguration(): Promise<ServerConfigurationDto> {
-  const res = await axiosInstance.get<ApiResponse<ServerConfigurationDto> | ServerConfigurationDto>('/server-configuration')
-  const raw = res.data as unknown
-  if (raw && typeof raw === 'object' && 'code' in (raw as Record<string, unknown>)) {
-    const wrapped = raw as Record<string, unknown>
-    const code = Number(wrapped.code ?? wrapped.Code ?? 0)
-    if (code !== 200) throw new Error(String(wrapped.msg ?? wrapped.Msg ?? 'Failed to load server configuration'))
-    const wrappedData = wrapped.data ?? wrapped.Data
-    if (!wrappedData || typeof wrappedData !== 'object') return normalizeServerConfiguration({})
-    return normalizeServerConfiguration(wrappedData as Record<string, unknown>)
-  }
+  const data = await apiV2.get<Record<string, unknown> | null>('/v2/server-settings')
 
-  if (!raw || typeof raw !== 'object') return normalizeServerConfiguration({})
-  return normalizeServerConfiguration(raw as Record<string, unknown>)
+  return normalizeServerConfiguration(data ?? {})
 }

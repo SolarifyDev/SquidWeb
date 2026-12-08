@@ -32,7 +32,7 @@ function requestError(status: number, data: Record<string, unknown>) {
 }
 function renderEditor(existing?: ProjectTriggerDetail) {
   const onSaved = vi.fn()
-  render(<MemoryRouter><GitRepositoryTriggerEditor scope={scope} trigger={existing} cancelPath="/triggers" onSaved={onSaved} /></MemoryRouter>)
+  render(<MemoryRouter><GitRepositoryTriggerEditor scope={scope} trigger={existing} cancelPath="/triggers" onNotFound={vi.fn()} onSaved={onSaved} /></MemoryRouter>)
   return onSaved
 }
 async function fillCreate() {

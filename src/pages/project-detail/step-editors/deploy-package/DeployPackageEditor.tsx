@@ -30,7 +30,9 @@ import {
   TargetTagsSection,
 } from './sections/execution-controls-section'
 import { StepFormBody } from '../shared/StepFormBody'
+import { SectionGroup } from '../shared/SectionGroup'
 import { StepIcon } from '../shared/StepIcon'
+import { StepField, useStepValidation, type StepFieldIssue } from '../shared/StepValidation'
 import { Val } from '../shared/Summary'
 
 
@@ -82,6 +84,7 @@ export const DeployPackageEditor = forwardRef<StepEditorHandle, StepEditorProps>
 
   const [feeds, setFeeds] = useState<ExternalFeedDto[]>([])
   const packageSearch = usePackageSearch(feedId)
+  const validation = useStepValidation()
 
   useEffect(() => {
     if (initial.packageId) packageSearch.setQuery(initial.packageId)
@@ -166,11 +169,53 @@ export const DeployPackageEditor = forwardRef<StepEditorHandle, StepEditorProps>
       rollbackOnFailure,
       enabledFeatures,
     }
-    const validation = validateDeployPackageForm(form)
-    if (!validation.ok) {
-      message.warning(validation.message)
-      return
+    const issues: StepFieldIssue[] = []
+    if (!stepName.trim()) {
+      issues.push({
+        sectionId: 'step-name',
+        fieldId: 'step-name',
+        label: 'Step Name',
+        message: 'Enter a clear name for this step',
+      })
     }
+    if (targetRoles.length === 0) {
+      issues.push({
+        sectionId: 'target-tags',
+        fieldId: 'target-tags',
+        label: 'Target Tags',
+        message: 'Select at least one target tag',
+      })
+    }
+    if (!feedId) {
+      issues.push({
+        sectionId: 'package',
+        fieldId: 'package-feed',
+        label: 'Package feed',
+        message: 'Select the feed containing your package',
+      })
+    }
+    if (!packageId.trim()) {
+      issues.push({
+        sectionId: 'package',
+        fieldId: 'package-id',
+        label: 'Package ID',
+        message: 'Search or enter the package ID',
+      })
+    }
+    const validationResult = validateDeployPackageForm(form)
+    if (!validationResult.ok && issues.length === 0) {
+      issues.push({
+        sectionId: 'package',
+        fieldId: 'package-feed',
+        label: 'Package',
+        message: validationResult.message ?? 'Please check the required package settings',
+      })
+    }
+    if (issues.length > 0) {
+      validation.reportIssues(issues)
+      return false
+    }
+    validation.clearAll()
 
     const nextStep = buildDeployPackageStepDto({
       form,
@@ -184,8 +229,10 @@ export const DeployPackageEditor = forwardRef<StepEditorHandle, StepEditorProps>
         : await createDeploymentStep({ processId, step: nextStep })
       message.success(step ? 'Step updated' : 'Step created')
       onSave(saved)
+      return true
     } catch {
       message.error('Failed to save step')
+      return false
     }
   }, [
     stepName,
@@ -265,13 +312,36 @@ export const DeployPackageEditor = forwardRef<StepEditorHandle, StepEditorProps>
         </div>
       </div>
 
-      <StepFormBody>
-        <CollapsibleSection title='Step Name' subtitle='A short, memorable, unique name for this step.' summary={<Val>{stepName.trim() || DEFAULT_STEP_NAME}</Val>} defaultOpen>
-          <Input value={stepName} onChange={(e) => setStepName(e.target.value)} placeholder={DEFAULT_STEP_NAME} />
-        </CollapsibleSection>
+      <StepFormBody validation={validation.contextValue}>
+        <SectionGroup title='Essentials' description='Name and target matching'>
+          <CollapsibleSection sectionId='step-name' required title='Step Name' subtitle='A short, memorable, unique name for this step.' summary={<Val>{stepName.trim() || DEFAULT_STEP_NAME}</Val>} defaultOpen>
+            <StepField
+              label='Step name'
+              required
+              fieldId='step-name'
+              error={validation.fieldError('step-name')}
+            >
+              <Input
+                value={stepName}
+                status={validation.fieldError('step-name') ? 'error' : undefined}
+                onChange={(e) => {
+                  setStepName(e.target.value)
+                  if (e.target.value.trim()) validation.clearField('step-name')
+                }}
+                placeholder={DEFAULT_STEP_NAME}
+              />
+            </StepField>
+          </CollapsibleSection>
 
-        <ExecutionLocationSection />
-        <TargetTagsSection targetRoles={targetRoles} onTargetRolesChange={setTargetRoles} />
+          <ExecutionLocationSection />
+          <TargetTagsSection
+            targetRoles={targetRoles}
+            onTargetRolesChange={(next) => {
+              setTargetRoles(next)
+              if (next.length > 0) validation.clearField('target-tags')
+            }}
+          />
+        </SectionGroup>
 
         <PackageSection
           feeds={feeds}
@@ -288,9 +358,13 @@ export const DeployPackageEditor = forwardRef<StepEditorHandle, StepEditorProps>
             packageSearch.clear()
             setPackageId('')
             setPackageVersion('')
+            if (nextFeedId) validation.clearField('package-feed')
           }}
           onPackageQueryChange={packageSearch.setQuery}
-          onPackageIdChange={setPackageId}
+          onPackageIdChange={(val) => {
+            setPackageId(val)
+            if (val.trim()) validation.clearField('package-id')
+          }}
           onPackageVersionChange={setPackageVersion}
         />
 

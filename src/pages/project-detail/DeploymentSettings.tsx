@@ -1,9 +1,12 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useParams } from 'react-router-dom'
-import { Button, Radio, Spin, message } from 'antd'
-import PageContainer from 'components/PageContainer'
-import { DownOutlined } from '@ant-design/icons'
-import { getProjects } from 'pages/apis/project'
+import { Radio, message } from 'antd'
+import { SettingsDetailPanel } from 'pages/settings/components/DetailFormTemplate'
+import { ProjectPageHeader } from './ProjectPageHeader'
+import { useSaveShortcut, useUnsavedLeaveWarning } from 'components/ui/useSaveShortcut'
+import { CalmLoadingPlaceholder } from 'components/ui/SmoothLoading'
+import { peekViewCache, writeViewCache } from 'utils/readCache'
+import { resolveActiveProject, useProjectContext } from './ProjectContext'
 import {
   getDeploymentSettings,
   saveDeploymentSettings,
@@ -19,63 +22,43 @@ const DEFAULT_SETTINGS: DeploymentSettingsDto = {
   },
 }
 
-interface DetailPanelProps {
-  title: string
-  subtitle: string
-  isOpen: boolean
-  onToggle: () => void
-  children: ReactNode
-  hasBorder?: boolean
-}
-
-function DetailPanel({ title, subtitle, isOpen, onToggle, children, hasBorder = true }: DetailPanelProps) {
-  return (
-    <div className={hasBorder ? 'border-b border-gray-200' : ''}>
-      <div
-        className="grid items-start py-4 pl-6 pr-6 cursor-pointer select-none"
-        style={{ gridTemplateColumns: '260px 1fr auto' }}
-        onClick={onToggle}
-      >
-        <div className="text-base font-bold text-gray-900 pt-0.5">{title}</div>
-        <div className="text-sm text-gray-500 pt-0.5">{subtitle}</div>
-        <button
-          type="button"
-          aria-label={isOpen ? `Collapse ${title}` : `Expand ${title}`}
-          className="text-gray-400 hover:text-gray-600 transition-colors"
-        >
-          <DownOutlined className={`transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`} style={{ fontSize: 12 }} />
-        </button>
-      </div>
-      {isOpen ? (
-        <div className="grid pl-6 pr-6 pb-5" style={{ gridTemplateColumns: '260px 1fr' }}>
-          <div />
-          <div>{children}</div>
-        </div>
-      ) : null}
-    </div>
-  )
+interface DeploymentSettingsSnapshot {
+  projectId: number
+  settings: DeploymentSettingsDto
 }
 
 export default function DeploymentSettings() {
-  const { projectName } = useParams<{ spaceId: string; projectName: string }>()
+  const { spaceId, projectName } = useParams<{ spaceId: string; projectName: string }>()
+  const { project: contextProject } = useProjectContext()
+  const cacheKey = projectName ? `deployment-settings:${spaceId ?? 'Spaces-1'}:${projectName}` : ''
+  const cached = cacheKey ? peekViewCache<DeploymentSettingsSnapshot>(cacheKey) : undefined
 
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(() => !cached)
   const [saving, setSaving] = useState(false)
-  const [projectId, setProjectId] = useState<number | null>(null)
-  const [settings, setSettings] = useState<DeploymentSettingsDto>(DEFAULT_SETTINGS)
-  const [savedSettings, setSavedSettings] = useState<DeploymentSettingsDto>(DEFAULT_SETTINGS)
+  const [projectId, setProjectId] = useState<number | null>(() => cached?.projectId ?? contextProject?.id ?? null)
+  const [settings, setSettings] = useState<DeploymentSettingsDto>(() => cached?.settings ?? DEFAULT_SETTINGS)
+  const [savedSettings, setSavedSettings] = useState<DeploymentSettingsDto>(() => cached?.settings ?? DEFAULT_SETTINGS)
   const [transientOpen, setTransientOpen] = useState(true)
 
   useEffect(() => {
     if (!projectName) return
 
+    const warm = cacheKey ? peekViewCache<DeploymentSettingsSnapshot>(cacheKey) : undefined
+    if (warm) {
+      setProjectId(warm.projectId)
+      setSettings(warm.settings)
+      setSavedSettings(warm.settings)
+      setLoading(false)
+    } else {
+      setLoading(true)
+    }
+
     let cancelled = false
-    setLoading(true)
+    const silent = Boolean(warm)
 
     void (async () => {
       try {
-        const projectRes = await getProjects({ pageSize: 1000, keyword: projectName })
-        const project = projectRes.projects.find((item) => item.slug === projectName || item.name === projectName) ?? null
+        const project = await resolveActiveProject(projectName, contextProject, { silentLoading: silent })
 
         if (!project) return
 
@@ -83,9 +66,11 @@ export default function DeploymentSettings() {
 
         if (cancelled) return
 
+        const next = loaded ?? DEFAULT_SETTINGS
         setProjectId(project.id)
-        setSettings(loaded ?? DEFAULT_SETTINGS)
-        setSavedSettings(loaded ?? DEFAULT_SETTINGS)
+        setSettings(next)
+        setSavedSettings(next)
+        if (cacheKey) writeViewCache<DeploymentSettingsSnapshot>(cacheKey, { projectId: project.id, settings: next })
       } catch {
         if (!cancelled) message.error('Failed to load deployment settings')
       } finally {
@@ -96,7 +81,7 @@ export default function DeploymentSettings() {
     return () => {
       cancelled = true
     }
-  }, [projectName])
+  }, [projectName, cacheKey, contextProject?.id])
 
   const transient = settings.transientDeploymentTargets
 
@@ -137,100 +122,110 @@ export default function DeploymentSettings() {
     }
   }
 
-  if (loading) {
-    return (
-      <div className="h-full flex items-center justify-center bg-white">
-        <Spin />
-      </div>
-    )
-  }
+  useSaveShortcut(isDirty && !saving ? handleSave : undefined)
+  useUnsavedLeaveWarning(isDirty)
 
-  if (projectId == null) {
+  if (!loading && projectId == null) {
     return (
-      <div className="h-full flex items-center justify-center bg-white">
-        <div className="text-sm text-slate-600">Project not found.</div>
+      <div className="px-6 py-16 text-center text-[13.5px] text-[var(--sq-text-tertiary)] sq-data-enter">
+        Project not found.
       </div>
     )
   }
 
   return (
-    <PageContainer>
-        <div className="border border-slate-200/70 rounded-xl bg-white overflow-hidden shadow-card">
-          <div className="px-6 pt-4 pb-3 border-b border-gray-200">
-            <div className="flex items-start justify-between gap-3">
-              <h1 className="text-2xl font-semibold text-gray-900 m-0 min-w-0">Deployment Settings</h1>
-              <div className="flex items-center gap-2 shrink-0">
-                <Button type="primary" disabled={!isDirty || saving} loading={saving} title="Save" onClick={handleSave}>
-                  Save
-                </Button>
-              </div>
-            </div>
+    <div className="flex min-h-full flex-col sq-page-enter">
+      <ProjectPageHeader
+        title="Deployment Settings"
+        badge={
+          isDirty ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200/90 bg-amber-50 px-2.5 py-0.5 text-[11.5px] font-medium text-amber-700 animate-fade-in">
+              <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+              Unsaved
+            </span>
+          ) : null
+        }
+        actions={
+          <>
+            <button
+              type="button"
+              className="sq-btn sq-btn-quiet sq-btn-sm"
+              disabled={loading}
+              onClick={() => setTransientOpen((previous) => !previous)}
+            >
+              {transientOpen ? 'Collapse all' : 'Expand all'}
+            </button>
+            <button
+              type="button"
+              title="Save (⌘S)"
+              className="sq-btn sq-btn-primary min-w-[76px]"
+              disabled={loading || !isDirty || saving}
+              aria-busy={saving}
+              onClick={handleSave}
+            >
+              {saving ? <><span className="sq-btn-spinner" aria-hidden />Saving…</> : 'Save'}
+            </button>
+          </>
+        }
+      />
 
-            <div className="flex justify-end pt-2">
-              <button
-                type="button"
-                className="text-xs text-gray-500 hover:text-gray-700 uppercase font-semibold tracking-wide bg-transparent border-0 cursor-pointer"
-                onClick={() => setTransientOpen((previous) => !previous)}
-              >
-                {transientOpen ? 'COLLAPSE ALL' : 'EXPAND ALL'}
-              </button>
-            </div>
-          </div>
-
-          <DetailPanel
+      {loading ? (
+        <CalmLoadingPlaceholder rows={2} minHeight={210} label="Loading deployment settings" variant="detail" />
+      ) : (
+        <div className="sq-data-enter">
+          <SettingsDetailPanel
             title="Transient Deployment Targets"
-            subtitle="Choose to skip unavailable, or exclude unhealthy targets from the deployment."
+            subtitle="Configure how deployments handle unavailable or unhealthy targets."
             isOpen={transientOpen}
             onToggle={() => setTransientOpen((previous) => !previous)}
-            hasBorder={false}
+        hasBorder={false}
+      >
+        <div className="max-w-[680px]">
+          <div className="text-[13.5px] font-semibold text-[#18181b] mb-2">Unavailable deployment targets</div>
+
+          <Radio.Group
+            value={transient.unavailableDeploymentTargets}
+            onChange={(event) => updateUnavailable(event.target.value as UnavailableDeploymentTargetBehavior)}
+            className="grid gap-2"
           >
-            <div className="max-w-[900px]">
-              <div className="text-sm font-semibold text-slate-800 mb-2">Unavailable Deployment targets</div>
+            <Radio value="SkipAndContinue">
+              <span className="text-[13.5px] text-[#18181b]">Skip and continue <span className="text-[#a1a1aa]">(default)</span></span>
+            </Radio>
+            <Radio value="FailDeployment">
+              <span className="text-[13.5px] text-[#18181b]">Fail deployment</span>
+            </Radio>
+          </Radio.Group>
 
-              <Radio.Group
-                value={transient.unavailableDeploymentTargets}
-                onChange={(event) => updateUnavailable(event.target.value as UnavailableDeploymentTargetBehavior)}
-                className="grid gap-2"
-              >
-                <div>
-                  <Radio value="SkipAndContinue">
-                    Skip and continue <span className="text-slate-400">(default)</span>
-                  </Radio>
-                </div>
-                <div>
-                  <Radio value="FailDeployment">Fail deployment</Radio>
-                </div>
-              </Radio.Group>
+          <p className="text-[12.5px] text-[#71717a] mt-2 pl-6 leading-relaxed">
+            {transient.unavailableDeploymentTargets === 'SkipAndContinue'
+              ? 'Targets that are unavailable at the start of a deployment, or disconnect during it, will be skipped so remaining targets continue.'
+              : 'If any deployment target is unavailable at the start of a deployment or disconnects during it, the deployment fails immediately.'}
+          </p>
 
-              <p className="text-sm text-slate-600 mt-2 pl-6 max-w-[640px]">
-                Deployment targets that are unavailable at the start of the deployment, or become unavailable during it, will be
-                skipped and removed from the deployment.
-              </p>
+          <div className="text-[13.5px] font-semibold text-[#18181b] mb-2 mt-6">Unhealthy deployment targets</div>
 
-              <div className="text-sm font-semibold text-slate-800 mb-2 mt-6">Unhealthy Deployment Targets</div>
+          <Radio.Group
+            value={transient.unhealthyDeploymentTargets}
+            onChange={(event) => updateUnhealthy(event.target.value as UnhealthyDeploymentTargetBehavior)}
+            className="grid gap-2"
+          >
+            <Radio value="Exclude">
+              <span className="text-[13.5px] text-[#18181b]">Exclude <span className="text-[#a1a1aa]">(default)</span></span>
+            </Radio>
+            <Radio value="DoNotExclude">
+              <span className="text-[13.5px] text-[#18181b]">Do not exclude</span>
+            </Radio>
+          </Radio.Group>
 
-              <Radio.Group
-                value={transient.unhealthyDeploymentTargets}
-                onChange={(event) => updateUnhealthy(event.target.value as UnhealthyDeploymentTargetBehavior)}
-                className="grid gap-2"
-              >
-                <div>
-                  <Radio value="Exclude">
-                    Exclude <span className="text-slate-400">(default)</span>
-                  </Radio>
-                </div>
-                <div>
-                  <Radio value="DoNotExclude">Do not exclude</Radio>
-                </div>
-              </Radio.Group>
-
-              <p className="text-sm text-slate-600 mt-2 pl-6 max-w-[640px]">
-                Deployment targets that are unhealthy at the start of the deployment will be skipped and removed from the
-                deployment.
-              </p>
-            </div>
-          </DetailPanel>
+          <p className="text-[12.5px] text-[#71717a] mt-2 pl-6 leading-relaxed">
+            {transient.unhealthyDeploymentTargets === 'Exclude'
+              ? 'Targets marked unhealthy at the start of the deployment are skipped and excluded from steps.'
+              : 'Unhealthy targets remain included in the deployment and will still be attempted.'}
+          </p>
         </div>
-    </PageContainer>
+      </SettingsDetailPanel>
+        </div>
+      )}
+    </div>
   )
 }

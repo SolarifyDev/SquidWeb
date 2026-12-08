@@ -13,7 +13,9 @@ import { StepConditionsSection, type StepEnvironmentMode } from '../shared/StepC
 import type { StepEditorHandle, StepEditorProps } from '../shared/StepEditorTypes'
 import { getTeams, type TeamDto } from 'pages/apis/team'
 import { StepFormBody } from '../shared/StepFormBody'
+import { SectionGroup } from '../shared/SectionGroup'
 import { StepIcon } from '../shared/StepIcon'
+import { StepField, useStepValidation, type StepFieldIssue } from '../shared/StepValidation'
 import { Val, Default, Empty } from '../shared/Summary'
 
 const ACTION_TYPE = 'Squid.Manual'
@@ -236,12 +238,32 @@ export const ManualInterventionEditor = forwardRef<StepEditorHandle, StepEditorP
       onStepNameChange?.(stepName)
     }, [stepName, onStepNameChange])
 
-    const handleSave = async () => {
+    const validation = useStepValidation()
+
+    const handleSave = async (): Promise<boolean> => {
       const normalizedStepName = stepName.trim()
+      const issues: StepFieldIssue[] = []
       if (!normalizedStepName) {
-        message.warning('Step name is required')
-        return
+        issues.push({
+          sectionId: 'step-name',
+          fieldId: 'step-name',
+          label: 'Step Name',
+          message: 'Enter a clear name for this manual approval step',
+        })
       }
+      if (!instructions.trim()) {
+        issues.push({
+          sectionId: 'instructions',
+          fieldId: 'instructions',
+          label: 'Instructions',
+          message: 'Explain what the approver needs to check before continuing',
+        })
+      }
+      if (issues.length > 0) {
+        validation.reportIssues(issues)
+        return false
+      }
+      validation.clearAll()
 
       const actionProperties = buildActionProperties(action, instructions, responsibleTeams, blockDeployments)
       const stepProperties = buildStepProperties(step?.properties, step?.id ?? 0, runCondition, conditionExpression)
@@ -288,8 +310,10 @@ export const ManualInterventionEditor = forwardRef<StepEditorHandle, StepEditorP
           : await createDeploymentStep({ processId, step: nextStep })
         message.success(step ? 'Step updated' : 'Step created')
         onSave(saved)
+        return true
       } catch {
         message.error('Failed to save step')
+        return false
       }
     }
 
@@ -346,52 +370,50 @@ export const ManualInterventionEditor = forwardRef<StepEditorHandle, StepEditorP
           </div>
         </div>
 
-        <StepFormBody>
-          <CollapsibleSection title="Name" subtitle="Enter a short name for this manual step." summary={<Val>{displayName}</Val>} defaultOpen>
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">Step name</label>
-              <Input
-                size="small"
-                value={stepName}
-                onChange={(event) => setStepName(event.target.value)}
-                placeholder="Manual Intervention Required"
-              />
-            </div>
-          </CollapsibleSection>
+        <StepFormBody validation={validation.contextValue}>
+          <SectionGroup title="Essentials" description="Approval name and instructions">
+            <CollapsibleSection sectionId="step-name" required title="Step Name" subtitle="Enter a short name for this manual step." summary={<Val>{displayName}</Val>} defaultOpen>
+              <StepField label="Step name" required fieldId="step-name" error={validation.fieldError('step-name')}>
+                <Input
+                  value={stepName}
+                  status={validation.fieldError('step-name') ? 'error' : undefined}
+                  onChange={(event) => {
+                    setStepName(event.target.value)
+                    if (event.target.value.trim()) validation.clearField('step-name')
+                  }}
+                  placeholder="Manual Intervention Required"
+                />
+              </StepField>
+            </CollapsibleSection>
 
-          <CollapsibleSection
-            title="Instructions"
-            subtitle="These instructions will be presented to the user to follow."
-            summary={summarizeInstructions(instructions)}
-            defaultOpen
-          >
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">Instructions</label>
-              <Input.TextArea
-                value={instructions}
-                onChange={(event) => setInstructions(event.target.value)}
-                autoSize={{ minRows: 1, maxRows: 8 }}
-                placeholder="Describe what the approver needs to do before proceeding."
-              />
-            </div>
-            <div className="flex items-center justify-between">
-              <button
-                type="button"
-                className="text-xs text-squid-blue hover:underline"
-                onClick={() => message.info('Markdown toolbar is not available yet')}
+            <CollapsibleSection
+              sectionId="instructions"
+              required
+              title="Instructions"
+              subtitle="These instructions will be presented to the approver to follow."
+              summary={summarizeInstructions(instructions)}
+              defaultOpen
+            >
+              <StepField
+                label="Approver instructions"
+                required
+                fieldId="instructions"
+                hint="Clearly list what needs to be verified before clicking Proceed."
+                error={validation.fieldError('instructions')}
               >
-                Show markdown controls
-              </button>
-              <button
-                type="button"
-                className="sq-btn sq-btn-square"
-                aria-label="Insert Variable"
-                onClick={() => message.info('Insert Variable is not available yet')}
-              >
-                <span className="text-[12px] font-semibold">{'{ }'}</span>
-              </button>
-            </div>
-          </CollapsibleSection>
+                <Input.TextArea
+                  value={instructions}
+                  status={validation.fieldError('instructions') ? 'error' : undefined}
+                  onChange={(event) => {
+                    setInstructions(event.target.value)
+                    if (event.target.value.trim()) validation.clearField('instructions')
+                  }}
+                  autoSize={{ minRows: 3, maxRows: 8 }}
+                  placeholder="Describe what the approver needs to verify before proceeding."
+                />
+              </StepField>
+            </CollapsibleSection>
+          </SectionGroup>
 
           <CollapsibleSection
             title="Responsible Teams"

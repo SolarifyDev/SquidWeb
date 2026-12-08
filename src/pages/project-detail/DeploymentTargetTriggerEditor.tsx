@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
-import { DownOutlined, TagOutlined } from '@ant-design/icons'
-import { Alert, Button, Descriptions, Form, Input, Select, Switch, Tag, message } from 'antd'
+import { TagOutlined } from '@ant-design/icons'
+import { Alert, Descriptions, Form, Input, Select, Switch, message } from 'antd'
+import { StatusChip } from 'components/listPage/ListPage'
 import { usePermissions } from 'contexts/PermissionContext'
-import { createProjectTrigger, getProjectTrigger, updateProjectTrigger, type ProjectTriggerDetail, type ProjectTriggerSummary } from 'pages/apis/projectTrigger'
+import { createProjectTrigger, getProjectTrigger, updateProjectTrigger, type ProjectTriggerSummary } from 'pages/apis/projectTrigger'
+import TriggerEditorForm from './TriggerEditorForm'
 import type { ProjectTriggerEditorProps } from './projectTriggerTypes'
 import { formatTriggerLabel, triggerErrorCode, triggerErrorMessage } from './projectTriggerUi'
-import { loadTriggerEnvironments, useTriggerTargets } from './useTriggerTargets'
+import { loadTriggerEnvironmentNames, useTriggerTargets } from './useTriggerTargets'
 
 export const deploymentTargetAutoDeploy = { triggerType: 'DeploymentTarget', actionType: 'AutoDeploy' } as const
 export const deploymentTargetAutoDeployLabel = 'Deployment target Auto-deploy'
@@ -65,7 +66,7 @@ function eventLabels(categories: string[]) {
 export function DeploymentTargetTriggerSummary({ configuration }: { configuration: Record<string, unknown> }) {
   const filters = readFilters(configuration)
   return (
-    <Descriptions title="Configuration" size="small" column={{ xs: 1, sm: 2 }}>
+    <Descriptions size="small" column={{ xs: 1, sm: 2 }}>
       <Descriptions.Item label="Events">{eventLabels(filters.eventCategories).join(', ')}</Descriptions.Item>
       <Descriptions.Item label="Environments">
         {filters.environmentIds.map((id) => `Environment #${id}`).join(', ') || 'All eligible environments'}
@@ -74,19 +75,6 @@ export function DeploymentTargetTriggerSummary({ configuration }: { configuratio
       <Descriptions.Item label="Redeploy current release">{filters.shouldRedeploy ? 'Yes' : 'No'}</Descriptions.Item>
     </Descriptions>
   )
-}
-
-const pendingEnvironmentNames = new Map<number, Promise<Map<number, string>>>()
-
-function loadActionEnvironmentNames(spaceId: number) {
-  const pending = pendingEnvironmentNames.get(spaceId)
-  if (pending) return pending
-
-  const request = loadTriggerEnvironments(spaceId, { silentLoading: true })
-    .then((environments) => new Map(environments.map(({ id, name }) => [id, name])))
-    .finally(() => pendingEnvironmentNames.delete(spaceId))
-  pendingEnvironmentNames.set(spaceId, request)
-  return request
 }
 
 export function DeploymentTargetTriggerActionSummary({ trigger }: { trigger: ProjectTriggerSummary }) {
@@ -108,7 +96,7 @@ export function DeploymentTargetTriggerActionSummary({ trigger }: { trigger: Pro
         setSummary({ filters })
         if (!filters.environmentIds.length) return
 
-        const environmentNames = await loadActionEnvironmentNames(spaceId)
+        const environmentNames = await loadTriggerEnvironmentNames(spaceId)
         if (!controller.signal.aborted) setSummary({ filters, environmentNames })
       })
       .catch(() => {})
@@ -117,19 +105,18 @@ export function DeploymentTargetTriggerActionSummary({ trigger }: { trigger: Pro
 
   if (!summary || !isAvailable) return formatTriggerLabel(trigger.actionType)
   const { filters, environmentNames } = summary
-  const tagClass = '!m-0 !rounded-full'
 
   return (
-    <div className="flex max-w-2xl flex-wrap items-center gap-x-2 gap-y-1 text-sm text-slate-600">
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
       <span>Automatically deploy when</span>
       {eventLabels(filters.eventCategories).map((event) => (
-        <Tag key={event} color="blue" className={tagClass}>{event}</Tag>
+        <StatusChip key={event} tone="info" dot={false}>{event}</StatusChip>
       ))}
       {filters.environmentIds.length ? (
         <>
           <span>in</span>
-          {filters.environmentIds.map((id) => (
-            <Tag key={id} className={tagClass}>{environmentNames?.get(id) ?? `Environment #${id}`}</Tag>
+          {filters.environmentIds.map((envId) => (
+            <StatusChip key={envId} tone="neutral" dot={false}>{environmentNames?.get(envId) ?? `Environment #${envId}`}</StatusChip>
           ))}
         </>
       ) : <span>in any environment</span>}
@@ -137,7 +124,7 @@ export function DeploymentTargetTriggerActionSummary({ trigger }: { trigger: Pro
         <>
           <span>for targets tagged</span>
           {filters.tags.map((tag) => (
-            <Tag key={tag} icon={<TagOutlined />} className={tagClass}>{tag}</Tag>
+            <StatusChip key={tag} tone="neutral" dot={false}><TagOutlined aria-hidden />{tag}</StatusChip>
           ))}
         </>
       )}
@@ -248,20 +235,20 @@ export default function DeploymentTargetTriggerEditor({ scope, trigger, cancelPa
       hint: 'Use a short, memorable name for this trigger.',
       content: (
         <Form.Item
-          label="Name"
           name="name"
           rules={[{ required: true, whitespace: true, message: 'Enter a name.' }, { max: 200 }]}
         >
-          <Input maxLength={200} />
+          <Input aria-label="Name" placeholder="Trigger name" maxLength={200} />
         </Form.Item>
       ),
     },
     {
       title: 'Description',
       hint: 'An optional note about this trigger.',
+      defaultOpen: !!initial.description?.trim(),
       content: (
-        <Form.Item label="Description" name="description">
-          <Input.TextArea rows={3} />
+        <Form.Item name="description">
+          <Input.TextArea aria-label="Description" placeholder="Trigger description" autoSize={{ minRows: 2, maxRows: 6 }} />
         </Form.Item>
       ),
     },
@@ -316,74 +303,43 @@ export default function DeploymentTargetTriggerEditor({ scope, trigger, cancelPa
   ]
 
   return (
-    <Form<TriggerFormValues>
-      className="mx-auto min-h-full w-full max-w-5xl overflow-hidden rounded-xl border border-slate-200 bg-white"
+    <TriggerEditorForm
       form={form}
-      layout="vertical"
-      initialValues={initial}
+      initial={initial}
+      title={trigger ? `Edit ${trigger.name}` : deploymentTargetAutoDeployLabel}
+      editing={!!trigger}
+      cancelPath={cancelPath}
+      saving={saving}
+      saveDisabled={refreshRequired || !canUpdate}
+      sections={sections}
       onFinish={save}
-      onFinishFailed={({ errorFields }) => {
-        const firstError = errorFields[0]
-        if (!firstError) return
-        const field = form.getFieldInstance(firstError.name)?.nativeElement as HTMLElement | undefined
-        const section = field?.closest('details')
-        if (section) section.open = true
-        form.scrollToField(firstError.name, { focus: true })
-      }}
-      disabled={saving}
     >
-      <div className="border-b border-slate-200 px-4 pt-3 sm:px-6">
-        <nav aria-label="Trigger navigation">
-          <Link to={cancelPath} className="text-sm font-medium text-squid-blue hover:underline">
-            {trigger ? 'Trigger details' : 'Choose a type'}
-          </Link>
-        </nav>
-        <div className="flex flex-wrap items-center justify-between gap-3 py-3">
-          <h1 className="m-0 min-w-0 break-words text-xl font-semibold text-slate-800">
-            {trigger ? `Edit ${trigger.name}` : deploymentTargetAutoDeployLabel}
-          </h1>
-          <Button
-            className="ml-auto shrink-0"
-            color="green"
-            variant="solid"
-            htmlType="submit"
-            loading={saving}
-            disabled={refreshRequired || !canUpdate}
-          >
-            {trigger ? 'Save changes' : 'Create Trigger'}
-          </Button>
-        </div>
-      </div>
-      <div className="w-full space-y-4 p-4 sm:p-6">
-        {conflict && (
-          <Alert
-            type="warning"
-            showIcon
-            message={conflict}
-            description={refreshRequired
-              ? 'Load the latest revision to continue. Your edits are still in the form.'
-              : `Latest revision is ${current?.revision}. Review your edits before saving them against this revision.`}
-            action={refreshRequired && <Button loading={saving} onClick={async () => {
-              setSaving(true)
-              try { await readLatest() } finally { setSaving(false) }
-            }}>Reload revision</Button>}
-          />
-        )}
-        {!canUpdate && <Alert type="warning" showIcon message="The latest revision has no editable configuration." />}
-        {error && <Alert type="error" showIcon message={error} />}
-        {sections.map(({ title, hint, content }) => (
-          <details key={title} open className="group overflow-hidden rounded-lg border border-slate-200">
-            <summary className="grid cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 bg-slate-50 px-4 py-3 text-left hover:bg-slate-100 md:grid-cols-[11rem_minmax(0,1fr)_auto] [&::-webkit-details-marker]:hidden">
-              <span className="text-sm font-semibold text-slate-700">{title}</span>
-              <span className="col-start-1 row-start-2 text-xs text-slate-500 md:col-start-2 md:row-start-1">{hint}</span>
-              <DownOutlined aria-hidden className="col-start-2 row-start-1 -rotate-90 text-slate-400 transition-transform group-open:rotate-0 md:col-start-3" />
-            </summary>
-            <div className="grid gap-x-4 px-4 py-4 md:grid-cols-[11rem_minmax(0,1fr)]">
-              <div className="min-w-0 md:col-start-2 [&_.ant-form-item:last-child]:mb-0">{content}</div>
-            </div>
-          </details>
-        ))}
-      </div>
-    </Form>
+      {conflict && (
+        <Alert
+          type="warning"
+          showIcon
+          message={conflict}
+          description={refreshRequired
+            ? 'Load the latest revision to continue. Your edits are still in the form.'
+            : `Latest revision is ${current?.revision}. Review your edits before saving them against this revision.`}
+          action={refreshRequired && (
+            <button
+              type="button"
+              className="sq-btn sq-btn-neutral sq-btn-sm"
+              disabled={saving}
+              aria-busy={saving}
+              onClick={async () => {
+                setSaving(true)
+                try { await readLatest() } finally { setSaving(false) }
+              }}
+            >
+              {saving ? <><span className="sq-btn-spinner" aria-hidden />Reloading…</> : 'Reload revision'}
+            </button>
+          )}
+        />
+      )}
+      {!canUpdate && <Alert type="warning" showIcon message="The latest revision has no editable configuration." />}
+      {error && <Alert type="error" showIcon message={error} />}
+    </TriggerEditorForm>
   )
 }

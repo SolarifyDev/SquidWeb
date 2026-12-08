@@ -14,9 +14,12 @@ export function triggerErrorCode(error: unknown) {
   if (isAxiosError(error)) return error.response?.status
 }
 
+export function triggerErrorBody(error: unknown) {
+  return error instanceof ApiError ? error.raw : isAxiosError(error) ? error.response?.data : null
+}
+
 export function triggerErrorMessage(error: unknown, fallback: string) {
-  const body = error instanceof ApiError ? error.raw : isAxiosError(error) ? error.response?.data : null
-  const info = body as { msg?: string; missingPermission?: string; suggestedRoles?: string[] } | null
+  const info = triggerErrorBody(error) as { msg?: string; missingPermission?: string; suggestedRoles?: string[] } | null
   const text = info?.msg || (error instanceof Error ? error.message : fallback)
   const permission = info?.missingPermission
   const roles = info?.suggestedRoles?.join(', ')
@@ -27,6 +30,6 @@ export function triggerErrorMessage(error: unknown, fallback: string) {
   ].filter(Boolean).join(' ')
 }
 
-export function formatTriggerDate(value: string | null) {
+export function formatTriggerDate(value: string | null | undefined) {
   return value ? new Date(value).toLocaleString() : '—'
 }

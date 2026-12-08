@@ -6,15 +6,21 @@ import {
   reduceLoading,
   type LoadingState,
 } from 'utils/loadingProgress';
+import './topProgressBar.css';
+
+const FADE_OUT_MS = 360;
 
 // Thin adapter over the pure state machine in utils/loadingProgress: it owns no logic beyond
 // feeding the reducer three event sources — navigation, request telemetry, and an animation
-// frame — and rendering whatever state comes back.
+// frame — and rendering a refined, non-retracting optical progress filament.
 const TopProgressBar: React.FC = () => {
   const location = useLocation();
   const stateRef = useRef<LoadingState>(initialLoadingState);
   const [view, setView] = useState({ width: 0, visible: false, shimmer: false });
+  const [displayWidth, setDisplayWidth] = useState(0);
+  const [animateWidth, setAnimateWidth] = useState(true);
   const frameRef = useRef<number>();
+  const resetTimerRef = useRef<number>();
 
   // One ref-held dispatch so the effects below never need to re-subscribe when state changes.
   const dispatchRef = useRef<(event: Parameters<typeof reduceLoading>[1]) => void>();
@@ -51,6 +57,25 @@ const TopProgressBar: React.FC = () => {
     };
   }
 
+  // Keep width parked at its final value during opacity fade-out (never rubber-bands backward to 0%).
+  useEffect(() => {
+    if (resetTimerRef.current != null) {
+      window.clearTimeout(resetTimerRef.current);
+      resetTimerRef.current = undefined;
+    }
+
+    if (view.visible) {
+      setAnimateWidth(true);
+      setDisplayWidth(Math.max(view.width, 6));
+      return;
+    }
+
+    resetTimerRef.current = window.setTimeout(() => {
+      setAnimateWidth(false);
+      setDisplayWidth(0);
+    }, FADE_OUT_MS);
+  }, [view.visible, view.width]);
+
   useEffect(() => {
     return subscribeInFlight((stats) => {
       dispatchRef.current?.({ type: 'stats', at: performance.now(), stats });
@@ -64,22 +89,39 @@ const TopProgressBar: React.FC = () => {
   useEffect(() => {
     return () => {
       if (frameRef.current != null) window.cancelAnimationFrame(frameRef.current);
+      if (resetTimerRef.current != null) window.clearTimeout(resetTimerRef.current);
     };
   }, []);
 
+  const nearComplete = displayWidth >= 99.5;
+
   return (
-    <div className="relative z-50 h-[2px] flex-none pointer-events-none" aria-hidden="true">
+    <div
+      className="sq-progress-track"
+      style={{ opacity: view.visible ? 1 : 0 }}
+      aria-hidden="true"
+    >
+      <div className="sq-progress-rail" />
       <div
-        className="absolute inset-y-0 left-0 overflow-hidden bg-squid-blue rounded-r-full"
+        className="sq-progress-beam-wrap"
         style={{
-          width: `${view.width}%`,
-          opacity: view.visible ? 1 : 0,
-          transition: 'width 0.18s ease-out, opacity 0.25s ease-out',
+          width: `${displayWidth}%`,
+          transition: animateWidth ? 'width 260ms cubic-bezier(0.22, 1, 0.36, 1)' : 'none',
         }}
       >
-        {view.shimmer && (
-          <div className="absolute inset-0 -translate-x-full animate-shimmer bg-gradient-to-r from-transparent via-white/60 to-transparent" />
-        )}
+        <div className="sq-progress-beam">
+          {view.visible && (
+            <div className="sq-progress-sheen" data-slow={view.shimmer ? 'true' : 'false'} />
+          )}
+        </div>
+        <div
+          className="sq-progress-bloom"
+          style={{ opacity: view.visible && !nearComplete ? 1 : 0 }}
+        />
+        <div
+          className="sq-progress-head"
+          style={{ opacity: view.visible && !nearComplete ? 1 : 0 }}
+        />
       </div>
     </div>
   );

@@ -1,7 +1,9 @@
 import { FormEvent, useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
+import { EyeInvisibleOutlined, EyeOutlined, ExclamationCircleFilled } from '@ant-design/icons'
 import { login } from 'pages/apis/account'
 import { setAuthSession } from 'utils/auth'
+import { AntigravityCanvas } from './AntigravityCanvas'
 
 function readRedirect(search: string): string {
   const params = new URLSearchParams(search)
@@ -11,12 +13,16 @@ function readRedirect(search: string): string {
   return redirect
 }
 
+const INPUT_CLASS =
+  'w-full h-11 rounded-[11px] border border-black/[0.13] bg-white px-3.5 text-[14px] text-[#18181b] placeholder:text-[#a1a1aa] outline-none transition-all duration-150 hover:border-black/[0.26] focus:border-squid-blue focus:bg-white focus:ring-[3px] focus:ring-squid-blue/15'
+
 const SignInPage = () => {
   const navigate = useNavigate()
   const location = useLocation()
 
   const [userName, setUserName] = useState('')
   const [password, setPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -55,124 +61,100 @@ const SignInPage = () => {
 
       navigate(redirectTo, { replace: true })
     } catch (err: any) {
-      setError(err?.message || 'Sign in failed')
+      setError(err?.message || 'Sign in failed. Please check your credentials.')
     } finally {
       setSubmitting(false)
     }
   }
 
   return (
-    <div
-      className="min-h-screen w-full flex"
-      style={{
-        background:
-          'radial-gradient(circle at 12% 10%, #f7fbff 0%, #eef3f9 38%, #e8edf4 100%)',
-      }}
-    >
-      <div className="hidden lg:flex w-[46%] p-8">
-        <div
-          className="w-full rounded-3xl p-10 flex flex-col justify-between text-white overflow-hidden relative"
-          style={{
-            background:
-              'linear-gradient(165deg, #0f2535 0%, #10334b 38%, #0d80d8 130%)',
-            boxShadow: '0 20px 45px rgba(15,23,42,0.18)',
-          }}
-        >
-          <div className="absolute -right-16 -top-16 w-52 h-52 rounded-full bg-white/10" />
-          <div className="absolute right-10 bottom-12 w-28 h-28 rounded-full bg-white/10" />
+    <div className="relative min-h-screen w-full flex flex-col items-center justify-center px-5 py-12 overflow-hidden bg-white">
+      {/* Interactive 3D Antigravity mouse-following field */}
+      <AntigravityCanvas />
 
-          <div className="relative z-10">
-            <div className="inline-flex items-center gap-3 rounded-xl bg-white/10 px-4 py-3 backdrop-blur">
-              <div className="h-9 w-9 rounded-lg bg-white flex items-center justify-center">
-                <img src="/squid-logo.png" alt="Squid" className="h-7 w-7 object-contain" />
-              </div>
-              <div>
-                <div className="text-xs uppercase tracking-[0.12em] text-white/75">Squid Deploy</div>
-                <div className="text-sm font-semibold">Sign in</div>
-              </div>
+      <main className="relative z-10 w-full max-w-[408px] animate-slide-up">
+        <div className="rounded-[24px] border border-black/[0.08] bg-white shadow-[0_1px_2px_rgba(24,24,27,0.04),0_28px_68px_-14px_rgba(24,24,27,0.13)] px-8 py-9 sm:px-9 sm:py-10">
+          {/* Brand emblem & heading (original squid-logo.png untouched) */}
+          <div className="flex flex-col items-center text-center mb-8">
+            <div className="h-[54px] w-[54px] rounded-[15px] bg-white border border-black/[0.07] shadow-[0_4px_14px_rgba(24,24,27,0.07),inset_0_1px_0_rgba(255,255,255,0.9)] flex items-center justify-center mb-5">
+              <img src="/squid-logo.png" alt="Squid Deploy" width="34" height="34" className="h-[34px] w-[34px] object-contain" />
             </div>
-          </div>
-
-          <div className="relative z-10">
-            <h1 className="m-0 text-4xl leading-tight font-semibold">
-              Welcome back
+            <h1 className="m-0 text-[24px] font-semibold tracking-[-0.025em] text-[#18181b] leading-tight">
+              Sign in to Squid
             </h1>
-            <p className="mt-4 mb-0 text-white/80 leading-relaxed max-w-md">
-              Sign in to manage projects, lifecycles, environments, and deployment targets.
+            <p className="mt-2 mb-0 text-[14px] text-[#71717a]">
+              Enter your credentials to access your workspace.
             </p>
           </div>
 
-          <div className="relative z-10 text-sm text-white/70">
-            Secure access to your deployment workspace.
-          </div>
-        </div>
-      </div>
-
-      <div className="flex-1 flex items-center justify-center p-6 sm:p-10">
-        <div className="w-full max-w-[440px]">
-          <div className="lg:hidden mb-6 flex items-center gap-3">
-            <div className="h-10 w-10 rounded-xl bg-white shadow-sm border border-slate-200 flex items-center justify-center">
-              <img src="/squid-logo.png" alt="Squid" className="h-7 w-7 object-contain" />
-            </div>
+          <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <div className="text-xs text-slate-500 uppercase tracking-[0.12em]">Squid Deploy</div>
-              <div className="text-sm font-semibold text-slate-800">Sign in</div>
+              <label htmlFor="signin-username" className="mb-1.5 block text-[13px] font-medium text-[#3f3f46]">
+                Username
+              </label>
+              <input
+                id="signin-username"
+                type="text"
+                value={userName}
+                onChange={(e) => setUserName(e.target.value)}
+                autoComplete="username"
+                autoFocus
+                className={INPUT_CLASS}
+                placeholder="name or username"
+              />
             </div>
-          </div>
 
-          <div className="rounded-2xl border border-slate-200 bg-white/95 shadow-[0_18px_40px_rgba(15,23,42,0.08)] p-6 sm:p-7">
-            <div className="mb-6">
-              <h2 className="m-0 text-2xl font-semibold text-slate-900">Sign in to Squid</h2>
-              <p className="mt-2 mb-0 text-sm text-slate-500">Use your Squid account credentials.</p>
-            </div>
-
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div>
-                <label className="mb-1.5 block text-sm font-medium text-slate-700">
-                  Username
-                </label>
+            <div>
+              <label htmlFor="signin-password" className="mb-1.5 block text-[13px] font-medium text-[#3f3f46]">
+                Password
+              </label>
+              <div className="relative">
                 <input
-                  type="text"
-                  value={userName}
-                  onChange={(e) => setUserName(e.target.value)}
-                  autoComplete="username"
-                  className="w-full h-11 rounded-lg border border-slate-300 px-3 text-sm text-slate-800 outline-none focus:border-squid-blue focus:ring-2 focus:ring-blue-100"
-                  placeholder="Enter username"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1.5 block text-sm font-medium text-slate-700">
-                  Password
-                </label>
-                <input
-                  type="password"
+                  id="signin-password"
+                  type={showPassword ? 'text' : 'password'}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   autoComplete="current-password"
-                  className="w-full h-11 rounded-lg border border-slate-300 px-3 text-sm text-slate-800 outline-none focus:border-squid-blue focus:ring-2 focus:ring-blue-100"
-                  placeholder="Enter password"
+                  className={`${INPUT_CLASS} pr-10`}
+                  placeholder="Enter your password"
                 />
+                <button
+                  type="button"
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 flex h-7 w-7 items-center justify-center rounded-md border-0 bg-transparent text-[#a1a1aa] hover:text-[#18181b] hover:bg-black/[0.04] transition-colors cursor-pointer"
+                >
+                  {showPassword ? <EyeInvisibleOutlined /> : <EyeOutlined />}
+                </button>
               </div>
+            </div>
 
-              {error && (
-                <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
-                  {error}
-                </div>
-              )}
-
-              <button
-                type="submit"
-                disabled={!canSubmit}
-                className="w-full h-11 rounded-lg border-0 text-white font-semibold text-sm transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
-                style={{ backgroundColor: '#0d80d8' }}
+            {error && (
+              <div
+                role="alert"
+                className="flex items-start gap-2.5 rounded-[11px] border border-rose-200/80 bg-rose-50/90 px-3.5 py-2.5 text-[13px] text-rose-700 animate-fade-in"
               >
-                {submitting ? 'Signing in...' : 'Sign in'}
-              </button>
-            </form>
-          </div>
+                <ExclamationCircleFilled className="mt-0.5 flex-shrink-0 text-rose-500" />
+                <span>{error}</span>
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={!canSubmit}
+              aria-busy={submitting}
+              className="sq-btn sq-btn-loud !mt-6 w-full !h-11 !rounded-[11px] !text-[14px] !font-medium"
+            >
+              {submitting ? <span className="sq-btn-spinner" aria-hidden /> : null}
+              {submitting ? 'Signing in…' : 'Continue'}
+            </button>
+          </form>
         </div>
-      </div>
+
+        <p className="mt-6 mb-0 text-center text-[12px] text-[#71717a]/80 tracking-[0.01em]">
+          Squid Deploy · Deployment Automation
+        </p>
+      </main>
     </div>
   )
 }

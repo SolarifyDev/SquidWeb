@@ -1,19 +1,24 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Input, Spin, message } from 'antd';
+import { message } from 'antd';
 import PageContainer from 'components/PageContainer';
+import { ListHeader } from 'components/listPage/ListPage';
 import {
   AppstoreOutlined,
   CheckCircleFilled,
   CloudServerOutlined,
   CloseCircleFilled,
+  CloseOutlined,
   KeyOutlined,
   LinkOutlined,
+  RightOutlined,
   SafetyCertificateOutlined,
   SearchOutlined,
   TagOutlined,
 } from '@ant-design/icons';
 import { Link } from 'react-router-dom';
 import { useSpace } from 'contexts/SpaceContext';
+import { useDelayedLoading } from 'components/ui/SmoothLoading';
+import { peekViewCache, writeViewCache } from 'utils/readCache';
 import { EnvironmentDto, getEnvironments } from 'pages/apis/environment';
 import { CertificateDto, getCertificates } from 'pages/apis/certificate';
 import { DeploymentAccountDto, getDeploymentAccounts } from 'pages/apis/deploymentAccount';
@@ -32,8 +37,10 @@ interface OverviewDataset {
 
 interface OverviewCardProps {
   title: string;
+  icon: React.ReactNode;
   linkTo: string;
   count: number;
+  footerText?: string;
   children: React.ReactNode;
 }
 
@@ -121,29 +128,91 @@ function normalizeTagName(roleRaw: string, byId: Map<string, string>, byName: Ma
   return null;
 }
 
-function OverviewCard({ title, linkTo, count, children }: OverviewCardProps) {
+function MetricTile({
+  label,
+  value,
+  sublabel,
+  icon,
+  to,
+}: {
+  label: string;
+  value: number;
+  sublabel?: string;
+  icon: React.ReactNode;
+  to: string;
+}) {
   return (
-    <div className="rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden min-h-[320px] flex flex-col">
-      <div className="bg-slate-700 px-4 py-3 text-white">
-        <Link to={linkTo} className="text-white hover:text-blue-100 font-semibold text-[15px]">
-          {title} <span className="text-slate-200">({count})</span>
-        </Link>
+    <Link
+      to={to}
+      className="group flex items-start justify-between rounded-[14px] border border-slate-900/[0.065] bg-white px-5 py-4 shadow-card no-underline transition-all duration-150 hover:border-slate-900/[0.14] hover:shadow-card-hover"
+    >
+      <div className="min-w-0">
+        <div className="text-[12.5px] font-medium text-slate-500">{label}</div>
+        <div className="mt-1.5 text-[28px] font-semibold tracking-[-0.03em] tabular-nums text-slate-900 leading-none">
+          {value}
+        </div>
+        {sublabel ? (
+          <div className="mt-2 text-[12px] text-slate-400 truncate">{sublabel}</div>
+        ) : null}
       </div>
-      <div className="px-4 py-3 flex-1 flex flex-col">{children}</div>
-    </div>
+      <span className="inline-flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-[10px] bg-[#f3f5f8] text-[16px] text-slate-500 transition-colors group-hover:bg-squid-blue/[0.09] group-hover:text-squid-blue">
+        {icon}
+      </span>
+    </Link>
   );
 }
 
-function CardFilter({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+function OverviewCard({ title, icon, linkTo, count, footerText, children }: OverviewCardProps) {
   return (
-    <Input
-      value={value}
-      onChange={(event) => onChange(event.target.value)}
-      placeholder="Filter..."
-      prefix={<SearchOutlined className="text-slate-400" />}
-      className="mb-3"
-      allowClear
-    />
+    <section className="rounded-[14px] border border-slate-900/[0.075] bg-white shadow-card overflow-hidden min-h-[300px] flex flex-col">
+      <header className="flex items-center justify-between gap-2 px-5 py-3.5 border-b border-slate-900/[0.06] bg-[#f8f9fb]/80">
+        <Link to={linkTo} className="inline-flex items-center gap-2.5 min-w-0 no-underline group">
+          <span className="inline-flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-lg border border-slate-900/[0.06] bg-white text-[14px] text-slate-500 shadow-[0_1px_2px_rgba(15,23,42,0.04)] group-hover:text-squid-blue group-hover:border-squid-blue/20 transition-colors">
+            {icon}
+          </span>
+          <span className="text-[14px] font-semibold tracking-[-0.01em] text-slate-900 group-hover:text-squid-blue transition-colors truncate">
+            {title}
+          </span>
+        </Link>
+        <span className="inline-flex min-w-[24px] h-5 items-center justify-center rounded-full bg-white border border-slate-900/[0.07] px-2 text-[11.5px] font-semibold tabular-nums text-slate-600">
+          {count}
+        </span>
+      </header>
+      <div className="px-5 py-3.5 flex-1 flex flex-col">{children}</div>
+      {footerText ? (
+        <footer className="border-t border-slate-900/[0.05] bg-[#f8f9fb]/60 px-5 py-2.5">
+          <Link to={linkTo} className="inline-flex items-center gap-1 text-[12.5px] font-medium text-squid-blue hover:text-blue-700 no-underline">
+            <span>{footerText}</span>
+            <RightOutlined style={{ fontSize: 10 }} />
+          </Link>
+        </footer>
+      ) : null}
+    </section>
+  );
+}
+
+function CardFilter({ value, onChange, placeholder = 'Filter…' }: { value: string; onChange: (value: string) => void; placeholder?: string }) {
+  return (
+    <label className="mb-3 flex h-8 items-center gap-2 rounded-lg border border-slate-900/[0.1] bg-[#f8f9fb] px-2.5 transition-all focus-within:bg-white focus-within:border-squid-blue focus-within:ring-2 focus-within:ring-squid-blue/15">
+      <SearchOutlined className="text-[12px] text-slate-400 flex-shrink-0" />
+      <input
+        type="text"
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        placeholder={placeholder}
+        className="min-w-0 flex-1 border-0 bg-transparent text-[13px] text-slate-900 placeholder:text-slate-400 outline-none"
+      />
+      {value ? (
+        <button
+          type="button"
+          aria-label="Clear filter"
+          onClick={() => onChange('')}
+          className="inline-flex h-4 w-4 items-center justify-center rounded-full border-0 bg-transparent text-slate-400 hover:bg-slate-200/70 hover:text-slate-600 cursor-pointer"
+        >
+          <CloseOutlined style={{ fontSize: 9 }} />
+        </button>
+      ) : null}
+    </label>
   );
 }
 
@@ -161,27 +230,67 @@ function SummaryRow({
   labelClassName?: string;
 }) {
   return (
-    <div className="flex items-center gap-3 py-2.5 border-b border-slate-100 last:border-b-0">
-      <span className="w-5 text-slate-500 flex items-center justify-center">{icon}</span>
-      <Link to={to} className={`flex-1 truncate hover:text-squid-blue ${labelClassName ?? 'text-slate-700'}`}>
+    <Link
+      to={to}
+      className="flex items-center gap-3 -mx-2 px-2 py-2 rounded-lg no-underline transition-colors hover:bg-slate-900/[0.03] group"
+    >
+      <span className="w-5 text-slate-400 flex items-center justify-center flex-shrink-0">{icon}</span>
+      <span className={`flex-1 truncate text-[13.5px] font-medium transition-colors group-hover:text-squid-blue ${labelClassName ?? 'text-slate-800'}`}>
         {label}
-      </Link>
-      <span className="text-slate-500 text-sm">{rightText}</span>
+      </span>
+      <span className="text-[12.5px] tabular-nums text-slate-500 flex-shrink-0">{rightText}</span>
+    </Link>
+  );
+}
+
+function OverviewSkeleton() {
+  const revealed = useDelayedLoading(true, 150);
+
+  return (
+    <div
+      className="space-y-6 transition-opacity duration-300 ease-out"
+      style={{ opacity: revealed ? 1 : 0 }}
+      aria-busy="true"
+      aria-label="Loading infrastructure overview"
+    >
+      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-4">
+        {[0, 1, 2, 3, 4].map((index) => (
+          <div key={index} className="rounded-[14px] border border-slate-900/[0.065] bg-white px-5 py-4 shadow-card space-y-3">
+            <div className="sq-skeleton h-3 w-20" />
+            <div className="sq-skeleton h-7 w-12" />
+            <div className="sq-skeleton h-2.5 w-24" />
+          </div>
+        ))}
+      </div>
+      <div className="grid grid-cols-1 xl:grid-cols-2 2xl:grid-cols-3 gap-5">
+        {[0, 1, 2, 3, 4, 5].map((index) => (
+          <div key={index} className="rounded-[14px] border border-slate-900/[0.065] bg-white p-5 shadow-card min-h-[260px] space-y-3.5">
+            <div className="sq-skeleton h-4 w-36" />
+            <div className="sq-skeleton h-3 w-full" />
+            <div className="sq-skeleton h-3 w-5/6" />
+            <div className="sq-skeleton h-3 w-2/3" />
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
 
+const EMPTY_OVERVIEW: OverviewDataset = {
+  environments: [],
+  machines: [],
+  targetTags: [],
+  deploymentAccounts: [],
+  externalFeeds: [],
+  certificates: [],
+};
+
 const InfrastructureOverviewPage: React.FC = () => {
   const { space } = useSpace();
-  const [loading, setLoading] = useState(true);
-  const [dataset, setDataset] = useState<OverviewDataset>({
-    environments: [],
-    machines: [],
-    targetTags: [],
-    deploymentAccounts: [],
-    externalFeeds: [],
-    certificates: [],
-  });
+  const cacheKey = `infrastructure-overview:${space.id}`;
+  const cached = peekViewCache<OverviewDataset>(cacheKey);
+  const [loading, setLoading] = useState(() => !cached);
+  const [dataset, setDataset] = useState<OverviewDataset>(() => cached ?? EMPTY_OVERVIEW);
   const [envFilter, setEnvFilter] = useState('');
   const [tagFilter, setTagFilter] = useState('');
   const [accountFilter, setAccountFilter] = useState('');
@@ -199,10 +308,10 @@ const InfrastructureOverviewPage: React.FC = () => {
     };
   }, [space.slug]);
 
-  const loadOverviewData = useCallback(async () => {
-    setLoading(true);
+  const loadOverviewData = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     const [envRes, machineRes, targetTagRes, accountRes, externalFeedRes, certificateRes] = await Promise.allSettled([
-      getEnvironments({ pageSize: 1000, spaceId: space.id }),
+      getEnvironments({ pageSize: 1000, spaceId: space.id }, silent ? { silentLoading: true } : undefined),
       getMachines({ pageSize: 1000, spaceId: space.id }),
       getTargetTags(),
       getDeploymentAccounts({ pageSize: 1000, spaceId: space.id }),
@@ -211,27 +320,34 @@ const InfrastructureOverviewPage: React.FC = () => {
     ]);
 
     const hasFailed = [envRes, machineRes, targetTagRes, accountRes, externalFeedRes, certificateRes].some((result) => result.status === 'rejected');
-    if (hasFailed) message.warning('Some overview data could not be loaded. Partial results are shown.');
+    if (hasFailed && !silent) message.warning('Some overview data could not be loaded. Partial results are shown.');
 
-    setDataset({
+    const nextDataset: OverviewDataset = {
       environments: envRes.status === 'fulfilled' ? envRes.value.environments : [],
       machines: machineRes.status === 'fulfilled' ? machineRes.value.machines : [],
       targetTags: targetTagRes.status === 'fulfilled' ? targetTagRes.value.targetTags : [],
       deploymentAccounts: accountRes.status === 'fulfilled' ? accountRes.value.deploymentAccounts : [],
       externalFeeds: externalFeedRes.status === 'fulfilled' ? externalFeedRes.value.externalFeeds : [],
       certificates: certificateRes.status === 'fulfilled' ? certificateRes.value.certificates : [],
-    });
+    };
+    writeViewCache(cacheKey, nextDataset);
+    setDataset(nextDataset);
     setLoading(false);
-  }, [space.id]);
+  }, [space.id, cacheKey]);
 
   useEffect(() => {
     if (!space?.id) return;
-    loadOverviewData().catch((error) => {
+    const warm = peekViewCache<OverviewDataset>(cacheKey);
+    if (warm) {
+      setDataset(warm);
+      setLoading(false);
+    }
+    loadOverviewData(Boolean(warm)).catch((error) => {
       console.error('Failed to load infrastructure overview data', error);
-      message.error('Failed to load infrastructure overview');
+      if (!warm) message.error('Failed to load infrastructure overview');
       setLoading(false);
     });
-  }, [space?.id, loadOverviewData]);
+  }, [space?.id, cacheKey, loadOverviewData]);
 
   const environmentRows = useMemo(() => {
     const counts = new Map<number, number>();
@@ -281,6 +397,8 @@ const InfrastructureOverviewPage: React.FC = () => {
       { name: 'Disabled' as TargetStatusRowName, count: disabledCount },
     ];
   }, [dataset.machines]);
+
+  const healthyCount = targetStatusRows[0]?.count ?? 0;
 
   const targetTagRows = useMemo(() => {
     const byId = new Map<string, string>();
@@ -342,155 +460,222 @@ const InfrastructureOverviewPage: React.FC = () => {
       }));
   }, [dataset.certificates, certificateFilter]);
 
+  const expiredCertCount = useMemo(
+    () => dataset.certificates.filter((cert) => cert.isExpired).length,
+    [dataset.certificates],
+  );
+
   const statusIcon = (status: TargetStatusRowName) => {
-    if (status === 'Healthy') return <CheckCircleFilled className="text-green-600" />;
+    if (status === 'Healthy') return <CheckCircleFilled className="text-emerald-600" />;
     return <CloseCircleFilled className="text-slate-400" />;
   };
 
-  if (loading) {
-    return (
-      <div className="h-full flex items-center justify-center">
-        <Spin size="large" />
-      </div>
-    );
-  }
-
   return (
     <PageContainer>
-        <div className="border border-slate-200/70 rounded-xl bg-white overflow-hidden shadow-card">
-          <div className="px-6 pt-5 pb-5 border-b border-gray-200">
-            <h1 className="text-2xl font-semibold text-gray-900 m-0">Overview</h1>
+      <ListHeader
+        title="Infrastructure Overview"
+        description="A live summary of your environments, deployment targets, accounts, feeds and certificates."
+      />
+
+      {loading ? (
+        <OverviewSkeleton />
+      ) : (
+        <div className="space-y-6">
+          {/* Calm KPI Summary Strip */}
+          <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-4">
+            <MetricTile
+              label="Environments"
+              value={dataset.environments.length}
+              sublabel="Configured stages"
+              icon={<AppstoreOutlined />}
+              to={paths.environments}
+            />
+            <MetricTile
+              label="Deployment Targets"
+              value={dataset.machines.length}
+              sublabel={dataset.machines.length > 0 ? `${healthyCount} healthy` : 'No targets yet'}
+              icon={<CloudServerOutlined />}
+              to={paths.deploymentTargets}
+            />
+            <MetricTile
+              label="Accounts"
+              value={dataset.deploymentAccounts.length}
+              sublabel="Cloud & server credentials"
+              icon={<KeyOutlined />}
+              to={paths.deploymentAccounts}
+            />
+            <MetricTile
+              label="External Feeds"
+              value={dataset.externalFeeds.length}
+              sublabel="Package registries"
+              icon={<LinkOutlined />}
+              to={paths.externalFeeds}
+            />
+            <MetricTile
+              label="Certificates"
+              value={dataset.certificates.length}
+              sublabel={expiredCertCount > 0 ? `${expiredCertCount} expired` : 'All valid'}
+              icon={<SafetyCertificateOutlined />}
+              to={paths.certificates}
+            />
           </div>
-          <div className="p-6">
-            <div className="grid grid-cols-1 xl:grid-cols-2 2xl:grid-cols-3 gap-5">
-          <OverviewCard title="Environments" linkTo={paths.environments} count={dataset.environments.length}>
-            <CardFilter value={envFilter} onChange={setEnvFilter} />
-            <div className="overflow-y-auto max-h-[420px]">
-              {environmentRows.map((row) => (
-                <SummaryRow
-                  key={row.id}
-                  icon={<AppstoreOutlined />}
-                  label={row.name}
-                  to={paths.environments}
-                  rightText={String(row.count)}
-                />
-              ))}
-              {environmentRows.length === 0 && <div className="text-sm text-slate-400 py-2">No environments</div>}
-            </div>
-            <Link to={paths.environments} className="mt-auto pt-3 text-sm font-medium text-squid-blue">
-              {environmentRows.length} Results
-            </Link>
-          </OverviewCard>
 
-          <OverviewCard title="Deployment Targets" linkTo={paths.deploymentTargets} count={dataset.machines.length}>
-            <div className="overflow-y-auto max-h-[420px]">
-              {deploymentTargetRows.map((row) => (
-                <SummaryRow
-                  key={row.name}
-                  icon={<CloudServerOutlined />}
-                  label={row.name}
-                  to={paths.deploymentTargets}
-                  rightText={String(row.count)}
-                />
-              ))}
-              {deploymentTargetRows.length === 0 && <div className="text-sm text-slate-400 py-2">No deployment targets</div>}
-            </div>
-          </OverviewCard>
+          {/* Detail cards grid */}
+          <div className="grid grid-cols-1 xl:grid-cols-2 2xl:grid-cols-3 gap-5">
+            <OverviewCard
+              title="Environments"
+              icon={<AppstoreOutlined />}
+              linkTo={paths.environments}
+              count={dataset.environments.length}
+              footerText={`View all ${environmentRows.length} environments`}
+            >
+              <CardFilter value={envFilter} onChange={setEnvFilter} placeholder="Filter environments…" />
+              <div className="overflow-y-auto overflow-x-hidden max-h-[340px] divide-y divide-slate-900/[0.045]">
+                {environmentRows.map((row) => (
+                  <SummaryRow
+                    key={row.id}
+                    icon={<AppstoreOutlined />}
+                    label={row.name}
+                    to={paths.environments}
+                    rightText={`${row.count} ${row.count === 1 ? 'target' : 'targets'}`}
+                  />
+                ))}
+                {environmentRows.length === 0 && <div className="text-[13px] text-slate-400 py-6 text-center">No environments</div>}
+              </div>
+            </OverviewCard>
 
-          <OverviewCard title="Target Status" linkTo={paths.deploymentTargets} count={targetStatusRows.length}>
-            <div className="overflow-y-auto max-h-[420px]">
-              {targetStatusRows.map((row) => (
-                <SummaryRow
-                  key={row.name}
-                  icon={statusIcon(row.name)}
-                  label={row.name}
-                  to={paths.deploymentTargets}
-                  rightText={String(row.count)}
-                />
-              ))}
-              {targetStatusRows.length === 0 && <div className="text-sm text-slate-400 py-2">No status data</div>}
-            </div>
-          </OverviewCard>
+            <OverviewCard
+              title="Deployment Targets"
+              icon={<CloudServerOutlined />}
+              linkTo={paths.deploymentTargets}
+              count={dataset.machines.length}
+              footerText="Manage deployment targets"
+            >
+              <div className="overflow-y-auto overflow-x-hidden max-h-[340px] divide-y divide-slate-900/[0.045]">
+                {deploymentTargetRows.map((row) => (
+                  <SummaryRow
+                    key={row.name}
+                    icon={<CloudServerOutlined />}
+                    label={row.name}
+                    to={paths.deploymentTargets}
+                    rightText={String(row.count)}
+                  />
+                ))}
+                {deploymentTargetRows.length === 0 && <div className="text-[13px] text-slate-400 py-6 text-center">No deployment targets</div>}
+              </div>
+            </OverviewCard>
 
-          <OverviewCard title="Target Tags" linkTo={paths.deploymentTargets} count={dataset.targetTags.length}>
-            <CardFilter value={tagFilter} onChange={setTagFilter} />
-            <div className="overflow-y-auto max-h-[420px]">
-              {targetTagRows.map((row) => (
-                <SummaryRow
-                  key={row.name}
-                  icon={<TagOutlined />}
-                  label={row.name}
-                  to={paths.deploymentTargets}
-                  rightText={String(row.count)}
-                />
-              ))}
-              {targetTagRows.length === 0 && <div className="text-sm text-slate-400 py-2">No target tags</div>}
-            </div>
-            <Link to={paths.deploymentTargets} className="mt-auto pt-3 text-sm font-medium text-squid-blue">
-              {targetTagRows.length} Results
-            </Link>
-          </OverviewCard>
+            <OverviewCard
+              title="Target Health"
+              icon={<CheckCircleFilled className="text-emerald-600" />}
+              linkTo={paths.deploymentTargets}
+              count={dataset.machines.length}
+              footerText="Inspect target health"
+            >
+              <div className="overflow-y-auto overflow-x-hidden max-h-[340px] divide-y divide-slate-900/[0.045]">
+                {targetStatusRows.map((row) => (
+                  <SummaryRow
+                    key={row.name}
+                    icon={statusIcon(row.name)}
+                    label={row.name}
+                    to={paths.deploymentTargets}
+                    rightText={String(row.count)}
+                  />
+                ))}
+              </div>
+            </OverviewCard>
 
-          <OverviewCard title="Deployment Accounts" linkTo={paths.deploymentAccounts} count={dataset.deploymentAccounts.length}>
-            <CardFilter value={accountFilter} onChange={setAccountFilter} />
-            <div className="overflow-y-auto max-h-[420px]">
-              {deploymentAccountRows.map((row) => (
-                <SummaryRow
-                  key={row.id}
-                  icon={<KeyOutlined />}
-                  label={row.name}
-                  to={paths.deploymentAccounts}
-                  rightText={row.typeLabel}
-                />
-              ))}
-              {deploymentAccountRows.length === 0 && <div className="text-sm text-slate-400 py-2">No deployment accounts</div>}
-            </div>
-            <Link to={paths.deploymentAccounts} className="mt-auto pt-3 text-sm font-medium text-squid-blue">
-              {deploymentAccountRows.length} Results
-            </Link>
-          </OverviewCard>
+            <OverviewCard
+              title="Target Tags"
+              icon={<TagOutlined />}
+              linkTo={paths.deploymentTargets}
+              count={dataset.targetTags.length}
+              footerText={`${targetTagRows.length} tags`}
+            >
+              <CardFilter value={tagFilter} onChange={setTagFilter} placeholder="Filter tags…" />
+              <div className="overflow-y-auto overflow-x-hidden max-h-[340px] divide-y divide-slate-900/[0.045]">
+                {targetTagRows.map((row) => (
+                  <SummaryRow
+                    key={row.name}
+                    icon={<TagOutlined />}
+                    label={row.name}
+                    to={paths.deploymentTargets}
+                    rightText={String(row.count)}
+                  />
+                ))}
+                {targetTagRows.length === 0 && <div className="text-[13px] text-slate-400 py-6 text-center">No target tags</div>}
+              </div>
+            </OverviewCard>
 
-          <OverviewCard title="External Feeds" linkTo={paths.externalFeeds} count={dataset.externalFeeds.length}>
-            <CardFilter value={feedFilter} onChange={setFeedFilter} />
-            <div className="overflow-y-auto max-h-[420px]">
-              {externalFeedRows.map((row) => (
-                <SummaryRow
-                  key={row.id}
-                  icon={<LinkOutlined />}
-                  label={row.name}
-                  to={paths.externalFeeds}
-                  rightText={row.type}
-                />
-              ))}
-              {externalFeedRows.length === 0 && <div className="text-sm text-slate-400 py-2">No external feeds</div>}
-            </div>
-            <Link to={paths.externalFeeds} className="mt-auto pt-3 text-sm font-medium text-squid-blue">
-              {externalFeedRows.length} Results
-            </Link>
-          </OverviewCard>
+            <OverviewCard
+              title="Deployment Accounts"
+              icon={<KeyOutlined />}
+              linkTo={paths.deploymentAccounts}
+              count={dataset.deploymentAccounts.length}
+              footerText={`View all ${deploymentAccountRows.length} accounts`}
+            >
+              <CardFilter value={accountFilter} onChange={setAccountFilter} placeholder="Filter accounts…" />
+              <div className="overflow-y-auto overflow-x-hidden max-h-[340px] divide-y divide-slate-900/[0.045]">
+                {deploymentAccountRows.map((row) => (
+                  <SummaryRow
+                    key={row.id}
+                    icon={<KeyOutlined />}
+                    label={row.name}
+                    to={paths.deploymentAccounts}
+                    rightText={row.typeLabel}
+                  />
+                ))}
+                {deploymentAccountRows.length === 0 && <div className="text-[13px] text-slate-400 py-6 text-center">No deployment accounts</div>}
+              </div>
+            </OverviewCard>
 
-          <OverviewCard title="Certificates" linkTo={paths.certificates} count={dataset.certificates.length}>
-            <CardFilter value={certificateFilter} onChange={setCertificateFilter} />
-            <div className="overflow-y-auto max-h-[420px]">
-              {certificateRows.map((row) => (
-                <SummaryRow
-                  key={row.id}
-                  icon={<SafetyCertificateOutlined />}
-                  label={row.name}
-                  to={paths.certificates}
-                  rightText={row.statusText}
-                  labelClassName={row.isExpired ? 'text-red-600' : 'text-slate-700'}
-                />
-              ))}
-              {certificateRows.length === 0 && <div className="text-sm text-slate-400 py-2">No certificates</div>}
-            </div>
-            <Link to={paths.certificates} className="mt-auto pt-3 text-sm font-medium text-squid-blue">
-              {certificateRows.length} Results
-            </Link>
-          </OverviewCard>
-            </div>
+            <OverviewCard
+              title="External Feeds"
+              icon={<LinkOutlined />}
+              linkTo={paths.externalFeeds}
+              count={dataset.externalFeeds.length}
+              footerText={`View all ${externalFeedRows.length} feeds`}
+            >
+              <CardFilter value={feedFilter} onChange={setFeedFilter} placeholder="Filter feeds…" />
+              <div className="overflow-y-auto overflow-x-hidden max-h-[340px] divide-y divide-slate-900/[0.045]">
+                {externalFeedRows.map((row) => (
+                  <SummaryRow
+                    key={row.id}
+                    icon={<LinkOutlined />}
+                    label={row.name}
+                    to={paths.externalFeeds}
+                    rightText={row.type}
+                  />
+                ))}
+                {externalFeedRows.length === 0 && <div className="text-[13px] text-slate-400 py-6 text-center">No external feeds</div>}
+              </div>
+            </OverviewCard>
+
+            <OverviewCard
+              title="Certificates"
+              icon={<SafetyCertificateOutlined />}
+              linkTo={paths.certificates}
+              count={dataset.certificates.length}
+              footerText={`View all ${certificateRows.length} certificates`}
+            >
+              <CardFilter value={certificateFilter} onChange={setCertificateFilter} placeholder="Filter certificates…" />
+              <div className="overflow-y-auto overflow-x-hidden max-h-[340px] divide-y divide-slate-900/[0.045]">
+                {certificateRows.map((row) => (
+                  <SummaryRow
+                    key={row.id}
+                    icon={<SafetyCertificateOutlined />}
+                    label={row.name}
+                    to={paths.certificates}
+                    rightText={row.statusText}
+                    labelClassName={row.isExpired ? 'text-rose-600' : 'text-slate-800'}
+                  />
+                ))}
+                {certificateRows.length === 0 && <div className="text-[13px] text-slate-400 py-6 text-center">No certificates</div>}
+              </div>
+            </OverviewCard>
           </div>
         </div>
+      )}
     </PageContainer>
   );
 };

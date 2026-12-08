@@ -5,6 +5,17 @@ import axios, {
   AxiosError,
 } from 'axios'
 import type { LoadingStats } from './loadingProgress'
+import {
+  buildGetCacheKey,
+  clearInFlightGet,
+  getInFlightGet,
+  getLookupCache,
+  invalidateMutationCaches,
+  isCacheableLookupPath,
+  isReadCacheEnabled,
+  setInFlightGet,
+  setLookupCache,
+} from './readCache'
 import { getAuthToken, handleUnauthorizedSession, isAuthenticated } from 'utils/auth'
 import { resolveApiBaseUrl } from 'utils/apiBase'
 
@@ -107,10 +118,14 @@ function extractApiPath(url?: string) {
   return pathname.startsWith('/') ? pathname : `/${pathname}`
 }
 
+// A version segment (`/v2/users/...`) does not change what the route is about, so scope it by the resource after it.
+const API_VERSION_PREFIX = /^\/v\d+(?=\/)/i
+
 function normalizeApiPath(url?: string) {
   const path = extractApiPath(url)
   if (!path) return ''
-  return path.startsWith('/api/') ? path.slice(4) : path
+  const unprefixed = path.startsWith('/api/') ? path.slice(4) : path
+  return unprefixed.replace(API_VERSION_PREFIX, '')
 }
 
 function isSystemScopedApiPath(path: string) {
@@ -231,6 +246,8 @@ export interface RequestConfig<T = any> extends AxiosRequestConfig<T> {
   silentLoading?: boolean
   // Some APIs require spaceId only in the route, query, or multipart body.
   skipSpaceIdInjection?: boolean
+  // Bypass the short-lived navigation lookup cache & in-flight deduplication.
+  noCache?: boolean
 }
 
 // 统一处理后端 { data, msg, code } 的响应
@@ -249,8 +266,34 @@ export async function get<T = any>(
   url: string,
   config?: RequestConfig,
 ): Promise<T> {
-  const res: AxiosResponse<ApiResponse<T>> = await instance.get(url, config)
-  return handleBusinessResponse(res)
+  const canUseCache = isReadCacheEnabled() && !config?.noCache && !config?.signal && !config?.adapter
+  const normalizedPath = normalizeApiPath(url)
+  const cacheableLookup = canUseCache && isCacheableLookupPath(normalizedPath)
+  const cacheKey = canUseCache ? buildGetCacheKey(getCurrentSpaceId(), normalizedPath, config?.params) : ''
+
+  if (cacheableLookup) {
+    const cached = getLookupCache<T>(cacheKey)
+    if (cached !== undefined) return cached
+  }
+
+  if (canUseCache) {
+    const pending = getInFlightGet<T>(cacheKey)
+    if (pending) return pending
+  }
+
+  const requestPromise = instance
+    .get<ApiResponse<T>>(url, config)
+    .then((res) => {
+      const data = handleBusinessResponse(res)
+      if (cacheableLookup) setLookupCache(cacheKey, data)
+      return data
+    })
+    .finally(() => {
+      if (canUseCache) clearInFlightGet(cacheKey)
+    })
+
+  if (canUseCache) setInFlightGet(cacheKey, requestPromise)
+  return requestPromise
 }
 
 export async function post<T = any, D = any>(
@@ -259,7 +302,9 @@ export async function post<T = any, D = any>(
   config?: RequestConfig<D>,
 ): Promise<T> {
   const res: AxiosResponse<ApiResponse<T>> = await instance.post(url, data, config)
-  return handleBusinessResponse(res)
+  const result = handleBusinessResponse(res)
+  invalidateMutationCaches()
+  return result
 }
 
 export async function put<T = any, D = any>(
@@ -268,7 +313,9 @@ export async function put<T = any, D = any>(
   config?: RequestConfig<D>,
 ): Promise<T> {
   const res: AxiosResponse<ApiResponse<T>> = await instance.put(url, data, config)
-  return handleBusinessResponse(res)
+  const result = handleBusinessResponse(res)
+  invalidateMutationCaches()
+  return result
 }
 
 export async function del<T = any>(
@@ -276,7 +323,162 @@ export async function del<T = any>(
   config?: RequestConfig,
 ): Promise<T> {
   const res: AxiosResponse<ApiResponse<T>> = await instance.delete(url, config)
-  return handleBusinessResponse(res)
+  const result = handleBusinessResponse(res)
+  invalidateMutationCaches()
+  return result
+}
+
+/** One page of a list endpoint: the rows asked for, plus how many rows match in all. */
+export interface PagedResult<T> {
+  items: T[]
+  totalCount: number
+}
+
+function isEnvelope(body: unknown): body is ApiResponse<unknown> {
+  return body != null && typeof body === 'object' && 'code' in body
+}
+
+/** A rejection whose response still carries the `{ code, msg }` envelope, as the ApiError a legacy route would throw. */
+function envelopeErrorOf(error: unknown): ApiError | null {
+  if (!axios.isAxiosError(error)) return null
+
+  const status = error.response?.status
+  const body = error.response?.data
+
+  if (!isEnvelope(body)) return null
+
+  return new ApiError(body.msg || error.message || 'Request failed', Number(body.code ?? status), status, body)
+}
+
+// A canonical create answers 201 with the created resource in the envelope (its code is 201 too).
+const CANONICAL_SUCCESS_CODES = new Set([0, 200, 201])
+
+/** A canonical answer's data: a 204 (or any empty body) carries none; an envelope must report success in its code. */
+function handleCanonicalResponse<T>(res: AxiosResponse<ApiResponse<T>>): T {
+  const body = res.data as unknown
+
+  if (res.status === 204 || body == null || body === '') return undefined as T
+
+  if (!isEnvelope(body) || !CANONICAL_SUCCESS_CODES.has(body.code))
+    throw new ApiError((body as ApiResponse<T>)?.msg || 'Request failed', Number((body as ApiResponse<T>)?.code ?? res.status), res.status, body)
+
+  return body.data as T
+}
+
+async function canonical<T>(send: () => Promise<AxiosResponse<ApiResponse<T>>>): Promise<T> {
+  try {
+    return handleCanonicalResponse(await send())
+  } catch (error) {
+    throw envelopeErrorOf(error) ?? error
+  }
+}
+
+/** Whether a canonical request was refused with HTTP 404: the resource it names does not exist (or is not in the current space). */
+export function isNotFound(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 404
+}
+
+/**
+ * Calls for the canonical routes (`/v2/...`). They answer with the real HTTP status (201/204/400/403/404/409) and the same
+ * envelope body, so a non-2xx answer becomes the same ApiError a legacy route's HTTP 200 + `code` gives, and pages
+ * handle both kinds of route identically. Paths are relative to the `/api` base: `apiV2.get('/v2/api-keys')`.
+ * `getOrNull` reads one resource whose missing answer (404) the legacy route gave as empty data, so callers still see `null`.
+ */
+async function canonicalGet<T>(url: string, config?: RequestConfig): Promise<T> {
+  const canUseCache = isReadCacheEnabled() && !config?.noCache && !config?.signal && !config?.adapter
+  const normalizedPath = normalizeApiPath(url)
+  const cacheableLookup = canUseCache && isCacheableLookupPath(normalizedPath)
+  const cacheKey = canUseCache ? buildGetCacheKey(getCurrentSpaceId(), normalizedPath, config?.params) : ''
+
+  if (cacheableLookup) {
+    const cached = getLookupCache<T>(cacheKey)
+    if (cached !== undefined) return cached
+  }
+
+  if (canUseCache) {
+    const pending = getInFlightGet<T>(cacheKey)
+    if (pending) return pending
+  }
+
+  const requestPromise = canonical<T>(() => instance.get(url, config))
+    .then((data) => {
+      if (cacheableLookup) setLookupCache(cacheKey, data)
+      return data
+    })
+    .finally(() => {
+      if (canUseCache) clearInFlightGet(cacheKey)
+    })
+
+  if (canUseCache) setInFlightGet(cacheKey, requestPromise)
+  return requestPromise
+}
+
+export const apiV2 = {
+  get: <T = any>(url: string, config?: RequestConfig) => canonicalGet<T>(url, config),
+  getOrNull: <T = any>(url: string, config?: RequestConfig) => canonical<T>(() => instance.get(url, config)).catch((error) => { if (isNotFound(error)) return null; throw error }),
+  post: <T = any, D = any>(url: string, data?: D, config?: RequestConfig<D>) => canonical<T>(() => instance.post(url, data, config)).then((res) => { invalidateMutationCaches(); return res }),
+  put: <T = any, D = any>(url: string, data?: D, config?: RequestConfig<D>) => canonical<T>(() => instance.put(url, data, config)).then((res) => { invalidateMutationCaches(); return res }),
+  delete: <T = any>(url: string, config?: RequestConfig) => canonical<T>(() => instance.delete(url, config)).then((res) => { invalidateMutationCaches(); return res }),
+}
+
+/** The most rows one canonical list request may ask for (`take`); the server refuses more with a 400. */
+export const MAX_PAGE_TAKE = 500
+
+/** A window of rows by offset, the way canonical lists page. */
+export interface PageWindow {
+  skip: number
+  take: number
+}
+
+/** The legacy page (1-based `pageIndex`, `pageSize` rows) as the canonical window that covers the same rows. */
+export function pageWindow(pageIndex: number, pageSize: number): PageWindow {
+  return { skip: (Math.max(1, pageIndex) - 1) * pageSize, take: pageSize }
+}
+
+/**
+ * Reads a window of a canonical list (`{ items, totalCount }`). A window wider than {@link MAX_PAGE_TAKE} is read as consecutive
+ * requests and joined, so a caller asking for 1000 rows still gets them as one result, as the legacy list gave them.
+ */
+export async function getPage<T>(url: string, range: PageWindow, params: Record<string, unknown> = {}, config?: RequestConfig): Promise<PagedResult<T>> {
+  const end = range.skip + range.take
+  const items: T[] = []
+  let totalCount = 0
+
+  for (let skip = range.skip; skip < end; skip += MAX_PAGE_TAKE) {
+    const take = Math.min(MAX_PAGE_TAKE, end - skip)
+    const page = await apiV2.get<PagedResult<T>>(url, { ...config, params: { ...params, skip, take } })
+
+    items.push(...(page?.items ?? []))
+    totalCount = page?.totalCount ?? 0
+
+    if ((page?.items?.length ?? 0) < take) break
+  }
+
+  return { items, totalCount }
+}
+
+/** What a legacy bulk delete answered: the ids it could not delete because they were not found. */
+export interface DeleteEachResult {
+  failIds: number[]
+}
+
+/**
+ * Deletes each id through its own canonical `DELETE` route, one after the other, and reports the ids the server did not find (404)
+ * as `failIds`, the way the legacy bulk delete answered. Any other failure rejects, as it did before.
+ */
+export async function deleteEach(ids: number[], urlOf: (id: number) => string): Promise<DeleteEachResult> {
+  const failIds: number[] = []
+
+  for (const id of ids) {
+    try {
+      await apiV2.delete(urlOf(id))
+    } catch (error) {
+      if (!isNotFound(error)) throw error
+      failIds.push(id)
+    }
+  }
+
+  return { failIds }
 }
 
 // 如果你有更复杂的场景，可以直接使用这个 axios 实例
