@@ -146,6 +146,12 @@ const navSections: NavSectionDef[] = [
     ],
   },
   {
+    id: "runbooks",
+    items: [
+      { label: "Runbooks", path: "operations/runbooks", icon: <ProcessIcon /> },
+    ],
+  },
+  {
     id: "variables",
     items: [
       { label: "Project Variables", path: "variables", icon: <BracesIcon /> },
@@ -158,7 +164,6 @@ const navSections: NavSectionDef[] = [
     id: "operations",
     items: [
       { label: "Tasks", path: "tasks", icon: <TasksIcon /> },
-      { label: "Runbooks", path: "operations/runbooks", icon: <ProcessIcon /> },
     ],
   },
   {

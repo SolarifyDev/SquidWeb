@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { InternalAxiosRequestConfig } from 'axios'
 import { Link, MemoryRouter, Outlet, Route, Routes, useParams } from 'react-router-dom'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -48,6 +48,41 @@ afterEach(() => {
   axiosInstance.defaults.adapter = defaultAdapter
   window.location.hash = ''
   window.localStorage.removeItem('CURRENT_SPACE_ID')
+})
+
+it('opens the Runbooks list from its own project navigation section between Settings and Project Variables', async () => {
+  axiosInstance.defaults.adapter = async (config) => {
+    if (config.url === '/v2/projects') return response(config, { totalCount: 1, items: [project(2)] })
+    if (config.url === '/v2/project-groups') return response(config, { totalCount: 0, items: [] })
+    if (config.url === '/runbooks/list') return response(config, { count: 1, runbooks: [scopedRunbook(2)] })
+    throw new Error(`Unexpected request: ${config.url}`)
+  }
+
+  render(
+    <MemoryRouter initialEntries={['/Spaces-2/projects/checkout/deployments/settings']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <Routes>
+        <Route path="/:spaceId/projects/:projectName" element={<SpaceRoute />}>
+          <Route element={<ProjectDetail />}>
+            <Route path="deployments/settings" element={<p>Deployment Settings</p>} />
+            <Route path="operations/runbooks" element={<RunbooksListPage />} />
+          </Route>
+        </Route>
+      </Routes>
+    </MemoryRouter>,
+  )
+
+  const navigation = within(screen.getByRole('navigation', { name: 'Project navigation' }))
+  const runbooks = navigation.getByRole('link', { name: 'Runbooks' })
+  const links = navigation.getAllByRole('link')
+  const index = links.indexOf(runbooks)
+  expect(links.slice(index - 1, index + 2).map((link) => link.textContent)).toEqual(['Settings', 'Runbooks', 'Project Variables'])
+  expect(runbooks.parentElement?.previousElementSibling).toHaveAttribute('role', 'separator')
+  expect(runbooks.parentElement?.nextElementSibling).toHaveAttribute('role', 'separator')
+  expect(runbooks).toHaveAttribute('href', runbooksPath(2))
+
+  fireEvent.click(runbooks)
+  expect(await screen.findByRole('link', { name: 'Space 2 Runbook' })).toHaveAttribute('href', runbookPath(2))
+  expect(runbooks).toHaveAttribute('aria-current', 'page')
 })
 
 it('finds the exact project on subsequent keyword results within the requested Space', async () => {
