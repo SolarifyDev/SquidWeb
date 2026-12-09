@@ -1,0 +1,150 @@
+import { useEffect, useMemo, useState } from 'react'
+import { Link, useParams } from 'react-router-dom'
+import { Alert, ConfigProvider, Table, type TableColumnsType } from 'antd'
+import { StatusChip, type StatusTone } from 'components/listPage/ListPage'
+import { usePermissions } from 'contexts/PermissionContext'
+import { useSpace } from 'contexts/SpaceContext'
+import {
+  getProjectTriggerHistory,
+  type ProjectTriggerKey,
+  type ProjectTriggerPage,
+  type ProjectTriggerRun,
+} from 'pages/apis/projectTrigger'
+import { formatTriggerDate, triggerErrorMessage, TRIGGER_PAGE_SIZE } from './projectTriggerUi'
+import { TriggerSection } from './TriggerSection'
+import { useTriggerTargets } from './useTriggerTargets'
+
+const runStates: Record<string, { label: string; tone: StatusTone }> = {
+  Pending: { label: 'Pending', tone: 'neutral' },
+  AwaitingDispatch: { label: 'Awaiting dispatch', tone: 'info' },
+  Dispatched: { label: 'Dispatched', tone: 'info' },
+  Skipped: { label: 'Skipped', tone: 'neutral' },
+  Failed: { label: 'Failed', tone: 'danger' },
+  ReleaseCreated: { label: 'Release created', tone: 'success' },
+}
+
+const runColumns: TableColumnsType<ProjectTriggerRun> = [
+  { title: 'Observed', dataIndex: 'observedAt', render: formatTriggerDate },
+  { title: 'Processing completed', dataIndex: 'completedAt', render: formatTriggerDate },
+  {
+    title: 'Status',
+    render: (_, run) => (
+      <>
+        <StatusChip tone={runStates[run.status]?.tone ?? 'neutral'}>
+          {runStates[run.status]?.label ?? run.status}
+        </StatusChip>
+        {run.reason && <div className="mt-1 text-sm text-[var(--sq-text-secondary)] break-words">{run.reason}</div>}
+      </>
+    ),
+  },
+  { title: 'Attempts', dataIndex: 'attempts' },
+  { title: 'Revision', dataIndex: 'revision' },
+]
+
+export default function ProjectTriggerHistory({ projectId, spaceId, triggerId }: ProjectTriggerKey) {
+  const { projectName = '' } = useParams()
+  const { space } = useSpace()
+  const { hasPermission } = usePermissions()
+  const { environments, machines } = useTriggerTargets(spaceId, hasPermission('MachineView'))
+  const [pageIndex, setPageIndex] = useState(1)
+  const [result, setResult] = useState<ProjectTriggerPage<ProjectTriggerRun>>({ totalCount: 0, items: [] })
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [reload, setReload] = useState(0)
+  const projectPath = `/${space.slug}/projects/${encodeURIComponent(projectName)}`
+  const environmentNames = useMemo(() => new Map(environments.map(({ id, name }) => [id, name])), [environments])
+  const machineNames = useMemo(() => new Map(machines.map(({ id, name }) => [id, name])), [machines])
+  const columns: TableColumnsType<ProjectTriggerRun> = [
+    ...(result.items.some((run) => run.triggerType === 'Scheduled' || run.scheduledAt)
+      ? [{ title: 'Scheduled', dataIndex: 'scheduledAt', render: formatTriggerDate }] : []),
+    ...runColumns,
+    {
+      title: 'Target',
+      render: (_, run) => run.environmentId == null && run.machineId == null ? '—' : (
+        <>
+          {run.environmentId != null && <div>{environmentNames.get(run.environmentId) ?? `Environment #${run.environmentId}`}</div>}
+          {run.machineId != null && <div>{machineNames.get(run.machineId) ?? `Target #${run.machineId}`}</div>}
+        </>
+      ),
+    },
+    {
+      title: 'Related records',
+      render: (_, run) => (
+        <div className="flex flex-col gap-1 text-[var(--sq-accent-text)]">
+          {run.releaseId != null && (
+            <Link to={`${projectPath}/releases/by-id/${run.releaseId}`} className="hover:underline">Release #{run.releaseId}</Link>
+          )}
+          {run.baselineDeploymentId != null && (
+            <Link to={`${projectPath}/deployments/${run.baselineDeploymentId}`} className="hover:underline">Baseline deployment #{run.baselineDeploymentId}</Link>
+          )}
+          {run.deploymentId != null && (
+            <Link to={`${projectPath}/deployments/${run.deploymentId}`} className="hover:underline">Deployment #{run.deploymentId}</Link>
+          )}
+          {run.taskId != null && (
+            <Link
+              to={`${projectPath}/tasks/${run.taskId}${run.deploymentId == null ? '' : `?deploymentId=${run.deploymentId}`}`}
+              className="hover:underline"
+            >
+              Task #{run.taskId}
+            </Link>
+          )}
+        </div>
+      ),
+    },
+  ]
+
+  useEffect(() => {
+    const controller = new AbortController()
+    setLoading(true)
+    setError('')
+    getProjectTriggerHistory({ projectId, spaceId, triggerId, pageIndex, pageSize: TRIGGER_PAGE_SIZE }, { signal: controller.signal })
+      .then((data) => {
+        if (!controller.signal.aborted) setResult(data)
+      })
+      .catch((err: unknown) => {
+        if (!controller.signal.aborted) setError(triggerErrorMessage(err, 'Failed to load trigger history.'))
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false)
+      })
+    return () => controller.abort()
+  }, [projectId, spaceId, triggerId, pageIndex, reload])
+
+  return (
+    <TriggerSection
+      title="Run history" headingId="trigger-history-heading" delayMs={120}
+      actions={
+        <button type="button" className="sq-btn sq-btn-quiet sq-btn-sm" disabled={loading} aria-busy={loading} onClick={() => setReload((value) => value + 1)}>
+          Refresh history
+        </button>
+      }
+    >
+      {error ? (
+        <Alert className="mx-6 my-4" type="error" showIcon message={error} />
+      ) : !loading && result.items.length === 0 && result.totalCount === 0 ? (
+        <p className="m-0 px-6 py-5 text-sm text-[var(--sq-text-tertiary)]">No trigger runs yet.</p>
+      ) : (
+        <ConfigProvider theme={{ components: { Table: { headerBorderRadius: 0 } } }}>
+          <Table<ProjectTriggerRun>
+            className="[&_.ant-table-cell:first-child]:!ps-6"
+            size="small"
+            rowKey="id"
+            columns={columns}
+            dataSource={result.items}
+            loading={loading}
+            scroll={{ x: 'max-content' }}
+            locale={{ emptyText: <div className="py-6">No trigger runs yet.</div> }}
+            pagination={{
+              current: pageIndex,
+              pageSize: TRIGGER_PAGE_SIZE,
+              total: result.totalCount,
+              showSizeChanger: false,
+              hideOnSinglePage: true,
+              onChange: setPageIndex,
+            }}
+          />
+        </ConfigProvider>
+      )}
+    </TriggerSection>
+  )
+}

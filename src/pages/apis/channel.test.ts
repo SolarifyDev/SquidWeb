@@ -24,6 +24,14 @@ describe('channel api (canonical routes)', () => {
     expect(server.sent[0].params).toEqual({ projectId: 7, skip: 0, take: 20 })
   })
 
+  it('requests the next channel page at the supplied page size', async () => {
+    server = fakeApiServer({ status: 200, body: envelope({ items: [CHANNEL], totalCount: 51 }) })
+
+    await getChannels({ projectId: 7, pageIndex: 2, pageSize: 50 })
+
+    expect(server.sent[0].params).toEqual({ projectId: 7, skip: 50, take: 50 })
+  })
+
   it('rejects a refused list with the envelope error', async () => {
     server = fakeApiServer({ status: 403, body: envelope(null, 403, 'Permission denied') })
 

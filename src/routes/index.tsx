@@ -34,6 +34,9 @@ const ProjectVariableSets = lazy(pageLoaders.ProjectVariableSets)
 const ProjectAllVariables = lazy(pageLoaders.ProjectAllVariables)
 const ProjectVariablePreview = lazy(pageLoaders.ProjectVariablePreview)
 const ProjectTasks = lazy(pageLoaders.ProjectTasks)
+const ProjectTriggers = lazy(pageLoaders.ProjectTriggers)
+const ProjectTaskDetail = lazy(pageLoaders.ProjectTaskDetail)
+const ProjectTriggerRecord = lazy(pageLoaders.ProjectTriggerRecord)
 const Channels = lazy(pageLoaders.Channels)
 const ChannelDetail = lazy(pageLoaders.ChannelDetail)
 const Releases = lazy(pageLoaders.Releases)
@@ -263,6 +266,11 @@ const routes = [
                 name: "DeploymentSettings",
               },
               {
+                path: "deployments/:deploymentId",
+                component: ProjectTriggerRecord,
+                name: "DeploymentDetailById",
+              },
+              {
                 path: "releases",
                 component: Releases,
                 name: "Releases",
@@ -292,6 +300,11 @@ const routes = [
                 path: "releases/:version",
                 component: ReleaseDetail,
                 name: "ReleaseDetail",
+              },
+              {
+                path: "releases/by-id/:releaseId",
+                component: ProjectTriggerRecord,
+                name: "ReleaseDetailById",
               },
               {
                 path: "settings",
@@ -327,6 +340,16 @@ const routes = [
                 path: "tasks",
                 component: ProjectTasks,
                 name: "ProjectTasks",
+              },
+              {
+                path: "tasks/:taskId",
+                component: ProjectTaskDetail,
+                name: "ProjectTaskDetail",
+              },
+              {
+                path: "triggers/*",
+                component: ProjectTriggers,
+                name: "ProjectTriggers",
               },
             ],
           },
