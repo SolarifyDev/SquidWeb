@@ -83,7 +83,7 @@ function CommitChips({ run }: { run: ProjectTriggerRun }) {
 
 function DetailRow({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="grid grid-cols-[130px_1fr] gap-2 text-[13.5px] leading-6">
+    <div className="grid grid-cols-[150px_1fr] gap-2 text-[13.5px] leading-6">
       <span className="text-[var(--sq-text-secondary)]">{label}</span>
       <span className="min-w-0 break-words text-[var(--sq-text-primary)]">{children}</span>
     </div>
@@ -166,7 +166,6 @@ export default function ProjectTriggerHistory({
         isOpen={openExecution}
         onToggle={() => setOpenExecution((value) => !value)}
         hasBorder
-        compact
       >
         <div className="max-w-[640px]">
           {error ? (
@@ -193,7 +192,6 @@ export default function ProjectTriggerHistory({
         isOpen={openRelease}
         onToggle={() => setOpenRelease((value) => !value)}
         hasBorder={false}
-        compact
       >
         <div className="max-w-[640px]">
           {latestReleaseId == null ? (
@@ -207,7 +205,7 @@ export default function ProjectTriggerHistory({
           ) : (
             <Link
               to={`${projectPath}/releases/${encodeURIComponent(release.version)}?releaseId=${release.id}`}
-              className="text-[13.5px] text-[var(--sq-accent-text)] hover:underline"
+              className="text-[13.5px] text-squid-blue hover:underline"
             >
               Release {release.version || `#${release.id}`} on {formatTriggerLongDate(release.created)}
             </Link>

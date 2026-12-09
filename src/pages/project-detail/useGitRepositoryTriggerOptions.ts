@@ -61,7 +61,10 @@ export interface GitRepositoryTriggerOptions {
  * Loads the three lists the Git repository trigger editor needs: the project's channels, the Git repositories
  * referenced by its deployment process (the trigger source inventory), and the space's lifecycles for the preview.
  */
-export function useGitRepositoryTriggerOptions(scope: ProjectTriggerScope): GitRepositoryTriggerOptions {
+export function useGitRepositoryTriggerOptions(
+  scope: ProjectTriggerScope,
+  keyword = '',
+): GitRepositoryTriggerOptions {
   const [channels, setChannels] = useState<ChannelDto[]>([])
   const [sources, setSources] = useState<GitRepositorySourceOption[]>([])
   const [lifecycles, setLifecycles] = useState<LifecycleDto[]>([])
@@ -74,6 +77,12 @@ export function useGitRepositoryTriggerOptions(scope: ProjectTriggerScope): GitR
   const [channelAttempt, setChannelAttempt] = useState(0)
   const [sourceAttempt, setSourceAttempt] = useState(0)
   const [lifecycleAttempt, setLifecycleAttempt] = useState(0)
+  const [debouncedKeyword, setDebouncedKeyword] = useState(keyword.trim())
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedKeyword(keyword.trim()), 250)
+    return () => clearTimeout(timer)
+  }, [keyword])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -102,8 +111,9 @@ export function useGitRepositoryTriggerOptions(scope: ProjectTriggerScope): GitR
     async function load() {
       try {
         // Canonical 3.4.2 aggregate: one request instead of paging steps and patching missing action properties.
+        // The keyword is filtered by the Engine (step, action, URL or branch) so large processes stay fast.
         const page = await getProjectGitTriggerSources(
-          { projectId: scope.projectId, take: 500 },
+          { projectId: scope.projectId, keyword: debouncedKeyword || undefined, take: 500 },
           { signal: controller.signal, silentLoading: true },
         )
         if (controller.signal.aborted) return
@@ -126,7 +136,7 @@ export function useGitRepositoryTriggerOptions(scope: ProjectTriggerScope): GitR
       if (!controller.signal.aborted) setLoadingSources(false)
     })
     return () => controller.abort()
-  }, [scope.projectId, sourceAttempt])
+  }, [scope.projectId, sourceAttempt, debouncedKeyword])
 
   useEffect(() => {
     const controller = new AbortController()

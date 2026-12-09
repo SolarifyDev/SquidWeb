@@ -104,7 +104,7 @@ function renderEditor(existing?: ProjectTriggerDetail) {
 }
 
 function expandAll() {
-  const expand = screen.queryByRole('button', { name: 'EXPAND ALL' })
+  const expand = screen.queryByRole('button', { name: 'Expand all' })
   if (expand) fireEvent.click(expand)
 }
 
@@ -151,7 +151,43 @@ it('uses the canonical Git trigger sources API instead of scanning deployment st
   expect(getDeploymentSteps).not.toHaveBeenCalled()
 })
 
-it('starts with every section expanded like the Octopus create page and can collapse them', async () => {
+it('sends the debounced search keyword to the git trigger sources API', async () => {
+  const apiSource = {
+    repositoryUrl: 'https://example.com/team/api.git',
+    defaultBranch: 'main',
+    isAvailable: true,
+    unavailableReason: null,
+    stepNames: ['Deploy api'],
+  }
+  const repoSource = {
+    repositoryUrl: repository.url,
+    defaultBranch: 'main',
+    isAvailable: true,
+    unavailableReason: null,
+    stepNames: ['Deploy web'],
+  }
+  vi.mocked(getProjectGitTriggerSources).mockImplementation(async ({ keyword }) => ({
+    totalCount: keyword ? 1 : 2,
+    items: keyword ? [apiSource] : [repoSource, apiSource],
+  }))
+  renderEditor()
+  expandAll()
+  await selectDefaultChannel()
+  await screen.findByRole('checkbox', { name: 'repo (main)' })
+
+  fireEvent.change(screen.getByRole('textbox', { name: 'Search by step or repository' }), {
+    target: { value: 'api' },
+  })
+
+  await waitFor(() => expect(getProjectGitTriggerSources).toHaveBeenLastCalledWith(
+    expect.objectContaining({ projectId: 17, keyword: 'api' }),
+    expect.anything(),
+  ))
+  expect(await screen.findByRole('checkbox', { name: 'api (main)' })).toBeInTheDocument()
+  expect(screen.queryByRole('checkbox', { name: 'repo (main)' })).not.toBeInTheDocument()
+})
+
+it('starts with every section expanded and can collapse them', async () => {
   renderEditor()
 
   expect(screen.getByRole('heading', { name: 'Create Git Repository Trigger' })).toBeInTheDocument()
@@ -174,7 +210,7 @@ it('starts with every section expanded like the Octopus create page and can coll
   expect(screen.getByLabelText('Name')).toBeVisible()
   await selectDefaultChannel()
 
-  fireEvent.click(screen.getByRole('button', { name: 'COLLAPSE ALL' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Collapse all' }))
   expect(screen.getByRole('button', { name: 'Expand Name' })).toHaveAttribute('aria-expanded', 'false')
   expect(screen.getByText('Please enter a name for your release trigger')).toBeInTheDocument()
 })
@@ -188,7 +224,7 @@ it('creates a trigger from a searched deployment-process repository', async () =
   await addPrimarySource()
 
   expect(screen.getByText('Deploy web')).toBeInTheDocument()
-  expect(screen.queryByText('File path filters')).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: /Add file path filters/ })).toBeInTheDocument()
 
   const save = screen.getByRole('button', { name: 'Create Trigger' })
   await waitFor(() => expect(save).not.toBeDisabled())
@@ -212,6 +248,55 @@ it('creates a trigger from a searched deployment-process repository', async () =
   expect(getChannels).toHaveBeenCalledWith({ projectId: 17, pageIndex: 1, pageSize: 100 }, expect.objectContaining({ silentLoading: true }))
 })
 
+it('adds file path filters and submits them with the selected repository', async () => {
+  renderEditor()
+  expandAll()
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Filtered release' } })
+  await selectDefaultChannel()
+  await addPrimarySource()
+
+  fireEvent.click(screen.getByRole('button', { name: /Add file path filters/ }))
+  const dialog = screen.getByRole('dialog')
+  fireEvent.change(within(dialog).getByLabelText('Include'), { target: { value: 'src/**, scripts/**' } })
+  fireEvent.change(within(dialog).getByLabelText('Exclude'), { target: { value: 'docs/**' } })
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+
+  expect(screen.getByRole('button', { name: /Edit file path filters/ })).toBeInTheDocument()
+  expect(screen.getAllByText(/src\/\*\*, scripts\/\*\*/).length).toBeGreaterThan(0)
+  expect(screen.getAllByText(/docs\/\*\*/).length).toBeGreaterThan(0)
+
+  fireEvent.click(screen.getByRole('button', { name: /Edit file path filters/ }))
+  const reopened = screen.getByRole('dialog')
+  expect(within(reopened).getByLabelText('Include')).toHaveValue('src/**, scripts/**')
+  expect(within(reopened).getByLabelText('Exclude')).toHaveValue('docs/**')
+  fireEvent.click(within(reopened).getByRole('button', { name: 'Cancel' }))
+
+  const save = screen.getByRole('button', { name: 'Create Trigger' })
+  await waitFor(() => expect(save).not.toBeDisabled())
+  fireEvent.click(save)
+
+  await waitFor(() => expect(createProjectTrigger).toHaveBeenCalledWith(expect.objectContaining({
+    configuration: expect.objectContaining({
+      repositories: [expect.objectContaining({ includePaths: ['src/**', 'scripts/**'], excludePaths: ['docs/**'] })],
+    }),
+  })))
+})
+
+it('rejects absolute path patterns inside the filter dialog', async () => {
+  renderEditor()
+  expandAll()
+  await selectDefaultChannel()
+  await addPrimarySource()
+
+  fireEvent.click(screen.getByRole('button', { name: /Add file path filters/ }))
+  const dialog = screen.getByRole('dialog')
+  fireEvent.change(within(dialog).getByLabelText('Include'), { target: { value: '/src/**' } })
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+
+  expect(screen.getByText(/must be relative to the repository root/)).toBeInTheDocument()
+  expect(screen.getByRole('dialog')).toBeInTheDocument()
+})
+
 it('shows the selected channel lifecycle preview and links to its editor', async () => {
   renderEditor()
   expandAll()
@@ -231,8 +316,8 @@ it('lists every repository without a click, searches by step or repository and k
 
   const search = screen.getByRole('textbox', { name: 'Search by step or repository' })
   expect(search).toBeInTheDocument()
-  expect(screen.getByText('Repository', { selector: 'span' })).toBeInTheDocument()
-  expect(screen.getByText('Step', { selector: 'span' })).toBeInTheDocument()
+  expect(screen.getByRole('columnheader', { name: 'Repository' })).toBeInTheDocument()
+  expect(screen.getByRole('columnheader', { name: 'Step' })).toBeInTheDocument()
   expect(screen.getByRole('checkbox', { name: 'repo (main)' })).toBeInTheDocument()
   expect(screen.getByRole('checkbox', { name: 'config (release/2026.12)' })).toBeInTheDocument()
 
@@ -274,7 +359,8 @@ it('shows saved values and saves an edited name while keeping stored path filter
   await waitFor(() => expect(screen.getByText('Default', { selector: '.ant-select-selection-item' })).toBeInTheDocument())
   expect(await screen.findByRole('checkbox', { name: 'repo (main)' })).toBeChecked()
   expect(screen.getByText('Deploy web')).toBeInTheDocument()
-  expect(screen.queryByText('File path filters')).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: /Edit file path filters/ })).toBeInTheDocument()
+  expect(screen.getByText(/Include:/)).toBeInTheDocument()
   expect(screen.queryByRole('switch')).not.toBeInTheDocument()
 
   fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Renamed' } })
@@ -289,6 +375,32 @@ it('shows saved values and saves an edited name while keeping stored path filter
     description: trigger.description,
     configuration: trigger.configuration,
   }))
+})
+
+it('saves edited path filters on an existing trigger', async () => {
+  renderEditor(trigger)
+  expect(await screen.findByRole('checkbox', { name: 'repo (main)' })).toBeChecked()
+
+  fireEvent.click(screen.getByRole('button', { name: /Edit file path filters/ }))
+  const dialog = screen.getByRole('dialog')
+  fireEvent.change(within(dialog).getByLabelText('Include'), { target: { value: 'src/**, scripts/**' } })
+  fireEvent.change(within(dialog).getByLabelText('Exclude'), { target: { value: 'tests/**' } })
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+
+  const save = screen.getAllByRole('button', { name: 'Save' })
+    .find((button) => button.getAttribute('type') === 'submit')
+  if (!save) throw new Error('Expected the trigger form to expose a Save button.')
+  await waitFor(() => expect(save).not.toBeDisabled())
+  fireEvent.click(save)
+
+  await waitFor(() => expect(updateProjectTrigger).toHaveBeenCalledWith(expect.objectContaining({
+    triggerId: 31,
+    configuration: {
+      schemaVersion: 1,
+      channelId: 4,
+      repositories: [{ ...repository, includePaths: ['src/**', 'scripts/**'], excludePaths: ['tests/**'] }],
+    },
+  })))
 })
 
 it('keeps an unchecked saved repository visible and searchable so it can be selected again', async () => {

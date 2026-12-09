@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { AppstoreOutlined, ExportOutlined, SearchOutlined } from '@ant-design/icons'
-import { Alert, Descriptions, Form, Input, Select, message } from 'antd'
+import {
+  AppstoreOutlined, BranchesOutlined, CodeOutlined, ExportOutlined, FilterOutlined, GithubOutlined, SearchOutlined,
+} from '@ant-design/icons'
+import { Alert, Descriptions, Form, Input, Modal, Select, message } from 'antd'
 import { useSpace } from 'contexts/SpaceContext'
 import { createProjectTrigger, getProjectTrigger, updateProjectTrigger } from 'pages/apis/projectTrigger'
 import type { ProjectTriggerEditorProps } from './projectTriggerTypes'
@@ -37,6 +39,34 @@ const markdownTools = [
   { label: 'Inline code', before: '`', after: '`', placeholder: 'code' },
   { label: 'Bullet list', before: '- ', after: '', placeholder: 'list item' },
 ] as const
+
+const PATH_FILTER_DOC_URL = 'https://octopus.com/docs/projects/project-triggers/git-triggers'
+
+/** Octopus accepts a comma-separated list; new lines are a friendlier alternative for longer rules. */
+function parsePathFilters(value: string) {
+  return [...new Set(String(value ?? '').split(/[\n,]+/).map((pattern) => pattern.trim()).filter(Boolean))]
+}
+
+function repositorySignature(repositories: GitRepositorySource[]) {
+  return JSON.stringify(repositories.map((repository) => [
+    repository.url, repository.branch, repository.accountId ?? null, repository.includePaths, repository.excludePaths,
+  ]))
+}
+
+/** Mirrors the Engine's pattern constraints so obvious mistakes are caught before the trigger is saved. */
+function validatePathFilters(patterns: string[]) {
+  for (const pattern of patterns) {
+    if (pattern.length > 512) return `“${pattern}” is longer than 512 characters.`
+    if (pattern.startsWith('/')) return `“${pattern}” must be relative to the repository root.`
+    if (pattern.includes('\\')) return `“${pattern}” must use forward slashes.`
+    const open = pattern.indexOf('[')
+    if (open >= 0) {
+      const close = pattern.indexOf(']', open + 1)
+      if (close < 0 || close === open + 1) return `“${pattern}” has an invalid character class.`
+    }
+  }
+  return ''
+}
 
 export function GitRepositoryTriggerSummary({ configuration }: { configuration: Record<string, unknown> }) {
   const config = readGitRepositoryConfiguration(configuration)
@@ -82,7 +112,12 @@ export default function GitRepositoryTriggerEditor({
   const [error, setError] = useState('')
   const [search, setSearch] = useState('')
   const [showMarkdown, setShowMarkdown] = useState(false)
-  const options = useGitRepositoryTriggerOptions(scope)
+  const [filterRepositoryId, setFilterRepositoryId] = useState<string | null>(null)
+  const [filterInclude, setFilterInclude] = useState('')
+  const [filterExclude, setFilterExclude] = useState('')
+  const [filterError, setFilterError] = useState('')
+  const removedRepositories = useRef(new Map<string, GitRepositorySource>())
+  const options = useGitRepositoryTriggerOptions(scope, search)
   const name = Form.useWatch('name', form) ?? initial.name
   const description = Form.useWatch('description', form) ?? initial.description
   const channelId = Form.useWatch('channelId', form) ?? initial.channelId
@@ -106,6 +141,32 @@ export default function GitRepositoryTriggerEditor({
   const repositoryKey = (repository: GitRepositorySource) => (
     repository.sourceId || triggerSourceKey(repository.url, repository.branch)
   )
+  const openFilterDialog = (repository: GitRepositorySource) => {
+    setFilterRepositoryId(repositoryKey(repository))
+    setFilterInclude(repository.includePaths.join(', '))
+    setFilterExclude(repository.excludePaths.join(', '))
+    setFilterError('')
+  }
+  const closeFilterDialog = () => {
+    setFilterRepositoryId(null)
+    setFilterError('')
+  }
+  const saveFilterDialog = () => {
+    const includePaths = parsePathFilters(filterInclude)
+    const excludePaths = parsePathFilters(filterExclude)
+    const validation = validatePathFilters([...includePaths, ...excludePaths])
+    if (validation) {
+      setFilterError(validation)
+      return
+    }
+    const currentRepositories = (form.getFieldValue('repositories') ?? []) as GitRepositorySource[]
+    form.setFieldsValue({
+      repositories: currentRepositories.map((repository) => (
+        repositoryKey(repository) === filterRepositoryId ? { ...repository, includePaths, excludePaths } : repository
+      )),
+    })
+    closeFilterDialog()
+  }
   const selectedIds = new Set(repositories.map(repositoryKey))
   /**
    * A trigger can already reference a repository the deployment process no longer lists (or run against a process
@@ -166,7 +227,9 @@ export default function GitRepositoryTriggerEditor({
     if (!source) return
     const currentRepositories = (form.getFieldValue('repositories') ?? []) as GitRepositorySource[]
     // Removing is always allowed: an invalid repository saved earlier must not become impossible to unselect.
-    if (currentRepositories.some((repository) => repositoryKey(repository) === sourceId)) {
+    const removed = currentRepositories.find((repository) => repositoryKey(repository) === sourceId)
+    if (removed) {
+      removedRepositories.current.set(sourceId, removed)
       form.setFieldValue('repositories', currentRepositories.filter((repository) => repositoryKey(repository) !== sourceId))
       return
     }
@@ -178,8 +241,9 @@ export default function GitRepositoryTriggerEditor({
       message.warning(`A trigger can watch at most ${MAX_REPOSITORIES} repositories.`)
       return
     }
-    // Re-selecting a previously saved repository restores its stored path filters instead of silently dropping them.
-    const savedRepository = initial.repositories.find((repository) => repositoryKey(repository) === source.id)
+    // Re-selecting a repository restores the filters it had before it was unchecked in this session.
+    const savedRepository = removedRepositories.current.get(source.id)
+      ?? initial.repositories.find((repository) => repositoryKey(repository) === source.id)
     form.setFieldValue('repositories', [...currentRepositories, savedRepository ?? {
       sourceId: source.id,
       url: source.url,
@@ -278,9 +342,15 @@ export default function GitRepositoryTriggerEditor({
     }
   }
 
+  const repositoriesDirty = repositorySignature(repositories) !== repositorySignature(initial.repositories)
   const saveDisabled = saving || refreshRequired || !canUpdate || !String(name ?? '').trim() || channelId == null
     || repositories.length < 1 || repositories.some(invalidRepository)
     || (!!options.channelError && options.channels.length === 0)
+  const filterRepository = repositories.find((repository) => repositoryKey(repository) === filterRepositoryId)
+  const filterDialogTitle = filterRepository
+    && (filterRepository.includePaths.length > 0 || filterRepository.excludePaths.length > 0)
+    ? 'Edit File Path Filters'
+    : 'Add File Path Filters'
 
   const sections = [
     {
@@ -289,24 +359,21 @@ export default function GitRepositoryTriggerEditor({
       expandedHint: 'Enter a name for your release trigger.',
       defaultOpen: true,
       content: (
-        <div>
-          <div className="mb-0.5 text-[11.5px] text-[var(--sq-text-tertiary)]">Release trigger name</div>
-          <Form.Item
-            name="name"
-            rules={[
-              { required: true, whitespace: true, message: 'Enter a name for your release trigger.' },
-              { max: 200, message: 'Use 200 characters or fewer.' },
-            ]}
-            extra={(
-              <span>
-                A short, memorable, unique name for this release trigger. Example:{' '}
-                <em>Watch for new commits pushed to the main branch</em>
-              </span>
-            )}
-          >
-            <Input className="octo-underline-input" aria-label="Name" maxLength={200} />
-          </Form.Item>
-        </div>
+        <Form.Item
+          name="name"
+          rules={[
+            { required: true, whitespace: true, message: 'Enter a name for your release trigger.' },
+            { max: 200, message: 'Use 200 characters or fewer.' },
+          ]}
+          extra={(
+            <span>
+              A short, memorable, unique name for this release trigger. Example:{' '}
+              <em>Watch for new commits pushed to the main branch</em>
+            </span>
+          )}
+        >
+          <Input placeholder="Release trigger name" aria-label="Name" maxLength={200} />
+        </Form.Item>
       ),
     },
     {
@@ -316,10 +383,9 @@ export default function GitRepositoryTriggerEditor({
       defaultOpen: true,
       content: (
         <>
-          <div className="mb-0.5 text-[11.5px] text-[var(--sq-text-tertiary)]">Trigger description</div>
           <Form.Item name="description" className="mb-2">
             <Input.TextArea
-              className="octo-underline-input"
+              placeholder="Trigger description"
               aria-label="Description"
               autoSize={{ minRows: 2, maxRows: 8 }}
             />
@@ -365,22 +431,23 @@ export default function GitRepositoryTriggerEditor({
       defaultOpen: true,
       content: (
         <>
-          <Form.Item
-            name="channelId"
-            rules={[{ required: true, message: 'Select a channel.' }]}
-            extra="Releases will be created in this channel and must satisfy the selected channel's rules."
-          >
-            <Select
-              className="octo-underline-select"
-              aria-label="Channel"
-              placeholder="Select a channel"
-              options={channelOptions}
-              loading={options.loadingChannels}
-              disabled={options.loadingChannels || (!!options.channelError && options.channels.length === 0)}
-              showSearch
-              optionFilterProp="label"
-            />
-          </Form.Item>
+          <div className="max-w-[420px]">
+            <Form.Item
+              name="channelId"
+              rules={[{ required: true, message: 'Select a channel.' }]}
+              extra="Releases will be created in this channel and must satisfy the selected channel's rules."
+            >
+              <Select
+                aria-label="Channel"
+                placeholder="Select a channel"
+                options={channelOptions}
+                loading={options.loadingChannels}
+                disabled={options.loadingChannels || (!!options.channelError && options.channels.length === 0)}
+                showSearch
+                optionFilterProp="label"
+              />
+            </Form.Item>
+          </div>
           {options.channelError && (
             <Alert
               className="mb-3"
@@ -392,7 +459,7 @@ export default function GitRepositoryTriggerEditor({
             />
           )}
           {channelId != null && (
-            <div className="mt-1 max-w-[520px]">
+            <div className="mt-1 max-w-[640px]">
               {options.loadingLifecycles ? (
                 <p className="m-0 text-[12.5px] text-[var(--sq-text-tertiary)]">Loading lifecycle preview…</p>
               ) : options.lifecycleError ? (
@@ -464,12 +531,12 @@ export default function GitRepositoryTriggerEditor({
           {(_fields, _operations, { errors }) => (
             <>
               <div className="mb-2 w-full">
-                <div className="mb-4 max-w-[280px]">
+                <div className="mb-4 w-full max-w-[320px]">
                   <Input
-                    className="octo-underline-input"
                     aria-label="Search by step or repository"
                     placeholder="Search by step or repository name"
-                    suffix={<SearchOutlined aria-hidden />}
+                    prefix={<SearchOutlined className="text-[var(--sq-text-quaternary)]" />}
+                    allowClear
                     value={search}
                     onChange={(event) => setSearch(event.target.value)}
                     onKeyDown={(event) => {
@@ -486,64 +553,111 @@ export default function GitRepositoryTriggerEditor({
                     <div className="mt-0.5 text-[12.5px] text-[var(--sq-text-tertiary)]">{options.sourceError}</div>
                     <button type="button" className="sq-link mt-1 text-[12.5px]" onClick={options.retrySources}>Retry</button>
                   </div>
-                ) : options.loadingSources ? (
+                ) : options.loadingSources && availableSources.length === 0 ? (
                   <p className="m-0 text-[13px] text-[var(--sq-text-tertiary)]">Loading Git repositories…</p>
                 ) : availableSources.length === 0 ? null : (
-                  <div className="w-full" role="group" aria-label="Git repository sources">
-                    <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] border-b border-[var(--sq-border-hairline)] pb-1.5 text-[12.5px] font-medium text-[var(--sq-text-secondary)]">
-                      <span className="pr-3">Repository</span>
-                      <span className="border-l border-[var(--sq-border-hairline)] pl-3">Step</span>
-                    </div>
-                    {searchResults.length === 0 ? (
-                      <p className="m-0 py-3 text-[13px] text-[var(--sq-text-tertiary)]">
-                        {`No repositories match “${search.trim()}”.`}
-                      </p>
-                    ) : searchResults.map((source) => {
-                      const checked = selectedIds.has(source.id)
-                      return (
-                        <div
-                          key={source.id}
-                          className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] border-b border-[var(--sq-border-hairline)] py-2.5 last:border-b-0"
-                        >
-                          <label
-                            className={`flex min-w-0 items-start gap-2.5 pr-3 ${
-                              source.isSupported ? 'cursor-pointer' : 'cursor-not-allowed opacity-70'
-                            }`}
-                          >
-                            <input
-                              type="checkbox"
-                              className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-[var(--sq-accent-text)]"
-                              checked={checked}
-                              disabled={!source.isSupported && !checked}
-                              onChange={() => toggleSource(source.id)}
-                              aria-label={`${gitRepositorySourceLabel(source)} (${source.branch})`}
-                            />
-                            <span className="min-w-0">
-                              <span className="block text-[13px] text-[var(--sq-text-primary)]">
-                                {gitRepositorySourceLabel(source)}
-                              </span>
-                              {source.unsupportedReason && (
-                                <span className="mt-0.5 block text-[11.5px] leading-4 text-amber-700">
-                                  {source.unsupportedReason}
-                                </span>
-                              )}
-                            </span>
-                          </label>
-                          <div className="min-w-0 border-l border-[var(--sq-border-hairline)] pl-3">
-                            {source.stepNames.length === 0 ? (
-                              <span className="text-[12.5px] text-[var(--sq-text-tertiary)]">
-                                Not referenced by the deployment process
-                              </span>
-                            ) : source.stepNames.map((stepName) => (
-                              <div key={stepName} className="flex items-center gap-1.5 text-[13px] text-[var(--sq-text-primary)]">
-                                <AppstoreOutlined className="text-[var(--sq-accent-text)]" aria-hidden />
-                                <span className="truncate">{stepName}</span>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      )
-                    })}
+                  <div className="overflow-x-auto rounded-lg border border-[var(--sq-border-hairline)]" role="group" aria-label="Git repository sources">
+                    <table className="min-w-full border-collapse text-[13px]">
+                      <thead>
+                        <tr className="border-b border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)]/40 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--sq-text-tertiary)]">
+                          <th scope="col" className="w-[40%] px-4 py-2.5 text-left font-semibold">Repository</th>
+                          <th scope="col" className="px-4 py-2.5 text-left font-semibold">Step</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {searchResults.length === 0 ? (
+                          <tr>
+                            <td colSpan={2} className="px-4 py-3 text-[13px] text-[var(--sq-text-tertiary)]">
+                              {`No repositories match “${search.trim()}”.`}
+                            </td>
+                          </tr>
+                        ) : searchResults.map((source) => {
+                          const checked = selectedIds.has(source.id)
+                          const selectedRepository = repositories.find((repository) => repositoryKey(repository) === source.id)
+                          const hasFilters = !!selectedRepository
+                            && (selectedRepository.includePaths.length > 0 || selectedRepository.excludePaths.length > 0)
+                          return (
+                            <tr key={source.id} className="border-b border-[var(--sq-border-hairline)] last:border-b-0">
+                              <td className="px-4 py-3 align-top">
+                                <label
+                                  className={`flex min-w-0 items-start gap-2.5 ${
+                                    source.isSupported ? 'cursor-pointer' : 'cursor-not-allowed opacity-70'
+                                  }`}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-[var(--sq-accent-text)]"
+                                    checked={checked}
+                                    disabled={!source.isSupported && !checked}
+                                    onChange={() => toggleSource(source.id)}
+                                    aria-label={`${gitRepositorySourceLabel(source)} (${source.branch})`}
+                                  />
+                                  <span className="min-w-0">
+                                    <span className="flex flex-wrap items-center gap-1.5 text-[13px] text-[var(--sq-text-primary)]">
+                                      {source.url.includes('github.com') ? (
+                                        <GithubOutlined aria-hidden />
+                                      ) : (
+                                        <CodeOutlined aria-hidden />
+                                      )}
+                                      <span>{gitRepositorySourceLabel(source)}</span>
+                                      <span className="inline-flex items-center gap-1 rounded-full bg-[var(--sq-bg-subtle)] px-2 py-0.5 text-[11.5px] font-normal text-[var(--sq-text-secondary)]">
+                                        <BranchesOutlined aria-hidden />
+                                        {source.branch}
+                                      </span>
+                                    </span>
+                                    {source.unsupportedReason && (
+                                      <span className="mt-0.5 block text-[11.5px] leading-4 text-amber-700">
+                                        {source.unsupportedReason}
+                                      </span>
+                                    )}
+                                  </span>
+                                </label>
+                                {checked && selectedRepository && (
+                                  <div className="ml-[22px] mt-2.5">
+                                    {hasFilters && (
+                                      <div className="mb-1.5 space-y-0.5 text-[11.5px] leading-4 text-[var(--sq-text-secondary)]">
+                                        {selectedRepository.includePaths.length > 0 && (
+                                          <div className="break-all">
+                                            <span className="font-medium text-[var(--sq-text-primary)]">Include:</span>{' '}
+                                            {selectedRepository.includePaths.join(', ')}
+                                          </div>
+                                        )}
+                                        {selectedRepository.excludePaths.length > 0 && (
+                                          <div className="break-all">
+                                            <span className="font-medium text-[var(--sq-text-primary)]">Exclude:</span>{' '}
+                                            {selectedRepository.excludePaths.join(', ')}
+                                          </div>
+                                        )}
+                                      </div>
+                                    )}
+                                    <button
+                                      type="button"
+                                      className="sq-btn sq-btn-neutral sq-btn-sm"
+                                      onClick={() => openFilterDialog(selectedRepository)}
+                                    >
+                                      <FilterOutlined aria-hidden />
+                                      {hasFilters ? 'Edit file path filters' : 'Add file path filters'}
+                                    </button>
+                                  </div>
+                                )}
+                              </td>
+                              <td className="min-w-0 px-4 py-3 align-top">
+                                {source.stepNames.length === 0 ? (
+                                  <span className="text-[12.5px] text-[var(--sq-text-tertiary)]">
+                                    Not referenced by the deployment process
+                                  </span>
+                                ) : source.stepNames.map((stepName) => (
+                                  <div key={stepName} className="flex items-center gap-1.5 text-[13px] text-[var(--sq-text-primary)]">
+                                    <AppstoreOutlined className="text-squid-blue" aria-hidden />
+                                    <span className="truncate">{stepName}</span>
+                                  </div>
+                                ))}
+                              </td>
+                            </tr>
+                          )
+                        })}
+                      </tbody>
+                    </table>
                   </div>
                 )}
               </div>
@@ -559,7 +673,8 @@ export default function GitRepositoryTriggerEditor({
   ]
 
   return (
-    <TriggerEditorForm
+    <>
+      <TriggerEditorForm
       form={form}
       initial={initial}
       title={trigger ? trigger.name : 'Create Git Repository Trigger'}
@@ -571,6 +686,7 @@ export default function GitRepositoryTriggerEditor({
       saveLabel="Save"
       banner={trigger?.isDisabled ? 'This trigger is currently disabled' : undefined}
       requireDirty
+      dirty={repositoriesDirty}
       onFinish={save}
       sections={sections}
       afterSections={trigger ? <ProjectTriggerHistory {...scope} triggerId={trigger.id} trigger={current ?? trigger} /> : undefined}
@@ -594,6 +710,61 @@ export default function GitRepositoryTriggerEditor({
         <Alert type="warning" showIcon message="The latest revision has no editable configuration or its trigger type has changed." />
       )}
       {error && <Alert type="error" showIcon message={error} />}
-    </TriggerEditorForm>
+      </TriggerEditorForm>
+      <Modal
+        open={filterRepositoryId != null}
+        title={filterDialogTitle}
+        footer={null}
+        width={680}
+        centered
+        destroyOnHidden
+        onCancel={closeFilterDialog}
+      >
+        <p className="m-0 text-[13px] leading-5 text-[var(--sq-text-secondary)]">
+          Use wildcard syntax to include or exclude multiple files. Multiple patterns can be separated by a comma or a
+          new line. See the documentation on{' '}
+          <a
+            href={PATH_FILTER_DOC_URL}
+            target="_blank"
+            rel="noreferrer"
+            className="text-[var(--sq-accent-text)] hover:underline"
+          >
+            using glob patterns in Git triggers <ExportOutlined aria-hidden />
+          </a>{' '}
+          for more information. Clear both fields to remove all filters for this repository.
+        </p>
+        <label htmlFor="git-trigger-include-paths" className="mb-1 mt-5 block text-[13px] font-medium text-[var(--sq-text-secondary)]">
+          Include
+        </label>
+        <Input.TextArea
+          id="git-trigger-include-paths"
+          aria-label="Include"
+          value={filterInclude}
+          onChange={(event) => setFilterInclude(event.target.value)}
+          placeholder="src/Api/**, src/Web/**"
+          autoSize={{ minRows: 3, maxRows: 8 }}
+        />
+        <label htmlFor="git-trigger-exclude-paths" className="mb-1 mt-4 block text-[13px] font-medium text-[var(--sq-text-secondary)]">
+          Exclude
+        </label>
+        <Input.TextArea
+          id="git-trigger-exclude-paths"
+          aria-label="Exclude"
+          value={filterExclude}
+          onChange={(event) => setFilterExclude(event.target.value)}
+          placeholder="tests/**, *.json"
+          autoSize={{ minRows: 3, maxRows: 8 }}
+        />
+        {filterError && <Alert className="mt-3" type="error" showIcon message={filterError} />}
+        <div className="mt-6 flex justify-end gap-2">
+          <button type="button" className="sq-btn sq-btn-neutral" onClick={closeFilterDialog}>
+            Cancel
+          </button>
+          <button type="button" className="sq-btn sq-btn-primary" onClick={saveFilterDialog}>
+            Save
+          </button>
+        </div>
+      </Modal>
+    </>
   )
 }

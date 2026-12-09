@@ -34,6 +34,8 @@ interface TriggerEditorFormProps<T extends object> {
   banner?: ReactNode
   /** Octopus keeps Save greyed out until the form has actually changed. */
   requireDirty?: boolean
+  /** Programmatic changes that do not raise the form's onValuesChange (e.g. a modal editing a nested list). */
+  dirty?: boolean
   onFinish: (values: T) => void
   sections: TriggerEditorSection[]
   children?: ReactNode
@@ -43,14 +45,14 @@ interface TriggerEditorFormProps<T extends object> {
 
 export default function TriggerEditorForm<T extends object>({
   form, initial, title, cancelPath, backLabel, editing, saving, saveDisabled, saveLabel, banner,
-  requireDirty = false, onFinish, sections, children, afterSections,
+  requireDirty = false, dirty: externalDirty = false, onFinish, sections, children, afterSections,
 }: TriggerEditorFormProps<T>) {
   const formId = useId()
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
-  const [dirty, setDirty] = useState(false)
+  const [localDirty, setLocalDirty] = useState(false)
+  const dirty = localDirty || externalDirty
 
   const sectionOpen = (section: TriggerEditorSection) => expanded[section.title] ?? section.defaultOpen ?? true
-  const allOpen = sections.length > 0 && sections.every(sectionOpen)
 
   const handleExpandChange = (open: boolean) => {
     setExpanded(Object.fromEntries(sections.map((section) => [section.title, open])))
@@ -79,16 +81,37 @@ export default function TriggerEditorForm<T extends object>({
           ) : null
         }
         actions={
-          <button
-            type="submit"
-            form={formId}
-            title={editing ? 'Save changes (⌘S)' : 'Create Trigger (⌘S)'}
-            className="sq-btn sq-btn-primary min-w-[76px]"
-            disabled={saveDisabled || saving || (requireDirty && !dirty)}
-            aria-busy={saving}
-          >
-            {saving ? <><span className="sq-btn-spinner" aria-hidden />Saving…</> : editing ? (saveLabel ?? 'Save changes') : 'Create Trigger'}
-          </button>
+          <>
+            {sections.length > 0 && (
+              <div className="inline-flex items-center rounded-lg border border-black/[0.08] bg-[#fafaf9] p-0.5 mr-1">
+                <button
+                  type="button"
+                  className="cursor-pointer rounded-[6px] border-0 bg-transparent px-2.5 py-1 text-[11.5px] font-medium text-[#52525b] hover:bg-white hover:text-[#18181b]"
+                  onClick={() => handleExpandChange(true)}
+                >
+                  Expand all
+                </button>
+                <span className="h-3 w-px bg-black/[0.08]" aria-hidden />
+                <button
+                  type="button"
+                  className="cursor-pointer rounded-[6px] border-0 bg-transparent px-2.5 py-1 text-[11.5px] font-medium text-[#52525b] hover:bg-white hover:text-[#18181b]"
+                  onClick={() => handleExpandChange(false)}
+                >
+                  Collapse all
+                </button>
+              </div>
+            )}
+            <button
+              type="submit"
+              form={formId}
+              title={editing ? 'Save changes (⌘S)' : 'Create Trigger (⌘S)'}
+              className="sq-btn sq-btn-primary min-w-[76px]"
+              disabled={saveDisabled || saving || (requireDirty && !dirty)}
+              aria-busy={saving}
+            >
+              {saving ? <><span className="sq-btn-spinner" aria-hidden />Saving…</> : editing ? (saveLabel ?? 'Save changes') : 'Create Trigger'}
+            </button>
+          </>
         }
       />
       {banner ? (
@@ -102,7 +125,7 @@ export default function TriggerEditorForm<T extends object>({
         form={form}
         layout="vertical"
         initialValues={initial}
-        onValuesChange={() => setDirty(true)}
+        onValuesChange={() => setLocalDirty(true)}
         onFinish={onFinish}
         onFinishFailed={({ errorFields }) => {
           const firstError = errorFields[0]
@@ -116,28 +139,6 @@ export default function TriggerEditorForm<T extends object>({
         disabled={saving}
       >
         <div className="space-y-3 px-6 py-4 empty:hidden">{children}</div>
-        {sections.length > 0 && (
-          <div className="flex justify-end gap-4 px-6 pb-1.5 pt-1">
-            <button
-              type="button"
-              className="cursor-pointer border-0 bg-transparent p-0 text-[11px] font-medium uppercase tracking-[0.04em] text-[var(--sq-text-secondary)] transition-colors hover:text-[var(--sq-accent-text)]"
-              aria-expanded={allOpen}
-              onClick={() => handleExpandChange(true)}
-            >
-              EXPAND ALL
-            </button>
-            {sections.some(sectionOpen) && (
-              <button
-                type="button"
-                className="cursor-pointer border-0 bg-transparent p-0 text-[11px] font-medium uppercase tracking-[0.04em] text-[var(--sq-text-secondary)] transition-colors hover:text-[var(--sq-accent-text)]"
-                aria-expanded={!allOpen}
-                onClick={() => handleExpandChange(false)}
-              >
-                COLLAPSE ALL
-              </button>
-            )}
-          </div>
-        )}
         {sections.map(({ title: sectionTitle, hint, expandedHint, group, content }, index) => {
           const open = sectionOpen(sections[index])
           const startsGroup = !!group && sections[index - 1]?.group !== group
@@ -154,12 +155,11 @@ export default function TriggerEditorForm<T extends object>({
                 isOpen={open}
                 onToggle={() => setExpanded((prev) => ({ ...prev, [sectionTitle]: !open }))}
                 hasBorder={index < sections.length - 1}
-                compact
               >
                 <div
                   data-trigger-section={sectionTitle}
                   ref={(node) => { if (node) node.inert = !open }}
-                  className="max-w-[500px] [&>.ant-form-item:last-child]:mb-0"
+                  className="max-w-[640px] [&>.ant-form-item:last-child]:mb-0"
                 >
                   {content}
                 </div>
