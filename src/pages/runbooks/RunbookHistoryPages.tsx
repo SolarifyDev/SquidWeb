@@ -9,7 +9,16 @@ import { TaskActivityBar, TaskFacts, TaskHeaderMeta, TaskSkeleton, TaskStatusTil
 import { taskTone } from 'pages/project-detail/deploymentTaskModel'
 import type { RunbookDetailOutletContext } from './RunbookDetailLayout'
 import { isActiveRunbookRun, parsePositiveId } from './shared'
-import { WorkflowHeader } from './RunbookWorkflowPage'
+import { RunbookBackLink } from './RunbookPageShell'
+
+function HistoryHeader({ title, backTo, backLabel }: { title: string; backTo: string; backLabel: string }) {
+  return (
+    <header className="border-b border-[var(--sq-border-hairline)] px-6 py-4">
+      <RunbookBackLink to={backTo}>{backLabel}</RunbookBackLink>
+      <h2 className="mb-0 mt-1.5 text-[16px] font-semibold text-[var(--sq-text-primary)]">{title}</h2>
+    </header>
+  )
+}
 
 function canCancelRun(state: string) {
   return ['pending', 'executing'].includes(state.trim().toLowerCase())
@@ -41,8 +50,8 @@ export function RunbookRunDetailPage() {
 
   return (
     <>
-      <WorkflowHeader title="Run details" backTo="../runs" backLabel="Runs" />
-      <div className="space-y-4 px-5 py-4 sm:px-7">
+      <HistoryHeader title="Run details" backTo="../runs" backLabel="Runs" />
+      <div className="px-6 py-4">
         <Alert type="warning" showIcon message="This run is not available." />
       </div>
     </>
@@ -244,8 +253,8 @@ export function RunbookAuditPage() {
 
   return (
     <>
-      <WorkflowHeader title="Audit Trail" backTo=".." backLabel="Overview" />
-      <div className="space-y-4 px-5 py-4 sm:px-7">
+      <HistoryHeader title="Audit Trail" backTo=".." backLabel="Overview" />
+      <div className="px-6 py-4">
         <DocumentChangeHistory loadPage={loadPage} emptyText="No changes to this Runbook have been recorded yet." />
       </div>
     </>

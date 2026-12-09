@@ -7,7 +7,6 @@ import {
   type RunbookDto,
   type RunbookPublishedSnapshotDto,
 } from 'pages/apis/runbook'
-import { OUTLINE_BLUE_CLASS } from './RunbookPageShell'
 
 interface RunbookPublishActionProps {
   runbook: RunbookDto
@@ -48,7 +47,7 @@ export default function RunbookPublishAction({ runbook, disabled, onPublished }:
 
   return (
     <>
-      <button type="button" className={OUTLINE_BLUE_CLASS} disabled={disabled || denied} onClick={() => {
+      <button type="button" className="sq-btn sq-btn-secondary" disabled={disabled || denied} onClick={() => {
         setError(null)
         setOpen(true)
       }}>

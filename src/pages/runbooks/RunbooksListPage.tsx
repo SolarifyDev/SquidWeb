@@ -3,8 +3,9 @@ import { Alert, Button, Select, Spin } from 'antd'
 import { BookOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons'
 import { Link, useNavigate } from 'react-router-dom'
 import PageContainer from 'components/PageContainer'
-import { EmptyState, ListPage, ListPagination, ListRows, ListSearch, ListSkeleton, ResourceRow, RowMenu, StatusChip } from 'components/listPage/ListPage'
+import { EmptyState, ListPagination, ListRows, ListSearch, ListSkeleton, ResourceRow, RowMenu, StatusChip } from 'components/listPage/ListPage'
 import { DEFAULT_PAGE_SIZE, clampPage, matchesQuery, pageSlice } from 'components/listPage/listModel'
+import { ProjectPageHeader } from 'pages/project-detail/ProjectPageHeader'
 import type { ProjectDto } from 'pages/apis/project'
 import { getAllRunbooks, getRunbookApiErrorDetails, type RunbookApiErrorDetails, type RunbookDto } from 'pages/apis/runbook'
 import { RunbookPermissionsNotice } from './RunbookPageShell'
@@ -80,7 +81,7 @@ function ProjectRunbooksList({ spaceId, projectName, project }: { spaceId: strin
           value={tags}
           onChange={(value) => { setTags(value); setPage(1) }}
           options={tagOptions}
-          className="w-full sm:max-w-[320px]"
+          className="w-full sm:max-w-[260px]"
         />
       ) : null}
     </>
@@ -89,7 +90,7 @@ function ProjectRunbooksList({ spaceId, projectName, project }: { spaceId: strin
   const renderBody = () => {
     if (accessDenied) {
       return (
-        <div className="p-4">
+        <div className="px-6 py-4">
           <Alert
             type="warning"
             showIcon
@@ -101,7 +102,7 @@ function ProjectRunbooksList({ spaceId, projectName, project }: { spaceId: strin
 
     if (loadError) {
       return (
-        <div className="p-4">
+        <div className="px-6 py-4">
           <Alert
             type="error"
             showIcon
@@ -119,7 +120,7 @@ function ProjectRunbooksList({ spaceId, projectName, project }: { spaceId: strin
         <EmptyState
           icon={<BookOutlined />}
           title="No Runbooks yet"
-          description="Runbooks automate recurring operations like database backups and maintenance."
+          description="Create a Runbook to define the steps for a recurring operation."
           action={addRunbook}
         />
       )
@@ -143,6 +144,7 @@ function ProjectRunbooksList({ spaceId, projectName, project }: { spaceId: strin
       <ListRows>
         {visibleRunbooks.map((runbook) => {
           const path = buildRunbookPath(spaceId, projectName, runbook.id)
+          const published = hasPublishedRunbookVersion(runbook)
           return (
             <ResourceRow
               key={runbook.id}
@@ -150,9 +152,10 @@ function ProjectRunbooksList({ spaceId, projectName, project }: { spaceId: strin
               title={<Link to={path} className="hover:underline">{runbook.name}</Link>}
               description={runbook.description}
               badges={runbook.tags?.map((tag) => <StatusChip key={tag} tone="neutral" dot={false}>{tag}</StatusChip>)}
+              meta={<StatusChip tone={published ? 'success' : 'neutral'}>{published ? 'Published' : 'Unpublished'}</StatusChip>}
               actions={
                 <>
-                  {(!access.known || access.canRun) && hasPublishedRunbookVersion(runbook) ? (
+                  {(!access.known || access.canRun) && published ? (
                     <button type="button" className="sq-btn sq-btn-secondary sq-btn-sm" disabled={!access.canRun} onClick={() => navigate(`${path}/run`)}>
                       Run Now
                     </button>
@@ -171,19 +174,20 @@ function ProjectRunbooksList({ spaceId, projectName, project }: { spaceId: strin
   }
 
   return (
-    <ListPage
-      title="Runbooks"
-      description="Automate routine operations in this project."
-      actions={!accessDenied && (!listReady || hasRunbooks) ? addRunbook : undefined}
-      toolbar={toolbar}
-      footer={listReady && <ListPagination page={currentPage} pageSize={DEFAULT_PAGE_SIZE} total={filteredRunbooks.length} onChange={setPage} />}
-    >
+    <div className="sq-page-enter min-h-full">
+      <ProjectPageHeader
+        title="Runbooks"
+        description="Automate routine operations in this project."
+        actions={!accessDenied && (!listReady || hasRunbooks) ? addRunbook : undefined}
+      />
       {!access.known ? (
-        <div className="p-4">
+        <div className="px-6 py-3">
           <RunbookPermissionsNotice {...access} />
         </div>
       ) : null}
+      {toolbar ? <div className="flex flex-wrap items-center gap-3 border-b border-[var(--sq-border-hairline)] bg-[var(--sq-bg-hover)] px-6 py-3">{toolbar}</div> : null}
       {renderBody()}
-    </ListPage>
+      {listReady && <ListPagination page={currentPage} pageSize={DEFAULT_PAGE_SIZE} total={filteredRunbooks.length} onChange={setPage} />}
+    </div>
   )
 }

@@ -1,32 +1,20 @@
-import { useMemo, type ReactNode } from 'react'
-import { Alert, Button, Dropdown, Tag, type MenuProps } from 'antd'
-import {
-  ArrowLeftOutlined,
-  MoreOutlined,
-} from '@ant-design/icons'
+import type { ReactNode } from 'react'
+import { Alert, Button, type MenuProps } from 'antd'
+import { ArrowLeftOutlined } from '@ant-design/icons'
 import { Link } from 'react-router-dom'
-import PageContainer from 'components/PageContainer'
+import { RowMenu, StatusChip } from 'components/listPage/ListPage'
 import type { RunbookDto } from 'pages/apis/runbook'
-import {
-  buildRunbookPath,
-  buildRunbookProcessPath,
-  buildRunbookRunsPath,
-  buildRunbookSettingsPath,
-  buildRunbooksPath,
-  hasPublishedRunbookVersion,
-} from './shared'
+import { ProjectPageHeader } from 'pages/project-detail/ProjectPageHeader'
+import { buildRunbookPath, buildRunbooksPath, hasPublishedRunbookVersion } from './shared'
 
-export type RunbookTab = 'overview' | 'runs' | 'process' | 'settings'
+const tabs = [
+  { key: 'overview', label: 'Overview', suffix: '' },
+  { key: 'runs', label: 'Runs', suffix: '/runs' },
+  { key: 'process', label: 'Process', suffix: '/process' },
+  { key: 'settings', label: 'Settings', suffix: '/settings' },
+] as const
 
-const TAB_LABELS: Array<{ key: RunbookTab; label: string }> = [
-  { key: 'overview', label: 'Overview' },
-  { key: 'runs', label: 'Runs' },
-  { key: 'process', label: 'Process' },
-  { key: 'settings', label: 'Settings' },
-]
-
-const PRIMARY_GREEN_CLASS = 'sq-btn sq-btn-primary'
-const OUTLINE_BLUE_CLASS = 'sq-btn sq-btn-secondary'
+export type RunbookTab = typeof tabs[number]['key']
 
 export function RunbookPermissionsNotice({ loading, error, refreshPermissions }: {
   loading: boolean
@@ -39,144 +27,67 @@ export function RunbookPermissionsNotice({ loading, error, refreshPermissions }:
     action={<Button size="small" onClick={() => void refreshPermissions()}>Retry permission check</Button>} />
 }
 
+export function RunbookBackLink({ to, children = 'Runbooks' }: { to: string; children?: ReactNode }) {
+  return (
+    <Link to={to} className="inline-flex items-center gap-1.5 text-[13px] text-[var(--sq-accent-text)] hover:underline">
+      <ArrowLeftOutlined aria-hidden="true" className="text-[11px]" />
+      {children}
+    </Link>
+  )
+}
+
 interface RunbookPageShellProps {
   runbook: RunbookDto
   spaceId: string
   projectName: string
   activeTab: RunbookTab
-  menuItems?: MenuProps['items']
-  onMenuClick?: (key: string) => void
-  defaultAction?: 'process' | null
-  renderShell?: boolean
-  actions?: ReactNode
-  aside?: ReactNode
+  menuItems: MenuProps['items']
+  actions: ReactNode
+  notices: ReactNode
   children: ReactNode
-  contentClassName?: string
 }
 
-export default function RunbookPageShell({
-  runbook,
-  spaceId,
-  projectName,
-  activeTab,
-  renderShell = true,
-  menuItems = [],
-  onMenuClick,
-  defaultAction = 'process',
-  actions,
-  aside,
-  children,
-  contentClassName = '',
-}: RunbookPageShellProps) {
+export default function RunbookPageShell({ runbook, spaceId, projectName, activeTab, menuItems, actions, notices, children }: RunbookPageShellProps) {
   const basePath = buildRunbookPath(spaceId, projectName, runbook.id)
-  const listPath = buildRunbooksPath(spaceId, projectName)
-  const showAside = Boolean(aside)
-  const tabPaths = useMemo<Record<RunbookTab, string>>(() => ({
-    overview: basePath,
-    runs: buildRunbookRunsPath(spaceId, projectName, runbook.id),
-    process: buildRunbookProcessPath(spaceId, projectName, runbook.id),
-    settings: buildRunbookSettingsPath(spaceId, projectName, runbook.id),
-  }), [basePath, projectName, runbook.id, spaceId])
+  const published = hasPublishedRunbookVersion(runbook)
 
-  const shell = (
-    <>
-      <header className="flex-shrink-0 border-b border-slate-200">
-        <div className="px-5 pt-4 sm:px-6">
-          <Link
-            to={listPath}
-            className="inline-flex items-center gap-1.5 text-sm font-medium text-squid-blue hover:underline"
-          >
-            <ArrowLeftOutlined className="text-[12px]" />
-            Runbooks
-          </Link>
-
-          <div className="mt-3 flex flex-wrap items-start justify-between gap-3">
-            <div className="min-w-0">
-              <h1 className="m-0 break-words text-[24px] font-semibold leading-8 text-slate-900">
-                {runbook.name}
-              </h1>
-              <p className="mb-0 mt-1 text-sm text-slate-600" aria-live="polite">
-                {runbook.publishedSnapshot
-                  ? `Published version ${runbook.publishedSnapshot.version}`
-                  : hasPublishedRunbookVersion(runbook) ? 'Published' : 'Unpublished'}
-              </p>
-              {(runbook.tags ?? []).length > 0 ? (
-                <div className="mt-2 flex flex-wrap gap-1">
-                  {runbook.tags.map((tag) => (
-                    <Tag key={tag} className="m-0 border-slate-200 bg-slate-50 text-slate-600">
-                      {tag}
-                    </Tag>
-                  ))}
-                </div>
-              ) : null}
-            </div>
-
-            <div className="flex flex-wrap items-center justify-end gap-2">
+  return (
+    <div className="sq-page-enter flex h-full min-h-0 flex-col">
+      <div className="shrink-0">
+        <ProjectPageHeader
+          breadcrumb={<RunbookBackLink to={buildRunbooksPath(spaceId, projectName)} />}
+          title={<span title={runbook.name}>{runbook.name}</span>}
+          badge={
+            <p aria-live="polite" className={`m-0 inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium text-[var(--sq-text-secondary)] ${published ? 'bg-[var(--sq-success-soft)]' : 'bg-[var(--sq-bg-subtle)]'}`}>
+              <span aria-hidden="true" className={`size-1.5 shrink-0 rounded-full ${published ? 'bg-[var(--sq-success)]' : 'bg-[var(--sq-text-quaternary)]'}`} />
+              {runbook.publishedSnapshot ? `Published version ${runbook.publishedSnapshot.version}` : published ? 'Published' : 'Unpublished'}
+            </p>
+          }
+          description={Boolean(runbook.tags?.length) && <span className="mt-1 flex max-h-16 flex-wrap gap-1.5 overflow-y-auto [&_.sq-chip]:max-w-full">
+            {runbook.tags.map((tag) => <StatusChip key={tag} tone="neutral" dot={false}><span className="truncate" title={tag}>{tag}</span></StatusChip>)}
+          </span>}
+          actions={
+            <>
               {actions}
-              {!actions && defaultAction === 'process' ? (
-                <Link to={tabPaths.process} className={PRIMARY_GREEN_CLASS}>Define your Runbook Process</Link>
-              ) : null}
-              {menuItems.length > 0 ? (
-                <Dropdown
-                  trigger={['click']}
-                  placement="bottomRight"
-                  menu={{
-                    items: menuItems,
-                    onClick: ({ key }) => onMenuClick?.(key),
-                  }}
-                >
-                  <Button
-                    type="text"
-                    icon={<MoreOutlined />}
-                    className="!h-8 !w-8 !p-0 !text-slate-500"
-                    aria-label="Runbook actions"
-                  />
-                </Dropdown>
-              ) : null}
-            </div>
-          </div>
-        </div>
-
-        <nav aria-label="Runbook tabs" className="mt-4 flex min-w-0 flex-wrap px-2 sm:px-3">
-          {TAB_LABELS.map((tab) => {
-            const active = tab.key === activeTab
+              <RowMenu items={menuItems} label="Runbook actions" />
+            </>
+          }
+        />
+        <nav aria-label="Runbook tabs" className="flex overflow-x-auto border-b border-[var(--sq-border-hairline)] px-3 sm:px-4">
+          {tabs.map(({ key, label, suffix }) => {
+            const active = key === activeTab
             return (
-              <Link
-                key={tab.key}
-                to={tabPaths[tab.key]}
-                aria-current={active ? 'page' : undefined}
-                className={[
-                  'relative flex h-11 flex-shrink-0 items-center px-3 text-sm font-medium transition-colors sm:px-4 sm:text-[15px]',
-                  active
-                    ? 'text-squid-blue after:absolute after:bottom-0 after:left-3 after:right-3 after:h-[3px] after:rounded-t-full after:bg-squid-blue'
-                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900',
-                ].join(' ')}
-              >
-                {tab.label}
+              <Link key={key} to={`${basePath}${suffix}`} aria-current={active ? 'page' : undefined}
+                className={`relative shrink-0 px-3.5 py-3 text-[13.5px] transition-colors ${active ? 'font-semibold text-[var(--sq-accent-text)]' : 'font-medium text-[var(--sq-text-tertiary)] hover:text-[var(--sq-text-primary)]'}`}>
+                {label}
+                {active && <span aria-hidden="true" className="absolute inset-x-3 bottom-0 h-0.5 rounded-full bg-[var(--sq-accent)]" />}
               </Link>
             )
           })}
         </nav>
-      </header>
-
-      <div className={`grid min-h-0 flex-1 auto-rows-min overflow-y-auto lg:auto-rows-auto lg:overflow-hidden ${showAside ? 'lg:grid-cols-[minmax(0,1fr)_300px] lg:grid-rows-[minmax(0,1fr)]' : ''}`}>
-        <main className={`min-h-0 min-w-0 overflow-y-auto ${contentClassName}`}>{children}</main>
-        {showAside ? <aside className="min-h-0 overflow-y-auto border-t border-slate-200 bg-slate-50/60 px-5 py-5 lg:border-l lg:border-t-0">
-          {aside}
-        </aside> : null}
+        {notices}
       </div>
-    </>
-  )
-
-  if (!renderShell) return shell
-
-  return (
-    <PageContainer className="!flex !h-full !min-h-0 !max-w-[1680px] !flex-col !py-4">
-      <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-slate-200 bg-white shadow-card">
-        {shell}
-      </div>
-    </PageContainer>
+      <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
+    </div>
   )
 }
-
-export { PRIMARY_GREEN_CLASS, OUTLINE_BLUE_CLASS }

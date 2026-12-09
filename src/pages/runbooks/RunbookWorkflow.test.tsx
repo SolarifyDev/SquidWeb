@@ -751,8 +751,10 @@ it('shows saved runs in Overview and Runs, using run IDs for detail links', asyn
       { ...runStatus('Success'), id: 20, taskId: 41, environmentName: 'TEST' },
     ],
   })
-  expect(await screen.findByText('Success · Version 3 · TEST')).toBeInTheDocument()
-  expect(screen.getByRole('link', { name: 'Run details' })).toHaveAttribute('href', `${base}9/runs/by-id/21`)
+  const latestRun = await screen.findByRole('link', { name: 'Run details' })
+  expect(latestRun).toHaveAttribute('href', `${base}9/runs/by-id/21`)
+  expect(within(latestRun).getByText('Success')).toBeInTheDocument()
+  expect(within(latestRun).getByText('Version 3 · TEST')).toBeInTheDocument()
   fireEvent.click(screen.getByRole('link', { name: 'Runs' }))
   expect(await screen.findByText('TEST · Task #42')).toBeInTheDocument()
   expect(screen.getByText('TEST · Task #41')).toBeInTheDocument()

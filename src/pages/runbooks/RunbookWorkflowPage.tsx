@@ -1,6 +1,5 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from 'react'
 import { Alert, Button, Popconfirm, Select, Spin } from 'antd'
-import { ArrowLeftOutlined } from '@ant-design/icons'
 import { Link, useNavigate, useOutletContext } from 'react-router-dom'
 import type { RunbookDetailOutletContext } from './RunbookDetailLayout'
 import { getRunbookApiErrorDetails, getRunbookEligibleEnvironments, runRunbook, type RunRunbookCommand } from 'pages/apis/runbook'
@@ -10,25 +9,6 @@ import { CollapsibleSection } from 'pages/project-detail/step-editors/shared/Col
 import { getAuthToken, getAuthUser } from 'utils/auth'
 import { ApiError } from 'utils/request'
 import { hasPublishedRunbookVersion } from './shared'
-
-export function WorkflowHeader({ title, backTo, backLabel, actions }: {
-  title: string
-  backTo: string
-  backLabel: string
-  actions?: ReactNode
-}) {
-  return (
-    <header className="flex flex-wrap items-end justify-between gap-3 border-b border-slate-200 px-5 py-4 sm:px-7">
-      <div>
-        <Link to={backTo} className="inline-flex items-center gap-2 text-sm text-squid-blue hover:underline">
-          <ArrowLeftOutlined aria-hidden="true" /> {backLabel}
-        </Link>
-        <h2 className="mb-0 mt-2 text-lg font-semibold text-slate-900">{title}</h2>
-      </div>
-      {actions}
-    </header>
-  )
-}
 
 type PendingRun = {
   command: RunRunbookCommand & { expectedSnapshotId: number; idempotencyKey: string }

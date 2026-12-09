@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Alert, Button, Input, Pagination, Spin } from 'antd'
-import { CheckCircleFilled, DownOutlined, FilterOutlined } from '@ant-design/icons'
+import { Alert, Button, Input, Pagination } from 'antd'
+import { ClockCircleOutlined, DownOutlined, FilterOutlined, SearchOutlined } from '@ant-design/icons'
 import { Link, useOutletContext, useSearchParams } from 'react-router-dom'
+import { EmptyState, ListSkeleton, StatusChip } from 'components/listPage/ListPage'
 import { clampPage, pageSlice } from 'components/listPage/listModel'
 import { RUNBOOK_RUN_PAGE_SIZE } from 'pages/apis/runbook'
 import { elapsedSeconds } from 'pages/project-detail/deploymentTaskModel'
@@ -72,6 +73,7 @@ export default function RunbookRunsPage() {
   const page = clampPage(requestedPage, total, RUNBOOK_RUN_PAGE_SIZE)
   const visibleTasks = searchAll ? pageSlice(filteredTasks, page, RUNBOOK_RUN_PAGE_SIZE) : classifiedTasks
   const now = useNow(visibleTasks.some((task) => task.live))
+  const historyUnavailable = processState.runsUnavailable || processState.runsDenied
 
   useEffect(() => {
     if (loading || searchAll || processState.runsUnavailable || processState.runsDenied || page === requestedPage) return
@@ -89,9 +91,9 @@ export default function RunbookRunsPage() {
   ]
 
   return (
-    <div className="flex min-h-full flex-col">
-      <div className="border-b border-slate-200 px-6 sm:px-8">
-        <div className="flex min-w-0 overflow-x-auto">
+    <div className="sq-data-enter">
+      <div className="space-y-3 border-b border-[var(--sq-border-hairline)] bg-[var(--sq-bg-hover)] px-6 py-3">
+        <div role="group" aria-label="Run status" className="flex flex-wrap items-center gap-1.5">
           {tabs.map((tab) => {
             const active = activeTab === tab.key
             return (
@@ -99,134 +101,123 @@ export default function RunbookRunsPage() {
                 key={tab.key}
                 type="button"
                 onClick={() => { setActiveTab(tab.key); changePage(1) }}
-                className={[
-                  'relative flex h-12 min-w-[132px] flex-shrink-0 items-center justify-center px-4 text-sm font-medium transition-colors',
-                  active ? 'text-squid-blue' : 'text-slate-600 hover:text-squid-blue',
-                ].join(' ')}
+                aria-pressed={active}
+                className={`rounded-md px-2.5 py-1.5 text-[13px] font-medium transition-colors ${active ? 'bg-[var(--sq-bg-active)] text-[var(--sq-accent-text)]' : 'text-[var(--sq-text-secondary)] hover:bg-[var(--sq-bg-hover)]'}`}
               >
                 {tab.label}
-                {active ? <span className="absolute bottom-0 left-3 right-3 h-0.5 bg-squid-blue" /> : null}
               </button>
             )
           })}
         </div>
-      </div>
-
-      <div className="flex flex-wrap items-end gap-4 border-b border-slate-200 px-6 py-4 sm:px-8">
-        <label className="flex min-w-[220px] max-w-[300px] flex-1 flex-col gap-1 text-xs text-slate-500">
-          <span>Filter by task state</span>
-          <div className="relative">
-            <select
-              className="octo-native-select text-sm"
-              value={taskState}
-              onChange={(event) => { setTaskState(event.target.value); changePage(1) }}
-              aria-label="Filter by task state"
-            >
-              <option value="all">All task states</option>
-              <option value="success">Success</option>
-              <option value="failed">Failed</option>
-              <option value="cancelled">Cancelled</option>
-              <option value="timed out">Timed out</option>
-              <option value="running">Running</option>
-              <option value="waiting">Waiting</option>
-            </select>
-            <DownOutlined className="pointer-events-none absolute right-1 top-1/2 -translate-y-1/2 text-xs text-slate-500" />
-          </div>
-        </label>
-        <button
-          type="button"
-          className="inline-flex h-9 items-center gap-1.5 text-sm text-squid-blue hover:underline"
-          aria-expanded={advancedFilters}
-          onClick={() => setAdvancedFilters((open) => !open)}
-        >
-          <FilterOutlined aria-hidden="true" />
-          {advancedFilters ? 'Hide advanced filters' : 'Show advanced filters'}
-        </button>
-        {searchAll ? <Button size="small" disabled={loading} onClick={processState.reload}>Refresh results</Button> : null}
-      </div>
-
-      {advancedFilters ? (
-        <div className="flex flex-wrap items-end gap-4 border-b border-slate-200 px-6 py-4 sm:px-8">
-          <label className="flex min-w-[200px] flex-col gap-1 text-xs text-slate-500">
-            Environment
-            <select className="octo-native-select text-sm" value={environment} onChange={(event) => { setEnvironment(event.target.value); changePage(1) }}>
-              <option value="all">All environments</option>
-              {environments.map((option) => <option key={option}>{option}</option>)}
-            </select>
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="flex w-full max-w-[240px] flex-col gap-1 text-xs font-medium text-[var(--sq-text-secondary)]">
+            Filter by task state
+            <span className="relative">
+              <select
+                className="octo-native-select"
+                value={taskState}
+                onChange={(event) => { setTaskState(event.target.value); changePage(1) }}
+                aria-label="Filter by task state"
+              >
+                <option value="all">All task states</option>
+                <option value="success">Success</option>
+                <option value="failed">Failed</option>
+                <option value="cancelled">Cancelled</option>
+                <option value="timed out">Timed out</option>
+                <option value="running">Running</option>
+                <option value="waiting">Waiting</option>
+              </select>
+              <DownOutlined aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[10px] text-[var(--sq-text-tertiary)]" />
+            </span>
           </label>
-          <label className="flex min-w-[200px] flex-col gap-1 text-xs text-slate-500">
-            Task or snapshot
-            <Input value={query} onChange={(event) => { setQuery(event.target.value); changePage(1) }} allowClear />
-          </label>
-          <button type="button" className="pb-1 text-sm text-squid-blue hover:underline" onClick={() => {
-            setQuery('')
-            setEnvironment('all')
-            setTaskState('all')
-            setActiveTab('all')
-            changePage(1)
-          }}>Clear filters</button>
+          <button
+            type="button"
+            className="sq-btn sq-btn-quiet"
+            aria-expanded={advancedFilters}
+            onClick={() => setAdvancedFilters((open) => !open)}
+          >
+            <FilterOutlined aria-hidden="true" />
+            {advancedFilters ? 'Hide advanced filters' : 'Show advanced filters'}
+          </button>
+          {searchAll ? <button type="button" className="sq-btn sq-btn-quiet sm:ml-auto" disabled={loading} onClick={processState.reload}>Refresh results</button> : null}
         </div>
-      ) : null}
 
-      {!loading && (processState.runsUnavailable || processState.runsDenied) ? (
-        <div className="border-b border-slate-200 px-6 py-3 sm:px-8">
+        {advancedFilters ? (
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="flex w-full max-w-[240px] flex-col gap-1 text-xs font-medium text-[var(--sq-text-secondary)]">
+              Environment
+              <span className="relative">
+                <select className="octo-native-select" value={environment} onChange={(event) => { setEnvironment(event.target.value); changePage(1) }}>
+                  <option value="all">All environments</option>
+                  {environments.map((option) => <option key={option}>{option}</option>)}
+                </select>
+                <DownOutlined aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[10px] text-[var(--sq-text-tertiary)]" />
+              </span>
+            </label>
+            <label className="flex w-full max-w-[260px] flex-col gap-1 text-xs font-medium text-[var(--sq-text-secondary)]">
+              Task or snapshot
+              <Input value={query} onChange={(event) => { setQuery(event.target.value); changePage(1) }} allowClear />
+            </label>
+            <button type="button" className="sq-btn sq-btn-quiet" onClick={() => {
+              setQuery('')
+              setEnvironment('all')
+              setTaskState('all')
+              setActiveTab('all')
+              changePage(1)
+            }}>Clear filters</button>
+          </div>
+        ) : null}
+      </div>
+
+      {!loading && historyUnavailable ? (
+        <div className="border-b border-[var(--sq-border-hairline)] px-6 py-3">
           <Alert type="warning" showIcon message={processState.runsDenied ? 'RunbookView is required to view run history.' : 'Runbook task history is currently unavailable.'}
             action={<Button size="small" onClick={processState.reload}>Retry</Button>} />
         </div>
       ) : null}
 
-      <div className="min-h-[320px] flex-1 overflow-x-auto">
-        <table className="w-full min-w-[980px] table-fixed border-collapse text-left text-sm">
-          <thead className="bg-white text-slate-700">
-            <tr className="border-b border-slate-200">
-              <th className="w-[136px] px-6 py-3 font-semibold sm:px-8">State</th>
-              <th className="w-[30%] px-4 py-3 font-semibold">Task</th>
-              <th className="px-4 py-3 font-semibold">Start Time</th>
-              <th className="px-4 py-3 font-semibold">Completed Time</th>
-              <th className="w-[130px] px-4 py-3 font-semibold">Duration</th>
+      {loading ? <div className="px-6 py-4"><ListSkeleton rows={3} /></div> : null}
+      {!loading && !visibleTasks.length && !historyUnavailable ? (
+        classifiedTasks.length ? <EmptyState icon={<SearchOutlined />} title="No runs match these filters." /> : (
+          <EmptyState icon={<ClockCircleOutlined />} title="There are no runs for this Runbook yet."
+            action={canRun && hasPublishedRunbookVersion(runbook) ? <Link to="../run" className="sq-btn sq-btn-secondary">Run now</Link> : undefined} />
+        )
+      ) : null}
+
+      {!loading && visibleTasks.length > 0 ? <div className="overflow-x-auto">
+        <table aria-label="Run history" className="w-full min-w-[720px] border-collapse text-left text-[13px]">
+          <thead className="whitespace-nowrap bg-[var(--sq-bg-hover)] text-[11px] uppercase tracking-[0.06em] text-[var(--sq-text-tertiary)]">
+            <tr className="border-b border-[var(--sq-border-hairline)]">
+              <th scope="col" className="w-[136px] py-2.5 pl-6 pr-3 font-semibold">State</th>
+              <th scope="col" className="w-[34%] px-3 py-2.5 font-semibold">Task</th>
+              <th scope="col" className="px-3 py-2.5 font-semibold">Start Time</th>
+              <th scope="col" className="px-3 py-2.5 font-semibold">Completed Time</th>
+              <th scope="col" className="py-2.5 pl-3 pr-6 font-semibold">Duration</th>
             </tr>
           </thead>
           <tbody>
-            {loading ? (
-              <tr><td colSpan={5} className="px-6 py-16 text-center"><Spin /></td></tr>
-            ) : visibleTasks.length === 0 ? (
-              <tr>
-                <td className="px-6 py-16 text-center text-sm text-slate-500 sm:px-8" colSpan={5}>
-                  {classifiedTasks.length === 0 ? (
-                    processState.runsDenied ? 'Access to run history was denied.' : processState.runsUnavailable ? 'Run history is unavailable.' : (
-                      <>There are no runs for this Runbook yet. {canRun && hasPublishedRunbookVersion(runbook) ? <Link to="../run" className="text-squid-blue hover:underline">Run now</Link> : null}</>
-                    )
-                  ) : 'No runs match these filters.'}
-                </td>
-              </tr>
-            ) : visibleTasks.map((task) => {
+            {visibleTasks.map((task) => {
               const duration = task.end || task.live ? elapsedSeconds(task.startedAt, task.end, now) : null
-              return <tr key={task.id} className="border-b border-slate-200 last:border-0 hover:bg-slate-50/70">
-                <td className="px-6 py-3 align-top sm:px-8">
-                  <span className={[
-                    'inline-flex items-center gap-1.5 text-xs font-medium',
-                    task.status.tone === 'success' ? 'text-emerald-700' : task.status.tone === 'danger' ? 'text-rose-700' : task.status.tone === 'warning' ? 'text-amber-700' : 'text-slate-600',
-                  ].join(' ')}>
-                    {task.status.tone === 'success' ? <CheckCircleFilled className="text-emerald-600" /> : null}
-                    {task.status.label}
-                  </span>
+              return <tr key={task.id} className="border-b border-[var(--sq-border-hairline)] transition-colors last:border-b-0 hover:bg-[var(--sq-bg-hover)]">
+                <td className="py-3 pl-6 pr-3 align-top">
+                  <StatusChip tone={task.status.tone}>{task.status.label}</StatusChip>
                 </td>
-                <td className="px-4 py-3 align-top">
-                  <Link to={task.path} className="font-semibold text-squid-blue hover:underline">{task.title}</Link>
-                  {task.description ? <div className="mt-0.5 text-xs text-slate-500">{task.description}</div> : null}
+                <td className="px-3 py-3 align-top [overflow-wrap:anywhere]">
+                  <Link to={task.path} className="font-medium text-[var(--sq-text-primary)] hover:text-[var(--sq-accent-text)] hover:underline">{task.title}</Link>
+                  <div className="mt-0.5 text-xs text-[var(--sq-text-tertiary)]">{task.description}</div>
                 </td>
-                <td className="px-4 py-3 align-top text-slate-600">{formatRunbookTaskDateTime(task.start)}</td>
-                <td className="px-4 py-3 align-top text-slate-600">{formatRunbookTaskDateTime(task.end)}</td>
-                <td className="px-4 py-3 align-top text-slate-600">
+                <td className="whitespace-nowrap px-3 py-3 align-top tabular-nums text-[var(--sq-text-secondary)]">{formatRunbookTaskDateTime(task.start)}</td>
+                <td className="whitespace-nowrap px-3 py-3 align-top tabular-nums text-[var(--sq-text-secondary)]">{formatRunbookTaskDateTime(task.end)}</td>
+                <td className="whitespace-nowrap py-3 pl-3 pr-6 align-top tabular-nums text-[var(--sq-text-secondary)]">
                   {duration == null ? '—' : formatRunbookTaskDuration(duration)}
                 </td>
               </tr>
             })}
           </tbody>
         </table>
-      </div>
+      </div> : null}
       {!loading && total > RUNBOOK_RUN_PAGE_SIZE ? (
-        <div className="flex justify-end border-t border-slate-200 px-6 py-3 sm:px-8">
+        <div className="flex justify-end border-t border-[var(--sq-border-hairline)] px-6 py-3">
           <Pagination current={page} total={total} pageSize={RUNBOOK_RUN_PAGE_SIZE} showSizeChanger={false}
             onChange={changePage} />
         </div>

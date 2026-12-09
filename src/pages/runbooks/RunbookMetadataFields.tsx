@@ -36,15 +36,16 @@ export function RunbookMetadataFields({
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       {fields.includes('name') ? <div>
         {showFieldLabels ? (
-          <label htmlFor="runbook-name" className="mb-1.5 block text-sm font-medium text-slate-700">
+          <label htmlFor="runbook-name" className="mb-1.5 block text-[13px] font-medium text-[var(--sq-text-secondary)]">
             Name
           </label>
         ) : null}
         <Input
           id="runbook-name"
+          aria-label="Name"
           value={value.name}
           disabled={disabled}
           maxLength={RUNBOOK_NAME_MAX_LENGTH}
@@ -54,12 +55,12 @@ export function RunbookMetadataFields({
           onChange={(event) => update('name', event.target.value)}
           autoFocus
         />
-        {fieldErrors.name ? <div className="mt-1 text-sm text-red-600">{fieldErrors.name}</div> : null}
+        {fieldErrors.name ? <div className="mt-1 text-[13px] text-[var(--sq-danger)]">{fieldErrors.name}</div> : null}
       </div> : null}
 
       {fields.includes('description') ? <div>
         {showFieldLabels ? (
-          <label htmlFor="runbook-description" className="mb-1.5 block text-sm font-medium text-slate-700">
+          <label htmlFor="runbook-description" className="mb-1.5 block text-[13px] font-medium text-[var(--sq-text-secondary)]">
             Description
           </label>
         ) : null}
@@ -76,13 +77,13 @@ export function RunbookMetadataFields({
           onChange={(event) => update('description', event.target.value)}
         />
         {fieldErrors.description ? (
-          <div className="mt-1 text-sm text-red-600">{fieldErrors.description}</div>
+          <div className="mt-1 text-[13px] text-[var(--sq-danger)]">{fieldErrors.description}</div>
         ) : null}
       </div> : null}
 
       {fields.includes('tags') ? <div>
         {showFieldLabels ? (
-          <label htmlFor="runbook-tags" className="mb-1.5 block text-sm font-medium text-slate-700">
+          <label htmlFor="runbook-tags" className="mb-1.5 block text-[13px] font-medium text-[var(--sq-text-secondary)]">
             Tags
           </label>
         ) : null}
@@ -99,12 +100,12 @@ export function RunbookMetadataFields({
           className="w-full"
           onChange={(tags) => update('tags', tags)}
           tagRender={({ label, value: tagValue, closable, onClose }) => (
-            <span className="mr-1 inline-flex items-center gap-1 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs text-slate-700">
+            <span className="mr-1 inline-flex items-center gap-1 rounded-full bg-[var(--sq-bg-subtle)] px-2 py-0.5 text-xs text-[var(--sq-text-secondary)]">
               {String(label).slice(0, RUNBOOK_TAG_MAX_LENGTH)}
               {closable ? (
                 <button
                   type="button"
-                  className="border-0 bg-transparent p-0 text-slate-400 hover:text-slate-700"
+                  className="border-0 bg-transparent p-0 text-[var(--sq-text-tertiary)] hover:text-[var(--sq-text-primary)]"
                   aria-label={`Remove ${String(tagValue)}`}
                   onClick={onClose}
                 >
@@ -114,7 +115,7 @@ export function RunbookMetadataFields({
             </span>
           )}
         />
-        {fieldErrors.tags ? <div className="mt-1 text-sm text-red-600">{fieldErrors.tags}</div> : null}
+        {fieldErrors.tags ? <div className="mt-1 text-[13px] text-[var(--sq-danger)]">{fieldErrors.tags}</div> : null}
       </div> : null}
     </div>
   )

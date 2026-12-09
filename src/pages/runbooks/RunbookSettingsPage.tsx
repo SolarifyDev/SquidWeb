@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import { Alert, Radio, Select } from 'antd'
+import { Alert, Button, Radio, Select } from 'antd'
 import { DownOutlined } from '@ant-design/icons'
 import { useOutletContext } from 'react-router-dom'
 import {
@@ -165,19 +165,19 @@ export default function RunbookSettingsPage() {
   const allExpanded = sectionKeys.every((key) => openSections[key])
 
   return (
-    <div className="min-h-full bg-white">
-      <div className="flex justify-end border-b border-slate-200 px-4 py-1.5 sm:px-5">
+    <div className="sq-data-enter">
+      <div className="flex justify-end border-b border-[var(--sq-border-hairline)] bg-[var(--sq-bg-hover)] px-6 py-2">
         <button
           type="button"
           onClick={() => setOpenSections(allExpanded ? {} : Object.fromEntries(sectionKeys.map((key) => [key, true])))}
-          className="border-0 bg-transparent px-1 py-1 text-[11px] font-semibold uppercase tracking-wide text-slate-600 hover:text-squid-blue"
+          className="sq-btn sq-btn-quiet sq-btn-sm"
         >
           {allExpanded ? 'Collapse all' : 'Expand all'}
         </button>
       </div>
 
-      {formError ? <div className="px-4 py-2.5 sm:px-5"><Alert type="error" showIcon message={formError} /></div> : null}
-      {permissionsKnown && !canEdit ? <div className="px-4 py-2.5 sm:px-5"><Alert type="warning" showIcon message="RunbookEdit is required to change settings." /></div> : null}
+      {formError ? <div className="px-6 py-3"><Alert type="error" showIcon message={formError} /></div> : null}
+      {permissionsKnown && !canEdit ? <div className="px-6 py-3"><Alert type="warning" showIcon message="RunbookEdit is required to change settings." /></div> : null}
 
       <SettingsSection
         label="Name"
@@ -230,7 +230,7 @@ export default function RunbookSettingsPage() {
       <SettingsSection label="Environments" open={environmentScopeOpen} onToggle={() => toggleSection('scope')}
         summary={scope === 'all' ? 'Run in any environment (default)' : `${allowedIds.length} selected environment(s)`}>
         <div className="grid max-w-lg gap-3">
-          <Radio.Group aria-label="Environments" disabled={!canEditEnvironments || saving} value={scope}
+          <Radio.Group className="grid gap-2" aria-label="Environments" disabled={!canEditEnvironments || saving} value={scope}
             options={[
               { value: 'all', label: 'Run in any environment (default)' },
               { value: 'specific', label: 'Run in specific environments' },
@@ -247,14 +247,14 @@ export default function RunbookSettingsPage() {
           {environmentPermissionError ? <Alert type="warning" showIcon message="You do not have permission to change allowed environments."
             description={environmentPermissionError} /> : null}
           {environmentError && <Alert type="error" showIcon message={environmentError}
-            action={<button type="button" onClick={() => setEnvironmentLoadAttempt((value) => value + 1)}>Retry</button>} />}
+            action={<Button size="small" onClick={() => setEnvironmentLoadAttempt((value) => value + 1)}>Retry</Button>} />}
         </div>
       </SettingsSection>
 
       {dirty && canEdit ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-4 py-2.5 sm:px-5">
-          <span className="text-xs text-slate-500">You have unsaved settings changes.</span>
-          <button type="button" disabled={saving} onClick={resetMetadata} className="border-0 bg-transparent text-sm font-medium text-squid-blue hover:underline">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--sq-border-hairline)] bg-[var(--sq-bg-hover)] px-6 py-2">
+          <span className="text-[13px] text-[var(--sq-text-secondary)]">You have unsaved settings changes.</span>
+          <button type="button" disabled={saving} onClick={resetMetadata} className="sq-btn sq-btn-quiet sq-btn-sm">
             Discard changes
           </button>
         </div>
@@ -266,36 +266,33 @@ export default function RunbookSettingsPage() {
 function SettingsSection({
   label,
   summary,
-  open = false,
+  open,
   onToggle,
-  compact = false,
   children,
 }: {
   label: string
   summary: string
-  open?: boolean
-  onToggle?: () => void
-  compact?: boolean
+  open: boolean
+  onToggle: () => void
   children?: ReactNode
 }) {
   return (
-    <section className="border-b border-slate-200 last:border-b-0">
+    <section className="border-b border-[var(--sq-border-hairline)] last:border-b-0">
       <button
         type="button"
         onClick={onToggle}
-        aria-expanded={Boolean(open)}
-        disabled={!onToggle}
-        className="grid min-h-[46px] w-full grid-cols-[minmax(0,1fr)_20px] items-center gap-x-3 px-4 py-2 text-left transition-colors enabled:hover:bg-slate-50 sm:grid-cols-[minmax(180px,240px)_minmax(0,1fr)_20px] sm:gap-x-5 sm:px-5"
+        aria-expanded={open}
+        className="grid w-full grid-cols-[minmax(0,1fr)_20px] items-center gap-x-3 px-6 py-3.5 text-left transition-colors hover:bg-[var(--sq-bg-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--sq-accent-ring)] sm:grid-cols-[160px_minmax(0,1fr)_20px] sm:gap-x-4"
       >
-        <span className="min-w-0 break-words text-sm font-semibold leading-5 text-slate-900">{label}</span>
-        <span className="col-start-1 row-start-2 mt-0.5 min-w-0 break-words text-sm leading-5 text-slate-600 sm:col-start-2 sm:row-start-1 sm:mt-0">
+        <span className="text-sm font-semibold leading-5 text-[var(--sq-text-primary)]">{label}</span>
+        <span className="col-start-1 row-start-2 mt-0.5 line-clamp-2 min-w-0 break-words text-[13.5px] leading-5 text-[var(--sq-text-secondary)] sm:col-start-2 sm:row-start-1 sm:mt-0">
           {summary}
         </span>
-        <DownOutlined className={`col-start-2 row-span-2 row-start-1 justify-self-end text-xs text-slate-500 transition-transform sm:col-start-3 sm:row-span-1 ${open ? 'rotate-180' : ''}`} />
+        <DownOutlined aria-hidden="true" className={`col-start-2 row-span-2 row-start-1 justify-self-end text-[11px] text-[var(--sq-text-tertiary)] transition-transform sm:col-start-3 sm:row-span-1 ${open ? 'rotate-180' : ''}`} />
       </button>
       {open ? (
-        <div className={`border-t border-slate-100 bg-slate-50/50 px-4 py-4 sm:px-5 ${compact ? '' : 'sm:pl-[calc(1.25rem+240px+1.25rem)]'}`}>
-          {children}
+        <div className="px-6 pb-5 pt-1 sm:pl-[200px]">
+          <div className="max-w-[560px]">{children}</div>
         </div>
       ) : null}
     </section>

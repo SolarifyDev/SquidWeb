@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Alert, Button, Input, Modal, Spin } from 'antd'
+import { Alert, Button, Input, Modal, Spin, type MenuProps } from 'antd'
 import { Link, Outlet, useLocation, useNavigate, useParams } from 'react-router-dom'
 import PageContainer from 'components/PageContainer'
 import type { ProjectDto } from 'pages/apis/project'
 import { copyRunbook, deleteRunbook, getRunbook, getRunbookApiErrorDetails, type RunbookDto, type RunbookPublishedSnapshotDto } from 'pages/apis/runbook'
-import RunbookPageShell, { PRIMARY_GREEN_CLASS, RunbookPermissionsNotice, type RunbookTab } from './RunbookPageShell'
+import RunbookPageShell, { RunbookPermissionsNotice, type RunbookTab } from './RunbookPageShell'
 import RunbookPublishAction from './RunbookPublishAction'
 import { buildRunbookPath, buildRunbookProcessPath, buildRunbooksPath, hasPublishedRunbookVersion, isRunbookPermissionError, parsePositiveId, RUNBOOK_NAME_MAX_LENGTH } from './shared'
 import { useProjectRunbookContext } from './useProjectRunbookContext'
@@ -33,13 +33,6 @@ export type RunbookSettingsActions = {
   dirty: boolean
   saving: boolean
   save: () => Promise<void>
-}
-
-const TAB_PATHS: Record<RunbookTab, string> = {
-  overview: '',
-  runs: 'runs',
-  process: 'process',
-  settings: 'settings',
 }
 
 function resolveTab(section: string | undefined): RunbookTab {
@@ -248,16 +241,16 @@ function RunbookDetail({ spaceId, projectName, project, runbookId }: {
     )
   }
 
-  const content = <>
-    {operationError ? <div className="p-4"><Alert type="warning" showIcon
+  const notices = <>
+    {operationError ? <div className="px-6 py-3"><Alert type="warning" showIcon
       message="You do not have permission to edit this Runbook." description={operationError} /></div> : null}
-    {!permissionsKnown ? <div className="p-4"><RunbookPermissionsNotice {...access} /></div> : null}
+    {!permissionsKnown ? <div className="px-6 py-3"><RunbookPermissionsNotice {...access} /></div> : null}
     {activeTab === 'process' && permissionsKnown && !canEdit ? (
-      <div className="p-4"><Alert type="warning" showIcon message="RunbookEdit is required to change process steps." /></div>
+      <div className="px-6 py-3"><Alert type="warning" showIcon message="RunbookEdit is required to change process steps." /></div>
     ) : null}
-    <Outlet key={runbook.id} context={outletContext} />
   </>
-  if (usesTaskLayout) return <PageContainer className="h-full min-h-0 overflow-y-auto">{content}</PageContainer>
+  const content = <Outlet key={runbook.id} context={outletContext} />
+  if (usesTaskLayout) return <PageContainer className="h-full min-h-0 overflow-y-auto">{notices}{content}</PageContainer>
 
   const basePath = buildRunbookPath(spaceId, projectName ?? '', runbook.id)
   const processPath = buildRunbookProcessPath(spaceId, projectName ?? '', runbook.id)
@@ -266,12 +259,12 @@ function RunbookDetail({ spaceId, projectName, project, runbookId }: {
     ? <RunbookPublishAction key={runbook.id} runbook={runbook} disabled={!canPublish} onPublished={recordPublication} />
     : null
   const runAction = showWorkflowActions && (!permissionsKnown || canRun) && hasPublishedRunbookVersion(runbook)
-    ? (canRun ? <Link to={`${basePath}/run`} className={PRIMARY_GREEN_CLASS}>Run Now</Link>
-      : <button type="button" className={PRIMARY_GREEN_CLASS} disabled>Run Now</button>) : null
+    ? (canRun ? <Link to={`${basePath}/run`} className="sq-btn sq-btn-primary">Run Now</Link>
+      : <button type="button" className="sq-btn sq-btn-primary" disabled>Run Now</button>) : null
   const primaryActions = activeTab === 'settings' && (!permissionsKnown || canEdit) ? (
     <button
       type="button"
-      className={PRIMARY_GREEN_CLASS}
+      className="sq-btn sq-btn-primary"
       disabled={!canEdit || !settingsActions?.dirty || settingsActions.saving}
       aria-busy={settingsActions?.saving}
       onClick={() => void settingsActions?.save()}
@@ -281,52 +274,41 @@ function RunbookDetail({ spaceId, projectName, project, runbookId }: {
     </button>
   ) : showWorkflowActions && activeTab !== 'process' && (!permissionsKnown || canEdit) && !runAction
     && !processState.hasProcess && !processState.processLoading && !processState.processUnavailable ? (
-    canEdit ? <Link to={processPath} className={PRIMARY_GREEN_CLASS}>Define your Runbook Process</Link>
-      : <button type="button" className={PRIMARY_GREEN_CLASS} disabled>Define your Runbook Process</button>
+    canEdit ? <Link to={processPath} className="sq-btn sq-btn-primary">Define your Runbook Process</Link>
+      : <button type="button" className="sq-btn sq-btn-primary" disabled>Define your Runbook Process</button>
   ) : undefined
 
+  const auditItem = { key: 'audit', label: 'Audit Trail', onClick: () => navigate(`${basePath}/audit`) }
+  const menuItems: MenuProps['items'] = !permissionsKnown || canEdit ? [
+    { key: 'clone', label: 'Clone', disabled: !canEdit, onClick: () => {
+      if (!canEdit) return
+      setCopyName(defaultCopyName(runbook.name))
+      setCopyError(null)
+      setCopyOpen(true)
+    } },
+    auditItem,
+    { type: 'divider' },
+    { key: 'delete', label: published ? 'Delete unavailable (published Runbook)' : 'Delete Runbook', danger: true, disabled: !canEdit || published, onClick: () => {
+      if (!canEdit || published) return
+      setDeleteConfirmation('')
+      setDeleteError(null)
+      setDeleteOpen(true)
+    } },
+  ] : [auditItem]
+
   return (
-    <PageContainer className="!flex !h-full !min-h-0 !max-w-[1680px] !flex-col !py-4">
-      <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-slate-200 bg-white shadow-card">
-        <RunbookPageShell
-          runbook={runbook}
-          spaceId={spaceId}
-          projectName={projectName ?? ''}
-          activeTab={activeTab}
-          defaultAction={null}
-          renderShell={false}
-          actions={<>{publishAction}{primaryActions}{runAction}</>}
-          menuItems={!permissionsKnown || canEdit ? [
-            { key: 'clone', label: 'Clone', disabled: !canEdit },
-            { key: 'audit', label: 'Audit Trail' },
-            { type: 'divider' },
-            { key: 'delete', label: published ? 'Delete unavailable (published Runbook)' : 'Delete Runbook', danger: true, disabled: !canEdit || published },
-          ] : [
-            { key: 'audit', label: 'Audit Trail' },
-          ]}
-          onMenuClick={(key) => {
-            if (key === 'clone') {
-              if (!canEdit) return
-              setCopyName(defaultCopyName(runbook.name))
-              setCopyError(null)
-              setCopyOpen(true)
-              return
-            }
-            if (key === 'audit') {
-              navigate(`${basePath}/audit`)
-              return
-            }
-            if (key === 'delete') {
-              if (!canEdit || published) return
-              setDeleteConfirmation('')
-              setDeleteError(null)
-              setDeleteOpen(true)
-            }
-          }}
-        >
-          {content}
-        </RunbookPageShell>
-      </div>
+    <>
+      <RunbookPageShell
+        runbook={runbook}
+        spaceId={spaceId}
+        projectName={projectName ?? ''}
+        activeTab={activeTab}
+        actions={<>{publishAction}{primaryActions}{runAction}</>}
+        menuItems={menuItems}
+        notices={notices}
+      >
+        {content}
+      </RunbookPageShell>
 
       <Modal
         open={deleteOpen}
@@ -366,8 +348,6 @@ function RunbookDetail({ spaceId, projectName, project, runbookId }: {
           onChange={(event) => { setCopyName(event.target.value); setCopyError(null) }} autoFocus />
         {copyError ? <Alert className="mt-3" type="error" showIcon message={copyError} /> : null}
       </Modal>
-    </PageContainer>
+    </>
   )
 }
-
-export { TAB_PATHS }

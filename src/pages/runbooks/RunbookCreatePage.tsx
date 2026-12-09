@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import { Alert, Spin } from 'antd'
-import { ArrowLeftOutlined } from '@ant-design/icons'
-import { Link, useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import PageContainer from 'components/PageContainer'
+import { ProjectPageHeader } from 'pages/project-detail/ProjectPageHeader'
 import { createRunbook, getRunbookApiErrorDetails, type RunbookDto } from 'pages/apis/runbook'
 import { RunbookMetadataFields, type RunbookFieldName, type RunbookMetadataValue } from './RunbookMetadataFields'
-import { OUTLINE_BLUE_CLASS, PRIMARY_GREEN_CLASS, RunbookPermissionsNotice } from './RunbookPageShell'
+import { RunbookBackLink, RunbookPermissionsNotice } from './RunbookPageShell'
 import {
   buildRunbookPath,
   buildRunbooksPath,
@@ -75,48 +75,38 @@ export default function RunbookCreatePage() {
   }
 
   return (
-    <PageContainer className="!max-w-[1600px] !py-5">
-      <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-card">
-        <header className="border-b border-slate-200 px-6 py-4">
-          <Link to={listPath} className="inline-flex items-center gap-1.5 text-sm font-medium text-squid-blue hover:underline">
-            <ArrowLeftOutlined className="text-[12px]" />
-            Runbooks
-          </Link>
-          <h1 className="m-0 mt-3 text-[20px] font-semibold text-slate-900">Add New Runbook</h1>
-        </header>
+    <form className="sq-page-enter min-h-full" onSubmit={(event) => { event.preventDefault(); void save() }}>
+      <ProjectPageHeader
+        breadcrumb={<RunbookBackLink to={listPath} />}
+        title="Add New Runbook"
+        actions={
+          <>
+            <button type="button" className="sq-btn sq-btn-quiet" onClick={() => navigate(listPath)} disabled={saving}>Cancel</button>
+            <button type="submit" className="sq-btn sq-btn-primary" aria-busy={saving} disabled={!canEdit || saving}>
+              {saving ? <span className="sq-btn-spinner" aria-hidden="true" /> : null}
+              Save
+            </button>
+          </>
+        }
+      />
 
-        <div className="px-6 py-7">
-          <div className="max-w-[760px]">
-            {formError ? <Alert className="mb-5" type="error" showIcon message={formError} /> : null}
-            {!canEdit && !createDenied ? <div className="mb-5">
-              {access.known ? <Alert type="warning" showIcon message="RunbookEdit is required to create a Runbook." />
-                : <RunbookPermissionsNotice {...access} />}
-            </div> : null}
+      <div className="max-w-[680px] px-6 py-6">
+        {formError ? <Alert className="mb-5" type="error" showIcon message={formError} /> : null}
+        {!canEdit && !createDenied ? <div className="mb-5">
+          {access.known ? <Alert type="warning" showIcon message="RunbookEdit is required to create a Runbook." />
+            : <RunbookPermissionsNotice {...access} />}
+        </div> : null}
 
-            <RunbookMetadataFields
-              value={metadata}
-              disabled={saving || !canEdit}
-              fieldErrors={fieldErrors}
-              onChange={(next) => {
-                setMetadata(next)
-                setFormError(null)
-              }}
-            />
-
-            <p className="mb-0 mt-2 text-xs leading-5 text-slate-500">
-              Any description will be shown at the top of this Runbook&apos;s Overview page.
-            </p>
-
-            <div className="mt-7 flex justify-end gap-2 border-t border-slate-200 pt-5">
-              <button type="button" className={OUTLINE_BLUE_CLASS} onClick={() => navigate(listPath)} disabled={saving}>Cancel</button>
-              <button type="button" className={PRIMARY_GREEN_CLASS} aria-busy={saving} disabled={!canEdit || saving} onClick={() => void save()}>
-                {saving ? <span className="sq-btn-spinner" aria-hidden="true" /> : null}
-                Save
-              </button>
-            </div>
-          </div>
-        </div>
+        <RunbookMetadataFields
+          value={metadata}
+          disabled={saving || !canEdit}
+          fieldErrors={fieldErrors}
+          onChange={(next) => {
+            setMetadata(next)
+            setFormError(null)
+          }}
+        />
       </div>
-    </PageContainer>
+    </form>
   )
 }
