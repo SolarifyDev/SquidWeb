@@ -47,7 +47,6 @@ export default defineConfig({
             return "vendor-markdown";
           }
           if (id.includes("js-yaml")) return "vendor-yaml";
-          if (id.includes("@ant-design/icons")) return "vendor-antd-icons";
           if (id.includes("/antd/") || id.includes("/rc-") || id.includes("@ant-design/")) {
             return "vendor-antd";
           }
