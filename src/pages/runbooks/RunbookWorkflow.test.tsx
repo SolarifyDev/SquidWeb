@@ -55,8 +55,8 @@ const runStatus = (state: string, errorMessage: string | null = null): RunbookRu
   ...accepted, state, errorMessage, startTime: null, completedTime: null,
 })
 
-const logPage = (message?: string, sequenceNumber = 1, hasMore = false) => ({
-  items: message ? [{ id: sequenceNumber, sequenceNumber, messageText: message }] : [],
+const logPage = (message?: string, sequenceNumber = 1, hasMore = false, category = 0) => ({
+  items: message ? [{ id: sequenceNumber, sequenceNumber, messageText: message, category }] : [],
   nextAfterSequenceNumber: message ? sequenceNumber : null,
   hasMore,
 })
@@ -404,7 +404,7 @@ describe('Run Now', () => {
 
     await act(async () => vi.advanceTimersByTimeAsync(3000))
     expect(screen.getByText('Succeeded')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('tab', { name: 'Task Log' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Live Output' }))
     expect(screen.getByText('Backup completed')).toBeInTheDocument()
     await act(async () => vi.advanceTimersByTimeAsync(6000))
     expect(readRun).toHaveBeenCalledTimes(2)
@@ -671,7 +671,7 @@ describe('Run Now', () => {
 
   it('loads a failed run and pinned version from a direct link and paginates its output', async () => {
     const readLogs = vi.fn((after?: number) => after
-      ? logPage('Permission denied', 2)
+      ? logPage('Permission denied', 2, false, 2)
       : logPage('Opening backup folder', 1, true))
     openPage('runs/by-id/21', { ...published, name: 'Renamed backup' }, {
       readRun: () => runStatus('Failed', 'Script exited with code 1'),
@@ -680,11 +680,15 @@ describe('Run Now', () => {
     expect(await screen.findByText('Failed')).toBeInTheDocument()
     expect(screen.getByText('Script exited with code 1')).toBeInTheDocument()
     expect(screen.getByText('3', { exact: true })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('tab', { name: 'Task Log' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Live Output' }))
     expect((await screen.findByText('Opening backup folder')).closest('.overflow-y-auto')).toHaveClass('h-full', 'min-h-0')
     fireEvent.click(screen.getByRole('button', { name: 'Load more logs' }))
-    expect(await screen.findByText('Permission denied')).toBeInTheDocument()
+    expect((await screen.findByText('Permission denied')).closest('.sq-task-line')).toHaveAttribute('data-category', 'Error')
     expect(screen.getByText('Opening backup folder')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Issues 1' }))
+    expect(screen.queryByText('Opening backup folder')).not.toBeInTheDocument()
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Filter logs' }), { target: { value: 'other output' } })
+    expect(screen.getByText('No logs match these filters.')).toBeInTheDocument()
     expect(readLogs).toHaveBeenNthCalledWith(2, 1)
     expect(screen.queryByRole('button', { name: /cancel|resume|retry run/i })).not.toBeInTheDocument()
   })
@@ -705,7 +709,7 @@ describe('Run Now', () => {
       readLogs: () => logPage('Legacy task output'),
     })
 
-    fireEvent.click(await screen.findByRole('tab', { name: 'Task Log' }))
+    fireEvent.click(await screen.findByRole('tab', { name: 'Live Output' }))
     expect(await screen.findByText('Legacy task output')).toBeInTheDocument()
     expect(get).toHaveBeenCalledWith('/runbooks/runs/list/9', expect.objectContaining({
       params: { projectId: 7, spaceId: 1, pageIndex: 2, pageSize: 100 },
@@ -729,8 +733,10 @@ describe('Run Now', () => {
     const readRun = vi.fn().mockReturnValueOnce(runStatus('Executing'))
       .mockReturnValueOnce(runStatus('Executing')).mockReturnValue(runStatus('Success'))
     await act(async () => { openPage('runs/by-id/21', published, { readLogs, readRun }) })
-    fireEvent.click(screen.getByRole('tab', { name: 'Task Log' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Live Output' }))
     expect(screen.getByText('First log line')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Following' }))
+    expect(screen.getByRole('button', { name: 'Follow' })).toHaveAttribute('aria-pressed', 'false')
 
     await act(async () => vi.advanceTimersByTimeAsync(3000))
     expect(screen.getByText('Temporarily unavailable')).toBeInTheDocument()
@@ -739,6 +745,7 @@ describe('Run Now', () => {
     await act(async () => vi.advanceTimersByTimeAsync(3000))
     expect(screen.getByText('First log line')).toBeInTheDocument()
     expect(screen.getByText('Second log line')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Follow' })).not.toBeInTheDocument()
     expect(screen.queryByText('Temporarily unavailable')).not.toBeInTheDocument()
     expect(readLogs.mock.calls).toEqual([[undefined], [1], [1]])
   })

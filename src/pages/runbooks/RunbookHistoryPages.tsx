@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, Button, Popconfirm } from 'antd'
 import { Link, useLocation, useOutletContext, useParams } from 'react-router-dom'
 import { cancelRunbookRun, getRunbookApiErrorDetails, getRunbookRun, getRunbookRunLogs, getRunbookRuns, RUNBOOK_API_PAGE_SIZE, type RunbookRunStatusDto } from 'pages/apis/runbook'
 import type { ServerTaskLogElementDto } from 'pages/apis/serverTask'
 import { getEvents } from 'pages/apis/events'
 import DocumentChangeHistory from 'components/changeHistory/DocumentChangeHistory'
-import { TaskActivityBar, TaskFacts, TaskHeaderMeta, TaskSkeleton, TaskStatusTile, useNow } from 'pages/project-detail/deploymentTaskView'
-import { taskTone } from 'pages/project-detail/deploymentTaskModel'
+import { TaskActivityBar, TaskDetailTabs, TaskFacts, TaskHeaderMeta, TaskSkeleton, TaskStatusTile, useNow, type TaskDetailTab } from 'pages/project-detail/deploymentTaskView'
+import { isLogIssue, normalizeLogCategory, taskTone } from 'pages/project-detail/deploymentTaskModel'
+import { TaskLogLine, TaskLogPanel, useTaskLogPanel } from 'pages/project-detail/TaskLogPanel'
 import type { RunbookDetailOutletContext } from './RunbookDetailLayout'
 import { isActiveRunbookRun, parsePositiveId } from './shared'
 import { RunbookBackLink } from './RunbookPageShell'
@@ -74,7 +75,7 @@ function RunbookTaskDetails({ id, kind }: { id: number; kind: 'run' | 'task' }) 
   const [cancelling, setCancelling] = useState(false)
   const [cancelError, setCancelError] = useState<string | null>(null)
   const [cancelDenied, setCancelDenied] = useState(false)
-  const [tab, setTab] = useState<'summary' | 'log'>('summary')
+  const [tab, setTab] = useState<TaskDetailTab>('taskSummary')
   const mounted = useRef(false)
   const cancellationInFlight = useRef(false)
 
@@ -148,6 +149,14 @@ function RunbookTaskDetails({ id, kind }: { id: number; kind: 'run' | 'task' }) 
   const activeTask = result ? isActiveRunbookRun(result.state) : false
   const tone = taskTone(result?.state, false)
   const now = useNow(activeTask)
+  const viewer = useTaskLogPanel(activeTask && tab === 'taskLog', logs, true)
+  const logEntries = useMemo(() => logs.map((log) => ({ ...log, category: normalizeLogCategory(log.category) })), [logs])
+  const issueCount = useMemo(() => logEntries.filter((log) => isLogIssue(log.category)).length, [logEntries])
+  const visibleLogs = tab === 'taskLog' ? logEntries.filter((log) => (
+    viewer.matches(log.category, log.messageText, viewer.verbose ? log.detail : null)
+  )) : []
+  const emptyLogMessage = logEntries.length > 0 && visibleLogs.length === 0 ? 'No logs match these filters.'
+    : error || (loading && !activeTask) ? null : undefined
   const selectedEnvironmentName = run && navigation?.runId === run.id && navigation.environmentId === run.environmentId
     ? navigation.environmentName : undefined
   const environmentName = run?.environmentName || selectedEnvironmentName
@@ -204,11 +213,8 @@ function RunbookTaskDetails({ id, kind }: { id: number; kind: 'run' | 'task' }) 
           action={<Button size="small" loading={loading} onClick={() => setReloadKey((value) => value + 1)}>Retry</Button>} />
       </div>}
       {result && <>
-        <div className="border-b border-slate-200 px-4" role="tablist">
-          <button type="button" role="tab" aria-selected={tab === 'summary'} className="sq-task-tab" onClick={() => setTab('summary')}>Task Summary</button>
-          <button type="button" role="tab" aria-selected={tab === 'log'} className="sq-task-tab" onClick={() => setTab('log')}>Task Log</button>
-        </div>
-        {tab === 'summary' ? (
+        <TaskDetailTabs selected={tab} onSelect={setTab} active={activeTask} />
+        {tab === 'taskSummary' ? (
           <div role="tabpanel" className="animate-step-enter space-y-5 px-6 py-5">
             <TaskFacts environmentName={environmentName} releaseVersion={run ? String(run.snapshotVersion) : '—'}
               versionLabel="Runbook version" startedAt={result.startTime} completedAt={result.completedTime} active={activeTask} now={now} />
@@ -216,29 +222,19 @@ function RunbookTaskDetails({ id, kind }: { id: number; kind: 'run' | 'task' }) 
             {result.errorMessage && <Alert type="error" showIcon message={result.errorMessage} />}
           </div>
         ) : (
-          <div role="tabpanel" className="animate-step-enter px-6 py-4">
-            <div className="mb-2 border-b border-slate-100 pb-2.5 text-[13px] text-slate-500">
-              {activeTask ? 'Live output' : `${logs.length} log lines`}
-            </div>
-            {logs.length ? (
-              <ol className="m-0 list-none p-0">
-                {logs.map((log) => (
-                  <li key={log.id} className="sq-task-line" data-category={log.category === 2 || String(log.category).toLowerCase() === 'error' ? 'error' : undefined}>
-                    <span className="sq-task-line-no">{log.sequenceNumber}</span>
-                    <div className="min-w-0 whitespace-pre-wrap break-words">
-                      {log.messageText}
-                      {log.detail ? <div className="text-xs text-slate-600">{log.detail}</div> : null}
-                    </div>
-                  </li>
-                ))}
-              </ol>
-            ) : !error && !loading ? <p className="px-1 py-8 text-[13px] text-slate-400">
-              {activeTask ? 'Waiting for the first log lines…' : 'This task produced no log output.'}
-            </p> : null}
-            {hasMoreLogs ? (
-              <Button size="small" loading={loading} onClick={() => setReloadKey((value) => value + 1)}>Load more logs</Button>
-            ) : null}
-          </div>
+          <TaskLogPanel viewer={viewer} active={activeTask} hasLogs={logEntries.length > 0} issueCount={issueCount}
+            taskId={result.taskId} emptyMessage={emptyLogMessage}
+            getLogText={() => logEntries.map(({ sequenceNumber, category, messageText, detail }) => (
+              `${sequenceNumber}: [${category}] ${messageText}${detail ? `\n${detail}` : ''}`
+            )).join('\n')}
+            pageActions={hasMoreLogs && (
+              <button type="button" className="sq-btn sq-btn-quiet sq-btn-sm" disabled={loading} aria-busy={loading}
+                onClick={() => setReloadKey((value) => value + 1)}>Load more logs</button>
+            )}
+          >
+            {visibleLogs.map((log) => <TaskLogLine key={log.id} number={log.sequenceNumber}
+              category={log.category} text={log.messageText} detail={viewer.verbose ? log.detail : null} />)}
+          </TaskLogPanel>
         )}
       </>}
     </div>

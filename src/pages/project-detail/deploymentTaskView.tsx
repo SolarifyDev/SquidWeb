@@ -267,6 +267,28 @@ export function StepList({ steps, active, paused, now, onJump }: { steps: StepIt
 
 // ── Log tree ──────────────────────────────────────────────────────────────────
 
+export type TaskDetailTab = 'taskLog' | 'taskSummary';
+
+export function TaskDetailTabs({ selected, onSelect, active, needsAttention }: {
+  selected: TaskDetailTab;
+  onSelect: (tab: TaskDetailTab) => void;
+  active: boolean;
+  needsAttention?: boolean;
+}) {
+  return (
+    <div className="border-b border-[var(--sq-border-hairline)] px-4" role="tablist">
+      <button type="button" role="tab" aria-selected={selected === 'taskLog'} className="sq-task-tab" onClick={() => onSelect('taskLog')}>
+        Live Output
+        {active ? <span className="h-1.5 w-1.5 rounded-full bg-squid-blue" aria-hidden /> : null}
+      </button>
+      <button type="button" role="tab" aria-selected={selected === 'taskSummary'} className="sq-task-tab" onClick={() => onSelect('taskSummary')}>
+        Task Summary
+        {needsAttention && <span className="h-2 w-2 rounded-full bg-amber-500" aria-label="Needs your attention" />}
+      </button>
+    </div>
+  );
+}
+
 export interface LogTreeContext {
   expanded: Set<number>;
   now: number;
