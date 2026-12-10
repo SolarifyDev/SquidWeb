@@ -97,7 +97,7 @@ function requestError(status: number, msg: string) {
   })
 }
 
-function renderEditor(props?: { trigger?: ProjectTriggerDetail }) {
+function renderEditor(props?: { trigger?: ProjectTriggerDetail; projectLifecycleId?: number }) {
   const onSaved = vi.fn()
   render(
     <MemoryRouter initialEntries={['/Spaces-1/projects/web/triggers/new']}>
@@ -106,6 +106,7 @@ function renderEditor(props?: { trigger?: ProjectTriggerDetail }) {
           <ExternalFeedTriggerEditor
             scope={scope}
             trigger={props?.trigger}
+            projectLifecycleId={props?.projectLifecycleId}
             cancelPath="/triggers"
             onNotFound={vi.fn()}
             onSaved={onSaved}
@@ -151,6 +152,8 @@ it('creates a trigger from the selected channel and checked package sources', as
   expect(screen.getByText('PRD')).toBeInTheDocument()
   expect(screen.getByRole('link', { name: /Edit lifecycle/ }))
     .toHaveAttribute('href', '/Spaces-1/lifecycles')
+  // Trigger state is managed from the trigger page after creation, not during creation.
+  expect(screen.queryByText('Trigger options')).toBeNull()
 
   fireEvent.click(screen.getByRole('button', { name: /^(Save changes|Create Trigger)$/ }))
 
@@ -174,6 +177,14 @@ it('creates a trigger from the selected channel and checked package sources', as
   expect(onSaved).toHaveBeenCalledWith(change)
   expect(getPackageReferences).toHaveBeenCalledWith(17, { channelId: 7 }, expect.anything())
   expect(screen.queryByText(/Deploy NuGet/)).toBeNull()
+})
+
+it('previews the project lifecycle when the selected channel has no lifecycle of its own', async () => {
+  renderEditor({ projectLifecycleId: 11 })
+  await chooseChannel('Staging')
+
+  expect(await screen.findByText('TEST')).toBeInTheDocument()
+  expect(screen.getByText('PRD')).toBeInTheDocument()
 })
 
 it('requires a name, channel and at least one package source before creating', async () => {

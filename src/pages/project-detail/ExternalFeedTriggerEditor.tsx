@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { CaretDownFilled, ExportOutlined, SearchOutlined } from '@ant-design/icons'
-import { Alert, Button, Descriptions, Form, Input, Select, Switch, Table, message } from 'antd'
+import { ExportOutlined, NodeIndexOutlined, SearchOutlined } from '@ant-design/icons'
+import { Alert, Button, Descriptions, Form, Input, Select, Table, message } from 'antd'
 import { useSpace } from 'contexts/SpaceContext'
 import { getLifecycles } from 'pages/apis/lifecycle'
 import {
@@ -45,7 +45,6 @@ interface TriggerFormValues {
   name: string
   description: string
   channelId?: number
-  isDisabled: boolean
 }
 
 function isRevisionConflict(error: unknown) {
@@ -116,7 +115,7 @@ export function ExternalFeedTriggerSummary({
       {read.channelId != null && (
         <Link
           to={`/${space.slug}/projects/${encodeURIComponent(projectName)}/deployments/channels/edit/${read.channelId}`}
-          className="inline-block text-sm text-squid-blue hover:underline"
+          className="inline-block text-sm text-[var(--sq-accent-text)] hover:underline"
         >
           View version rules
         </Link>
@@ -185,6 +184,7 @@ export function ExternalFeedTriggerActionSummary({ trigger }: { trigger: Project
 export default function ExternalFeedTriggerEditor({
   scope,
   trigger,
+  projectLifecycleId,
   cancelPath,
   onSaved,
   variant,
@@ -196,7 +196,6 @@ export default function ExternalFeedTriggerEditor({
     name: trigger?.name ?? '',
     description: trigger?.description ?? '',
     channelId: initialRead.channelId ?? undefined,
-    isDisabled: trigger?.isDisabled ?? false,
   }))
   const [selectedKeys, setSelectedKeys] = useState<string[]>(() => initialRead.sources.map(externalFeedSourceKey))
   const [sourceSearch, setSourceSearch] = useState('')
@@ -211,7 +210,8 @@ export default function ExternalFeedTriggerEditor({
   const options = useExternalFeedTriggerOptions(scope.projectId, scope.spaceId, selectedChannelId)
 
   const selectedChannel = options.channels.find((channel) => channel.id === selectedChannelId)
-  const lifecycleId = selectedChannel?.lifecycleId ?? null
+  // Channels without their own lifecycle inherit the project lifecycle, matching the detail page.
+  const lifecycleId = selectedChannel?.lifecycleId ?? projectLifecycleId ?? null
   const [lifecyclePhases, setLifecyclePhases] = useState<{ id: number; name: string }[] | null>(null)
   const [lifecycleFailed, setLifecycleFailed] = useState(false)
 
@@ -355,7 +355,8 @@ export default function ExternalFeedTriggerEditor({
           ...externalFeedCreateRelease,
           name,
           description,
-          isDisabled: values.isDisabled,
+          // New triggers start enabled; use Enable/Disable on the trigger page to change it later.
+          isDisabled: false,
           configuration: buildExternalFeedConfiguration(values.channelId, sources),
         })
         message.success('Trigger created.')
@@ -411,7 +412,7 @@ export default function ExternalFeedTriggerEditor({
       )}
       <Link
         to={`/${space.slug}/lifecycles`}
-        className="mt-3 inline-flex items-center gap-1 text-sm text-squid-blue hover:underline"
+        className="mt-3 inline-flex items-center gap-1 text-sm text-[var(--sq-accent-text)] hover:underline"
       >
         Edit lifecycle <ExportOutlined className="text-[11px]" aria-hidden />
       </Link>
@@ -436,7 +437,10 @@ export default function ExternalFeedTriggerEditor({
       dataIndex: 'actionName',
       render: (_value: string, row: ExternalFeedSourceRow) => (
         <div>
-          <div className="text-[var(--sq-text-primary)]">{row.actionName || '—'}</div>
+          <div className="inline-flex items-center gap-2 text-[var(--sq-text-primary)]">
+            <NodeIndexOutlined className="text-[var(--sq-accent-text)]" aria-hidden />
+            <span>{row.actionName || '—'}</span>
+          </div>
           {row.note && <div className="text-xs text-[var(--sq-warning)]">{row.note}</div>}
         </div>
       ),
@@ -478,14 +482,12 @@ export default function ExternalFeedTriggerEditor({
           >
             <Select
               aria-label="Channel"
-              variant="borderless"
-              className="w-full max-w-[520px] border-b border-[#d4d4d8] [&_.ant-select-selector]:!px-0"
+              className="max-w-[520px]"
               options={channelOptions}
               loading={options.loadingChannels}
               showSearch
               optionFilterProp="label"
               placeholder="Select a channel"
-              suffixIcon={<CaretDownFilled className="text-squid-blue" />}
               onChange={(value: number) => {
                 if (value !== initialRead.channelId) {
                   setSelectedKeys([])
@@ -585,19 +587,6 @@ export default function ExternalFeedTriggerEditor({
             New versions of any of the container images or Helm Charts you select will trigger release creation.
           </p>
         </div>
-      ),
-    },
-    {
-      title: 'Trigger options',
-      hint: 'Choose whether the trigger starts watching immediately.',
-      content: trigger ? (
-        <p className="m-0 text-sm text-[var(--sq-text-secondary)]">
-          Use Enable or Disable on the trigger details page to change this trigger&apos;s state.
-        </p>
-      ) : (
-        <Form.Item name="isDisabled" valuePropName="checked" label="Create as disabled">
-          <Switch />
-        </Form.Item>
       ),
     },
   ]

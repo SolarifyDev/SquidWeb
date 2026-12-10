@@ -294,7 +294,7 @@ it('toggles the trigger from the details page without a confirmation dialog', as
   const configuration = await screen.findByRole('region', { name: 'Configuration' })
   expect(within(configuration).getByText('Target tags')).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: /Actions/ }))
-  expect(screen.queryByRole('menuitem', { name: 'Delete' })).toBeNull()
+  expect(await screen.findByRole('menuitem', { name: 'Delete' })).toBeInTheDocument()
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Disable' }))
 
   await waitFor(() => expect(changeProjectTrigger).toHaveBeenCalledWith('disable', {

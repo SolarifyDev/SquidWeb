@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { Alert, ConfigProvider, Table, Tag, type TableColumnsType } from 'antd'
+import { Alert, ConfigProvider, Table, type TableColumnsType } from 'antd'
+import { StatusChip } from 'components/listPage/ListPage'
 import { usePermissions } from 'contexts/PermissionContext'
 import { useSpace } from 'contexts/SpaceContext'
 import {
@@ -10,7 +11,7 @@ import {
   type ProjectTriggerRun,
 } from 'pages/apis/projectTrigger'
 import { formatTriggerDate, triggerErrorMessage, triggerRunStates, TRIGGER_PAGE_SIZE } from './projectTriggerUi'
-import { ProjectDetailSection } from './ProjectDetailLayout'
+import { TriggerSection } from './TriggerSection'
 import { useTriggerTargets } from './useTriggerTargets'
 
 const runColumns: TableColumnsType<ProjectTriggerRun> = [
@@ -18,7 +19,11 @@ const runColumns: TableColumnsType<ProjectTriggerRun> = [
   { title: 'Completed at', dataIndex: 'completedAt', render: formatTriggerDate },
   {
     title: 'Outcome',
-    render: (_, run) => <Tag color={triggerRunStates[run.status]?.color}>{triggerRunStates[run.status]?.label ?? run.status}</Tag>,
+    render: (_, run) => (
+      <StatusChip tone={triggerRunStates[run.status]?.tone ?? 'neutral'}>
+        {triggerRunStates[run.status]?.label ?? run.status}
+      </StatusChip>
+    ),
   },
   {
     title: 'Reason',
@@ -58,7 +63,7 @@ export default function ProjectTriggerHistory({ projectId, spaceId, triggerId }:
     {
       title: 'Related records',
       render: (_, run) => (
-        <div className="flex flex-col gap-1 text-squid-blue">
+        <div className="flex flex-col gap-1 text-[var(--sq-accent-text)]">
           {run.releaseId != null && (
             <Link to={`${projectPath}/releases/by-id/${run.releaseId}`} className="hover:underline">Release #{run.releaseId}</Link>
           )}
@@ -99,7 +104,7 @@ export default function ProjectTriggerHistory({ projectId, spaceId, triggerId }:
   }, [projectId, spaceId, triggerId, pageIndex, reload])
 
   return (
-    <ProjectDetailSection
+    <TriggerSection
       title="Run history" headingId="trigger-history-heading" delayMs={120}
       actions={
         <button type="button" className="sq-btn sq-btn-quiet sq-btn-sm" disabled={loading} aria-busy={loading} onClick={() => setReload((value) => value + 1)}>
@@ -110,7 +115,7 @@ export default function ProjectTriggerHistory({ projectId, spaceId, triggerId }:
       {error ? (
         <Alert className="mx-6 my-4" type="error" showIcon message={error} />
       ) : !loading && result.items.length === 0 && result.totalCount === 0 ? (
-        <p className="m-0 px-6 py-5 text-sm text-slate-500">No trigger runs yet.</p>
+        <p className="m-0 px-6 py-5 text-sm text-[var(--sq-text-tertiary)]">No trigger runs yet.</p>
       ) : (
         <ConfigProvider theme={{ components: { Table: { headerBorderRadius: 0 } } }}>
           <Table<ProjectTriggerRun>
@@ -133,6 +138,6 @@ export default function ProjectTriggerHistory({ projectId, spaceId, triggerId }:
           />
         </ConfigProvider>
       )}
-    </ProjectDetailSection>
+    </TriggerSection>
   )
 }

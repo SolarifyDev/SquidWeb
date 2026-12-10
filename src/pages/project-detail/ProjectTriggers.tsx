@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom'
 import { ArrowRightOutlined, DownOutlined, MoreOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons'
-import { Alert, Button, Descriptions, Dropdown, Input, Pagination, Select, Space, Spin, Tag, message } from 'antd'
+import { Alert, Descriptions, Dropdown, Input, Modal, Pagination, Select, message, type MenuProps } from 'antd'
+import { StatusChip } from 'components/listPage/ListPage'
 import { CalmLoadingPlaceholder } from 'components/ui/SmoothLoading'
 import { usePermissions } from 'contexts/PermissionContext'
 import { useSpace } from 'contexts/SpaceContext'
@@ -20,7 +21,7 @@ import {
   type ProjectTriggerType,
 } from 'pages/apis/projectTrigger'
 import { ProjectPageHeader } from './ProjectPageHeader'
-import { ProjectDetailHeader, ProjectDetailSection } from './ProjectDetailLayout'
+import { TriggerSection } from './TriggerSection'
 import ProjectTriggerHistory from './ProjectTriggerHistory'
 import ExternalFeedTriggerDetail, { type ExternalFeedTriggerDetailHandle } from './ExternalFeedTriggerDetail'
 import { externalFeedCreateRelease } from './externalFeedTriggerModel'
@@ -45,10 +46,12 @@ function TriggerPage({ title, children }: { title: string; children: ReactNode }
 
 function TriggerStatus({ trigger }: { trigger: ProjectTriggerSummary }) {
   return (
-    <Space size={[0, 4]} wrap>
-      <Tag color={trigger.isDisabled ? undefined : 'green'}>{trigger.isDisabled ? 'Disabled' : 'Enabled'}</Tag>
-      {!trigger.isAvailable && <Tag color="orange">Unavailable</Tag>}
-    </Space>
+    <span className="inline-flex flex-wrap items-center gap-1.5">
+      <StatusChip tone={trigger.isDisabled ? 'neutral' : 'success'}>
+        {trigger.isDisabled ? 'Disabled' : 'Enabled'}
+      </StatusChip>
+      {!trigger.isAvailable && <StatusChip tone="warning">Unavailable</StatusChip>}
+    </span>
   )
 }
 
@@ -62,8 +65,13 @@ function TriggerActions({
   compact?: boolean
 }) {
   const [saving, setSaving] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [deleteError, setDeleteError] = useState('')
   const toggle: ProjectTriggerAction = trigger.isDisabled ? 'enable' : 'disable'
   const canToggle = !trigger.isDisabled || trigger.isAvailable
+  // Deleting is intentionally limited to the detail page; the list only offers enable/disable.
+  const canDelete = !compact
   const key = { ...scope, triggerId: trigger.id }
 
   const run = async () => {
@@ -101,33 +109,97 @@ function TriggerActions({
     }
   }
 
-  if (!canToggle) return null
+  const remove = async () => {
+    if (deleting) return
+    setDeleting(true)
+    setDeleteError('')
+    try {
+      const change = await changeProjectTrigger('delete', { ...key, expectedRevision: trigger.revision })
+      setConfirmDelete(false)
+      message.success('Trigger deleted.')
+      onChanged(change)
+    } catch (err) {
+      const text = triggerErrorMessage(err, 'Failed to delete the trigger.')
+      if (triggerErrorCode(err) === 404) {
+        setConfirmDelete(false)
+        onLatest(null)
+        message.warning('This trigger is no longer available.')
+        return
+      }
+      if (triggerErrorCode(err) !== 409) {
+        setDeleteError(text)
+        return
+      }
+      try {
+        const latest = await getProjectTrigger(key)
+        onLatest(latest)
+        setConfirmDelete(false)
+        message.warning(`${text} Latest revision is ${latest.revision}. Review the trigger before trying again.`)
+      } catch (refreshError) {
+        if (triggerErrorCode(refreshError) === 404) {
+          onLatest(null)
+          setConfirmDelete(false)
+          message.warning('This trigger is no longer available.')
+        } else {
+          setDeleteError(`${text} ${triggerErrorMessage(refreshError, 'Failed to load the latest revision.')}`)
+        }
+      }
+    } finally {
+      setDeleting(false)
+    }
+  }
+
+  const items: NonNullable<MenuProps['items']> = []
+  if (canToggle) {
+    items.push({
+      key: toggle,
+      label: toggle === 'enable' ? 'Enable' : 'Disable',
+      onClick: () => void run(),
+    })
+  }
+  if (canDelete) {
+    items.push({
+      key: 'delete',
+      label: 'Delete',
+      danger: true,
+      onClick: () => {
+        setDeleteError('')
+        setConfirmDelete(true)
+      },
+    })
+  }
+  if (items.length === 0) return null
 
   return (
-    <Dropdown
-      trigger={['click']}
-      placement="bottomRight"
-      menu={{
-        items: [{
-          key: toggle,
-          label: toggle === 'enable' ? 'Enable' : 'Disable',
-          onClick: () => void run(),
-        }],
-      }}
-    >
-      {compact ? (
-        <Button
-          type="text"
-          loading={saving}
-          icon={<MoreOutlined style={{ transform: 'rotate(90deg)' }} />}
-          aria-label={`Actions for ${trigger.name}`}
-        />
-      ) : (
-        <button type="button" className="sq-btn sq-btn-secondary" aria-haspopup="menu" disabled={saving} aria-busy={saving}>
-          Actions <DownOutlined aria-hidden className="text-[10px]" />
-        </button>
-      )}
-    </Dropdown>
+    <>
+      <Dropdown trigger={['click']} placement="bottomRight" menu={{ items }}>
+        {compact ? (
+          <button type="button" className="sq-btn sq-btn-icon" aria-label={`Actions for ${trigger.name}`}>
+            <MoreOutlined />
+          </button>
+        ) : (
+          <button type="button" className="sq-btn sq-btn-secondary" aria-haspopup="menu">
+            Actions <DownOutlined aria-hidden className="text-[10px]" />
+          </button>
+        )}
+      </Dropdown>
+      {canDelete && <Modal
+        open={confirmDelete}
+        title="Delete trigger"
+        okText="Delete"
+        okButtonProps={{ danger: true }}
+        cancelButtonProps={{ disabled: deleting }}
+        confirmLoading={deleting}
+        closable={!deleting}
+        maskClosable={!deleting}
+        onOk={() => void remove()}
+        onCancel={() => { if (!deleting) setConfirmDelete(false) }}
+      >
+        <p className="my-3">Delete <strong>{trigger.name}</strong>?</p>
+        <p className="m-0 text-[var(--sq-text-secondary)]">Run history remains available after deletion.</p>
+        {deleteError && <Alert type="error" showIcon message={deleteError} className="mt-3" />}
+      </Modal>}
+    </>
   )
 }
 
@@ -256,41 +328,56 @@ function TriggerList({ scope, basePath }: TriggerPageProps) {
 
       {error ? (
         <div className="px-6 py-5">
-          <Alert type="error" showIcon message={error} action={<Button onClick={() => setReload((value) => value + 1)}>Retry</Button>} />
+          <Alert type="error" showIcon message={error} action={<button type="button" className="sq-btn sq-btn-neutral sq-btn-sm" onClick={() => setReload((value) => value + 1)}>Retry</button>} />
         </div>
       ) : loading ? (
         <div className="px-6 py-5">
           <CalmLoadingPlaceholder rows={3} minHeight={176} label="Loading triggers" variant="grid" />
         </div>
       ) : visibleItems.length === 0 ? (
-        <div className="sq-data-enter px-6 py-16 text-center text-[14.5px] font-semibold text-[var(--sq-text-primary)]">
-          {isFiltering ? 'No triggers match this name.' : 'No triggers configured.'}
+        <div className="sq-data-enter flex flex-col items-center px-6 py-16 text-center">
+          <div className="text-[14.5px] font-semibold text-[var(--sq-text-primary)]">
+            {isFiltering ? 'No triggers match this name.' : 'No triggers configured.'}
+          </div>
+          <p className="m-0 mt-1 max-w-[440px] text-[13px] text-[var(--sq-text-tertiary)]">
+            {isFiltering
+              ? 'Try clearing your filter to see all triggers in this project.'
+              : 'Automatically create or deploy releases on a schedule or when deployment targets change.'}
+          </p>
+          {isFiltering ? (
+            <button type="button" className="sq-btn sq-btn-neutral mt-4" onClick={() => { setFilterText(''); setPageIndex(1) }}>
+              Clear filter
+            </button>
+          ) : canEdit ? (
+            <Link to={`${basePath}/new`} className="sq-btn sq-btn-secondary mt-4 no-underline hover:no-underline">
+              <PlusOutlined aria-hidden />
+              <span>Add your first trigger</span>
+            </Link>
+          ) : null}
         </div>
       ) : (
         <section aria-label="Trigger list" className="sq-data-enter">
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[780px] table-fixed border-collapse">
+            <table className="w-full min-w-[680px] table-fixed border-collapse">
               <colgroup>
                 <col className="w-1/4" />
-                <col className="w-[16%]" />
-                <col className="w-[14%]" />
+                <col className="w-[17%]" />
                 <col />
-                {canEdit && <col className="w-12" />}
+                <col className="w-28" />
+                {canEdit && <col className="w-24" />}
               </colgroup>
               <thead className="border-b border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)]/40 text-left text-[11px] uppercase tracking-[0.06em] text-[var(--sq-text-tertiary)] [&_th]:py-2.5 [&_th]:font-semibold">
                 <tr>
                   <th scope="col" className="pl-6 pr-2">Name</th>
                   <th scope="col" className="px-3">Type</th>
-                  <th scope="col" className="px-3">Channel</th>
                   <th scope="col" className="px-3">Trigger action</th>
-                  {canEdit && <th scope="col" className="w-12 pl-2 pr-6"><span className="sr-only">Actions</span></th>}
+                  <th scope="col" className="px-3">Status</th>
+                  {canEdit && <th scope="col" className="pl-2 pr-6 text-right">Actions</th>}
                 </tr>
               </thead>
               <tbody className="text-[13px] text-[var(--sq-text-secondary)] [&_td]:py-3.5 [&_td]:align-top">
                 {visibleItems.map((trigger) => {
-                  const registration = findProjectTriggerType(trigger)
-                  const ActionSummary = registration?.ActionSummary
-                  const TypeIcon = registration?.Icon
+                  const ActionSummary = findProjectTriggerType(trigger)?.ActionSummary
                   return (
                     <tr key={trigger.id} className="border-b border-[var(--sq-border-hairline)] last:border-b-0 transition-colors hover:bg-[var(--sq-bg-hover)]">
                       <td className="break-words pl-6 pr-2">
@@ -299,24 +386,9 @@ function TriggerList({ scope, basePath }: TriggerPageProps) {
                         </Link>
                         {trigger.description && <div className="mt-1 text-[12px] text-[var(--sq-text-tertiary)]">{trigger.description}</div>}
                       </td>
-                      <td className="break-words px-3">
-                        <span className="inline-flex items-center gap-2 text-[var(--sq-text-secondary)]">
-                          {TypeIcon && (
-                            <span className="inline-flex h-5 w-5 items-center justify-center rounded-[5px] bg-black/[0.06] text-[var(--sq-text-tertiary)]">
-                              <TypeIcon aria-hidden className="text-[12px]" />
-                            </span>
-                          )}
-                          {formatTriggerLabel(trigger.triggerType)}
-                        </span>
-                      </td>
-                      <td className="break-words px-3">
-                        {trigger.channelName || trigger.channelId ? (
-                          <span className="inline-flex items-center rounded-full bg-black/[0.06] px-2.5 py-0.5 text-[12px] font-medium text-[var(--sq-text-secondary)]">
-                            {trigger.channelName ?? `#${trigger.channelId}`}
-                          </span>
-                        ) : '—'}
-                      </td>
+                      <td className="break-words px-3">{formatTriggerLabel(trigger.triggerType)}</td>
                       <td className="break-words px-3">{ActionSummary ? <ActionSummary trigger={trigger} /> : formatTriggerLabel(trigger.actionType)}</td>
+                      <td className="px-3"><TriggerStatus trigger={trigger} /></td>
                       {canEdit && (
                         <td className="pl-2 pr-6 text-right">
                           <TriggerActions compact scope={scope} trigger={trigger} onChanged={(change) => onChanged(trigger, change)} onLatest={onLatest} />
@@ -406,15 +478,15 @@ function NewTrigger({ scope, basePath, projectLifecycleId }: TriggerPageProps) {
   }
   let notice: ReactNode = null
   if (loadingPermissions) {
-    notice = <Spin />
+    notice = <CalmLoadingPlaceholder rows={3} minHeight={176} label="Loading trigger permissions" variant="detail" />
   } else if (!canEdit) {
     notice = <Alert type="warning" showIcon message="Creating triggers requires ProjectEdit." />
   } else if (error) {
-    notice = <Alert type="error" showIcon message={error} action={<Button onClick={() => setReload((value) => value + 1)}>Retry</Button>} />
+    notice = <Alert type="error" showIcon message={error} action={<button type="button" className="sq-btn sq-btn-neutral sq-btn-sm" onClick={() => setReload((value) => value + 1)}>Retry</button>} />
   } else if (types == null) {
-    notice = <Spin />
+    notice = <CalmLoadingPlaceholder rows={3} minHeight={176} label="Loading trigger types" variant="detail" />
   } else if (typeId) {
-    notice = <Alert type="warning" showIcon message="This trigger type is unavailable." action={<Link to={`${basePath}/new`}>Choose a type</Link>} />
+    notice = <Alert type="warning" showIcon message="This trigger type is unavailable." action={<Link to={`${basePath}/new`} className="text-[var(--sq-accent-text)] hover:underline">Choose a type</Link>} />
   } else if (choices.length === 0) {
     notice = <Alert type="info" showIcon message="No trigger types are available to create." />
   }
@@ -425,7 +497,7 @@ function NewTrigger({ scope, basePath, projectLifecycleId }: TriggerPageProps) {
         title="Create Trigger"
         breadcrumb={
           <nav aria-label="Breadcrumb" className="text-[13px]">
-            <Link to={basePath} className="text-squid-blue hover:underline">All triggers</Link>
+            <Link to={basePath} className="text-[var(--sq-accent-text)] hover:underline">All triggers</Link>
           </nav>
         }
       />
@@ -462,7 +534,7 @@ function NewTrigger({ scope, basePath, projectLifecycleId }: TriggerPageProps) {
                 </ol>
               </div>
             </div>
-            <Link to={`${basePath}/new/${preview.id}`} className="sq-btn sq-btn-primary">
+            <Link to={`${basePath}/new/${preview.id}`} className="sq-btn sq-btn-primary no-underline hover:no-underline">
               Configure trigger <ArrowRightOutlined aria-hidden />
             </Link>
           </section>
@@ -477,8 +549,17 @@ function TriggerDetailRoute({ scope, basePath, projectLifecycleId, edit = false 
   const triggerId = Number(id)
   if (!Number.isSafeInteger(triggerId) || triggerId < 1) {
     return (
-      <article className="min-h-full w-full bg-[var(--sq-bg-surface)]">
-        <ProjectDetailHeader backTo={basePath} backLabel="Triggers" current={id} title="Trigger" />
+      <article className="flex min-h-full w-full min-w-0 flex-col bg-[var(--sq-bg-surface)] sq-page-enter">
+        <ProjectPageHeader
+          breadcrumb={
+            <nav aria-label="Breadcrumb" className="text-[13px] text-[var(--sq-text-tertiary)]">
+              <Link to={basePath} className="text-[var(--sq-accent-text)] hover:underline">Triggers</Link>
+              <span aria-hidden="true" className="mx-1.5 text-[var(--sq-text-quaternary)]">/</span>
+              <span aria-current="page" className="font-mono">{id}</span>
+            </nav>
+          }
+          title="Trigger"
+        />
         <div className="px-6 py-4"><Alert type="error" showIcon message="Invalid trigger ID." /></div>
       </article>
     )
@@ -558,37 +639,65 @@ function TriggerDetail({ scope, basePath, projectLifecycleId, triggerId, edit }:
       ? 'This trigger has no usable configuration. Select a channel and package references to replace it.'
       : edit ? 'This trigger cannot be edited.' : ''
   return (
-    <article className="min-h-full w-full animate-step-enter bg-[var(--sq-bg-surface)]">
-      <ProjectDetailHeader
-        backTo={basePath}
-        backLabel="Triggers"
-        current={`#${triggerId}`}
+    <article className="flex min-h-full w-full min-w-0 flex-col bg-[var(--sq-bg-surface)] sq-page-enter">
+      <ProjectPageHeader
+        breadcrumb={
+          <nav aria-label="Breadcrumb" className="text-[13px] text-[var(--sq-text-tertiary)]">
+            <Link to={basePath} className="text-[var(--sq-accent-text)] hover:underline">Triggers</Link>
+            <span aria-hidden="true" className="mx-1.5 text-[var(--sq-text-quaternary)]">/</span>
+            <span aria-current="page" className="font-mono">#{triggerId}</span>
+          </nav>
+        }
         title={trigger?.name ?? `Trigger #${triggerId}`}
-        meta={trigger && !isExternalFeed && (
-          <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+        badge={trigger && (
+          <span className="inline-flex flex-wrap items-center gap-2">
             <TriggerStatus trigger={trigger} />
-            <span>{projectTriggerTypeLabel(trigger)}</span>
-          </div>
+            {isExternalFeed && detailDirty && (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200/90 bg-amber-50 px-2.5 py-0.5 text-[11.5px] font-medium text-amber-700 animate-fade-in">
+                <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+                Unsaved
+              </span>
+            )}
+          </span>
         )}
+        description={trigger && projectTriggerTypeLabel(trigger)}
         actions={!busy && canEdit && trigger && (
           <>
             {isExternalFeed ? (
               registration ? (
-                <button
-                  type="button"
-                  className="sq-btn sq-btn-primary"
-                  disabled={!detailDirty || detailSaving}
-                  aria-busy={detailSaving}
-                  onClick={() => { void detailRef.current?.save() }}
-                >
-                  {detailSaving ? 'Saving…' : 'Save'}
-                </button>
+                <>
+                  <div className="mr-1 inline-flex items-center rounded-lg border border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)] p-0.5">
+                    <button
+                      type="button"
+                      className="cursor-pointer rounded-[6px] border-0 bg-transparent px-2.5 py-1 text-[11.5px] font-medium text-[var(--sq-text-secondary)] transition-colors hover:bg-[var(--sq-bg-surface)] hover:text-[var(--sq-text-primary)]"
+                      onClick={() => detailRef.current?.expandAll()}
+                    >
+                      Expand all
+                    </button>
+                    <span className="h-3 w-px bg-[var(--sq-border-hairline)]" aria-hidden />
+                    <button
+                      type="button"
+                      className="cursor-pointer rounded-[6px] border-0 bg-transparent px-2.5 py-1 text-[11.5px] font-medium text-[var(--sq-text-secondary)] transition-colors hover:bg-[var(--sq-bg-surface)] hover:text-[var(--sq-text-primary)]"
+                      onClick={() => detailRef.current?.collapseAll()}
+                    >
+                      Collapse all
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    className="sq-btn sq-btn-primary min-w-[76px]"
+                    disabled={!detailDirty || detailSaving}
+                    aria-busy={detailSaving}
+                    onClick={() => { void detailRef.current?.save() }}
+                  >
+                    {detailSaving ? <><span className="sq-btn-spinner" aria-hidden />Saving…</> : 'Save'}
+                  </button>
+                </>
               ) : null
             ) : !edit && registration && (
               <button type="button" className="sq-btn sq-btn-primary" onClick={() => navigate(`${detailPath}/edit`)}>Edit</button>
             )}
             <TriggerActions
-              compact
               scope={scope}
               trigger={trigger}
               onChanged={(change) => {
@@ -612,7 +721,7 @@ function TriggerDetail({ scope, basePath, projectLifecycleId, triggerId, edit }:
         <div className="px-6 py-4"><CalmLoadingPlaceholder label="Loading trigger" variant="detail" /></div>
       ) : error ? (
         <div className="px-6 pb-4">
-          <Alert type="error" showIcon message={error} action={<Button onClick={() => setReload((value) => value + 1)}>Retry</Button>} />
+          <Alert type="error" showIcon message={error} action={<button type="button" className="sq-btn sq-btn-neutral sq-btn-sm" onClick={() => setReload((value) => value + 1)}>Retry</button>} />
         </div>
       ) : trigger && isExternalFeed ? (
         <ExternalFeedTriggerDetail
@@ -628,7 +737,7 @@ function TriggerDetail({ scope, basePath, projectLifecycleId, triggerId, edit }:
         />
       ) : trigger && (
         <>
-          <ProjectDetailSection title="Overview" headingId="trigger-overview-heading" delayMs={40}>
+          <TriggerSection title="Overview" headingId="trigger-overview-heading" delayMs={40}>
             <div className="px-6 py-4">
               <Descriptions size="small" column={{ xs: 1, sm: 2, lg: 3 }}>
                 {trigger.triggerType === 'Scheduled' && <Descriptions.Item label="Deployment action">{formatTriggerLabel(trigger.actionType)}</Descriptions.Item>}
@@ -640,15 +749,15 @@ function TriggerDetail({ scope, basePath, projectLifecycleId, triggerId, edit }:
                 {trigger.description && <Descriptions.Item label="Description" span="filled">{trigger.description}</Descriptions.Item>}
               </Descriptions>
             </div>
-          </ProjectDetailSection>
+          </TriggerSection>
 
           {(registration?.Summary || configurationWarning) && (
-            <ProjectDetailSection title="Configuration" headingId="trigger-configuration-heading" delayMs={80}>
+            <TriggerSection title="Configuration" headingId="trigger-configuration-heading" delayMs={80}>
               <div className="space-y-3 px-6 py-4">
                 {configurationWarning && <Alert type="warning" showIcon message={configurationWarning} />}
                 {registration?.Summary && trigger.configuration && <registration.Summary configuration={trigger.configuration} trigger={trigger} scope={scope} />}
               </div>
-            </ProjectDetailSection>
+            </TriggerSection>
           )}
         </>
       )}
@@ -685,7 +794,7 @@ function ProjectTriggerRoutes({ spaceId, projectName, basePath }: { spaceId: num
   if (error || !scope) {
     return (
       <TriggerPage title="Triggers">
-        {error ? <Alert type="error" showIcon message={error} action={<Button onClick={() => setReload((value) => value + 1)}>Retry</Button>} />
+        {error ? <Alert type="error" showIcon message={error} action={<button type="button" className="sq-btn sq-btn-neutral sq-btn-sm" onClick={() => setReload((value) => value + 1)}>Retry</button>} />
           : <CalmLoadingPlaceholder rows={3} minHeight={176} label="Loading triggers" variant="grid" />}
       </TriggerPage>
     )

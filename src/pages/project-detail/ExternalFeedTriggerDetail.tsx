@@ -9,13 +9,14 @@ import {
 import { Link, useParams } from 'react-router-dom'
 import { Alert, Checkbox, Input, Select, Table, Tag, message } from 'antd'
 import {
-  CaretDownFilled,
   ExclamationCircleFilled,
   ExportOutlined,
   NodeIndexOutlined,
   SearchOutlined,
 } from '@ant-design/icons'
+import { StatusChip } from 'components/listPage/ListPage'
 import { CalmLoadingPlaceholder } from 'components/ui/SmoothLoading'
+import { useSaveShortcut } from 'components/ui/useSaveShortcut'
 import { SettingsDetailPanel } from 'pages/settings/components/DetailFormTemplate'
 import { useSpace } from 'contexts/SpaceContext'
 import { useUnsavedChangesGuard } from 'contexts/UnsavedChangesContext'
@@ -60,6 +61,8 @@ function DetailValue({ label, children }: { label: string; children: ReactNode }
 
 export interface ExternalFeedTriggerDetailHandle {
   save: () => Promise<void>
+  expandAll: () => void
+  collapseAll: () => void
 }
 
 interface ExternalFeedTriggerDetailProps {
@@ -252,13 +255,12 @@ const ExternalFeedTriggerDetail = forwardRef<ExternalFeedTriggerDetailHandle, Ex
       }
     }
 
-    useImperativeHandle(ref, () => ({ save }), [save])
-
-    const toggleAll = () => {
-      const allExpanded = panelKeys.every((key) => openPanels[key])
-      setOpenPanels(Object.fromEntries(panelKeys.map((key) => [key, !allExpanded])))
+    const setAllExpanded = (open: boolean) => {
+      setOpenPanels(Object.fromEntries(panelKeys.map((key) => [key, open])))
     }
-    const allExpanded = panelKeys.every((key) => openPanels[key])
+
+    useImperativeHandle(ref, () => ({ save, expandAll: () => setAllExpanded(true), collapseAll: () => setAllExpanded(false) }), [save])
+    useSaveShortcut(canEdit && dirty && !saving ? () => { void save() } : undefined)
 
     const latestRun = runs[0]
     const lastReleaseRun = runs.find((run) => run.releaseId != null)
@@ -301,14 +303,13 @@ const ExternalFeedTriggerDetail = forwardRef<ExternalFeedTriggerDetailHandle, Ex
         subtitlePlaceholder={!openPanels[key] && summaryPlaceholder}
         isOpen={!!openPanels[key]}
         onToggle={() => setOpenPanels((current) => ({ ...current, [key]: !current[key] }))}
-        chevronClassName="text-sky-500"
       >
         {children}
       </SettingsDetailPanel>
     )
 
     const groupHeader = (title: string) => (
-      <div className="border-y border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)]/60 px-6 py-2">
+      <div className="border-b border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)] px-6 py-2">
         <h2 className="m-0 text-[13px] font-semibold text-[var(--sq-text-secondary)]">{title}</h2>
       </div>
     )
@@ -319,18 +320,8 @@ const ExternalFeedTriggerDetail = forwardRef<ExternalFeedTriggerDetailHandle, Ex
 
     return (
       <div className="min-w-0 animate-step-enter">
-        <div className="flex items-center justify-end px-6 py-2">
-          <button
-            type="button"
-            className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--sq-text-secondary)] hover:underline"
-            onClick={toggleAll}
-          >
-            {allExpanded ? 'Collapse all' : 'Expand all'}
-          </button>
-        </div>
-
         {trigger.isDisabled && (
-          <div className="mx-6 mb-4 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-[13.5px] text-amber-800">
+          <div className="mx-6 my-4 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-[13.5px] text-amber-800">
             <ExclamationCircleFilled className="text-amber-500" aria-hidden />
             <span>This trigger is currently disabled</span>
           </div>
@@ -340,20 +331,16 @@ const ExternalFeedTriggerDetail = forwardRef<ExternalFeedTriggerDetailHandle, Ex
         )}
         {saveError && <div className="px-6 pb-3"><Alert type="error" showIcon message={saveError} /></div>}
 
-        <div className="border-t border-[var(--sq-border-hairline)]">
+        <div>
           {panel('name', 'Name', 'Enter a name for your release trigger.', nameSummary, (
-            <div className="max-w-[520px] space-y-1.5">
+            <div className="max-w-[640px] space-y-1.5">
               <label className="block text-[12px] text-[var(--sq-text-tertiary)]" htmlFor="trigger-detail-name">Release trigger name</label>
-              <div className="border-b border-[#d4d4d8] pb-0.5">
-                <Input
-                  id="trigger-detail-name"
-                  variant="borderless"
-                  value={name}
-                  disabled={!canEdit}
-                  onChange={(event) => setName(event.target.value)}
-                  className="rounded-none px-0 text-[14px]"
-                />
-              </div>
+              <Input
+                id="trigger-detail-name"
+                value={name}
+                disabled={!canEdit}
+                onChange={(event) => setName(event.target.value)}
+              />
               <p className="m-0 text-[12px] leading-5 text-[var(--sq-text-tertiary)]">
                 A short, memorable, unique name for this release trigger. Example: <em>Watch for new versions of our docker image</em>
               </p>
@@ -361,23 +348,19 @@ const ExternalFeedTriggerDetail = forwardRef<ExternalFeedTriggerDetailHandle, Ex
           ))}
 
           {panel('description', 'Description', 'Enter a description for your trigger.', descriptionSummary, (
-            <div className="max-w-[520px] space-y-1.5">
+            <div className="max-w-[640px] space-y-1.5">
               <label className="block text-[12px] text-[var(--sq-text-tertiary)]" htmlFor="trigger-detail-description">Trigger description</label>
-              <div className="border-b border-[#d4d4d8] pb-0.5">
-                <Input.TextArea
-                  id="trigger-detail-description"
-                  variant="borderless"
-                  autoSize={{ minRows: 1, maxRows: 6 }}
-                  value={description}
-                  disabled={!canEdit}
-                  onChange={(event) => setDescription(event.target.value)}
-                  className="rounded-none px-0 text-[14px]"
-                />
-              </div>
+              <Input.TextArea
+                id="trigger-detail-description"
+                autoSize={{ minRows: 2, maxRows: 6 }}
+                value={description}
+                disabled={!canEdit}
+                onChange={(event) => setDescription(event.target.value)}
+              />
               {canEdit && (
                 <button
                   type="button"
-                  className="block text-[13px] text-squid-blue hover:underline"
+                  className="block text-[13px] text-[var(--sq-accent-text)] hover:underline"
                   onClick={() => setShowMarkdownControls((value) => !value)}
                 >
                   {showMarkdownControls ? 'Hide markdown controls' : 'Show markdown controls'}
@@ -413,26 +396,22 @@ const ExternalFeedTriggerDetail = forwardRef<ExternalFeedTriggerDetailHandle, Ex
             channelSummary,
             (
               <div className="space-y-3 text-[13.5px] text-[var(--sq-text-secondary)]">
-                <div className="max-w-[520px] border-b border-[#d4d4d8]">
-                  <Select
-                    value={channelId ?? undefined}
-                    onChange={(value) => setChannelId(value)}
-                    options={options.channels.map((channel) => ({ value: channel.id, label: channel.name }))}
-                    loading={options.loadingChannels}
-                    disabled={!canEdit}
-                    variant="borderless"
-                    placeholder="Select a channel"
-                    suffixIcon={<CaretDownFilled className="text-squid-blue" />}
-                    className="w-full [&_.ant-select-selector]:!px-0"
-                  />
-                </div>
+                <Select
+                  value={channelId ?? undefined}
+                  onChange={(value) => setChannelId(value)}
+                  options={options.channels.map((channel) => ({ value: channel.id, label: channel.name }))}
+                  loading={options.loadingChannels}
+                  disabled={!canEdit}
+                  placeholder="Select a channel"
+                  className="max-w-[520px]"
+                />
                 <p className="m-0 text-[13px] text-[var(--sq-text-tertiary)]">
                   Releases will use this channel and the pushed package must satisfy the selected channel&apos;s versioning rules.
                 </p>
                 {options.channelError && <Alert type="error" showIcon message={options.channelError} />}
-                <div className="rounded-md border border-[var(--sq-border-hairline)] bg-[var(--sq-bg-surface)] p-4">
-                  <div className="text-[15px] font-semibold text-[var(--sq-text-primary)]">Lifecycle preview</div>
-                  <div className="mt-1 text-[13px] text-[var(--sq-text-secondary)]">
+                <div className="rounded-lg border border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)] p-4">
+                  <div className="text-sm font-semibold text-[var(--sq-text-primary)]">Lifecycle preview</div>
+                  <div className="mt-1 text-sm text-[var(--sq-text-secondary)]">
                     Here&apos;s how releases created by this trigger will be deployed:
                   </div>
                   {channelLifecycleId == null ? (
@@ -459,7 +438,7 @@ const ExternalFeedTriggerDetail = forwardRef<ExternalFeedTriggerDetailHandle, Ex
                 </div>
                 <Link
                   to={`/${space.slug}/lifecycles`}
-                  className="inline-flex items-center gap-1 text-sm text-squid-blue hover:underline"
+                  className="inline-flex items-center gap-1 text-sm text-[var(--sq-accent-text)] hover:underline"
                 >
                   Edit lifecycle <ExportOutlined className="text-[11px]" aria-hidden />
                 </Link>
@@ -476,8 +455,7 @@ const ExternalFeedTriggerDetail = forwardRef<ExternalFeedTriggerDetailHandle, Ex
                   value={sourceQuery}
                   onChange={(event) => setSourceQuery(event.target.value)}
                   placeholder="Search by step or package name"
-                  className="max-w-[420px]"
-                  suffix={<SearchOutlined className="text-[var(--sq-text-tertiary)]" />}
+                  prefix={<SearchOutlined className="text-[var(--sq-text-quaternary)]" />}
                 />
                 {options.referenceError && <Alert type="error" showIcon message={options.referenceError} />}
                 <Table
@@ -517,7 +495,7 @@ const ExternalFeedTriggerDetail = forwardRef<ExternalFeedTriggerDetailHandle, Ex
                       dataIndex: 'actionName',
                       render: (value: string) => (
                         <span className="inline-flex items-center gap-2">
-                          <NodeIndexOutlined className="text-squid-blue" aria-hidden />
+                          <NodeIndexOutlined className="text-[var(--sq-accent-text)]" aria-hidden />
                           {value}
                         </span>
                       ),
@@ -546,7 +524,7 @@ const ExternalFeedTriggerDetail = forwardRef<ExternalFeedTriggerDetailHandle, Ex
             ) : (
               <dl className="m-0 grid grid-cols-[160px_minmax(0,1fr)] gap-x-4 gap-y-2">
                 <DetailValue label="Outcome:">
-                  <Tag color={triggerRunStates[latestRun.status]?.color}>{latestOutcome}</Tag>
+                  <StatusChip tone={triggerRunStates[latestRun.status]?.tone ?? 'neutral'}>{latestOutcome}</StatusChip>
                 </DetailValue>
                 <DetailValue label="Reason:">{latestRun.reason ?? '—'}</DetailValue>
                 <DetailValue label="Last executed at:">{formatTriggerDate(latestRun.observedAt)}</DetailValue>
@@ -575,7 +553,7 @@ const ExternalFeedTriggerDetail = forwardRef<ExternalFeedTriggerDetailHandle, Ex
             ) : (
               <p className="m-0 text-[13.5px] text-[var(--sq-text-secondary)]">
                 <Link
-                  className="text-squid-blue hover:underline"
+                  className="text-[var(--sq-accent-text)] hover:underline"
                   to={`${projectPath}/releases/by-id/${lastReleaseRun.releaseId}`}
                 >
                   Release {release?.version ?? `#${lastReleaseRun.releaseId}`}

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { AxiosError, AxiosHeaders } from 'axios'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, expect, it, vi } from 'vitest'
@@ -144,14 +144,13 @@ it('offers a single External Feed creation entry', async () => {
   expect(await screen.findByRole('heading', { name: /Create External Feed trigger/ })).toBeInTheDocument()
 })
 
-it('summarizes the channel and trigger action in the list', async () => {
+it('summarizes the trigger action in the list', async () => {
   renderAt('')
   expect(await screen.findByText(
     'Create a release when a newer version of any of the 2 selected packages is pushed to the external feed connected to',
   )).toBeInTheDocument()
   expect(screen.getByText('Deploy API')).toBeInTheDocument()
   expect(screen.getByText('Deploy Chart')).toBeInTheDocument()
-  expect(screen.getAllByText('Production').length).toBeGreaterThan(0)
 })
 
 it('edits an External Feed trigger inline and enables Save only after changes', async () => {
@@ -204,7 +203,6 @@ it('toggles the trigger from the detail actions menu without a confirmation dial
     .mockResolvedValue({ ...detail, revision: 3, isDisabled: true, lastOutcome: 'Disabled on server', nextDueAt: '2026-12-03T00:00:00Z' })
   renderAt('31')
   fireEvent.click(await screen.findByRole('button', { name: /Actions/ }))
-  expect(screen.queryByRole('menuitem', { name: 'Delete' })).toBeNull()
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Disable' }))
   await waitFor(() => expect(changeProjectTrigger).toHaveBeenLastCalledWith('disable', {
     projectId: 17, spaceId: 1, triggerId: 31, expectedRevision: 2,
@@ -215,6 +213,24 @@ it('toggles the trigger from the detail actions menu without a confirmation dial
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Enable' }))
   await waitFor(() => expect(changeProjectTrigger).toHaveBeenLastCalledWith('enable', {
     projectId: 17, spaceId: 1, triggerId: 31, expectedRevision: 3,
+  }))
+})
+
+it('deletes the trigger from the detail actions menu after confirmation', async () => {
+  vi.mocked(changeProjectTrigger).mockResolvedValueOnce({
+    id: 31, revision: 3, executionUserId: 8, isDisabled: false, isDeleted: true,
+  })
+  renderAt('31')
+
+  fireEvent.click(await screen.findByRole('button', { name: /Actions/ }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }))
+
+  const dialog = await screen.findByRole('dialog')
+  expect(within(dialog).getByText(/Release monitor/)).toBeInTheDocument()
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
+
+  await waitFor(() => expect(changeProjectTrigger).toHaveBeenCalledWith('delete', {
+    projectId: 17, spaceId: 1, triggerId: 31, expectedRevision: 2,
   }))
 })
 

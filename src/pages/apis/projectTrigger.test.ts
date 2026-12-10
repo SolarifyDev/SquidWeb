@@ -90,6 +90,28 @@ it('creates, updates and toggles triggers with the v2 methods and JSON bodies', 
   ])
 })
 
+it('accepts a 201 create envelope and a 204 update answer', async () => {
+  const change = { id: 31, revision: 1, executionUserId: 8, isDisabled: false, isDeleted: false }
+  adapter
+    .mockImplementationOnce(async (config) => ({
+      config, data: { code: 201, msg: 'Success', data: change }, headers: {}, status: 201, statusText: 'Created',
+    }))
+    .mockImplementationOnce(async (config) => ({
+      config, data: '', headers: {}, status: 204, statusText: 'No Content',
+    }))
+  const write = {
+    ...scope,
+    name: 'Feed trigger',
+    description: null,
+    triggerType: 'ExternalFeed',
+    actionType: 'CreateRelease',
+    configuration: { schemaVersion: 1 },
+  }
+
+  await expect(createProjectTrigger({ ...write, isDisabled: false })).resolves.toEqual(change)
+  await expect(updateProjectTrigger({ ...write, ...revision })).resolves.toBeUndefined()
+})
+
 it('deletes a trigger by sending its expected revision in the query', async () => {
   await changeProjectTrigger('delete', revision)
 

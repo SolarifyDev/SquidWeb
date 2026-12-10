@@ -76,7 +76,7 @@ export function UnsavedChangesProvider({ children }: { children: ReactNode }) {
         centered
         onCancel={() => setPending(null)}
         footer={[
-          <button key="discard" type="button" className="sq-btn sq-btn-secondary" onClick={discard}>
+          <button key="discard" type="button" className="sq-btn sq-btn-destructive" onClick={discard}>
             Leave and Discard
           </button>,
           <button key="continue" type="button" className="sq-btn sq-btn-primary" onClick={() => setPending(null)}>
