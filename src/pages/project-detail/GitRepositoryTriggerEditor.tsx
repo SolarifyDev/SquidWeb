@@ -184,19 +184,31 @@ export default function GitRepositoryTriggerEditor({
       const url = repository.url.trim()
       const branch = repository.branch.trim()
       const supported = isEngineSupportedGitUrl(url) && isGitBranch(branch)
+      // A branch override means the saved url+branch no longer matches the step's reference. Borrow the step names of
+      // the same URL so the row still explains where the repository comes from.
+      const referenced = options.sources.find((source) => source.url === url)
       return {
         id: repositoryKey(repository),
         url,
         branch,
-        stepIds: [],
-        stepNames: [],
-        actionNames: [],
+        stepIds: referenced?.stepIds ?? [],
+        stepNames: referenced?.stepNames ?? [],
+        actionNames: referenced?.actionNames ?? [],
         isSupported: supported,
         unsupportedReason: supported ? null : 'Engine can only watch absolute HTTPS repository URLs with a short branch name.',
       }
     })
   const availableSources = [...options.sources, ...configuredOnlySources]
   const searchResults = availableSources.filter((source) => matchesGitRepositorySource(source, search))
+  const accountOptions: { value: number; label: string; disabled?: boolean }[] = options.accounts
+    .map((account) => ({ value: account.id, label: account.name }))
+  // Keep a saved account visible even when it was deleted, renamed or is no longer eligible, so the form never silently
+  // drops it and the user can see what is still stored on the trigger.
+  for (const repository of repositories) {
+    if (repository.accountId != null && !accountOptions.some(({ value }) => value === repository.accountId)) {
+      accountOptions.push({ value: repository.accountId, label: `Account #${repository.accountId}`, disabled: true })
+    }
+  }
   /** Collapsed rows summarise what is configured, exactly like Octopus' trigger page. */
   const displayName = String(name ?? '').trim()
   const displayDescription = String(description ?? '').trim()
@@ -251,6 +263,17 @@ export default function GitRepositoryTriggerEditor({
       includePaths: [],
       excludePaths: [],
     }])
+  }
+
+  /** Updates one selected repository without rebuilding the whole list, so branch/account edits keep filters intact. */
+  const updateRepository = (repository: GitRepositorySource, patch: Partial<GitRepositorySource>) => {
+    const key = repositoryKey(repository)
+    const currentRepositories = (form.getFieldValue('repositories') ?? []) as GitRepositorySource[]
+    form.setFieldsValue({
+      repositories: currentRepositories.map((item) => (
+        repositoryKey(item) === key ? { ...item, ...patch } : item
+      )),
+    })
   }
 
   const insertMarkdown = (before: string, after: string, placeholder: string) => {
@@ -638,6 +661,46 @@ export default function GitRepositoryTriggerEditor({
                                       <FilterOutlined aria-hidden />
                                       {hasFilters ? 'Edit file path filters' : 'Add file path filters'}
                                     </button>
+                                    <div className="mt-3 grid max-w-[560px] grid-cols-1 gap-2.5 sm:grid-cols-2">
+                                      <div>
+                                        <div className="mb-1 text-[12px] font-medium text-[var(--sq-text-secondary)]">Branch</div>
+                                        <Input
+                                          aria-label={`Branch for ${gitRepositorySourceLabel(source)}`}
+                                          value={selectedRepository.branch}
+                                          onChange={(event) => updateRepository(selectedRepository, { branch: event.target.value })}
+                                          placeholder="main"
+                                        />
+                                        {!isGitBranch(selectedRepository.branch) && (
+                                          <div className="mt-1 text-[11.5px] text-red-600">Enter a valid short branch name.</div>
+                                        )}
+                                      </div>
+                                      <div>
+                                        <div className="mb-1 text-[12px] font-medium text-[var(--sq-text-secondary)]">Credential</div>
+                                        <Select
+                                          aria-label={`Credential for ${gitRepositorySourceLabel(source)}`}
+                                          allowClear
+                                          placeholder="None (public repository)"
+                                          value={selectedRepository.accountId ?? undefined}
+                                          onChange={(value?: number) => updateRepository(selectedRepository, { accountId: value })}
+                                          options={accountOptions}
+                                          loading={options.loadingAccounts}
+                                          showSearch
+                                          optionFilterProp="label"
+                                        />
+                                      </div>
+                                    </div>
+                                    <div className="mt-1.5 text-[11.5px] leading-4 text-[var(--sq-text-tertiary)]">
+                                      The trigger watches this branch. Choose a Username/Password deployment account for
+                                      private repositories; leave it empty for public repositories.
+                                    </div>
+                                    {options.accountError && (
+                                      <div className="mt-1 text-[11.5px] text-amber-700">
+                                        {options.accountError}{' '}
+                                        <button type="button" className="sq-link text-[11.5px]" onClick={options.retryAccounts}>
+                                          Retry
+                                        </button>
+                                      </div>
+                                    )}
                                   </div>
                                 )}
                               </td>

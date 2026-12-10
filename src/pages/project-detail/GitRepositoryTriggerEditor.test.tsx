@@ -3,6 +3,7 @@ import { AxiosError, AxiosHeaders } from 'axios'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { getChannels, type ChannelDto } from 'pages/apis/channel'
+import { getDeploymentAccounts, type DeploymentAccountDto } from 'pages/apis/deploymentAccount'
 import { getDeploymentProcess, getDeploymentStep, getDeploymentSteps, type DeploymentActionDto, type DeploymentStepDto } from 'pages/apis/deploymentProcess'
 import { getLifecycles, type LifecycleDto } from 'pages/apis/lifecycle'
 import { getProject, type ProjectDto } from 'pages/apis/project'
@@ -11,6 +12,10 @@ import GitRepositoryTriggerEditor, { gitRepositoryCreateRelease, GitRepositoryTr
 import { inspectGitRepositoryTriggers, isEngineSupportedGitUrl, isGitBranch, isGitRepositoryUrl, readGitRepositorySources } from './gitRepositoryTriggerModel'
 
 vi.mock('pages/apis/channel', () => ({ getChannels: vi.fn() }))
+vi.mock('pages/apis/deploymentAccount', () => ({
+  DeploymentAccountType: { UsernamePassword: 1 },
+  getDeploymentAccounts: vi.fn(),
+}))
 vi.mock('pages/apis/deploymentProcess', () => ({
   getDeploymentProcess: vi.fn(),
   getDeploymentStep: vi.fn(),
@@ -55,6 +60,16 @@ const trigger = {
   configuration: { schemaVersion: 1, channelId: 4, repositories: [{ ...repository, includePaths: ['src/**'] }] },
 } as ProjectTriggerDetail
 const change = { id: 31, revision: 3, isDisabled: false, isDeleted: false, executionUserId: 8 }
+const gitAccount = {
+  id: 9, spaceId: 1, name: 'Git Credentials', slug: 'git-credentials', accountType: 1,
+  description: null, environmentIds: [], credentials: null,
+} as DeploymentAccountDto
+const tokenAccount = {
+  ...gitAccount, id: 10, name: 'API token', slug: 'api-token', accountType: 3,
+} as DeploymentAccountDto
+const scopedAccount = {
+  ...gitAccount, id: 11, name: 'Prod only', slug: 'prod-only', environmentIds: [2],
+} as DeploymentAccountDto
 
 function action(id: number, name: string, url: string, branch: string): DeploymentActionDto {
   return {
@@ -122,6 +137,9 @@ beforeEach(() => {
   vi.resetAllMocks()
   vi.mocked(getProject).mockResolvedValue(project)
   vi.mocked(getChannels).mockResolvedValue({ count: 1, channels: [channel] })
+  vi.mocked(getDeploymentAccounts).mockResolvedValue({
+    count: 3, deploymentAccounts: [gitAccount, tokenAccount, scopedAccount],
+  })
   vi.mocked(getDeploymentSteps).mockResolvedValue({ count: 2, steps: [primaryStep, secondaryStep] })
   vi.mocked(getDeploymentStep).mockResolvedValue(primaryStep)
   vi.mocked(getDeploymentProcess).mockResolvedValue({ id: 11, steps: [] } as unknown as Awaited<ReturnType<typeof getDeploymentProcess>>)
@@ -280,6 +298,48 @@ it('adds file path filters and submits them with the selected repository', async
       repositories: [expect.objectContaining({ includePaths: ['src/**', 'scripts/**'], excludePaths: ['docs/**'] })],
     }),
   })))
+})
+
+it('submits a branch override and a private-repository credential', async () => {
+  renderEditor()
+  expandAll()
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Private release' } })
+  await selectDefaultChannel()
+  await addPrimarySource()
+
+  fireEvent.change(screen.getByLabelText('Branch for repo'), { target: { value: 'release/1.0' } })
+
+  const credential = screen.getByRole('combobox', { name: 'Credential for repo' })
+  fireEvent.mouseDown(credential)
+  fireEvent.keyDown(credential, { key: 'ArrowDown', keyCode: 40 })
+  fireEvent.keyDown(credential, { key: 'Enter', keyCode: 13 })
+
+  const save = screen.getByRole('button', { name: 'Create Trigger' })
+  await waitFor(() => expect(save).not.toBeDisabled())
+  fireEvent.click(save)
+
+  await waitFor(() => expect(createProjectTrigger).toHaveBeenCalledWith(expect.objectContaining({
+    configuration: expect.objectContaining({
+      repositories: [expect.objectContaining({
+        url: repository.url,
+        branch: 'release/1.0',
+        accountId: 9,
+      })],
+    }),
+  })))
+})
+
+it('offers only environment-unrestricted Username/Password accounts as credentials', async () => {
+  renderEditor()
+  expandAll()
+  await selectDefaultChannel()
+  await addPrimarySource()
+
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Credential for repo' }))
+
+  expect(await screen.findByRole('option', { name: 'Git Credentials' })).toBeInTheDocument()
+  expect(screen.queryByRole('option', { name: 'API token' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('option', { name: 'Prod only' })).not.toBeInTheDocument()
 })
 
 it('rejects absolute path patterns inside the filter dialog', async () => {

@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react'
 import { getChannels, type ChannelDto } from 'pages/apis/channel'
+import {
+  DeploymentAccountType, getDeploymentAccounts, type DeploymentAccountDto,
+} from 'pages/apis/deploymentAccount'
 import { getDeploymentProcess, getDeploymentStep, getDeploymentSteps, type DeploymentStepDto } from 'pages/apis/deploymentProcess'
 import { getLifecycles, type LifecycleDto } from 'pages/apis/lifecycle'
 import { getProject } from 'pages/apis/project'
@@ -46,15 +49,19 @@ export interface GitRepositoryTriggerOptions {
   channels: ChannelDto[]
   sources: GitRepositorySourceOption[]
   lifecycles: LifecycleDto[]
+  accounts: DeploymentAccountDto[]
   loadingChannels: boolean
   loadingSources: boolean
   loadingLifecycles: boolean
+  loadingAccounts: boolean
   channelError: string
   sourceError: string
   lifecycleError: string
+  accountError: string
   retryChannels: () => void
   retrySources: () => void
   retryLifecycles: () => void
+  retryAccounts: () => void
 }
 
 /**
@@ -68,15 +75,19 @@ export function useGitRepositoryTriggerOptions(
   const [channels, setChannels] = useState<ChannelDto[]>([])
   const [sources, setSources] = useState<GitRepositorySourceOption[]>([])
   const [lifecycles, setLifecycles] = useState<LifecycleDto[]>([])
+  const [accounts, setAccounts] = useState<DeploymentAccountDto[]>([])
   const [loadingChannels, setLoadingChannels] = useState(true)
   const [loadingSources, setLoadingSources] = useState(true)
   const [loadingLifecycles, setLoadingLifecycles] = useState(true)
+  const [loadingAccounts, setLoadingAccounts] = useState(true)
   const [channelError, setChannelError] = useState('')
   const [sourceError, setSourceError] = useState('')
   const [lifecycleError, setLifecycleError] = useState('')
+  const [accountError, setAccountError] = useState('')
   const [channelAttempt, setChannelAttempt] = useState(0)
   const [sourceAttempt, setSourceAttempt] = useState(0)
   const [lifecycleAttempt, setLifecycleAttempt] = useState(0)
+  const [accountAttempt, setAccountAttempt] = useState(0)
   const [debouncedKeyword, setDebouncedKeyword] = useState(keyword.trim())
 
   useEffect(() => {
@@ -155,18 +166,45 @@ export function useGitRepositoryTriggerOptions(
     return () => controller.abort()
   }, [scope.spaceId, lifecycleAttempt])
 
+  useEffect(() => {
+    const controller = new AbortController()
+    setLoadingAccounts(true)
+    setAccountError('')
+    getDeploymentAccounts(
+      { spaceId: scope.spaceId, pageIndex: 1, pageSize: 1000 },
+      { signal: controller.signal, silentLoading: true },
+    ).then((result) => {
+      if (controller.signal.aborted) return
+      // The Engine only supports Basic Auth for Git, and rejects accounts limited to specific environments.
+      setAccounts(result.deploymentAccounts.filter((account) => (
+        account.spaceId === scope.spaceId
+        && account.accountType === DeploymentAccountType.UsernamePassword
+        && (account.environmentIds?.length ?? 0) === 0
+      )))
+    }).catch((err: unknown) => {
+      if (!controller.signal.aborted) setAccountError(triggerErrorMessage(err, 'Failed to load deployment accounts.'))
+    }).finally(() => {
+      if (!controller.signal.aborted) setLoadingAccounts(false)
+    })
+    return () => controller.abort()
+  }, [scope.spaceId, accountAttempt])
+
   return {
     channels,
     sources,
     lifecycles,
+    accounts,
     loadingChannels,
     loadingSources,
     loadingLifecycles,
+    loadingAccounts,
     channelError,
     sourceError,
     lifecycleError,
+    accountError,
     retryChannels: () => setChannelAttempt((value) => value + 1),
     retrySources: () => setSourceAttempt((value) => value + 1),
     retryLifecycles: () => setLifecycleAttempt((value) => value + 1),
+    retryAccounts: () => setAccountAttempt((value) => value + 1),
   }
 }

@@ -1,4 +1,4 @@
-import { del, get, post, put, type RequestConfig } from 'utils/request'
+import { apiV2, get, type RequestConfig } from 'utils/request'
 
 const PROJECT_TRIGGERS_PATH = '/v2/project-triggers'
 
@@ -144,15 +144,15 @@ export function getProjectGitTriggerSources(
 }
 
 export function createProjectTrigger(command: ProjectTriggerWrite & { isDisabled: boolean }) {
-  return post<ProjectTriggerChange>(PROJECT_TRIGGERS_PATH, command)
+  return apiV2.post<ProjectTriggerChange>(PROJECT_TRIGGERS_PATH, command)
 }
 
 export function updateProjectTrigger({ triggerId, ...command }: ProjectTriggerWrite & ProjectTriggerRevision) {
-  return put<ProjectTriggerChange>(`${PROJECT_TRIGGERS_PATH}/${triggerId}`, command)
+  return apiV2.put<ProjectTriggerChange>(`${PROJECT_TRIGGERS_PATH}/${triggerId}`, command)
 }
 
 export function changeProjectTrigger(action: ProjectTriggerAction, { triggerId, ...command }: ProjectTriggerRevision) {
   const path = `${PROJECT_TRIGGERS_PATH}/${triggerId}`
-  if (action === 'delete') return del<ProjectTriggerChange>(path, { params: command })
-  return post<ProjectTriggerChange>(`${path}/${action}`, command)
+  if (action === 'delete') return apiV2.delete<ProjectTriggerChange>(path, { params: command })
+  return apiV2.post<ProjectTriggerChange>(`${path}/${action}`, command)
 }

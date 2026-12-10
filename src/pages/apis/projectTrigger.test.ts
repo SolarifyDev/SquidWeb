@@ -90,6 +90,27 @@ it('creates, updates and toggles triggers with the v2 methods and JSON bodies', 
   ])
 })
 
+it('accepts the 201 Created envelope returned by the canonical create', async () => {
+  const change = { id: 8, revision: 1, executionUserId: 1, isDisabled: false, isDeleted: false }
+  adapter.mockImplementation(async (config) => ({
+    config,
+    data: { code: 201, msg: 'Success', data: change },
+    headers: {},
+    status: 201,
+    statusText: 'Created',
+  }))
+
+  await expect(createProjectTrigger({
+    ...scope,
+    triggerType: 'GitRepository',
+    actionType: 'CreateRelease',
+    name: 'Private repo main changes',
+    description: null,
+    isDisabled: false,
+    configuration: { schemaVersion: 1, channelId: 5, repositories: [] },
+  })).resolves.toEqual(change)
+})
+
 it('round-trips Git configuration and history without inventing repository endpoints', async () => {
   const configuration = {
     schemaVersion: 1,

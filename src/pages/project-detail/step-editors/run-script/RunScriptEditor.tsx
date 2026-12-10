@@ -64,8 +64,15 @@ type ExecutionLocationMode = 'WorkerPool' | 'WorkerPoolForRoles' | 'DeploymentTa
 type StartTriggerMode = 'StartAfterPrevious' | 'StartWithPrevious'
 
 interface ScriptActionValues {
+  scriptSource: ScriptSource
   scriptBody: string
   scriptSyntax: ScriptSyntax
+  packageFeed: string
+  packageId: string
+  packageScriptFile: string
+  gitRepositoryUrl: string
+  gitReference: string
+  gitScriptPath: string
 }
 
 function getActionProperty(action: DeploymentActionDto | undefined, names: readonly string[]): string | undefined {
@@ -192,8 +199,24 @@ function buildActionProperties(
     })
   }
 
-  pushProperty(ScriptProperties.scriptBody[0], values.scriptBody, true)
-  pushProperty(ScriptProperties.scriptSyntax[0], values.scriptSyntax)
+  pushProperty(ScriptProperties.scriptSource[0], values.scriptSource)
+
+  if (values.scriptSource === 'Inline') {
+    pushProperty(ScriptProperties.scriptBody[0], values.scriptBody, true)
+    pushProperty(ScriptProperties.scriptSyntax[0], values.scriptSyntax)
+  }
+
+  if (values.scriptSource === 'GitRepository') {
+    pushProperty(ScriptProperties.gitRepositoryUrl[0], values.gitRepositoryUrl.trim())
+    pushProperty(ScriptProperties.gitReference[0], values.gitReference.trim() || 'main')
+    pushProperty(ScriptProperties.gitScriptPath[0], values.gitScriptPath.trim())
+  }
+
+  if (values.scriptSource === 'Package') {
+    pushProperty(ScriptProperties.packageFeed[0], values.packageFeed.trim())
+    pushProperty(ScriptProperties.packageId[0], values.packageId.trim())
+    pushProperty(ScriptProperties.packageScriptFile[0], values.packageScriptFile.trim())
+  }
 
   return next
 }
@@ -558,8 +581,15 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
       validation.clearAll()
 
       const actionValues: ScriptActionValues = {
+        scriptSource,
         scriptBody: inlineScript,
         scriptSyntax,
+        packageFeed,
+        packageId,
+        packageScriptFile,
+        gitRepositoryUrl,
+        gitReference,
+        gitScriptPath,
       }
 
       const actionProperties = buildActionProperties(action, actionValues)
