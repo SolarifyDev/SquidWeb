@@ -1,4 +1,4 @@
-import { get } from 'utils/request'
+import { apiV2, type PagedResult } from 'utils/request'
 
 /**
  * Audit-event category. Values mirror the server-side smallint enum
@@ -21,7 +21,7 @@ export enum EventCategory {
   ImportedOctopusEvent = 100,
 }
 
-/** One persisted audit event from GET /api/events/list. Mirrors the server EventDto. */
+/** One persisted audit event from GET /api/v2/events. Mirrors the server EventDto. */
 export interface EventDto {
   id: number
   category: number
@@ -76,6 +76,18 @@ export interface GetEventsParams {
  * resolved server-side from the X-Space-Id header (injected by the request layer),
  * so only the document filters are passed here.
  */
-export function getEvents(params: GetEventsParams) {
-  return get<EventsPageDto>('/events/list', { params })
+export async function getEvents(params: GetEventsParams): Promise<EventsPageDto> {
+  const { take = DEFAULT_EVENTS_TAKE, ...filters } = params
+  const page = await apiV2.get<PagedResult<EventDto>>('/v2/events', { params: { ...filters, skip: 0, take } })
+
+  return toEventsPage(page)
+}
+
+const DEFAULT_EVENTS_TAKE = 30
+
+/** The canonical page (newest first, filtered by `beforeId`) as the legacy keyset page: more remain when the filter matches more rows than came back. */
+function toEventsPage(page: PagedResult<EventDto>): EventsPageDto {
+  const hasMore = page.totalCount > page.items.length
+
+  return { events: page.items, nextCursor: hasMore ? page.items[page.items.length - 1]?.id ?? null : null, hasMore }
 }

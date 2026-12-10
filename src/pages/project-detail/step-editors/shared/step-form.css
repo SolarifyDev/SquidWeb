@@ -1,78 +1,175 @@
-/* Step editor form — Octopus-style expander list.
- * Level 0  = card (.sq-card)            — isolated block with hairline border + soft shadow
- * Level 1+ = row  (.sq-row)             — flat, full-bleed, hairline-divided inside its parent card
- * Group    = card with a label band     — rows hang directly under the band
+/* Step & Resource editor form — Apple/Linear-polished, Octopus-staggered two-column hierarchy.
+ *
+ * Visual tiers:
+ *  Tier 1 (Domain Container) : .sq-card with .sq-group-band OR .sq-card:has(.sq-row)
+ *                              → Distinct frosted-slate (#f2f4f7) full-width header band + bottom border
+ *                                so the top boundary of every card (ESSENTIALS, Deployment, Service…) is unmistakable.
+ *  Tier 2 (Form Section Row) : .sq-row (inside a container) OR standalone leaf .sq-card
+ *                              → Clean two-column staggered layout:
+ *                                Left spine (--sq-title-col) stays completely open & serene for scannable titles;
+ *                                Right column aligns subtitle + expanded form inputs seamlessly underneath it.
  */
 
 .sq-card {
-  background: #fff;
-  border: 1px solid rgba(15, 23, 42, 0.09);
-  border-radius: 12px;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --sq-title-col: 184px;
+  --sq-col-gap: 20px;
+  --sq-pad-x: 20px;
+
+  container-type: inline-size;
+  container-name: sq-card;
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.085);
+  border-radius: 14px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03), 0 4px 14px -6px rgba(15, 23, 42, 0.04);
   overflow: hidden;
-  transition: border-color 160ms ease, box-shadow 160ms ease;
+  transition: border-color 160ms ease, box-shadow 180ms ease;
 }
 
 .sq-card:hover {
-  border-color: rgba(15, 23, 42, 0.14);
+  border-color: rgba(15, 23, 42, 0.13);
 }
 
 .sq-card.sq-open {
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 14px rgba(15, 23, 42, 0.04);
+  border-color: rgba(15, 23, 42, 0.115);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04), 0 8px 24px -10px rgba(15, 23, 42, 0.065);
 }
 
 .sq-card.sq-settled {
   overflow: visible;
 }
 
-/* ── Header ─────────────────────────────────────────────────────────────── */
+/* ── Domain Group Band (SectionGroup) & Container Card Header (e.g. Deployment, Service) ── */
 
-.sq-header {
+.sq-group-band {
+  background: #f2f4f7;
+  border-radius: 13px 13px 0 0;
+  box-shadow: inset 0 -1px 0 rgba(15, 23, 42, 0.085);
+}
+
+/* Automatically elevate any depth-0 CollapsibleSection that hosts nested sub-sections into a distinct domain header band. */
+.sq-card:has(.sq-row) > .sq-header {
+  background: #f2f4f7;
+  border-radius: 13px;
+  padding-top: 13px;
+  padding-bottom: 13px;
+}
+
+.sq-card:has(.sq-row).sq-open > .sq-header {
+  border-radius: 13px 13px 0 0;
+  box-shadow: inset 0 -1px 0 rgba(15, 23, 42, 0.085);
+}
+
+.sq-card:has(.sq-row) > .sq-header:hover {
+  background: #e5ebf3;
+}
+
+.sq-card:has(.sq-row) > .sq-header .sq-title-text {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.012em;
+  color: #0f172a;
+}
+
+.sq-card:has(.sq-row) > .sq-header .sq-title-accent {
+  display: inline-block;
+  width: 3px;
+  height: 14px;
+  border-radius: 999px;
+  background: #94a3b8;
+  flex-shrink: 0;
   transition: background-color 160ms ease;
 }
 
+.sq-card:has(.sq-row).sq-open > .sq-header .sq-title-accent {
+  background: #0071e3;
+}
+
+/* Nested sub-container (depth 1+ row that itself wraps sub-rows, e.g., IIS sub-groups) */
+.sq-row:has(.sq-row) > .sq-header {
+  background: #f8f9fb;
+}
+
+.sq-row:has(.sq-row).sq-open > .sq-header {
+  box-shadow: inset 0 -1px 0 rgba(15, 23, 42, 0.065);
+}
+
+/* ── Header ─────────────────────────────────────────────────────────────── */
+
+.sq-header {
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  gap: var(--sq-col-gap);
+  padding-left: var(--sq-pad-x);
+  padding-right: var(--sq-pad-x);
+  transition: background-color 150ms ease;
+}
+
 .sq-header:focus-visible {
-  outline: 2px solid rgba(13, 128, 216, 0.45);
+  outline: 2px solid rgba(0, 113, 227, 0.42);
   outline-offset: -2px;
 }
 
-.sq-card > .sq-header {
-  border-radius: 11px;
+.sq-title-col {
+  width: var(--sq-title-col);
+  flex-shrink: 0;
 }
 
-.sq-card > .sq-header:hover {
-  background: #fbfaf8;
+.sq-title-accent {
+  display: none;
 }
 
-.sq-card.sq-open > .sq-header,
-.sq-group-band {
-  border-radius: 11px 11px 0 0;
+/* Standalone leaf card header stays seamless white at rest, and lights up cleanly on hover so it clearly reads as clickable. */
+.sq-card:not(:has(.sq-row)) > .sq-header {
+  border-radius: 13px;
 }
 
-.sq-group-band {
-  background: #fbfaf8;
+.sq-card:not(:has(.sq-row)).sq-open > .sq-header {
+  background: transparent;
+  border-radius: 13px 13px 0 0;
+  padding-bottom: 10px;
+}
+
+.sq-card:not(:has(.sq-row)) > .sq-header:hover,
+.sq-card:not(:has(.sq-row)).sq-open > .sq-header:hover {
+  background: #eef3f8;
+}
+
+.sq-card:not(:has(.sq-row)).sq-open > .sq-header:hover {
   box-shadow: inset 0 -1px 0 rgba(15, 23, 42, 0.07);
 }
 
-.sq-card.sq-open > .sq-header {
-  background: #fbfaf8;
+/* When a leaf row is open, header + body fuse into one calm white surface at rest;
+   hovering the header paints a distinct Octopus-inspired frost-slate strip so the clickable bar is unmistakable. */
+.sq-row:not(:has(.sq-row)).sq-open > .sq-header {
+  background: transparent;
+  padding-bottom: 10px;
+}
+
+.sq-row > .sq-header:hover,
+.sq-row:not(:has(.sq-row)).sq-open > .sq-header:hover {
+  background: #eef3f8;
+}
+
+.sq-row:not(:has(.sq-row)).sq-open > .sq-header:hover {
   box-shadow: inset 0 -1px 0 rgba(15, 23, 42, 0.07);
 }
 
-.sq-row > .sq-header:hover {
-  background: rgba(15, 23, 42, 0.02);
+.sq-row:has(.sq-row) > .sq-header:hover {
+  background: #eaeff5;
 }
 
 .sq-chevron {
-  transition: transform 220ms cubic-bezier(0.2, 0.7, 0.2, 1), color 160ms ease;
+  transition: transform 220ms cubic-bezier(0.2, 0.7, 0.2, 1), color 150ms ease;
 }
 
 .sq-open > .sq-header .sq-chevron {
   transform: rotate(180deg);
+  color: #52525b;
 }
 
 .sq-header:hover .sq-chevron {
-  color: #64748b;
+  color: #0071e3;
 }
 
 /* ── Collapse animation (grid 0fr → 1fr) ────────────────────────────────── */
@@ -81,7 +178,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: 0fr;
-  transition: grid-template-rows 260ms cubic-bezier(0.4, 0, 0.2, 1);
+  transition: grid-template-rows 240ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .sq-open > .sq-collapse {
@@ -93,42 +190,85 @@
   overflow: hidden;
   opacity: 0;
   visibility: hidden;
-  transition: opacity 160ms ease, visibility 0s linear 260ms;
+  transition: opacity 150ms ease, visibility 0s linear 240ms;
 }
 
 .sq-open > .sq-collapse > .sq-collapse-inner {
   opacity: 1;
   visibility: visible;
-  transition: opacity 200ms ease 40ms, visibility 0s;
+  transition: opacity 180ms ease 35ms, visibility 0s;
 }
 
 .sq-settled > .sq-collapse > .sq-collapse-inner {
   overflow: visible;
 }
 
-/* ── Body: rhythm between blocks, rows bleed edge-to-edge ───────────────── */
+/* ── Staggered Two-Column Body Rhythm ───────────────────────────────────── */
+
+/* Leaf section body: indented cleanly beneath the right subtitle column so left titles remain a calm spine. */
+.sq-body-wrap {
+  padding-top: 6px;
+  padding-bottom: 20px;
+  padding-right: 24px;
+  padding-left: calc(var(--sq-pad-x) + var(--sq-title-col) + var(--sq-col-gap));
+}
+
+/* Container bodies (holding nested .sq-row items) stay flush edge-to-edge so child rows align cleanly. */
+.sq-body-wrap:has(.sq-row),
+.sq-group-rows {
+  padding: 0;
+}
+
+.sq-body-wrap:has(.sq-row) > .sq-body {
+  max-width: none;
+}
 
 .sq-body > * + * {
-  margin-top: 16px;
+  margin-top: 14px;
 }
 
-.sq-body > .sq-row {
-  margin-left: -20px;
-  margin-right: -20px;
-  border-top: 1px solid rgba(15, 23, 42, 0.07);
+/* Neutralize legacy hardcoded ml-[216px] inside individual step editors now that .sq-body-wrap owns alignment. */
+.sq-body > .ml-\[216px\] {
+  margin-left: 0 !important;
+  width: 100% !important;
+  max-width: 100% !important;
 }
 
-.sq-body > .sq-row + .sq-row {
+/* Child rows inside a container card or SectionGroup: crisp full-width hairline boundaries. */
+.sq-row {
+  position: relative;
+  border-top: 1px solid rgba(15, 23, 42, 0.075);
+  transition: background-color 150ms ease;
+}
+
+.sq-body > .sq-row + .sq-row,
+.sq-group-rows > .sq-row + .sq-row {
   margin-top: 0;
 }
 
-.sq-body > .sq-row:first-child {
-  margin-top: -16px;
+.sq-body > .sq-row:first-child,
+.sq-group-rows > .sq-row:first-child {
   border-top: 0;
 }
 
+.sq-group-rows > .sq-row:last-child,
 .sq-body > .sq-row:last-child {
-  margin-bottom: -16px;
+  border-radius: 0 0 13px 13px;
+}
+
+/* Responsive container query: gracefully tighten title spine on medium widths, stack cleanly on narrow panes. */
+@container sq-card (max-width: 760px) {
+  .sq-card {
+    --sq-title-col: 156px;
+    --sq-col-gap: 16px;
+  }
+}
+
+@container sq-card (max-width: 580px) {
+  .sq-body-wrap:not(:has(.sq-row)) {
+    padding-left: var(--sq-pad-x);
+    padding-right: var(--sq-pad-x);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -145,15 +285,48 @@
 
 /* Header text swap (summary ↔ description) */
 .sq-swap {
-  animation: sq-swap-in 180ms ease both;
+  animation: sq-swap-in 170ms ease both;
 }
 
 .sq-swap strong {
   font-weight: 600;
-  color: #0f172a;
+  color: #18181b;
 }
 
 @keyframes sq-swap-in {
   from { opacity: 0; }
   to { opacity: 1; }
+}
+
+/* ── Validation error states (unified crimson rail across entire section block) ── */
+
+.sq-card.sq-has-error {
+  border-color: rgba(217, 45, 32, 0.38);
+  box-shadow: 0 1px 2px rgba(217, 45, 32, 0.06), 0 8px 22px -10px rgba(217, 45, 32, 0.14);
+}
+
+.sq-card.sq-has-error:not(:has(.sq-row)) {
+  background: rgba(254, 242, 242, 0.34);
+}
+
+.sq-card.sq-has-error:has(.sq-row) > .sq-header {
+  background: rgba(254, 242, 242, 0.65);
+}
+
+.sq-row.sq-has-error {
+  background: rgba(254, 242, 242, 0.34);
+  box-shadow: inset 3px 0 0 #d92d20;
+}
+
+.sq-row.sq-has-error > .sq-header:hover,
+.sq-card.sq-has-error:not(:has(.sq-row)) > .sq-header:hover {
+  background: rgba(254, 226, 226, 0.62);
+}
+
+.sq-field-invalid .ant-input,
+.sq-field-invalid .ant-input-affix-wrapper,
+.sq-field-invalid .ant-select-selector,
+.sq-field-invalid .sq-code-surface {
+  border-color: rgba(217, 45, 32, 0.65) !important;
+  box-shadow: 0 0 0 3px rgba(217, 45, 32, 0.09) !important;
 }

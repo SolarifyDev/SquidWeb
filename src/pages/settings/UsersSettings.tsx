@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { Button, Dropdown, Input, Modal, Spin, Switch, message } from 'antd'
+import { Button, Dropdown, Input, Modal, Radio, Spin, Switch, Tag, message } from 'antd'
 import { MoreOutlined } from '@ant-design/icons'
 import type { MenuProps } from 'antd'
 import { changePassword, updateUserStatus } from 'pages/apis/account'
 import { getTeamMembers, getTeams, type TeamDto, type TeamMemberDto } from 'pages/apis/team'
 import { createUser, getUsers, type UserDto } from 'pages/apis/user'
+import { MY_API_KEYS, type ApiKeyOwnerSource } from 'pages/apis/apiKey'
+import { ApiKeyList } from 'components/apiKeys/ApiKeyList'
 import { clearMustChangePasswordRequirement, getAuthUser } from 'utils/auth'
 import PageContainer from 'components/PageContainer'
 import { SettingsDetailPanel as DetailPanel } from './components/DetailFormTemplate'
@@ -21,6 +23,7 @@ interface UserFormState {
   userName: string
   displayName: string
   password: string
+  isService: boolean
 }
 
 interface UserDetailFormState {
@@ -43,6 +46,7 @@ const EMPTY_USER_FORM: UserFormState = {
   userName: '',
   displayName: '',
   password: '',
+  isService: false,
 }
 
 const EMPTY_DETAIL_FORM: UserDetailFormState = {
@@ -65,6 +69,19 @@ const DEFAULT_EXPANDED_CARDS: Record<UserCardKey, boolean> = {
   apiKeys: false,
   ldap: false,
   teams: true,
+}
+
+function ServiceAccountTag() {
+  return (
+    <span className="inline-flex items-center rounded-full border border-[var(--sq-border-subtle)] bg-[var(--sq-bg-subtle)] px-2 py-0.5 text-[10.5px] font-medium leading-4 text-[var(--sq-text-secondary)]">
+      Service account
+    </span>
+  )
+}
+
+/** A user's own keys go through the `me` routes; anyone else's through that user's routes. */
+function apiKeySourceFor(user: UserDto, currentUserId: number | null): ApiKeyOwnerSource {
+  return user.id === currentUserId ? MY_API_KEYS : { scope: 'user', userId: user.id }
 }
 
 function parseSpaceNumericId(spaceId: string): number {
@@ -223,13 +240,14 @@ export function UsersSettings({ canView, canEdit, canResetPassword, spaceId }: U
   const handleCreateUser = async () => {
     const userName = formState.userName.trim()
     const displayName = formState.displayName.trim()
-    const password = formState.password
+    const { isService } = formState
+    const password = isService ? '' : formState.password
 
     if (!userName) {
       message.warning('Username is required.')
       return
     }
-    if (!password) {
+    if (!isService && !password) {
       message.warning('Password is required.')
       return
     }
@@ -240,6 +258,7 @@ export function UsersSettings({ canView, canEdit, canResetPassword, spaceId }: U
         userName,
         password,
         displayName: displayName || userName,
+        isService,
       })
       message.success('User created.')
       setCreateDialogOpen(false)
@@ -521,7 +540,10 @@ export function UsersSettings({ canView, canEdit, canResetPassword, spaceId }: U
                 </nav>
 
                 <div className="flex items-center justify-between gap-3">
-                  <h1 className="text-2xl font-semibold text-gray-900 m-0">{selectedUser.displayName || selectedUser.userName}</h1>
+                  <div className="flex items-center gap-3">
+                    <h1 className="text-2xl font-semibold text-gray-900 m-0">{selectedUser.displayName || selectedUser.userName}</h1>
+                    {selectedUser.isService ? <ServiceAccountTag /> : null}
+                  </div>
                   <div className="flex items-center gap-2">
                     {isSelfSelectedUser ? (
                       <Button onClick={openSelfPasswordDialog} title="Change your password">
@@ -535,7 +557,6 @@ export function UsersSettings({ canView, canEdit, canResetPassword, spaceId }: U
                     ) : null}
                     <Button
                       type="primary"
-                      className="!bg-green-700 hover:!bg-green-800 !border-green-700 disabled:!bg-gray-300 disabled:!border-gray-300 disabled:!text-white"
                       disabled
                       title="User update API is not available yet"
                     >
@@ -635,12 +656,17 @@ export function UsersSettings({ canView, canEdit, canResetPassword, spaceId }: U
               </div>
 
               <DetailPanel
-                title="Api Keys"
-                subtitle="No API keys available."
+                title="API Keys"
+                subtitle={selectedUser.isService ? 'The keys this service account authenticates with.' : 'The keys this user authenticates with.'}
                 isOpen={expandedCards.apiKeys}
                 onToggle={() => handleToggleCard('apiKeys')}
               >
-                <div className="text-sm text-gray-600">No API keys available.</div>
+                <ApiKeyList
+                  source={apiKeySourceFor(selectedUser, currentUserId)}
+                  canCreate={selectedUser.isService === true && canEdit}
+                  canDelete={canEdit || isSelfSelectedUser}
+                  emptyText="No API keys."
+                />
               </DetailPanel>
 
               <DetailPanel
@@ -699,15 +725,20 @@ export function UsersSettings({ canView, canEdit, canResetPassword, spaceId }: U
 
   return (
     <>
-      <div className="rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
-        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
-          <h1 className="m-0 text-2xl font-semibold text-slate-900">Users</h1>
-          <Button type="primary" onClick={openCreateDialog} disabled={!canEdit}>
+      <div className="rounded-[14px] border border-[var(--sq-border-hairline)] bg-[var(--sq-bg-surface)] shadow-card overflow-hidden sq-page-enter">
+        <div className="px-6 py-4 border-b border-[var(--sq-border-hairline)] flex items-center justify-between gap-3">
+          <div>
+            <h1 className="m-0 text-[22px] font-semibold tracking-[-0.02em] leading-tight text-[var(--sq-text-primary)]">Users</h1>
+            <p className="mt-1 mb-0 text-[13px] text-[var(--sq-text-tertiary)]">
+              Manage local users, service accounts, and team memberships.
+            </p>
+          </div>
+          <button type="button" className="sq-btn sq-btn-primary" onClick={openCreateDialog} disabled={!canEdit}>
             Add User
-          </Button>
+          </button>
         </div>
 
-        <div className="px-6 py-3 border-b border-slate-100">
+        <div className="px-6 py-3 border-b border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)]/60">
           <Input
             placeholder="Filter by username/display name..."
             value={keyword}
@@ -721,25 +752,26 @@ export function UsersSettings({ canView, canEdit, canResetPassword, spaceId }: U
           {loading ? (
             <div className="py-10 flex items-center justify-center"><Spin /></div>
           ) : filteredUsers.length === 0 ? (
-            <div className="rounded-lg border border-slate-200 bg-slate-50 p-5 text-sm text-slate-500">No users found.</div>
+            <div className="rounded-[10px] border border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)] p-5 text-sm text-[var(--sq-text-tertiary)]">No users found.</div>
           ) : (
-            <ul className="m-0 p-0 list-none divide-y divide-slate-100 border border-slate-200 rounded-lg overflow-hidden">
+            <ul className="m-0 p-0 list-none divide-y divide-[var(--sq-border-hairline)] border border-[var(--sq-border-hairline)] rounded-[12px] overflow-hidden">
               {filteredUsers.map((user) => (
-                <li key={user.id} className="px-4 py-3 flex items-center justify-between gap-4 hover:bg-slate-50 transition-colors">
+                <li key={user.id} className="px-4 py-3 flex items-center justify-between gap-4 hover:bg-[var(--sq-bg-hover)] transition-colors">
                   <button
                     type="button"
                     onClick={() => openUserDetail(user.id)}
-                    className="flex-1 min-w-0 text-left border-0 bg-transparent p-0"
+                    className="flex-1 min-w-0 text-left border-0 bg-transparent p-0 cursor-pointer"
                   >
                     <div className="min-w-0">
-                      <div className="text-sm font-semibold text-slate-900 flex items-center gap-2 flex-wrap">
+                      <div className="text-[14px] font-semibold text-[var(--sq-text-primary)] flex items-center gap-2 flex-wrap">
                         <span>{user.displayName || user.userName}</span>
-                        <span className={user.isDisabled ? 'text-[10px] font-medium rounded-full px-2 py-0.5 bg-rose-100 text-rose-700' : 'text-[10px] font-medium rounded-full px-2 py-0.5 bg-emerald-100 text-emerald-700'}>
+                        {user.isService ? <ServiceAccountTag /> : null}
+                        <span className={user.isDisabled ? 'text-[10.5px] font-medium rounded-full border border-rose-200 px-2 py-0.5 bg-rose-50 text-rose-700' : 'text-[10.5px] font-medium rounded-full border border-emerald-200 px-2 py-0.5 bg-emerald-50 text-emerald-700'}>
                           {user.isDisabled ? 'Disabled' : 'Active'}
                         </span>
                       </div>
-                      <div className="text-xs text-slate-500">{user.userName}</div>
-                      {user.emailAddress ? <div className="text-xs text-slate-500">{user.emailAddress}</div> : null}
+                      <div className="text-xs text-[var(--sq-text-tertiary)] mt-0.5">{user.userName}</div>
+                      {user.emailAddress ? <div className="text-xs text-[var(--sq-text-tertiary)]">{user.emailAddress}</div> : null}
                     </div>
                   </button>
                 </li>
@@ -760,6 +792,18 @@ export function UsersSettings({ canView, canEdit, canResetPassword, spaceId }: U
       >
         <div className="space-y-3 pt-1">
           <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">Account type</label>
+            <Radio.Group
+              aria-label="Account type"
+              value={formState.isService ? 'service' : 'user'}
+              onChange={(event) => setFormState((previous) => ({ ...previous, isService: event.target.value === 'service' }))}
+              options={[{ value: 'user', label: 'User' }, { value: 'service', label: 'Service account' }]}
+            />
+            {formState.isService ? (
+              <div className="mt-1 text-xs text-slate-500">A service account cannot sign in. It authenticates with API keys you create for it.</div>
+            ) : null}
+          </div>
+          <div>
             <label className="block text-xs font-medium text-slate-600 mb-1">Username</label>
             <Input
               value={formState.userName}
@@ -775,14 +819,16 @@ export function UsersSettings({ canView, canEdit, canResetPassword, spaceId }: U
               placeholder="New User"
             />
           </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">Password</label>
-            <Input.Password
-              value={formState.password}
-              onChange={(event) => setFormState((previous) => ({ ...previous, password: event.target.value }))}
-              placeholder="••••••••"
-            />
-          </div>
+          {formState.isService ? null : (
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">Password</label>
+              <Input.Password
+                value={formState.password}
+                onChange={(event) => setFormState((previous) => ({ ...previous, password: event.target.value }))}
+                placeholder="••••••••"
+              />
+            </div>
+          )}
         </div>
       </Modal>
       {passwordModal}

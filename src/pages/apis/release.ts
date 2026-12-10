@@ -1,4 +1,4 @@
-import { axiosInstance, get, post } from 'utils/request'
+import { apiV2, getPage, pageWindow, post } from 'utils/request'
 import type { VariableDto } from './variableSet'
 
 export interface ReleaseDto {
@@ -70,25 +70,22 @@ export interface CreateReleaseCommand {
   ignoreChannelRules?: boolean
 }
 
-export async function getReleases(params?: GetReleasesRequest) {
-  const query = {
-    pageIndex: params?.pageIndex ?? 1,
-    pageSize: params?.pageSize ?? 30,
+/** A release of the canonical list, flagged when it is what an environment currently runs. */
+type ReleaseListItemDto = ReleaseDto & { isCurrentlyDeployed?: boolean }
+
+export async function getReleases(params?: GetReleasesRequest): Promise<GetReleasesResponseData> {
+  const filters = {
     ...(typeof params?.projectId === 'number' ? { projectId: params.projectId } : {}),
     ...(typeof params?.channelId === 'number' ? { channelId: params.channelId } : {}),
   }
 
-  try {
-    // Squid.Api endpoint
-    return await get<GetReleasesResponseData>('/releases/list', { params: query })
-  } catch {
-    // Backward-compatible endpoint
-    return get<GetReleasesResponseData>('/release', { params: query })
-  }
+  const page = await getPage<ReleaseListItemDto>('/v2/releases', pageWindow(params?.pageIndex ?? 1, params?.pageSize ?? 30), filters)
+
+  return { count: page.totalCount, releases: page.items, currentDeployedReleaseIds: page.items.filter((release) => release.isCurrentlyDeployed).map((release) => release.id) }
 }
 
 export async function getRelease(releaseId: number) {
-  const response = await get<GetReleaseByIdResponseDto>(`/releases/${releaseId}`)
+  const response = await apiV2.get<GetReleaseByIdResponseDto>(`/v2/releases/${releaseId}`)
   return {
     ...response,
     assembled: response.assembled ?? response.createdDate ?? '',
@@ -97,7 +94,7 @@ export async function getRelease(releaseId: number) {
 }
 
 export async function createRelease(command: CreateReleaseCommand) {
-  return post<ReleaseDto>('/releases/create', command)
+  return apiV2.post<ReleaseDto>('/v2/releases', command)
 }
 
 export interface DeleteReleaseCommand {
@@ -114,8 +111,7 @@ export interface UpdateReleaseVariablesCommand {
 }
 
 export async function updateReleaseVariables(command: UpdateReleaseVariablesCommand) {
-  // Backend returns bare 200 OK (no { code, msg, data } envelope) for this endpoint.
-  await axiosInstance.post('/releases/update-variables', command)
+  await apiV2.put(`/v2/releases/${command.releaseId}/variable-snapshot`)
 }
 
 export interface VariableSetSnapshotDataDto {
@@ -134,7 +130,7 @@ export interface GetReleaseVariableSnapshotResponseData {
 }
 
 export async function getReleaseVariableSnapshot(releaseId: number) {
-  return get<GetReleaseVariableSnapshotResponseData>(`/releases/${releaseId}/variable-snapshot`)
+  return apiV2.get<GetReleaseVariableSnapshotResponseData>(`/v2/releases/${releaseId}/variable-snapshot`)
 }
 
 export type ReleaseLifecycleProgressionValue = 'Complete' | 'Current' | 'Pending'
@@ -173,5 +169,5 @@ export interface ReleaseLifecycleProgressionDto {
 }
 
 export function getReleaseLifecycleProgression(releaseId: number) {
-  return get<ReleaseLifecycleProgressionDto>(`/releases/${releaseId}/progression`)
+  return apiV2.get<ReleaseLifecycleProgressionDto>(`/v2/releases/${releaseId}/progression`)
 }

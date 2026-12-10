@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Popover, Select } from 'antd';
 import { VariableScopeDto, VariableScopeType } from 'pages/apis/variableSet';
 import { ScopeDimension, ScopeLabelResolver, selectedValuesFor, withDimensionValues } from './variableModel';
@@ -25,35 +25,104 @@ export function ScopeIcon({ type }: { type: VariableScopeType }) {
 
 export function ScopeChip({ scope, label }: { scope: VariableScopeDto; label: string }) {
   return (
-    <span className="sq-var-chip">
+    <span className="sq-var-chip" data-scope={scope.scopeType === VariableScopeType.Environment ? 'env' : 'other'}>
       <ScopeIcon type={scope.scopeType} />
       <span className="truncate">{label}</span>
     </span>
   );
 }
 
-function ScopeEditor({ scopes, dimensions, loading, variableId, onChange }: { scopes: VariableScopeDto[]; dimensions: ScopeDimension[]; loading: boolean; variableId: number; onChange: (scopes: VariableScopeDto[]) => void }) {
-  const hasAny = dimensions.some((dimension) => selectedValuesFor(scopes, dimension).length > 0);
+function ScopeEditor({
+  scopes,
+  dimensions,
+  loading,
+  variableId,
+  onChange,
+  onClose,
+}: {
+  scopes: VariableScopeDto[];
+  dimensions: ScopeDimension[];
+  loading: boolean;
+  variableId: number;
+  onChange: (scopes: VariableScopeDto[]) => void;
+  onClose: () => void;
+}) {
+  const activeCount = dimensions.reduce(
+    (sum, dimension) => sum + selectedValuesFor(scopes, dimension).length,
+    0,
+  );
+  const hasAny = activeCount > 0;
 
-  const clearAll = () => onChange(dimensions.reduce((acc, dimension) => withDimensionValues(acc, dimension, [], variableId), scopes));
+  const clearAll = () =>
+    onChange(
+      dimensions.reduce(
+        (acc, dimension) => withDimensionValues(acc, dimension, [], variableId),
+        scopes,
+      ),
+    );
 
   return (
-    <div className="w-[460px] max-w-[80vw]">
-      <div className="mb-3 flex items-center justify-between">
-        <span className="text-[13px] font-semibold text-slate-800">Scope</span>
-        <button type="button" className="sq-btn sq-btn-quiet sq-btn-sm" disabled={!hasAny} onClick={clearAll}>Clear all</button>
+    <div className="w-[520px] max-w-[86vw]">
+      <div className="mb-3 flex items-center justify-between border-b border-black/[0.06] pb-2.5">
+        <div className="flex items-center gap-2">
+          <span className="text-[13.5px] font-semibold tracking-[-0.01em] text-slate-900">
+            Define scope
+          </span>
+          {hasAny ? (
+            <span className="sq-var-pill sq-var-pill-blue">{activeCount} selected</span>
+          ) : (
+            <span className="sq-var-pill">Unscoped</span>
+          )}
+        </div>
+        <button
+          type="button"
+          className="sq-btn sq-btn-quiet sq-btn-sm"
+          disabled={!hasAny}
+          onClick={clearAll}
+        >
+          Clear all
+        </button>
       </div>
 
-      <div className="space-y-3">
+      <div className={`grid gap-3 ${dimensions.length > 3 ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'}`}>
         {dimensions.map((dimension) => (
           <div key={dimension.type}>
-            <label className="mb-1 flex items-center gap-1.5 text-xs font-medium text-slate-500"><ScopeIcon type={dimension.type} />{dimension.label}</label>
-            <Select mode="multiple" value={selectedValuesFor(scopes, dimension)} onChange={(values: string[]) => onChange(withDimensionValues(scopes, dimension, values, variableId))} options={dimension.options} loading={loading} placeholder={dimension.placeholder} className="w-full" allowClear showSearch optionFilterProp="label" maxTagCount="responsive" />
+            <label className="mb-1 flex items-center gap-1.5 text-[12px] font-medium text-slate-600">
+              <ScopeIcon type={dimension.type} />
+              <span>{dimension.label}</span>
+            </label>
+            <Select
+              mode="multiple"
+              value={selectedValuesFor(scopes, dimension)}
+              onChange={(values: string[]) =>
+                onChange(withDimensionValues(scopes, dimension, values, variableId))
+              }
+              options={dimension.options}
+              loading={loading}
+              placeholder={dimension.placeholder}
+              className="w-full"
+              allowClear
+              showSearch
+              optionFilterProp="label"
+              maxTagCount="responsive"
+              getPopupContainer={(trigger) => trigger.parentElement ?? document.body}
+            />
           </div>
         ))}
       </div>
 
-      <p className="mb-0 mt-3 text-xs leading-relaxed text-slate-400">Unscoped values apply everywhere. The most specific matching value wins at deployment time.</p>
+      <div className="mt-3.5 flex items-center justify-between gap-3 border-t border-black/[0.06] pt-2.5">
+        <p className="m-0 text-[11.5px] leading-snug text-slate-400">
+          Unscoped values apply everywhere. Most specific scope wins.
+        </p>
+        <button
+          type="button"
+          className="sq-btn sq-btn-loud sq-btn-sm flex-shrink-0"
+          onClick={onClose}
+        >
+          Done
+        </button>
+      </div>
     </div>
   );
 }
@@ -68,19 +137,60 @@ interface ScopeCellProps {
   onChange: (scopes: VariableScopeDto[]) => void;
 }
 
-export function ScopeCell({ scopes, dimensions, loading, variableId, resolveLabel, disabled = false, onChange }: ScopeCellProps) {
+export function ScopeCell({
+  scopes,
+  dimensions,
+  loading,
+  variableId,
+  resolveLabel,
+  disabled = false,
+  onChange,
+}: ScopeCellProps) {
+  const [open, setOpen] = useState(false);
   const visible = (scopes ?? []).filter((scope) => (scope.scopeValue ?? '').trim());
 
   const trigger = (
-    <button type="button" disabled={disabled} className="sq-var-scope-trigger">
-      {visible.length > 0 ? visible.map((scope, index) => <ScopeChip key={`${scope.scopeType}-${scope.scopeValue}-${index}`} scope={scope} label={resolveLabel(scope)} />) : <span className="sq-var-placeholder">Define scope</span>}
+    <button
+      type="button"
+      disabled={disabled}
+      className={`sq-var-scope-trigger ${open ? '!border-[#0071e3] !bg-white !shadow-[0_0_0_3px_rgba(0,113,227,0.12)]' : ''}`}
+    >
+      {visible.length > 0 ? (
+        visible.map((scope, index) => (
+          <ScopeChip
+            key={`${scope.scopeType}-${scope.scopeValue}-${index}`}
+            scope={scope}
+            label={resolveLabel(scope)}
+          />
+        ))
+      ) : (
+        <span className="sq-var-placeholder">Define scope</span>
+      )}
     </button>
   );
 
   if (disabled) return trigger;
 
   return (
-    <Popover trigger="click" placement="bottomLeft" destroyOnHidden content={<ScopeEditor scopes={scopes} dimensions={dimensions} loading={loading} variableId={variableId} onChange={onChange} />}>
+    <Popover
+      open={open}
+      onOpenChange={setOpen}
+      trigger="click"
+      placement="bottomLeft"
+      destroyOnHidden
+      zIndex={1040}
+      styles={{ body: { padding: 16, borderRadius: 14 } }}
+      content={
+        <ScopeEditor
+          scopes={scopes}
+          dimensions={dimensions}
+          loading={loading}
+          variableId={variableId}
+          onChange={onChange}
+          onClose={() => setOpen(false)}
+        />
+      }
+    >
       {trigger}
     </Popover>
   );

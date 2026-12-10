@@ -58,7 +58,7 @@ export default function DeleteReleaseButton({ release, onDeleted }: DeleteReleas
           onClick: ({ key }) => { if (key === 'delete') { setError(null); setOpen(true) } },
         }}
       >
-        <button type="button" className="sq-btn sq-btn-secondary" aria-label={`Actions for release ${release.version}`}>
+        <button type="button" className="sq-btn sq-btn-icon" aria-label={`Actions for release ${release.version}`}>
           <MoreOutlined />
         </button>
       </Dropdown>

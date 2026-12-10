@@ -255,7 +255,7 @@ const SetupWizard = ({ status, onFinished, timings = DEFAULT_POLL_TIMINGS }: Set
       <div className="w-full max-w-[760px]">
         <div className="mb-6 flex items-center gap-3">
           <div className="h-10 w-10 rounded-xl bg-white shadow-sm border border-slate-200 flex items-center justify-center">
-            <img src="/squid-logo.png" alt="Squid" className="h-7 w-7 object-contain" />
+            <img src="/squid-logo.png" alt="Squid" width="28" height="28" className="h-7 w-7 object-contain" />
           </div>
           <div>
             <div className="text-xs text-slate-500 uppercase tracking-[0.12em]">Squid Deploy</div>

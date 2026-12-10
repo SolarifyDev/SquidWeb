@@ -1,7 +1,7 @@
 import type { DeploymentStepDto } from 'pages/apis/deploymentProcess'
 
 export interface StepEditorHandle {
-  save: () => Promise<void>
+  save: () => Promise<boolean | void>
 }
 
 export interface StepEditorProps {

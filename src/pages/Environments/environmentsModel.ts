@@ -27,8 +27,10 @@ export interface EnvironmentHealthGroup {
 export interface EnvironmentRow {
   key: string;
   id: number;
+  spaceId: number;
   name: string;
   description: string;
+  isProtected: boolean;
   total: number;
   counts: Array<{ state: HealthState; count: number }>;
   groups: EnvironmentHealthGroup[];
@@ -99,7 +101,7 @@ function targetsByEnvironment(machines: MachineDto[]): Map<number, MachineDto[]>
 function toEnvironmentRow(environment: EnvironmentDto, targets: EnvironmentTarget[]): EnvironmentRow {
   const groups = groupByHealth(targets);
 
-  return { key: String(environment.id), id: environment.id, name: environment.name, description: environment.description ?? '', total: targets.length, counts: groups.map((group) => ({ state: group.state, count: group.targets.length })), groups };
+  return { key: String(environment.id), id: environment.id, spaceId: environment.spaceId, name: environment.name, description: environment.description ?? '', isProtected: environment.isProtected === true, total: targets.length, counts: groups.map((group) => ({ state: group.state, count: group.targets.length })), groups };
 }
 
 // Environments in their configured order, each with its targets grouped by health (a target in two environments shows in both).
@@ -135,6 +137,11 @@ export function validateEnvironmentName(name: string, existingNames: string[]): 
   if (existingNames.some((existing) => existing.trim().toLowerCase() === trimmed.toLowerCase())) return `An environment called “${trimmed}” already exists.`;
 
   return null;
+}
+
+// The list after one environment came back changed from the server; the others stay as they are.
+export function replaceEnvironment(environments: EnvironmentDto[], changed: EnvironmentDto): EnvironmentDto[] {
+  return environments.map((environment) => (environment.id === changed.id ? changed : environment));
 }
 
 export function allExpanded(rows: EnvironmentRow[], expanded: Set<string>): boolean {

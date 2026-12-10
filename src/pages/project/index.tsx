@@ -7,6 +7,7 @@ import { rangeLabel } from 'components/listPage/listModel';
 import { useSpace } from 'contexts/SpaceContext';
 import { getProjectSummaries, type GetProjectSummariesResponseData, type ProjectDto } from 'pages/apis/project';
 import type { ProjectGroupDto } from 'pages/apis/projectGroup';
+import { peekViewCache, writeViewCache } from 'utils/readCache';
 import { AddProjectGroupModal } from './AddProjectGroupModal';
 import { AddProjectModal } from './AddProjectModal';
 import { ProjectFilters } from './ProjectFilters';
@@ -19,29 +20,48 @@ const IDLE_POLL_MS = 30000;
 
 // ── Data ─────────────────────────────────────────────────────────────────────
 
-// Loads once with a skeleton, then refreshes quietly: every 5 s while something deploys, every 30 s otherwise, never in a hidden tab.
+// Loads once with a delayed calm skeleton, hydrates instantly from SWR cache on revisit,
+// then refreshes quietly: every 5 s while something deploys, every 30 s otherwise, never in a hidden tab.
 function useProjectSummaries(spaceId: number) {
-  const [data, setData] = useState<GetProjectSummariesResponseData>(EMPTY_DATA);
-  const [loading, setLoading] = useState(true);
+  const cacheKey = `projects:${spaceId}`;
+  const cached = peekViewCache<GetProjectSummariesResponseData>(cacheKey);
+  const [data, setData] = useState<GetProjectSummariesResponseData>(() => cached ?? EMPTY_DATA);
+  const [loading, setLoading] = useState(() => !cached);
   const [failed, setFailed] = useState(false);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (silent = false) => {
     try {
-      setData(await getProjectSummaries({ spaceId }));
+      const fresh = await getProjectSummaries(
+        { spaceId },
+        silent ? { silentLoading: true } : undefined,
+      );
+      writeViewCache(cacheKey, fresh);
+      setData(fresh);
       setFailed(false);
     } catch {
       setFailed(true);
     } finally {
       setLoading(false);
     }
-  }, [spaceId]);
+  }, [spaceId, cacheKey]);
 
-  useEffect(() => { setLoading(true); void load(); }, [load]);
+  useEffect(() => {
+    const warm = peekViewCache<GetProjectSummariesResponseData>(cacheKey);
+    if (warm) {
+      setData(warm);
+      setLoading(false);
+      void load(true);
+    } else {
+      setLoading(true);
+      void load(false);
+    }
+  }, [load, cacheKey]);
 
+  const poll = useCallback(() => load(true), [load]);
   const live = hasDeploymentsInFlight(data.items ?? []);
-  useQuietPolling(load, live ? LIVE_POLL_MS : IDLE_POLL_MS);
+  useQuietPolling(poll, live ? LIVE_POLL_MS : IDLE_POLL_MS);
 
-  return { data, loading, failed, live, reload: load };
+  return { data, loading, failed, live, reload: () => load(false) };
 }
 
 function useQuietPolling(refresh: () => Promise<void>, intervalMs: number) {
@@ -162,8 +182,8 @@ const Projects: React.FC = () => {
       <div ref={scrollRef} className="scroll-mt-6" />
       <ListHeader title="Projects" description="Everything you deploy, grouped by team or product, with the latest release in each environment." actions={actions} />
 
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <ListSearch value={query} onChange={setQuery} placeholder="Find projects or project groups…" />
+      <div className="mb-4 flex flex-wrap items-center gap-2.5 rounded-[13px] border border-black/[0.075] bg-white px-3.5 py-2.5 shadow-card">
+        <ListSearch value={query} onChange={setQuery} placeholder="Search projects or project groups…" />
         <ProjectFilters filter={filter} groups={groupOptions} environments={data.environments ?? []} onChange={({ groupIds, environmentIds }) => { setSavedFilter({ groupIds, environmentIds }); setPage(1); }} />
         {live ? <span className="sq-projects-live" title="Refreshing every few seconds while deployments run"><span className="sq-projects-live-dot" />Live</span> : null}
         <Pager page={page} total={total} onChange={changePage} />

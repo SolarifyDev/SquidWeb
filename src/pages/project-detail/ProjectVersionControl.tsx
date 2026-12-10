@@ -1,37 +1,35 @@
 import React from 'react'
-import { Button } from 'antd'
 import { Link, useParams } from 'react-router-dom'
-import PageContainer from 'components/PageContainer'
+import { ProjectPageHeader } from './ProjectPageHeader'
 
 const ProjectVersionControl: React.FC = () => {
   const { spaceId, projectName } = useParams<{ spaceId: string; projectName: string }>()
   const projectSettingsPath = `/${spaceId}/projects/${projectName}/settings`
 
   return (
-    <PageContainer>
-        <div className="border border-slate-200/70 rounded-xl bg-white overflow-hidden shadow-card">
-          <div className="px-6 py-4 border-b border-gray-200 flex items-center justify-between gap-3">
-            <h1 className="text-2xl font-semibold text-gray-900 m-0 min-w-0">Version Control</h1>
-            <Button type="primary" disabled>
-              Save
-            </Button>
-          </div>
+    <div className="flex min-h-full flex-col sq-page-enter">
+      <ProjectPageHeader
+        title="Version Control"
+        badge={
+          <span className="rounded-full border border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--sq-text-tertiary)]">
+            Coming soon
+          </span>
+        }
+      />
 
-          <div className="px-6 py-5 border-b border-gray-200">
-            <div className="text-sm text-slate-700 font-medium mb-2">Store project in Git (coming soon)</div>
-            <div className="text-sm text-slate-600 leading-6">
-              Version Control settings will be available here. You will be able to connect this project to a repository,
-              define branch strategy, and manage synchronization behavior.
-            </div>
-          </div>
+      <div className="px-6 py-6 border-b border-[var(--sq-border-hairline)]">
+        <div className="text-[14.5px] font-semibold text-[var(--sq-text-primary)] mb-1.5">Store project process in Git</div>
+        <p className="m-0 max-w-[680px] text-[13.5px] text-[var(--sq-text-secondary)] leading-relaxed">
+          Git-backed project synchronization will allow connecting this project to a repository, configuring branch policies, and managing deployment processes as code.
+        </p>
+      </div>
 
-          <div className="px-6 py-4">
-            <Link to={projectSettingsPath} className="text-squid-blue hover:underline text-sm font-medium">
-              Back to Project Settings
-            </Link>
-          </div>
-        </div>
-    </PageContainer>
+      <div className="px-6 py-4">
+        <Link to={projectSettingsPath} className="text-[13px] font-medium text-[var(--sq-accent-text)] no-underline hover:underline">
+          ← Back to Project Settings
+        </Link>
+      </div>
+    </div>
   )
 }
 

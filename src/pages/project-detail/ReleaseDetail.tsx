@@ -9,7 +9,7 @@ import { buildEnvironmentIdsQuery, buildPhaseRows, filterSnapshotRows, formatRel
 import { useVariableSnapshot, usePackageNotes, useReleasePackages, useReleasePage, type VariableSnapshotState } from './releaseDetailData'
 import { ChannelChip, DeployMenu, PackageList, ProgressionTable, ReleaseDetailSkeleton, ReleaseSection, SnapshotTable } from './releaseDetailSections'
 
-const CARD = 'mx-auto w-full max-w-7xl rounded-xl border border-slate-200/70 bg-white shadow-card'
+const CARD = 'min-h-full w-full bg-[var(--sq-bg-surface)]'
 
 function useReleaseIdFromQuery(): number | null {
   const [searchParams] = useSearchParams()
@@ -63,7 +63,7 @@ function ReleaseHeader({ release, releasesPath, channelName, deployTargets, envi
         </div>
 
         <div className="flex items-center gap-2">
-          <button type="button" className="sq-btn sq-btn-secondary" disabled={firstTarget == null || blockedReason != null} title={quickDeployTitle} onClick={() => onDeploy([firstTarget])}>Deploy</button>
+          <button type="button" className="sq-btn sq-btn-primary" disabled={firstTarget == null || blockedReason != null} title={quickDeployTitle} onClick={() => onDeploy([firstTarget])}>Deploy</button>
           <DeployMenu environmentIds={deployTargets} environmentName={environmentName} disabledReason={blockedReason} onDeploy={onDeploy} />
           <DeleteReleaseButton release={release} onDeleted={onDeleted} />
         </div>
@@ -91,7 +91,7 @@ function SnapshotActions({ snapshot }: { snapshot: VariableSnapshotState }) {
   return (
     <div className="mt-3 flex flex-wrap items-center gap-2">
       {snapshot.ready ? (
-        <button type="button" className="sq-btn sq-btn-secondary sq-btn-sm" aria-expanded={snapshot.visible} onClick={snapshot.toggleVisible}>{snapshot.visible ? 'Hide Snapshot' : 'Show Snapshot'}</button>
+        <button type="button" className="sq-btn sq-btn-quiet sq-btn-sm" aria-expanded={snapshot.visible} onClick={snapshot.toggleVisible}>{snapshot.visible ? 'Hide Snapshot' : 'Show Snapshot'}</button>
       ) : (
         <span className="text-xs text-slate-400">Loading snapshot…</span>
       )}

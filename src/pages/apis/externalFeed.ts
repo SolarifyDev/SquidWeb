@@ -1,4 +1,4 @@
-import { get, post, type RequestConfig } from 'utils/request'
+import { apiV2, deleteEach, get, getPage, pageWindow, type RequestConfig } from 'utils/request'
 
 export type ExternalFeedProperties = Record<string, string> | null
 
@@ -26,13 +26,10 @@ export interface GetExternalFeedsResponseData {
   externalFeeds: ExternalFeedDto[]
 }
 
-export function getExternalFeeds(params?: GetExternalFeedsRequest, config?: RequestConfig) {
-  const query = {
-    pageIndex: params?.pageIndex ?? 1,
-    pageSize: params?.pageSize ?? 1000,
-  }
+export async function getExternalFeeds(params?: GetExternalFeedsRequest, config?: RequestConfig): Promise<GetExternalFeedsResponseData> {
+  const page = await getPage<ExternalFeedDto>('/v2/external-feeds', pageWindow(params?.pageIndex ?? 1, params?.pageSize ?? 1000), {}, config)
 
-  return get<GetExternalFeedsResponseData>('/external-feeds/list', { params: query, ...config })
+  return { count: page.totalCount, externalFeeds: page.items }
 }
 
 export interface CreateExternalFeedCommand {
@@ -48,7 +45,7 @@ export interface CreateExternalFeedCommand {
 }
 
 export function createExternalFeed(command: CreateExternalFeedCommand) {
-  return post<{ externalFeed: ExternalFeedDto }>('/external-feeds/create', command)
+  return apiV2.post<{ externalFeed: ExternalFeedDto }>('/v2/external-feeds', command)
     .then((res) => res.externalFeed)
 }
 
@@ -66,7 +63,7 @@ export interface UpdateExternalFeedCommand {
 }
 
 export function updateExternalFeed(command: UpdateExternalFeedCommand) {
-  return post<{ externalFeed: ExternalFeedDto }>('/external-feeds/update', command)
+  return apiV2.put<{ externalFeed: ExternalFeedDto }>(`/v2/external-feeds/${command.id}`, command)
     .then((res) => res.externalFeed)
 }
 
@@ -76,14 +73,12 @@ export interface TestExternalFeedResult {
 }
 
 export function testExternalFeed(id: number) {
-  return post<TestExternalFeedResult>('/external-feeds/test', { id })
+  return apiV2.post<TestExternalFeedResult>(`/v2/external-feeds/${id}/connection-tests`, { id })
 }
 
-export function deleteExternalFeed(id: number) {
-  return post<void>('/external-feeds/delete', { ids: [id] })
-    .catch(() => {
-      return post<void>('/external-feeds/delete', { id })
-    })
+/** A feed that is already gone (404) counts as deleted, as the legacy bulk delete answered it with a failId instead of an error. */
+export async function deleteExternalFeed(id: number): Promise<void> {
+  await deleteEach([id], (feedId) => `/v2/external-feeds/${feedId}`)
 }
 
 export interface SearchExternalFeedPackagesRequest {
@@ -98,12 +93,11 @@ export interface SearchExternalFeedPackagesResponseData {
 
 export function searchExternalFeedPackages(params: SearchExternalFeedPackagesRequest) {
   const query = {
-    feedId: params.feedId,
     query: params.query,
     take: params.take ?? 20,
   }
 
-  return get<SearchExternalFeedPackagesResponseData>('/external-feeds/search-packages', { params: query })
+  return apiV2.get<SearchExternalFeedPackagesResponseData>(`/v2/external-feeds/${params.feedId}/packages`, { params: query })
 }
 
 export interface ListExternalFeedPackageVersionsRequest {
@@ -118,6 +112,10 @@ export interface ListExternalFeedPackageVersionsResponseData {
   versions: string[]
 }
 
+/**
+ * Stays on the legacy route: the canonical `GET /v2/external-feeds/{feedId}/packages/{packageId}/versions` carries the package id in a path
+ * segment, which cannot hold an image name such as `bitnami/nginx` (an encoded `/` is not decoded in route values).
+ */
 export function listExternalFeedPackageVersions(params: ListExternalFeedPackageVersionsRequest) {
   const filter = params.filter?.trim()
   const query = {
@@ -156,6 +154,21 @@ export interface ExternalFeedPackageNotesResponseData {
   packages: ExternalFeedPackageNotesItem[]
 }
 
+/** The packages as indexed query keys (`packages[0].feedId=1&packages[0].packageId=…`), the form the canonical GET binds. */
+export function packageNotesQuery(command: ExternalFeedPackageNotesRequest) {
+  const query = new URLSearchParams()
+
+  if (command.spaceId != null) query.append('spaceId', String(command.spaceId))
+
+  command.packages.forEach((item, index) => {
+    query.append(`packages[${index}].feedId`, String(item.feedId))
+    query.append(`packages[${index}].packageId`, item.packageId)
+    query.append(`packages[${index}].version`, item.version)
+  })
+
+  return query.toString()
+}
+
 export function getExternalFeedPackageNotes(command: ExternalFeedPackageNotesRequest) {
-  return post<ExternalFeedPackageNotesResponseData>('/external-feeds/package-notes', command)
+  return apiV2.get<ExternalFeedPackageNotesResponseData>(`/v2/external-feeds/package-notes?${packageNotesQuery(command)}`)
 }

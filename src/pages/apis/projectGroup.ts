@@ -1,4 +1,4 @@
-import { get, post, type RequestConfig } from 'utils/request'
+import { apiV2, deleteEach, getPage, pageWindow, type RequestConfig } from 'utils/request'
 
 export interface ProjectGroupDto {
   id: number
@@ -20,14 +20,11 @@ export interface GetProjectGroupsResponseData {
   projectGroups: ProjectGroupDto[]
 }
 
-export function getProjectGroups(params?: GetProjectGroupsRequest, config?: RequestConfig) {
-  const query = {
-    pageIndex: params?.pageIndex ?? 1,
-    pageSize: params?.pageSize ?? 1000,
-    ...(params?.spaceId ? { spaceId: params.spaceId } : {}),
-  }
+export async function getProjectGroups(params?: GetProjectGroupsRequest, config?: RequestConfig): Promise<GetProjectGroupsResponseData> {
+  const filters = params?.spaceId ? { spaceId: params.spaceId } : {}
+  const page = await getPage<ProjectGroupDto>('/v2/project-groups', pageWindow(params?.pageIndex ?? 1, params?.pageSize ?? 1000), filters, config)
 
-  return get<GetProjectGroupsResponseData>('/project-groups/list', { params: query, ...config })
+  return { count: page.totalCount, projectGroups: page.items }
 }
 
 export interface CreateProjectGroupCommand {
@@ -35,7 +32,7 @@ export interface CreateProjectGroupCommand {
 }
 
 export function createProjectGroup(command: CreateProjectGroupCommand) {
-  return post<ProjectGroupDto>('/project-groups/create', command)
+  return apiV2.post<ProjectGroupDto>('/v2/project-groups', command)
 }
 
 export interface UpdateProjectGroupCommand {
@@ -44,7 +41,7 @@ export interface UpdateProjectGroupCommand {
 }
 
 export function updateProjectGroup(command: UpdateProjectGroupCommand) {
-  return post<ProjectGroupDto>('/project-groups/update', command)
+  return apiV2.put<ProjectGroupDto>(`/v2/project-groups/${command.id ?? command.projectGroup.id}`, command)
 }
 
 export interface DeleteProjectGroupsCommand {
@@ -56,6 +53,7 @@ export interface DeleteProjectGroupsResponseData {
   failIds: number[]
 }
 
-export function deleteProjectGroups(command: DeleteProjectGroupsCommand) {
-  return post<DeleteProjectGroupsResponseData>('/project-groups/delete', command)
+/** One canonical DELETE per id; ids the server did not find come back as failIds, as the legacy bulk delete answered. */
+export function deleteProjectGroups(command: DeleteProjectGroupsCommand): Promise<DeleteProjectGroupsResponseData> {
+  return deleteEach(command.ids, (id) => `/v2/project-groups/${id}`)
 }

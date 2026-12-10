@@ -1,4 +1,4 @@
-import { get, post, type RequestConfig } from 'utils/request'
+import { apiV2, deleteEach, getPage, pageWindow, type RequestConfig } from 'utils/request'
 
 export interface CertificateDto {
   id: number
@@ -39,14 +39,11 @@ export interface GetCertificatesResponseData {
   certificates: CertificateDto[]
 }
 
-export function getCertificates(params?: GetCertificatesRequest, config?: RequestConfig) {
-  const query = {
-    pageIndex: params?.pageIndex ?? 1,
-    pageSize: params?.pageSize ?? 1000,
-    ...(params?.spaceId ? { spaceId: params.spaceId } : {}),
-  }
+export async function getCertificates(params?: GetCertificatesRequest, config?: RequestConfig): Promise<GetCertificatesResponseData> {
+  const filters = params?.spaceId ? { spaceId: params.spaceId } : {}
+  const page = await getPage<CertificateDto>('/v2/certificates', pageWindow(params?.pageIndex ?? 1, params?.pageSize ?? 1000), filters, config)
 
-  return get<GetCertificatesResponseData>('/certificates/list', { params: query, ...config })
+  return { count: page.totalCount, certificates: page.items }
 }
 
 export interface CreateCertificateCommand {
@@ -63,7 +60,7 @@ export interface CreateCertificateCommand {
 }
 
 export function createCertificate(command: CreateCertificateCommand) {
-  return post<{ certificate: CertificateDto }>('/certificates/create', command)
+  return apiV2.post<{ certificate: CertificateDto }>('/v2/certificates', command)
     .then((res) => res.certificate)
 }
 
@@ -75,6 +72,7 @@ export interface DeleteCertificatesResponseData {
   failIds: number[]
 }
 
-export function deleteCertificates(command: DeleteCertificatesCommand) {
-  return post<DeleteCertificatesResponseData>('/certificates/delete', command)
+/** One canonical DELETE per id; ids the server did not find come back as failIds, as the legacy bulk delete answered. */
+export function deleteCertificates(command: DeleteCertificatesCommand): Promise<DeleteCertificatesResponseData> {
+  return deleteEach(command.ids, (id) => `/v2/certificates/${id}`)
 }
