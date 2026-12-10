@@ -129,22 +129,6 @@ select.appearance-none {
   box-shadow: 0 0 0 3px rgba(0, 113, 227, 0.14);
 }
 
-/* Explicit opt-in underline input (kept only where specifically requested) */
-.octo-underline-input.ant-input {
-  border: 0 !important;
-  border-bottom: 1px solid #cbd5e1 !important;
-  border-radius: 0 !important;
-  box-shadow: none !important;
-  background: transparent !important;
-  padding-left: 0 !important;
-  padding-right: 0 !important;
-}
-
-.octo-underline-input.ant-input:focus,
-.octo-underline-input.ant-input:focus-visible {
-  border-bottom-color: #0071e3 !important;
-}
-
 /* Retention count + unit: two side-by-side cells, each a rounded bordered box. */
 .retention-control {
   display: inline-flex;

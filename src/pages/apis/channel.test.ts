@@ -1,4 +1,6 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import type { AxiosAdapter } from 'axios'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { axiosInstance } from 'utils/request'
 import { envelope, fakeApiServer } from 'utils/fakeApiServer'
 import { getChannel, getChannels, updateChannel, type ChannelDto } from './channel'
 
@@ -30,6 +32,23 @@ describe('channel api (canonical routes)', () => {
     await getChannels({ projectId: 7, pageIndex: 2, pageSize: 50 })
 
     expect(server.sent[0].params).toEqual({ projectId: 7, skip: 50, take: 50 })
+  })
+
+  it('forwards the request config while tolerating a scope spaceId on the canonical route', async () => {
+    const originalAdapter = axiosInstance.defaults.adapter
+    const adapter = vi.fn<Parameters<AxiosAdapter>, ReturnType<AxiosAdapter>>(async (config) => ({
+      config, data: envelope({ items: [], totalCount: 0 }), headers: {}, status: 200, statusText: 'OK',
+    }))
+    axiosInstance.defaults.adapter = adapter
+    const signal = new AbortController().signal
+
+    try {
+      await getChannels({ projectId: 7, spaceId: 2, pageIndex: 3, pageSize: 10 }, { signal })
+      expect(adapter.mock.calls[0][0].params).toEqual({ projectId: 7, skip: 20, take: 10 })
+      expect(adapter.mock.calls[0][0].signal).toBe(signal)
+    } finally {
+      axiosInstance.defaults.adapter = originalAdapter
+    }
   })
 
   it('rejects a refused list with the envelope error', async () => {

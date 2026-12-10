@@ -20,6 +20,7 @@ import {
 import ProjectTriggers from './ProjectTriggers'
 import ProjectTaskDetail from './ProjectTaskDetail'
 import ProjectTriggerRecord from './ProjectTriggerRecord'
+import { formatTriggerLongDate } from './ProjectTriggerHistory'
 
 vi.mock('contexts/PermissionContext', () => ({
   usePermissions: () => ({ hasPermission: (permission: string) => permission === 'ProjectEdit', loading: false }),
@@ -313,7 +314,7 @@ it('returns to the trigger list after deleting from the details page', async () 
   )
 })
 
-it('paginates history for a deleted trigger and only links records with IDs', async () => {
+it('shows the latest failed execution for a deleted trigger without release links', async () => {
   vi.mocked(getProjectTrigger).mockRejectedValue(triggerRequestError(404, 'Trigger not found'))
   vi.mocked(getProjectTriggerHistory).mockResolvedValue({
     totalCount: 21,
@@ -344,23 +345,13 @@ it('paginates history for a deleted trigger and only links records with IDs', as
   } as unknown as ServerTaskDetailsDto)
   renderPage('31')
 
-  expect(await screen.findByText('Dispatch failed')).toBeInTheDocument()
-  expect(screen.getByText('Environment #9')).toBeInTheDocument()
-  expect(screen.getByText('Target #52')).toBeInTheDocument()
-  expect(screen.getByRole('link', { name: 'Baseline deployment #138' })).toHaveAttribute('href', '/Spaces-1/projects/web/deployments/138')
-  expect(screen.getByRole('link', { name: 'Task #183' })).toHaveAttribute('href', '/Spaces-1/projects/web/tasks/183')
-  expect(screen.queryByRole('link', { name: /^Release #/ })).toBeNull()
-  expect(screen.queryByRole('link', { name: /^Deployment #/ })).toBeNull()
-
-  fireEvent.click(within(screen.getByRole('region', { name: 'Run history' })).getByTitle('2'))
-  await waitFor(() => expect(getProjectTriggerHistory).toHaveBeenLastCalledWith(
-    { projectId: 17, spaceId: 1, triggerId: 31, pageIndex: 2, pageSize: 20 }, expect.anything(),
-  ))
-
-  fireEvent.click(screen.getByRole('link', { name: 'Task #183' }))
-  expect(await screen.findByRole('heading', { name: 'Deploy to target' })).toBeInTheDocument()
-  expect(screen.getByText('Success')).toBeInTheDocument()
-  expect(getServerTaskDetails).toHaveBeenCalledWith(183, expect.anything(), expect.anything())
+  expect((await screen.findAllByText('Dispatch failed')).length).toBeGreaterThan(0)
+  expect(screen.getByText('Failed')).toBeInTheDocument()
+  expect(screen.getByText("This trigger hasn't created a release yet.")).toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: /^Release / })).toBeNull()
+  expect(getProjectTriggerHistory).toHaveBeenCalledWith(
+    { projectId: 17, spaceId: 1, triggerId: 31, pageIndex: 1, pageSize: 20 }, expect.anything(),
+  )
 })
 
 it.each([
@@ -394,4 +385,32 @@ it.each([
 
   expect(await screen.findByRole('heading', { name: `${projectPath}/${destination}` })).toBeInTheDocument()
   expect(getRelease).toHaveBeenCalledWith(21)
+})
+
+it('shows the last trigger execution and the last release the trigger created', async () => {
+  const run = {
+    ...type,
+    id: 12, triggerId: 31, revision: 4, executionUserId: 8,
+    observedAt: '2026-12-08T01:00:00Z', completedAt: '2026-12-08T01:00:30Z',
+    status: 'ReleaseCreated', reason: null, attempts: 1,
+    environmentId: null, machineId: null, baselineDeploymentId: null,
+    releaseId: 42, deploymentId: null, taskId: null,
+    gitBranch: 'main', gitCommit: 'a1b2c3d4e5f6',
+  }
+  vi.mocked(getProjectTriggerHistory).mockResolvedValue({ totalCount: 1, items: [run] })
+  vi.mocked(getRelease).mockResolvedValue({
+    id: 42, version: '1.0.12', assembled: '2026-12-08T01:00:35Z',
+  } as Awaited<ReturnType<typeof getRelease>>)
+
+  renderPage('31')
+
+  expect(await screen.findByText('Release created')).toBeInTheDocument()
+  expect(screen.getByText('main')).toBeInTheDocument()
+  expect(screen.getByText('a1b2c3d')).toBeInTheDocument()
+  expect(screen.getByText(formatTriggerLongDate('2026-12-08T01:00:30Z'))).toBeInTheDocument()
+
+  const link = await screen.findByRole('link', { name: /Release 1\.0\.12 on / })
+  expect(link).toHaveAttribute('href', '/Spaces-1/projects/web/releases/1.0.12?releaseId=42')
+  expect(link).toHaveTextContent(formatTriggerLongDate('2026-12-08T01:00:35Z'))
+  expect(getRelease).toHaveBeenCalledWith(42)
 })

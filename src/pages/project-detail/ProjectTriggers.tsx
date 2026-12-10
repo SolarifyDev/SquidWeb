@@ -584,6 +584,29 @@ function TriggerDetail({ scope, basePath, projectLifecycleId, triggerId, edit }:
     )
   }
 
+  /**
+   * Octopus has a single trigger page: opening a Git Repository trigger shows the editable
+   * Name / Description / Trigger Action / History rows instead of a separate read-only summary.
+   */
+  if (!edit && trigger && registration && canEdit && trigger.triggerType === 'GitRepository') {
+    return (
+      <registration.Editor
+        projectLifecycleId={projectLifecycleId}
+        scope={scope}
+        trigger={trigger}
+        cancelPath={basePath}
+        onNotFound={() => {
+          message.warning('The trigger or project is no longer available.')
+          navigate(basePath, { replace: true })
+        }}
+        onSaved={(change) => {
+          setTrigger((current) => current ? { ...current, ...change } : null)
+          setReload((value) => value + 1)
+        }}
+      />
+    )
+  }
+
   const busy = loading || (edit && loadingPermissions)
   const configurationWarning = trigger?.triggerType === 'Scheduled' && !hasConfiguration
     ? 'The trigger configuration is unavailable for editing.'
@@ -667,7 +690,7 @@ function TriggerDetail({ scope, basePath, projectLifecycleId, triggerId, edit }:
           )}
         </>
       )}
-      <ProjectTriggerHistory {...scope} triggerId={triggerId} />
+      <ProjectTriggerHistory {...scope} triggerId={triggerId} trigger={trigger} />
     </article>
   )
 }

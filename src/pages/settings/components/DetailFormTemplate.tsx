@@ -28,7 +28,7 @@ export function SettingsDetailPanel({
         aria-expanded={isOpen}
         aria-label={isOpen ? `Collapse ${title}` : `Expand ${title}`}
         onClick={onToggle}
-        className="w-full border-0 bg-transparent text-left grid grid-cols-1 md:grid-cols-[240px_1fr_auto] items-start gap-2 md:gap-4 py-4 px-6 cursor-pointer select-none transition-colors hover:bg-[var(--sq-bg-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-squid-blue/25"
+        className="w-full border-0 bg-transparent text-left grid grid-cols-1 md:grid-cols-[240px_1fr_auto] items-start gap-2 md:gap-4 px-6 py-4 cursor-pointer select-none transition-colors hover:bg-[var(--sq-bg-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-squid-blue/25"
       >
         <span className="text-[14px] font-semibold tracking-[-0.01em] text-[#18181b] pt-0.5">{title}</span>
         <span className={`text-[13.5px] leading-5 pt-0.5 ${subtitlePlaceholder ? 'text-[#9ca3af]' : 'text-[#52525b]'}`}>

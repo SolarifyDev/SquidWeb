@@ -37,6 +37,8 @@ export interface GetChannelsRequest {
   projectId: number
   pageSize?: number
   keyword?: string
+  /** Accepted for callers that pass a trigger/project scope; v2 selects the space through the request context. */
+  spaceId?: number
 }
 
 export interface GetChannelsResponseData {

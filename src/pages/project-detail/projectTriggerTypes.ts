@@ -1,5 +1,6 @@
 import type { ComponentType } from 'react'
-import { ClockCircleOutlined, CloudServerOutlined } from '@ant-design/icons'
+import { BranchesOutlined, ClockCircleOutlined, CloudServerOutlined } from '@ant-design/icons'
+import GitRepositoryTriggerEditor, { gitRepositoryCreateRelease, GitRepositoryTriggerSummary } from './GitRepositoryTriggerEditor'
 import ScheduledTriggerEditor, { ScheduledTriggerActionSummary, ScheduledTriggerSummary } from './ScheduledTriggerEditor'
 import { scheduledActions } from './scheduledTrigger'
 import DeploymentTargetTriggerEditor, {
@@ -40,6 +41,18 @@ interface ProjectTriggerRegistration {
 }
 
 export const projectTriggerTypes: ProjectTriggerRegistration[] = [
+  {
+    ...gitRepositoryCreateRelease,
+    triggerType: gitRepositoryCreateRelease.triggerType,
+    actionTypes: [gitRepositoryCreateRelease.actionType],
+    id: 'git-repository',
+    label: 'Git Repository',
+    description: 'Create a release when new commits in a Git repository match the configured path filters.',
+    example: { when: 'A commit lands on main under src/.', then: 'Create a release from the configured channel.' },
+    Icon: BranchesOutlined,
+    Editor: GitRepositoryTriggerEditor,
+    Summary: GitRepositoryTriggerSummary,
+  },
   {
     triggerType: deploymentTargetAutoDeploy.triggerType,
     actionTypes: [deploymentTargetAutoDeploy.actionType],
