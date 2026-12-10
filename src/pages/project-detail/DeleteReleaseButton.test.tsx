@@ -40,6 +40,7 @@ describe('DeleteReleaseButton', () => {
 
   it('centers the dialog and focuses Cancel when opened', async () => {
     const dialog = openDialog()
+    expect(dialog.getByText('Delete release “1.2.3”?')).toBeInTheDocument()
     expect(screen.getByRole('dialog').closest('.ant-modal-wrap')).toHaveClass('ant-modal-centered')
     await waitFor(() => expect(dialog.getByRole('button', { name: 'Cancel' })).toHaveFocus())
   })
@@ -60,13 +61,14 @@ describe('DeleteReleaseButton', () => {
     expect(deleteRelease).toHaveBeenCalledOnce()
     expect(deleteRelease).toHaveBeenCalledWith({ releaseId: 12, spaceId: 4 })
     expect(onDeleted).not.toHaveBeenCalled()
+    expect(dialog.getByRole('button', { name: /Deleting/ })).toBeDisabled()
     expect(dialog.getByRole('button', { name: 'Cancel' })).toBeDisabled()
     await act(async () => { resolve() })
     expect(onDeleted).toHaveBeenCalledOnce()
   })
 
   it.each([
-    [new ApiError('Forbidden', 403), 'You do not have permission to delete this release.'],
+    [new ApiError('Forbidden', 403), "You don't have permission to do this."],
     [new ApiError('Release is in use', 500), 'Release is in use'],
     [new Error('Network Error'), 'Network Error'],
   ])('keeps the dialog open and allows retry after %s', async (error, text) => {
