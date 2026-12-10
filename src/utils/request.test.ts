@@ -3,6 +3,7 @@ import { AxiosError, type AxiosAdapter, type InternalAxiosRequestConfig } from '
 import { handleUnauthorizedSession } from 'utils/auth'
 import { fakeApiServer, envelope } from 'utils/fakeApiServer'
 import { ApiError, apiV2, axiosInstance, deleteEach, get, getPage, pageWindow } from './request'
+import { deleteRelease } from 'pages/apis/release'
 
 vi.mock('utils/auth', async (importOriginal) => {
   const actual = await importOriginal<typeof import('utils/auth')>()
@@ -19,6 +20,23 @@ async function bodyOf(url: string) {
   })
   return typeof sent === 'string' ? JSON.parse(sent) : sent
 }
+
+describe('delete release', () => {
+  afterEach(() => { vi.restoreAllMocks() })
+
+  it('posts the release and space ids and accepts success without response data', async () => {
+    const post = vi.spyOn(axiosInstance, 'post').mockResolvedValue({ data: { code: 200, msg: 'Success' }, status: 200 })
+    await expect(deleteRelease({ releaseId: 12, spaceId: 4 })).resolves.toBeUndefined()
+    expect(post).toHaveBeenCalledWith('/releases/delete', { releaseId: 12, spaceId: 4 }, undefined)
+  })
+
+  it.each([403, 500])('rejects business error %s even when HTTP status is 200', async (code) => {
+    vi.spyOn(axiosInstance, 'post').mockResolvedValue({ data: { code, msg: 'Delete failed' }, status: 200 })
+    const result = deleteRelease({ releaseId: 12, spaceId: 4 })
+    await expect(result).rejects.toBeInstanceOf(ApiError)
+    await expect(result).rejects.toMatchObject({ code, message: 'Delete failed' })
+  })
+})
 
 describe('space id injection', () => {
   beforeEach(() => {

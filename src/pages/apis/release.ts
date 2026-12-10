@@ -1,4 +1,4 @@
-import { apiV2, getPage, pageWindow } from 'utils/request'
+import { apiV2, getPage, pageWindow, post } from 'utils/request'
 import type { VariableDto } from './variableSet'
 
 export interface ReleaseDto {
@@ -95,6 +95,15 @@ export async function getRelease(releaseId: number) {
 
 export async function createRelease(command: CreateReleaseCommand) {
   return apiV2.post<ReleaseDto>('/v2/releases', command)
+}
+
+export interface DeleteReleaseCommand {
+  releaseId: number
+  spaceId?: number | null
+}
+
+export function deleteRelease(command: DeleteReleaseCommand) {
+  return post<void>('/releases/delete', command)
 }
 
 export interface UpdateReleaseVariablesCommand {
