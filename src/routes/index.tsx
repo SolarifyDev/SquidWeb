@@ -47,6 +47,16 @@ const DeploymentSettings = lazy(pageLoaders.DeploymentSettings)
 const ProjectVersionControl = lazy(pageLoaders.ProjectVersionControl)
 const SettingsPage = lazy(pageLoaders.SettingsPage)
 const PersonalSettingsPage = lazy(pageLoaders.PersonalSettingsPage)
+const RunbooksListPage = lazy(() => import('pages/runbooks/RunbooksListPage'))
+const RunbookCreatePage = lazy(() => import('pages/runbooks/RunbookCreatePage'))
+const RunbookDetailLayout = lazy(() => import('pages/runbooks/RunbookDetailLayout'))
+const RunbookOverviewPage = lazy(() => import('pages/runbooks/RunbookOverviewPage'))
+const RunbookProcessPage = lazy(() => import('pages/runbooks/RunbookProcessPage'))
+const RunbookRunPage = lazy(() => import('pages/runbooks/RunbookWorkflowPage').then((module) => ({ default: module.RunbookRunPage })))
+const RunbookAuditPage = lazy(() => import('pages/runbooks/RunbookHistoryPages').then((module) => ({ default: module.RunbookAuditPage })))
+const RunbookRunDetailPage = lazy(() => import('pages/runbooks/RunbookHistoryPages').then((module) => ({ default: module.RunbookRunDetailPage })))
+const RunbookRunsPage = lazy(() => import('pages/runbooks/RunbookRunsPage'))
+const RunbookSettingsPage = lazy(() => import('pages/runbooks/RunbookSettingsPage'))
 
 const routes = [
   {
@@ -327,6 +337,72 @@ const routes = [
                 path: "tasks",
                 component: ProjectTasks,
                 name: "ProjectTasks",
+              },
+              {
+                path: "operations",
+                redirect: "runbooks",
+              },
+              {
+                path: "operations/runbooks",
+                component: RunbooksListPage,
+                name: "Runbooks",
+              },
+              {
+                path: "operations/runbooks/create",
+                component: RunbookCreatePage,
+                name: "RunbookCreate",
+              },
+              {
+                path: "operations/runbooks/:runbookId",
+                component: RunbookDetailLayout,
+                name: "RunbookDetail",
+                children: [
+                  {
+                    path: "",
+                    component: RunbookOverviewPage,
+                    name: "RunbookOverview",
+                  },
+                  {
+                    path: "runs",
+                    component: RunbookRunsPage,
+                    name: "RunbookRuns",
+                  },
+                  {
+                    path: "runs/by-id/:runId",
+                    component: RunbookRunDetailPage,
+                    name: "RunbookRunDetailById",
+                  },
+                  {
+                    path: "runs/:taskId",
+                    component: RunbookRunDetailPage,
+                    name: "RunbookRunDetail",
+                  },
+                  {
+                    path: "run",
+                    component: RunbookRunPage,
+                    name: "RunbookRun",
+                  },
+                  {
+                    path: "audit",
+                    component: RunbookAuditPage,
+                    name: "RunbookAudit",
+                  },
+                  {
+                    path: "settings",
+                    component: RunbookSettingsPage,
+                    name: "RunbookSettings",
+                  },
+                  {
+                    path: "process",
+                    component: RunbookProcessPage,
+                    name: "RunbookProcess",
+                  },
+                  {
+                    path: "process/*",
+                    component: RunbookProcessPage,
+                    name: "RunbookProcessSteps",
+                  },
+                ],
               },
             ],
           },

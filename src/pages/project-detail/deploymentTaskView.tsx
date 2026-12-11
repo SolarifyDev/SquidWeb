@@ -208,6 +208,7 @@ export function LiveStepRail({
 interface TaskFactsProps {
   environmentName: string;
   releaseVersion: string;
+  versionLabel?: string;
   startedAt: string | null | undefined;
   completedAt: string | null | undefined;
   active: boolean;
@@ -223,13 +224,13 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
   );
 }
 
-export function TaskFacts({ environmentName, releaseVersion, startedAt, completedAt, active, now }: TaskFactsProps) {
+export function TaskFacts({ environmentName, releaseVersion, versionLabel = 'Release', startedAt, completedAt, active, now }: TaskFactsProps) {
   const elapsed = elapsedSeconds(startedAt, active ? null : completedAt, now);
 
   return (
     <div className="grid grid-cols-2 gap-4 rounded-[12px] border border-black/[0.07] bg-[#fafaf9] px-5 py-4 md:grid-cols-5">
       <Fact label="Environment">{environmentName}</Fact>
-      <Fact label="Release">{releaseVersion}</Fact>
+      <Fact label={versionLabel}>{releaseVersion}</Fact>
       <Fact label="Start">{formatClock(startedAt)}</Fact>
       <Fact label="End">{active ? <span className="text-squid-blue">In progress</span> : formatClock(completedAt)}</Fact>
       <Fact label="Duration">{elapsed == null ? '—' : formatElapsed(elapsed)}</Fact>
@@ -265,6 +266,28 @@ export function StepList({ steps, active, paused, now, onJump }: { steps: StepIt
 }
 
 // ── Log tree ──────────────────────────────────────────────────────────────────
+
+export type TaskDetailTab = 'taskLog' | 'taskSummary';
+
+export function TaskDetailTabs({ selected, onSelect, active, needsAttention }: {
+  selected: TaskDetailTab;
+  onSelect: (tab: TaskDetailTab) => void;
+  active: boolean;
+  needsAttention?: boolean;
+}) {
+  return (
+    <div className="border-b border-[var(--sq-border-hairline)] px-4" role="tablist">
+      <button type="button" role="tab" aria-selected={selected === 'taskLog'} className="sq-task-tab" onClick={() => onSelect('taskLog')}>
+        Live Output
+        {active ? <span className="h-1.5 w-1.5 rounded-full bg-squid-blue" aria-hidden /> : null}
+      </button>
+      <button type="button" role="tab" aria-selected={selected === 'taskSummary'} className="sq-task-tab" onClick={() => onSelect('taskSummary')}>
+        Task Summary
+        {needsAttention && <span className="h-2 w-2 rounded-full bg-amber-500" aria-label="Needs your attention" />}
+      </button>
+    </div>
+  );
+}
 
 export interface LogTreeContext {
   expanded: Set<number>;

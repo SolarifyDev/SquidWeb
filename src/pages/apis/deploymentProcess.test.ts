@@ -30,6 +30,14 @@ describe('deploymentProcess api (canonical routes)', () => {
     await expect(getDeploymentSteps({ processId: 11 })).rejects.toMatchObject({ code: 403, message: 'Permission denied' })
   })
 
+  it('uses the Runbook list endpoint when the request is scoped to a Runbook', async () => {
+    server = fakeApiServer({ status: 200, body: envelope({ count: 1, steps: [STEP] }) })
+    const params = { processId: 11, projectId: 7, runbookId: 5, spaceId: 2, pageIndex: 2, pageSize: 100 }
+
+    await expect(getDeploymentSteps(params)).resolves.toEqual({ count: 1, steps: [STEP] })
+    expect(server.sent[0]).toEqual({ method: 'GET', url: '/deployment-steps/list', params, data: undefined })
+  })
+
   it('reads one step under its process', async () => {
     server = fakeApiServer({ status: 200, body: envelope(STEP) })
 

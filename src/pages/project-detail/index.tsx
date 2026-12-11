@@ -10,6 +10,7 @@ import { SidebarDivider, SidebarNavLink } from "components/ui/SidebarNav";
 import { prefetchProjectSiblingRoutes } from "routes/prefetch";
 import { peekViewCache, writeViewCache } from "utils/readCache";
 import { ProjectContext } from "./ProjectContext";
+import { useSpace } from 'contexts/SpaceContext'
 
 // ── Monochrome Minimalist Nav Icons (15px, crisp Apple/Octopus line weight) ──
 
@@ -145,6 +146,12 @@ const navSections: NavSectionDef[] = [
     ],
   },
   {
+    id: "runbooks",
+    items: [
+      { label: "Runbooks", path: "operations/runbooks", icon: <ProcessIcon /> },
+    ],
+  },
+  {
     id: "variables",
     items: [
       { label: "Project Variables", path: "variables", icon: <BracesIcon /> },
@@ -173,13 +180,21 @@ const navSections: NavSectionDef[] = [
 const ProjectDetail: React.FC = () => {
   const location = useLocation();
   const { spaceId, projectName } = useParams<{ spaceId: string; projectName: string }>();
+  const { space } = useSpace();
   const currentSpaceSlug = spaceId ?? "Spaces-1";
+  const projectScope = `${space.id}:${projectName ?? ""}`;
   const projectCacheKey = projectName ? `project-shell:${currentSpaceSlug}:${projectName}` : "";
   const cachedShell = projectCacheKey
     ? peekViewCache<{ project: ProjectDto | null; projectGroup: ProjectGroupDto | null }>(projectCacheKey)
     : undefined;
-  const [project, setProject] = useState<ProjectDto | null>(() => cachedShell?.project ?? null);
-  const [projectGroup, setProjectGroup] = useState<ProjectGroupDto | null>(() => cachedShell?.projectGroup ?? null);
+  const [projectData, setProjectData] = useState<{ scope: string; project: ProjectDto; projectGroup: ProjectGroupDto | null } | null>(() =>
+    cachedShell?.project != null && cachedShell.project.spaceId === space.id
+      ? { scope: projectScope, project: cachedShell.project, projectGroup: cachedShell.projectGroup ?? null }
+      : null,
+  );
+  const scopedProjectData = projectData?.scope === projectScope ? projectData : null;
+  const project = scopedProjectData?.project ?? null;
+  const projectGroup = scopedProjectData?.projectGroup ?? null;
   const projectKey = project?.slug || projectName || "";
 
   const [isFavorite, setIsFavorite] = useState(() => isProjectFavorited(currentSpaceSlug, projectKey));
@@ -194,27 +209,29 @@ const ProjectDetail: React.FC = () => {
 
   useEffect(() => {
     if (!projectName) return;
-    const warm = projectCacheKey
+    const cached = projectCacheKey
       ? peekViewCache<{ project: ProjectDto | null; projectGroup: ProjectGroupDto | null }>(projectCacheKey)
       : undefined;
-    if (warm) {
-      setProject(warm.project);
-      setProjectGroup(warm.projectGroup);
+    const warm = cached?.project != null && cached.project.spaceId === space.id ? cached : undefined;
+    if (warm?.project) {
+      setProjectData({ scope: projectScope, project: warm.project, projectGroup: warm.projectGroup ?? null });
     }
 
     let cancelled = false;
-    getProjects({ pageSize: 500 }, warm ? { silentLoading: true } : undefined)
+    getProjects({ pageSize: 500, spaceId: space.id }, warm ? { silentLoading: true } : undefined)
       .then((res) => {
         if (cancelled) return;
         const found = res.projects.find(
-          (p) => p.slug === projectName || p.name === projectName
+          (p) => p.spaceId === space.id && (p.slug === projectName || p.name === projectName)
         ) ?? null;
         if (found) {
-          setProject(found);
-          return getProjectGroups({ pageSize: 1000 }, warm ? { silentLoading: true } : undefined).then((groupRes) => {
+          setProjectData({ scope: projectScope, project: found, projectGroup: null });
+          return getProjectGroups({ pageSize: 1000, spaceId: space.id }, warm ? { silentLoading: true } : undefined).then((groupRes) => {
             if (cancelled) return;
-            const group = groupRes.projectGroups.find((g) => g.id === found.projectGroupId) ?? null;
-            setProjectGroup(group);
+            const group = groupRes.projectGroups.find((g) => g.id === found.projectGroupId && g.spaceId === space.id) ?? null;
+            setProjectData((current) => current?.scope === projectScope && current.project.id === found.id
+              ? { ...current, projectGroup: group }
+              : current);
             if (projectCacheKey) writeViewCache(projectCacheKey, { project: found, projectGroup: group });
           });
         }
@@ -224,7 +241,7 @@ const ProjectDetail: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [projectName, projectCacheKey]);
+  }, [projectName, projectCacheKey, projectScope, space.id]);
 
   const projectContextValue = useMemo(
     () => ({ project, projectGroup }),
@@ -237,11 +254,11 @@ const ProjectDetail: React.FC = () => {
   }, [project, projectGroup, spaceId]);
 
   useEffect(() => subscribeProjectUpdated((updatedProject) => {
-    setProject((currentProject) => {
-      if (currentProject && currentProject.id !== updatedProject.id) return currentProject;
-      return updatedProject;
-    });
-  }), []);
+    setProjectData((current) => current?.scope === projectScope && current.project.id === updatedProject.id
+      && updatedProject.spaceId === space.id
+      ? { ...current, project: updatedProject }
+      : current);
+  }), [projectScope, space.id]);
 
   const encodedProjectName = encodeURIComponent(projectName ?? "");
   const base = `/${spaceId}/projects/${encodedProjectName}`;
@@ -266,6 +283,7 @@ const ProjectDetail: React.FC = () => {
     .filter((path) => currentSubPath === path || currentSubPath.startsWith(`${path}/`))
     .sort((a, b) => b.length - a.length)[0];
 
+  const isRunbookLayout = /^operations\/runbooks\/\d+(?:\/|$)/.test(currentSubPath);
   const isActive = (path: string) => activeNavPath === path;
   const displayName = project?.name || projectName || "";
 
@@ -374,7 +392,7 @@ const ProjectDetail: React.FC = () => {
           </aside>
 
           {/* Unified rounded-top-left surface sheet (exact Octopus × Squid pattern) */}
-          <div className="sq-project-sheet flex-1 min-w-0 min-h-0 overflow-y-auto [scrollbar-gutter:stable] rounded-tl-[16px] border-t border-l border-[var(--sq-border-hairline)] bg-[var(--sq-bg-surface)]">
+          <div className={`sq-project-sheet flex-1 min-w-0 min-h-0 [scrollbar-gutter:stable] rounded-tl-[16px] border-t border-l border-[var(--sq-border-hairline)] bg-[var(--sq-bg-surface)] ${isRunbookLayout ? 'overflow-hidden' : 'overflow-y-auto'}`}>
             <Suspense fallback={<PageFallback />}>
               <Outlet />
             </Suspense>

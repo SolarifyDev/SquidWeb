@@ -11,12 +11,14 @@ import type { StepEditorHandle, StepEditorProps } from '../shared/StepEditorType
 import { StepFormBody } from '../shared/StepFormBody'
 import { SectionGroup } from '../shared/SectionGroup'
 import { StepIcon } from '../shared/StepIcon'
+import { useRunbookProcessContext } from '../shared/RunbookProcessContext'
 import { useStepValidation, type StepFieldIssue } from '../shared/StepValidation'
 
 const ACTION_TYPE = 'Squid.KubernetesDeployService'
 
 export const KubernetesServiceEditor = forwardRef<StepEditorHandle, StepEditorProps>(
   function KubernetesServiceEditor({ step, processId, projectId, spaceId, stepIndex, onSave, onStepNameChange }, ref) {
+    const runbookContext = useRunbookProcessContext()
     const { state, updateField } = useContainersEditorState(step)
     const [saving, setSaving] = useState(false)
     const validation = useStepValidation()
@@ -58,9 +60,9 @@ export const KubernetesServiceEditor = forwardRef<StepEditorHandle, StepEditorPr
 
         let saved
         if (step) {
-          saved = await updateDeploymentStep({ id: step.id, step: stepDto })
+          saved = await updateDeploymentStep({ id: step.id, projectId, runbookId: runbookContext?.runbookId, step: stepDto })
         } else {
-          saved = await createDeploymentStep({ processId, step: stepDto })
+          saved = await createDeploymentStep({ processId, projectId, runbookId: runbookContext?.runbookId, step: stepDto })
         }
 
         message.success(step ? 'Step updated' : 'Step created')
@@ -74,7 +76,7 @@ export const KubernetesServiceEditor = forwardRef<StepEditorHandle, StepEditorPr
       }
     }
 
-    useImperativeHandle(ref, () => ({ save: handleSave }), [state, processId, step])
+    useImperativeHandle(ref, () => ({ save: handleSave }), [state, processId, projectId, runbookContext?.runbookId, step])
 
     const displayName = state.stepName || 'Deploy Kubernetes Service'
 

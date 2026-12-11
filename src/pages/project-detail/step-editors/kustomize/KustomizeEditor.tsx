@@ -19,6 +19,7 @@ import type { StepEditorHandle, StepEditorProps } from '../shared/StepEditorType
 import { StepFormBody } from '../shared/StepFormBody'
 import { SectionGroup } from '../shared/SectionGroup'
 import { StepIcon } from '../shared/StepIcon'
+import { useRunbookProcessContext } from '../shared/RunbookProcessContext'
 
 const ACTION_TYPE = 'Squid.KubernetesKustomize'
 const DEFAULT_STEP_NAME = 'Deploy with Kustomize'
@@ -267,6 +268,7 @@ function summarizeRetries(enabled: boolean, count: number): React.ReactNode {
 
 export const KustomizeEditor = forwardRef<StepEditorHandle, StepEditorProps>(
   function KustomizeEditor({ step, processId, projectId, spaceId, stepIndex, onSave, onStepNameChange }, ref) {
+    const runbookContext = useRunbookProcessContext()
     const action = step?.actions[0]
     const includeEnvironments = action?.environments ?? []
     const excludeEnvironments = action?.excludedEnvironments ?? []
@@ -452,8 +454,8 @@ export const KustomizeEditor = forwardRef<StepEditorHandle, StepEditorProps>(
 
       try {
         const saved = step
-          ? await updateDeploymentStep({ id: step.id, step: nextStep })
-          : await createDeploymentStep({ processId, step: nextStep })
+          ? await updateDeploymentStep({ id: step.id, projectId, runbookId: runbookContext?.runbookId, step: nextStep })
+          : await createDeploymentStep({ processId, projectId, runbookId: runbookContext?.runbookId, step: nextStep })
         message.success(step ? 'Step updated' : 'Step created')
         onSave(saved)
       } catch {
@@ -481,6 +483,8 @@ export const KustomizeEditor = forwardRef<StepEditorHandle, StepEditorProps>(
       retryCount,
       step,
       processId,
+      projectId,
+      runbookContext?.runbookId,
     ])
 
     const displayName = stepName.trim() || DEFAULT_STEP_NAME

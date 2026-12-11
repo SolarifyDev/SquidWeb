@@ -35,7 +35,7 @@ export function ProjectPageHeader({
             <p className="m-0 mt-1 text-[13px] text-[var(--sq-text-tertiary)]">{description}</p>
           ) : null}
         </div>
-        {actions ? <div className="flex flex-shrink-0 items-center gap-2">{actions}</div> : null}
+        {actions ? <div className="flex max-w-full flex-shrink-0 flex-wrap items-center gap-2">{actions}</div> : null}
       </div>
     </header>
   )
