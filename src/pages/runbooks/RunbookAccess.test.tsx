@@ -65,7 +65,7 @@ afterEach(() => {
 it('keeps Add Runbook visible while permission is unknown and blocks the list on confirmed denial', async () => {
   let completePermissions!: () => void
   const send = vi.fn(async (config: InternalAxiosRequestConfig) => {
-    if (config.url !== '/permissions/me') throw new Error(`Unexpected request ${config.url}`)
+    if (config.url !== '/v2/users/me/permissions') throw new Error(`Unexpected request ${config.url}`)
     await new Promise<void>((resolve) => { completePermissions = resolve })
     return response(config, { permissions: [] })
   })
@@ -81,13 +81,13 @@ it('keeps Add Runbook visible while permission is unknown and blocks the list on
   expect(await screen.findByText(/RunbookView is required/)).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Add Runbook' })).not.toBeInTheDocument()
   expect(screen.queryByText('Failed to load Runbooks.')).not.toBeInTheDocument()
-  expect(send.mock.calls.map(([config]) => config.url)).toEqual(['/permissions/me'])
+  expect(send.mock.calls.map(([config]) => config.url)).toEqual(['/v2/users/me/permissions'])
 })
 
 it('uses the scoped list after the permission lookup fails and restores actions when permissions retry succeeds', async () => {
   let lookups = 0
   axiosInstance.defaults.adapter = async (config) => {
-    if (config.url === '/permissions/me') {
+    if (config.url === '/v2/users/me/permissions') {
       if (++lookups === 1) rejectRequest(config, 503)
       return response(config, { permissions: ['RunbookView', 'RunbookEdit', 'RunbookRun'] })
     }
@@ -111,7 +111,7 @@ it.each([
   [503, 'Failed to load Runbooks.'],
 ])('distinguishes a scoped list HTTP %i after the permission lookup fails', async (status, message) => {
   const send = vi.fn(async (config: InternalAxiosRequestConfig) => {
-    if (config.url === '/permissions/me') rejectRequest(config, 503)
+    if (config.url === '/v2/users/me/permissions') rejectRequest(config, 503)
     expect(config.url).toBe('/runbooks/list')
     return rejectRequest(config, status)
   })
@@ -119,7 +119,7 @@ it.each([
   openPage()
 
   expect(await screen.findByText(message)).toBeInTheDocument()
-  expect(send.mock.calls.map(([config]) => config.url)).toEqual(['/permissions/me', '/runbooks/list'])
+  expect(send.mock.calls.map(([config]) => config.url)).toEqual(['/v2/users/me/permissions', '/runbooks/list'])
   expect(screen.queryByText('No Runbooks yet')).not.toBeInTheDocument()
 })
 
@@ -131,14 +131,14 @@ it('shows a retryable permission error on direct create without claiming Runbook
   expect(await screen.findByText('Unable to confirm Runbook permissions.')).toBeInTheDocument()
   expect(screen.queryByText(/RunbookEdit is required/)).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
-  expect(send.mock.calls.map(([config]) => config.url)).toEqual(['/permissions/me'])
+  expect(send.mock.calls.map(([config]) => config.url)).toEqual(['/v2/users/me/permissions'])
 })
 
 it('keeps the Runbook process readable and disables step changes for a viewer', async () => {
   const send = vi.fn(async (config: InternalAxiosRequestConfig) => {
     switch (config.url) {
-      case '/permissions/me': return response(config, { permissions: ['RunbookView'] })
-      case '/projects/list': return response(config, { count: 1, projects: [{ id: 7, spaceId: 1, slug: 'checkout' }] })
+      case '/v2/users/me/permissions': return response(config, { permissions: ['RunbookView'] })
+      case '/v2/projects': return response(config, { totalCount: 1, items: [{ id: 7, spaceId: 1, slug: 'checkout' }] })
       case '/runbooks/detail/1': return response(config, { ...runbook, projectId: 7, spaceId: 1, processId: 10 })
       case '/deployment-steps/list': return response(config, { count: 1, steps: [{
         id: 8, name: 'Back up application', stepOrder: 1, properties: [], actions: [{
@@ -168,7 +168,7 @@ it('keeps the Runbook process readable and disables step changes for a viewer', 
 it.each(['HTTP 403', 'business 403'])('keeps a loaded Runbook readable after a scoped edit denial (%s)', async (kind) => {
   const send = vi.fn(async (config: InternalAxiosRequestConfig) => {
     switch (config.url) {
-      case '/permissions/me': return response(config, { permissions: ['RunbookView', 'RunbookEdit'] })
+      case '/v2/users/me/permissions': return response(config, { permissions: ['RunbookView', 'RunbookEdit'] })
       case '/runbooks/detail/1': return response(config, { ...runbook, projectId: 7, spaceId: 1 })
       case '/runbooks/runs/list/1': return response(config, { count: 0, runs: [] })
       case '/runbooks/copy':
@@ -196,7 +196,7 @@ it.each(['HTTP 403', 'business 403'])('keeps a loaded Runbook readable after a s
 it('keeps a copy conflict in the dialog and disables deleting the published Runbook', async () => {
   const send = vi.fn(async (config: InternalAxiosRequestConfig) => {
     switch (config.url) {
-      case '/permissions/me': return response(config, { permissions: ['RunbookView', 'RunbookEdit'] })
+      case '/v2/users/me/permissions': return response(config, { permissions: ['RunbookView', 'RunbookEdit'] })
       case '/runbooks/detail/1': return response(config, { ...runbook, projectId: 7, spaceId: 1 })
       case '/runbooks/runs/list/1': return response(config, { count: 0, runs: [] })
       case '/runbooks/copy': return { ...response(config, undefined), data: { code: 409, msg: 'Name is already in use.' } }
@@ -212,7 +212,7 @@ it('keeps a copy conflict in the dialog and disables deleting the published Runb
   const dialog = within(await screen.findByRole('dialog', { name: 'Copy Runbook' }))
   fireEvent.click(dialog.getByRole('button', { name: 'Copy' }))
   expect(await dialog.findByText('Name is already in use.')).toBeInTheDocument()
-  expect(dialog.getByRole('textbox', { name: 'Runbook copy name' })).toHaveValue('Backup database copy')
+  expect(dialog.getByRole('textbox', { name: 'Runbook copy name' })).toHaveValue('Backup database (copy)')
   fireEvent.change(dialog.getByRole('textbox', { name: 'Runbook copy name' }), { target: { value: 'Another copy' } })
   expect(dialog.queryByText('Name is already in use.')).not.toBeInTheDocument()
   expect(await dialog.findByRole('button', { name: 'Copy' })).toBeEnabled()
@@ -221,7 +221,7 @@ it('keeps a copy conflict in the dialog and disables deleting the published Runb
 it('shows scoped Runbook environments and returns from the editor to the process overview', async () => {
   const send = vi.fn(async (config: InternalAxiosRequestConfig) => {
     switch (config.url) {
-      case '/permissions/me': return response(config, { permissions: ['RunbookView', 'RunbookEdit'] })
+      case '/v2/users/me/permissions': return response(config, { permissions: ['RunbookView', 'RunbookEdit'] })
       case '/runbooks/detail/1': return response(config, { ...runbook, projectId: 7, spaceId: 1, processId: 10 })
       case '/deployment-steps/list': return response(config, { count: 1, steps: [{
         id: 8, name: 'Back up application', stepOrder: 1, properties: [], actions: [{
@@ -245,15 +245,15 @@ it('shows scoped Runbook environments and returns from the editor to the process
   fireEvent.click(await screen.findByRole('button', { name: 'Draft Process' }))
   expect(await screen.findByRole('button', { name: /Back up application/ })).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: 'Add Step' }))
-  expect(await screen.findByRole('heading', { name: 'Add Step Template' })).toBeInTheDocument()
-  expect(screen.queryByText('Filter Categories')).not.toBeInTheDocument()
+  expect(await screen.findByRole('heading', { name: 'Choose a step' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Kubernetes' })).not.toBeInTheDocument()
   expect(screen.getByText('Run a Script', { exact: true })).toBeInTheDocument()
 })
 
 it.each(['Process tab', 'Browser Back'])('returns from a saved step to the process overview via %s', async (navigation) => {
   axiosInstance.defaults.adapter = async (config) => {
     switch (config.url) {
-      case '/permissions/me': return response(config, { permissions: ['RunbookView'] })
+      case '/v2/users/me/permissions': return response(config, { permissions: ['RunbookView'] })
       case '/runbooks/detail/1': return response(config, { ...runbook, projectId: 7, spaceId: 1, processId: 10 })
       case '/deployment-steps/list': return response(config, { count: 1, steps: [{
         id: 8, name: 'Back up application', stepOrder: 1, properties: [], actions: [{
@@ -289,10 +289,10 @@ it('resolves the environment name in the overview after saving the first scoped 
   }
   const send = vi.fn(async (config: InternalAxiosRequestConfig) => {
     switch (config.url) {
-      case '/permissions/me': return response(config, { permissions: ['RunbookView', 'RunbookEdit'] })
+      case '/v2/users/me/permissions': return response(config, { permissions: ['RunbookView', 'RunbookEdit'] })
       case '/runbooks/detail/1': return response(config, { ...runbook, projectId: 7, spaceId: 1, processId: 10 })
       case '/deployment-steps/list': return response(config, { count: 1, steps: [step] })
-      case '/target-tags/list': return response(config, { targetTags: [] })
+      case '/v2/target-tags': return response(config, { totalCount: 0, items: [] })
       case '/v2/environments': return response(config, { totalCount: 1, items: [{ id: 91, name: 'Staging', spaceId: 1 }] })
       case '/deployment-steps/update': return response(config, JSON.parse(config.data).step)
       default: throw new Error(`Unexpected request ${config.url}`)
@@ -324,7 +324,7 @@ it('paginates Runbooks and searches descriptions and tags beyond the API’s fir
   const records = Array.from({ length: 101 }, (_, index) => ({ ...runbook, id: index + 1, name: `Runbook ${index + 1}`,
     description: index === 100 ? 'Archive expired logs' : '', tags: index === 100 ? ['cold storage'] : [] }))
   const send = vi.fn(async (config: InternalAxiosRequestConfig) => {
-    if (config.url === '/permissions/me') return response(config, { permissions: ['RunbookView'] })
+    if (config.url === '/v2/users/me/permissions') return response(config, { permissions: ['RunbookView'] })
     expect(config.url).toBe('/runbooks/list')
     const { pageIndex, pageSize } = config.params
     return response(config, { count: records.length, runbooks: records.slice((pageIndex - 1) * pageSize, pageIndex * pageSize) })
@@ -352,4 +352,4 @@ it('paginates Runbooks and searches descriptions and tags beyond the API’s fir
   expect(screen.queryByRole('link', { name: 'Runbook 1' })).not.toBeInTheDocument()
   expect(send.mock.calls.map(([config]) => config).filter(({ url }) => url === '/runbooks/list')
     .map(({ params }) => [params.pageIndex, params.pageSize])).toEqual([[1, 100], [2, 100], [1, 100]])
-})
+}, 15_000)

@@ -100,6 +100,13 @@ describe('Runbook routes and metadata', () => {
       validationCode: 'runbook-name-conflict',
       validationField: 'Runbook.Name',
     })).toBe('name')
+    expect(resolveRunbookValidationField({
+      message: 'Invalid environment.',
+      validationField: 'Runbook.AllowedEnvironmentIds[0]',
+    })).toBe('scope')
+    expect(resolveRunbookValidationField({
+      message: 'Unexpected hostname resolution failure',
+    })).toBeNull()
   })
 
   it('distinguishes permission rejection from an unavailable access probe', () => {

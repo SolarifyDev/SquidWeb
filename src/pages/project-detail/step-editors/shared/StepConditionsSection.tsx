@@ -94,8 +94,10 @@ function namesOf(ids: number[], items: { id: number; name: string }[]): string[]
   return ids.map((id) => items.find((item) => item.id === id)?.name ?? `#${id}`)
 }
 
-function summarizeEnvironments(mode: StepEnvironmentMode, ids: number[], environments: EnvironmentDto[]): React.ReactNode {
-  if (mode === 'all' || ids.length === 0) return <>This step will run for all applicable Lifecycle environments<Default /></>
+function summarizeEnvironments(mode: StepEnvironmentMode, ids: number[], environments: EnvironmentDto[], isRunbook = false): React.ReactNode {
+  if (mode === 'all' || ids.length === 0) {
+    return <>This step will run for {isRunbook ? 'any allowed environment' : 'all applicable Lifecycle environments'}<Default /></>
+  }
   const verb = mode === 'include' ? 'only run in' : 'skip'
   return <>This step will {verb} {joinNames(namesOf(ids, environments))}</>
 }
@@ -193,7 +195,7 @@ export function StepConditionsSection({
       <CollapsibleSection
         title='Environments'
         subtitle={isRunbook ? 'Choose which environments this Runbook step applies to.' : 'Choose which environments this step applies to.'}
-        summary={summarizeEnvironments(value.environmentMode, value.environmentIds, environments)}
+        summary={summarizeEnvironments(value.environmentMode, value.environmentIds, environments, isRunbook)}
         defaultOpen={false}
       >
         {loading ? (
@@ -360,7 +362,7 @@ export function StepConditionsSection({
 
       <CollapsibleSection
         title='Required'
-        subtitle='Required steps cannot be skipped when deploying a release.'
+        subtitle={isRunbook ? 'Required steps cannot be skipped when running a Runbook.' : 'Required steps cannot be skipped when deploying a release.'}
         summary={summarizeRequired(requiredLocked || value.required)}
         defaultOpen={false}
       >
@@ -370,14 +372,16 @@ export function StepConditionsSection({
           disabled={readOnly || requiredLocked}
           onChange={(event) => onChange({ ...value, required: event.target.checked })}
         >
-          <span className='text-sm'>Prevent this step from being skipped when deploying</span>
+          <span className='text-sm'>
+            {isRunbook ? 'Prevent this step from being skipped when running' : 'Prevent this step from being skipped when deploying'}
+          </span>
         </Checkbox>
       </CollapsibleSection>
 
       {!hideDisabled ? (
         <CollapsibleSection
           title='Disabled'
-          subtitle='Disabled steps are skipped during deployment.'
+          subtitle={isRunbook ? 'Disabled steps are skipped when running this Runbook.' : 'Disabled steps are skipped during deployment.'}
           summary={summarizeDisabled(value.disabled)}
           defaultOpen={false}
         >

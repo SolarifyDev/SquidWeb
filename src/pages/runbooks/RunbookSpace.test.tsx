@@ -95,15 +95,15 @@ it('finds the exact project on subsequent keyword results within the requested S
   }))]
   const send = vi.fn(async (config: InternalAxiosRequestConfig) => {
     expect(config.params.spaceId).toBe(2)
-    if (config.url === '/projects/list') return response(config, { count: 501, projects: firstPage })
     expect(config.url).toBe('/v2/projects')
+    if (!config.params.keyword) return response(config, { totalCount: 501, items: firstPage })
     return response(config, { totalCount: 101, items: config.params.skip === 0 ? similar : [target] })
   })
   axiosInstance.defaults.adapter = send
 
   await expect(resolveProjectByRouteName('checkout', 2)).resolves.toEqual(target)
   expect(send.mock.calls.map(([config]) => config.params)).toEqual([
-    { pageIndex: 1, pageSize: 500, spaceId: 2 },
+    { skip: 0, take: 500, spaceId: 2 },
     { skip: 0, take: 100, spaceId: 2, keyword: 'checkout' },
     { skip: 100, take: 100, spaceId: 2, keyword: 'checkout' },
   ])
@@ -113,12 +113,12 @@ it('isolates same-name project lookups and Runbook details across Space switches
   let finishOldDetail!: () => void
   const send = vi.fn(async (config: InternalAxiosRequestConfig) => {
     const spaceId = config.params.spaceId
-    if (config.url === '/projects/list') {
+    if (config.url === '/v2/projects') {
       // Even an overbroad response cannot make the two same-name projects interchangeable.
-      return response(config, { projects: [project(1), project(2)] })
+      return response(config, { totalCount: 2, items: [project(1), project(2)] })
     }
-    if (config.url === '/project-groups/list') {
-      return response(config, { projectGroups: [{ id: 5, spaceId, name: `Group ${spaceId}` }] })
+    if (config.url === '/v2/project-groups') {
+      return response(config, { totalCount: 1, items: [{ id: 5, spaceId, name: `Group ${spaceId}` }] })
     }
     if (config.url === '/runbooks/detail/9') {
       if (spaceId === 1 && !finishOldDetail) {
@@ -156,7 +156,7 @@ it('isolates same-name project lookups and Runbook details across Space switches
   expect(screen.queryByText('Space 2 Runbook')).not.toBeInTheDocument()
 
   const sent = send.mock.calls.map(([config]) => config)
-  expect(sent.filter(({ url }) => url === '/projects/list').map(({ params }) => params.spaceId)).toEqual([1, 1, 2, 2, 1])
+  expect(sent.filter(({ url }) => url === '/v2/projects').map(({ params }) => params.spaceId)).toEqual([1, 1, 2, 2, 1])
   const details = sent.filter(({ url }) => url === '/runbooks/detail/9')
   expect(details.map(({ params }) => params)).toEqual([
     { projectId: 101, spaceId: 1 }, { projectId: 102, spaceId: 2 }, { projectId: 101, spaceId: 1 },
@@ -168,7 +168,7 @@ it('keeps late project summaries from the previous Space off the project list', 
   let finishOldList!: () => void
   const send = vi.fn(async (config: InternalAxiosRequestConfig) => {
     const spaceId = config.params.spaceId
-    expect(config.url).toBe('/projects/summaries')
+    expect(config.url).toBe('/v2/project-summaries')
     if (spaceId === 1) await new Promise<void>((resolve) => { finishOldList = resolve })
     return response(config, {
       groups: [{ id: 5, name: `Summary Group ${spaceId}`, projects: [project(spaceId)], environmentIds: [] }],
@@ -201,7 +201,7 @@ it.each(['success', 'error'])('ignores an old Runbook list request that finishes
   let finishOldList!: () => void
   const send = vi.fn(async (config: InternalAxiosRequestConfig) => {
     const { spaceId } = config.params
-    if (config.url === '/projects/list') return response(config, { projects: [project(1), project(2)] })
+    if (config.url === '/v2/projects') return response(config, { totalCount: 2, items: [project(1), project(2)] })
     expect(config.url).toBe('/runbooks/list')
     if (spaceId === 1) {
       await new Promise<void>((resolve, reject) => {
@@ -240,7 +240,7 @@ it('sends one explicit Space ID on Runbook writes even when the current route po
   axiosInstance.defaults.adapter = send
   window.location.hash = '#/Spaces-1/projects/checkout'
   const context = { projectId: 102, spaceId: 2 }
-  await createRunbook({ ...context, name: 'Backup' })
+  await createRunbook({ ...context, name: 'Backup', tags: ['Ops', ' ops ', 'Daily'] })
   await updateRunbook({ ...context, id: 9, name: 'Backup' })
   await copyRunbook({ ...context, sourceRunbookId: 9 })
   await deleteRunbook({ ...context, id: 9 })
@@ -254,5 +254,10 @@ it('sends one explicit Space ID on Runbook writes even when the current route po
     expect(body.spaceId).toBe(2)
     expect(config.headers.get('X-Space-Id')).toBe('2')
   }
-  expect(JSON.parse(send.mock.calls[0][0].data).Runbook.SpaceId).toBe(2)
+  expect(JSON.parse(send.mock.calls[0][0].data).runbook).toMatchObject({
+    spaceId: 2,
+    projectId: 102,
+    name: 'Backup',
+    tags: ['Ops', 'Daily'],
+  })
 })

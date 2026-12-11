@@ -197,22 +197,23 @@ export function resolveRunbookValidationField(error: {
   validationField?: string
   validationCode?: string
   message: string
-}) {
-  const explicitField = error.validationField?.trim().toLowerCase()
+}): 'name' | 'description' | 'tags' | 'scope' | null {
+  const explicitField = error.validationField?.trim().toLowerCase().split('.').at(-1)?.split('[')[0]
   if (explicitField) {
-    if (explicitField.endsWith('name')) return 'name'
-    if (explicitField.endsWith('description')) return 'description'
-    if (explicitField.endsWith('tags')) return 'tags'
+    if (explicitField === 'name') return 'name'
+    if (explicitField === 'description') return 'description'
+    if (explicitField === 'tags') return 'tags'
+    if (explicitField === 'allowedenvironmentids') return 'scope'
   }
 
-  if (error.validationCode?.includes('name')) return 'name'
-  if (error.validationCode?.includes('description')) return 'description'
-  if (error.validationCode?.includes('tag')) return 'tags'
+  const code = error.validationCode?.trim().toLowerCase()
+  if (code) {
+    if (code.includes('name')) return 'name'
+    if (code.includes('description')) return 'description'
+    if (code.includes('tag')) return 'tags'
+    if (code.includes('environment')) return 'scope'
+  }
 
-  const message = error.message.toLowerCase()
-  if (message.includes('name')) return 'name'
-  if (message.includes('description')) return 'description'
-  if (message.includes('tag')) return 'tags'
   return null
 }
 

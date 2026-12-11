@@ -69,10 +69,6 @@ function openPage(path: string, detail: RunbookDto | (() => RunbookDto) = runboo
 } = {}) {
   vi.mocked(get).mockImplementation(async (url, config) => {
     if (url === '/runbooks/detail/9') return typeof detail === 'function' ? detail() : detail
-    if (url === '/events/list') return { events: [{
-      id: 5, category: 2, messageTemplate: 'Updated this Runbook', username: 'operator', occurred: '2026-12-01T12:00:00Z',
-      referencesJson: '{}',
-    }], hasMore: false, nextCursor: null }
     if (url === '/runbooks/eligible-environments/9') return { environments }
     if (url === '/v2/environments') {
       const { skip, take } = config?.params
@@ -153,7 +149,7 @@ describe('Server-backed Runbook options', () => {
       params: { skip: 0, take: 100, spaceId: 1 },
     }))
     await waitFor(() => expect(send).toHaveBeenCalledWith('/runbooks/update', expect.objectContaining({
-      Runbook: expect.objectContaining({ AllowedEnvironmentIds: [2] }),
+      runbook: expect.objectContaining({ allowedEnvironmentIds: [2] }),
     }), undefined))
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled())
   })
@@ -213,14 +209,14 @@ describe('Server-backed Runbook options', () => {
     const message = 'Runbook edit permission does not cover the requested environment changes.'
     const send = vi.fn(async (config: InternalAxiosRequestConfig) => {
       expect(config.url).toBe('/runbooks/update')
-      const { Runbook: input } = JSON.parse(config.data)
+      const { runbook: input } = JSON.parse(config.data)
       const response = { config, status: 200, statusText: 'OK', headers: {}, data: {} }
-      if (input.AllowedEnvironmentIds !== undefined) {
+      if (input.allowedEnvironmentIds !== undefined) {
         const denial = { ...response, status, data: { code: 403, msg: message, missingPermission: 'RunbookEdit' } }
         if (status === 403) throw new AxiosError('Forbidden', 'ERR_BAD_REQUEST', config, undefined, denial)
         return denial
       }
-      return { ...response, data: { code: 200, data: { ...detail, name: input.Name, description: input.Description } } }
+      return { ...response, data: { code: 200, data: { ...detail, name: input.name, description: input.description } } }
     })
     axiosInstance.defaults.adapter = send
     openPage('settings', detail)
@@ -244,13 +240,13 @@ describe('Server-backed Runbook options', () => {
     expect(description).toBeEnabled()
     expect(description).toHaveValue('Backs up the database every night.')
     expect(send).toHaveBeenCalledTimes(1)
-    expect(JSON.parse(send.mock.calls[0][0].data).Runbook.AllowedEnvironmentIds).toEqual([1, 2])
+    expect(JSON.parse(send.mock.calls[0][0].data).runbook.allowedEnvironmentIds).toEqual([1, 2])
 
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     expect(await screen.findByRole('heading', { name: 'Nightly backup' })).toBeInTheDocument()
-    const savedMetadata = JSON.parse(send.mock.calls[1][0].data).Runbook
-    expect(savedMetadata).toMatchObject({ Name: 'Nightly backup', Description: 'Backs up the database every night.' })
-    expect(savedMetadata).not.toHaveProperty('AllowedEnvironmentIds')
+    const savedMetadata = JSON.parse(send.mock.calls[1][0].data).runbook
+    expect(savedMetadata).toMatchObject({ name: 'Nightly backup', description: 'Backs up the database every night.' })
+    expect(savedMetadata).not.toHaveProperty('allowedEnvironmentIds')
     expect(screen.getByText(message)).toBeInTheDocument()
   })
 
@@ -281,7 +277,7 @@ describe('Server-backed Runbook options', () => {
   it('keeps the general permission warning for a rejected metadata-only update', async () => {
     const message = 'RunbookEdit permission is required in this project.'
     axiosInstance.defaults.adapter = async (config) => {
-      expect(JSON.parse(config.data).Runbook).not.toHaveProperty('AllowedEnvironmentIds')
+      expect(JSON.parse(config.data).runbook).not.toHaveProperty('allowedEnvironmentIds')
       return { config, status: 200, statusText: 'OK', headers: {}, data: { code: 403, msg: message } }
     }
     openPage('settings')
@@ -329,11 +325,31 @@ describe('Server-backed Runbook options', () => {
   })
 
   it('loads persisted audit history scoped to the Runbook document and project', async () => {
+    const send = vi.fn(async (config: InternalAxiosRequestConfig) => ({
+      config,
+      status: 200,
+      statusText: 'OK',
+      headers: {},
+      data: {
+        code: 200,
+        data: {
+          totalCount: 1,
+          items: [{
+            id: 5, category: 2, messageTemplate: 'Updated this Runbook', username: 'operator', occurred: '2026-12-01T12:00:00Z',
+            referencesJson: '{}',
+          }],
+        },
+      },
+    }))
+    axiosInstance.defaults.adapter = send
     openPage('audit')
     expect(await screen.findByText('Updated this Runbook')).toBeInTheDocument()
-    expect(get).toHaveBeenCalledWith('/events/list', { params: {
-      spaceId: 1, projectId: 7, documentType: 'Runbook', documentId: 9, beforeId: undefined,
-    } })
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({
+      url: '/v2/events',
+      params: expect.objectContaining({
+        spaceId: 1, projectId: 7, documentType: 'Runbook', documentId: 9, skip: 0, take: 30,
+      }),
+    }))
   })
 })
 
