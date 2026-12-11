@@ -353,3 +353,73 @@ it('paginates Runbooks and searches descriptions and tags beyond the API’s fir
   expect(send.mock.calls.map(([config]) => config).filter(({ url }) => url === '/runbooks/list')
     .map(({ params }) => [params.pageIndex, params.pageSize])).toEqual([[1, 100], [2, 100], [1, 100]])
 }, 15_000)
+
+it('creates a Runbook in a modal from the list, shows validation errors, and navigates on success', async () => {
+  let attempt = 0
+  const send = vi.fn(async (config: InternalAxiosRequestConfig) => {
+    switch (config.url) {
+      case '/v2/users/me/permissions': return response(config, { permissions: ['RunbookView', 'RunbookEdit'] })
+      case '/runbooks/list': return response(config, { count: 0, runbooks: [] })
+      case '/runbooks/create':
+        attempt += 1
+        if (attempt === 1) {
+          return { ...response(config, undefined), data: { code: 409, msg: 'A Runbook with this name already exists.', validationField: 'Runbook.Name' } }
+        }
+        return response(config, { ...runbook, id: 42, projectId: 7, spaceId: 1, name: 'Rotate TLS cert' })
+      case '/runbooks/detail/42': return response(config, { ...runbook, id: 42, projectId: 7, spaceId: 1, name: 'Rotate TLS cert' })
+      case '/runbooks/runs/list/42': return response(config, { count: 0, runs: [] })
+      default: throw new Error(`Unexpected request ${config.url}`)
+    }
+  })
+  axiosInstance.defaults.adapter = send
+  openPage()
+
+  expect(await screen.findByText('No Runbooks yet')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Add Runbook' }))
+  const dialog = within(await screen.findByRole('dialog', { name: 'Add New Runbook' }))
+  fireEvent.click(dialog.getByRole('button', { name: 'Create Runbook' }))
+  expect(dialog.getAllByText('Runbook name is required.').length).toBeGreaterThan(0)
+
+  fireEvent.change(dialog.getByRole('textbox', { name: 'Name' }), { target: { value: 'Rotate TLS cert' } })
+  fireEvent.click(dialog.getByRole('button', { name: 'Create Runbook' }))
+  expect((await dialog.findAllByText('A Runbook with this name already exists.')).length).toBeGreaterThan(0)
+
+  fireEvent.click(dialog.getByRole('button', { name: 'Create Runbook' }))
+  expect(await screen.findByRole('heading', { name: 'Rotate TLS cert' })).toBeInTheDocument()
+  expect(screen.queryByRole('dialog', { name: 'Add New Runbook' })).not.toBeInTheDocument()
+})
+
+it('deletes an unpublished Runbook via confirmation modal and keeps errors inside the modal', async () => {
+  const unpublished = { ...runbook, projectId: 7, spaceId: 1, publishedSnapshotId: null }
+  let attempts = 0
+  const send = vi.fn(async (config: InternalAxiosRequestConfig) => {
+    switch (config.url) {
+      case '/v2/users/me/permissions': return response(config, { permissions: ['RunbookView', 'RunbookEdit'] })
+      case '/runbooks/detail/1': return response(config, unpublished)
+      case '/runbooks/runs/list/1': return response(config, { count: 0, runs: [] })
+      case '/runbooks/list': return response(config, { count: 0, runbooks: [] })
+      case '/runbooks/delete':
+        attempts += 1
+        if (attempts === 1) return { ...response(config, undefined), data: { code: 409, msg: 'Runbook has active runs.' } }
+        return response(config, { id: 1 })
+      default: throw new Error(`Unexpected request ${config.url}`)
+    }
+  })
+  axiosInstance.defaults.adapter = send
+  openPage(`${base}/1`)
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Runbook actions' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete Runbook' }))
+  const dialog = within(await screen.findByRole('dialog', { name: 'Delete Backup database?' }))
+  const deleteButton = dialog.getByRole('button', { name: 'Delete' })
+  expect(deleteButton).toBeDisabled()
+
+  fireEvent.change(dialog.getByRole('textbox', { name: 'Confirm Runbook name' }), { target: { value: 'Backup database' } })
+  expect(deleteButton).toBeEnabled()
+  fireEvent.click(deleteButton)
+  expect(await dialog.findByText('Runbook has active runs.')).toBeInTheDocument()
+  expect(screen.queryByText('Failed to load Runbook.')).not.toBeInTheDocument()
+
+  fireEvent.click(deleteButton)
+  expect(await screen.findByText('No Runbooks yet')).toBeInTheDocument()
+})

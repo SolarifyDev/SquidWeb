@@ -1,7 +1,8 @@
 import { useState } from 'react'
-import { Alert, Spin } from 'antd'
+import { Alert } from 'antd'
 import { useNavigate } from 'react-router-dom'
 import PageContainer from 'components/PageContainer'
+import { CalmLoadingPlaceholder } from 'components/ui/SmoothLoading'
 import { ProjectPageHeader } from 'pages/project-detail/ProjectPageHeader'
 import { createRunbook, getRunbookApiErrorDetails, type RunbookDto } from 'pages/apis/runbook'
 import { RunbookMetadataFields, type RunbookFieldName, type RunbookMetadataValue } from './RunbookMetadataFields'
@@ -77,7 +78,7 @@ export default function RunbookCreatePage() {
   }
 
   if (loading) {
-    return <PageContainer><div className="flex min-h-[320px] items-center justify-center"><Spin /></div></PageContainer>
+    return <div className="px-6 py-6"><CalmLoadingPlaceholder rows={3} minHeight={200} label="Loading project" variant="detail" /></div>
   }
 
   if (error || !project) {
@@ -91,8 +92,8 @@ export default function RunbookCreatePage() {
         title="Add New Runbook"
         actions={
           <>
-            <button type="button" className="sq-btn sq-btn-quiet" onClick={() => navigate(listPath)} disabled={saving}>Cancel</button>
-            <button type="submit" className="sq-btn sq-btn-primary" aria-busy={saving} disabled={!canEdit || saving}>
+            <button type="button" className="sq-btn sq-btn-neutral" onClick={() => navigate(listPath)} disabled={saving}>Cancel</button>
+            <button type="submit" className={`sq-btn sq-btn-primary ${saving ? 'is-loading' : ''}`} aria-busy={saving} disabled={!canEdit || saving}>
               {saving ? <span className="sq-btn-spinner" aria-hidden="true" /> : null}
               Save
             </button>

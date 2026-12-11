@@ -1,6 +1,8 @@
 import type { ServerTaskListItemDto } from 'pages/apis/serverTask'
 import type { RunbookDto, RunbookRunStatusDto } from 'pages/apis/runbook'
 import { getProjects, type ProjectDto } from 'pages/apis/project'
+import type { DeploymentStatusTone } from 'components/deployments/DeploymentStatusIcon'
+import { taskTone } from 'pages/project-detail/deploymentTaskModel'
 import { get } from 'utils/request'
 
 const PROJECT_LOOKUP_TTL_MS = 30_000
@@ -25,26 +27,26 @@ export interface RunbookTaskStatus {
   category: RunbookTaskCategory | 'failed'
   label: string
   tone: 'success' | 'warning' | 'danger' | 'info' | 'neutral'
+  statusTone: DeploymentStatusTone
 }
 
-const RUNNING_TASK_STATES = new Set(['executing', 'cancelling'])
-const WAITING_TASK_STATES = new Set(['pending'])
-const FAILED_TASK_STATES = new Set(['failed', 'timedout', 'cancelled', 'canceled'])
-
 export function classifyRunbookTask(task: Pick<ServerTaskListItemDto, 'state' | 'hasPendingInterruptions' | 'isCompleted'>): RunbookTaskStatus {
-  const state = task.state.trim().toLowerCase()
-  if (task.hasPendingInterruptions || state === 'paused' || state.includes('approval') || state.includes('manual')) {
-    return { category: 'needsApproval', label: 'Needs approval', tone: 'warning' }
+  const normalized = task.state.trim().toLowerCase()
+  const statusTone = taskTone(task.state, Boolean(task.hasPendingInterruptions))
+
+  if (statusTone === 'paused' || normalized.includes('approval') || normalized.includes('manual')) {
+    return { category: 'needsApproval', label: 'Needs approval', tone: 'warning', statusTone: 'paused' }
   }
-  if (RUNNING_TASK_STATES.has(state)) return { category: 'running', label: 'Running', tone: 'info' }
-  if (WAITING_TASK_STATES.has(state)) return { category: 'waiting', label: 'Waiting', tone: 'neutral' }
-  if (state === 'success') return { category: 'completed', label: 'Success', tone: 'success' }
-  if (FAILED_TASK_STATES.has(state)) {
-    const label = state === 'timedout' ? 'Timed out' : state === 'failed' ? 'Failed' : 'Cancelled'
-    return { category: 'failed', label, tone: 'danger' }
+  if (statusTone === 'running') return { category: 'running', label: 'Running', tone: 'info', statusTone }
+  if (statusTone === 'queued') return { category: 'waiting', label: 'Waiting', tone: 'neutral', statusTone }
+  if (statusTone === 'success') return { category: 'completed', label: 'Success', tone: 'success', statusTone }
+  if (statusTone === 'warning') return { category: 'completed', label: 'Success', tone: 'warning', statusTone }
+  if (statusTone === 'failed') {
+    return { category: 'failed', label: normalized === 'timedout' || normalized === 'timed out' ? 'Timed out' : 'Failed', tone: 'danger', statusTone }
   }
-  if (task.isCompleted) return { category: 'completed', label: task.state || 'Completed', tone: 'success' }
-  return { category: 'waiting', label: task.state || 'Waiting', tone: 'neutral' }
+  if (statusTone === 'cancelled') return { category: 'failed', label: 'Cancelled', tone: 'danger', statusTone }
+  if (task.isCompleted) return { category: 'completed', label: task.state || 'Completed', tone: 'success', statusTone: 'success' }
+  return { category: 'waiting', label: task.state || 'Waiting', tone: 'neutral', statusTone: 'queued' }
 }
 
 export function classifyRunbookRun(run: RunbookRunStatusDto) {

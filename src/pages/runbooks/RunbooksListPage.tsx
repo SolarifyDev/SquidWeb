@@ -1,22 +1,24 @@
 import { useEffect, useState } from 'react'
-import { Alert, Button, Select, Spin } from 'antd'
+import { Alert, Button, Select } from 'antd'
 import { BookOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons'
 import { Link, useNavigate } from 'react-router-dom'
 import PageContainer from 'components/PageContainer'
 import { EmptyState, ListPagination, ListRows, ListSearch, ListSkeleton, ResourceRow, RowMenu, StatusChip } from 'components/listPage/ListPage'
 import { DEFAULT_PAGE_SIZE, clampPage, matchesQuery, pageSlice } from 'components/listPage/listModel'
+import { CalmLoadingPlaceholder } from 'components/ui/SmoothLoading'
 import { ProjectPageHeader } from 'pages/project-detail/ProjectPageHeader'
 import type { ProjectDto } from 'pages/apis/project'
 import { getAllRunbooks, getRunbookApiErrorDetails, type RunbookApiErrorDetails, type RunbookDto } from 'pages/apis/runbook'
+import { AddRunbookModal } from './AddRunbookModal'
 import { RunbookPermissionsNotice } from './RunbookPageShell'
-import { buildRunbookPath, buildRunbooksPath, hasPublishedRunbookVersion, isRunbookPermissionError } from './shared'
+import { buildRunbookPath, hasPublishedRunbookVersion, isRunbookPermissionError } from './shared'
 import { useProjectRunbookContext } from './useProjectRunbookContext'
 import { useRunbookAccess } from './useRunbookAccess'
 
 export default function RunbooksListPage() {
   const { spaceId, projectName, project, loading: projectLoading, error: projectError } = useProjectRunbookContext()
   if (projectLoading) {
-    return <PageContainer><div className="flex min-h-[320px] items-center justify-center"><Spin /></div></PageContainer>
+    return <div className="px-6 py-6"><CalmLoadingPlaceholder rows={3} minHeight={200} label="Loading Runbooks" variant="list" /></div>
   }
   if (projectError || !project) {
     return <PageContainer><Alert type="error" showIcon message={projectError ?? 'Project not found.'} /></PageContainer>
@@ -30,10 +32,10 @@ function ProjectRunbooksList({ spaceId, projectName, project }: { spaceId: strin
   const access = useRunbookAccess()
   const [result, setResult] = useState<{ runbooks: RunbookDto[] } | { error: RunbookApiErrorDetails }>()
   const [loadAttempt, setLoadAttempt] = useState(0)
+  const [createOpen, setCreateOpen] = useState(false)
   const [keyword, setKeyword] = useState('')
   const [tags, setTags] = useState<string[]>([])
   const [page, setPage] = useState(1)
-  const basePath = buildRunbooksPath(spaceId, projectName)
   const mayLoad = !access.loading && (!access.known || access.canView)
 
   useEffect(() => {
@@ -64,8 +66,8 @@ function ProjectRunbooksList({ spaceId, projectName, project }: { spaceId: strin
 
   const addRunbook = (
     <button type="button" className="sq-btn sq-btn-primary" disabled={!listReady || !access.canEdit}
-      onClick={() => navigate(`${basePath}/create`)}>
-      <PlusOutlined aria-hidden /> Add Runbook
+      onClick={() => setCreateOpen(true)}>
+      <PlusOutlined aria-hidden="true" /> Add Runbook
     </button>
   )
 
@@ -177,6 +179,13 @@ function ProjectRunbooksList({ spaceId, projectName, project }: { spaceId: strin
     <div className="sq-page-enter min-h-full">
       <ProjectPageHeader
         title="Runbooks"
+        badge={
+          listReady && hasRunbooks ? (
+            <span className="rounded-full bg-[var(--sq-bg-subtle)] px-2.5 py-0.5 text-[12px] font-medium tabular-nums text-[var(--sq-text-secondary)]">
+              {runbooks.length}
+            </span>
+          ) : null
+        }
         description="Automate routine operations in this project."
         actions={!accessDenied && (!listReady || hasRunbooks) ? addRunbook : undefined}
       />
@@ -185,9 +194,19 @@ function ProjectRunbooksList({ spaceId, projectName, project }: { spaceId: strin
           <RunbookPermissionsNotice {...access} />
         </div>
       ) : null}
-      {toolbar ? <div className="flex flex-wrap items-center gap-3 border-b border-[var(--sq-border-hairline)] bg-[var(--sq-bg-hover)] px-6 py-3">{toolbar}</div> : null}
+      {toolbar ? <div className="flex flex-wrap items-center gap-3 border-b border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)]/40 px-6 py-3">{toolbar}</div> : null}
       {renderBody()}
       {listReady && <ListPagination page={currentPage} pageSize={DEFAULT_PAGE_SIZE} total={filteredRunbooks.length} onChange={setPage} />}
+      <AddRunbookModal
+        open={createOpen}
+        project={project}
+        canEdit={access.canEdit}
+        onClose={() => setCreateOpen(false)}
+        onCreated={(created) => {
+          setCreateOpen(false)
+          navigate(buildRunbookPath(spaceId, projectName, created.id))
+        }}
+      />
     </div>
   )
 }
