@@ -241,7 +241,7 @@ const ProjectDetail: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [projectName, projectCacheKey, space.id]);
+  }, [projectName, projectCacheKey, projectScope, space.id]);
 
   const projectContextValue = useMemo(
     () => ({ project, projectGroup }),

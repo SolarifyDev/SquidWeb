@@ -25,7 +25,7 @@ export type RunbookDetailOutletContext = {
 }
 
 function defaultCopyName(name: string) {
-  const suffix = ' copy'
+  const suffix = ' (copy)'
   return name.slice(0, RUNBOOK_NAME_MAX_LENGTH - suffix.length).trimEnd() + suffix
 }
 

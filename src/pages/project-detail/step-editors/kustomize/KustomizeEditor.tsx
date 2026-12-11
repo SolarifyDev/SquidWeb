@@ -669,7 +669,7 @@ export const KustomizeEditor = forwardRef<StepEditorHandle, StepEditorProps>(
                   </button>
                 </div>
                 <p className="m-0 text-xs text-slate-500">
-                  If your Kustomize repository has one overlay per environment, use <code>overlays/#{'{Squid.Environment.Name}'}</code> to select the overlay for the current environment.
+                  If your Kustomize repository uses overlays, consider using <code>#{'{Octopus.Environment.Name}'}</code> to indicate you have a subdirectory per environment.
                 </p>
               </div>
             </CollapsibleSection>
@@ -696,7 +696,11 @@ export const KustomizeEditor = forwardRef<StepEditorHandle, StepEditorProps>(
                   </button>
                 </div>
                 <p className="m-0 text-xs leading-relaxed text-slate-500">
-                  Enter one file path or glob pattern per line, relative to the root of the Git repository, for example <code>**/*.env</code>.
+                  A newline-separated list of files to transform, relative to the root of the git repository. This field supports glob expression syntax e.g. <code>**/*.env</code>. See our{' '}
+                  <a href="https://oc.to/glob-patterns-cheat-sheet" target="_blank" rel="noopener noreferrer" className="text-squid-blue hover:underline">
+                    glob expression cheat sheet
+                  </a>{' '}
+                  for more info.
                 </p>
               </div>
             </CollapsibleSection>
@@ -757,6 +761,12 @@ export const KustomizeEditor = forwardRef<StepEditorHandle, StepEditorProps>(
             </CollapsibleSection>
 
             <CollapsibleSection title="Referenced Packages" subtitle="Add packages to be referenced by your scripts at execution-time" summary={<Empty>No package references</Empty>} defaultOpen>
+              <p className="m-0 text-xs text-slate-500">
+                Learn more about{' '}
+                <a href="https://oc.to/ScriptStepPackageReferences" target="_blank" rel="noopener noreferrer" className="text-squid-blue hover:underline">
+                  package references
+                </a>.
+              </p>
               <div className="flex justify-end">
                 <button
                   type="button"

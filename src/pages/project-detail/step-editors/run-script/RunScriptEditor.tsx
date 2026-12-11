@@ -69,6 +69,7 @@ interface ScriptActionValues {
   scriptBody: string
   scriptSyntax: ScriptSyntax
   runbook?: boolean
+  disabledDraftProperties?: Array<[string, string]>
 }
 
 function getActionProperty(action: DeploymentActionDto | undefined, names: readonly string[]): string | undefined {
@@ -197,7 +198,11 @@ function buildActionProperties(
 
   pushProperty(ScriptProperties.scriptBody[0], values.scriptBody, true)
   pushProperty(ScriptProperties.scriptSyntax[0], values.scriptSyntax)
-  if (values.runbook) pushProperty(ScriptProperties.executionLocation[0], 'DeploymentTarget')
+  if (values.disabledDraftProperties) {
+    for (const [name, value] of values.disabledDraftProperties) pushProperty(name, value)
+  } else if (values.runbook) {
+    pushProperty(ScriptProperties.executionLocation[0], 'DeploymentTarget')
+  }
 
   return next
 }
@@ -280,7 +285,7 @@ function buildStepProperties(
 }
 
 export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps & { readOnly?: boolean }>(
-  function RunScriptEditor({ step, processId, projectId, spaceId, stepIndex, onSave, onStepNameChange, onPermissionDenied, readOnly = false }, ref) {
+  function RunScriptEditor({ step, processId, projectId, stepIndex, onSave, onStepNameChange, onPermissionDenied, readOnly = false }, ref) {
     const runbookContext = useRunbookProcessContext()
     const isRunbook = Boolean(runbookContext)
     const action = step?.actions[0]
@@ -455,6 +460,7 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps & { 
 
     const handleSave = async (): Promise<boolean> => {
       if (readOnly) return false
+      const disabledRunbookDraft = isRunbook && conditions.disabled
       const normalizedStepName = stepName.trim()
       const issues: StepFieldIssue[] = []
 
@@ -467,7 +473,7 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps & { 
         })
       }
 
-      if (executionLocation !== 'WorkerPool' && targetTags.length === 0) {
+      if (!disabledRunbookDraft && executionLocation !== 'WorkerPool' && targetTags.length === 0) {
         issues.push({
           sectionId: 'target-tags',
           fieldId: 'target-tags',
@@ -476,7 +482,7 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps & { 
         })
       }
 
-      if (scriptSource === 'Inline' && !inlineScript.trim()) {
+      if (!disabledRunbookDraft && scriptSource === 'Inline' && !inlineScript.trim()) {
         issues.push({
           sectionId: 'inline-script',
           fieldId: 'inline-script',
@@ -565,21 +571,44 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps & { 
 
       validation.clearAll()
 
-      if (isRunbook && (executionLocation !== 'DeploymentTarget' || scriptSource !== 'Inline' || scriptSyntax !== 'Bash'
+      if (isRunbook && !disabledRunbookDraft && (executionLocation !== 'DeploymentTarget' || scriptSource !== 'Inline' || scriptSyntax !== 'Bash'
         || startTrigger !== 'StartAfterPrevious' || (conditions.runCondition || 'Success') !== 'Success'
         || !conditions.required || retriesEnabled || stepTimeoutSeconds > 0 || maxParallelism > 0)) {
         message.warning('Runbooks require a sequential, required inline Bash script on deployment targets.')
         return false
       }
-      if (isRunbook && inlineScript.includes('#{')) {
+      if (isRunbook && !disabledRunbookDraft && inlineScript.includes('#{')) {
         message.warning('Published Runbooks do not support Squid variable expressions.')
         return false
+      }
+
+      const disabledDraftProperties: Array<[string, string]> = []
+      if (disabledRunbookDraft) {
+        disabledDraftProperties.push(
+          [ScriptProperties.scriptSource[0], scriptSource],
+          [ScriptProperties.executionLocation[0], executionLocation],
+        )
+        if (scriptSource === 'Package') {
+          disabledDraftProperties.push(
+            [ScriptProperties.packageFeed[0], packageFeed],
+            [ScriptProperties.packageId[0], packageId],
+            [ScriptProperties.packageScriptFile[0], packageScriptFile],
+          )
+        }
+        if (scriptSource === 'GitRepository') {
+          disabledDraftProperties.push(
+            [ScriptProperties.gitRepositoryUrl[0], gitRepositoryUrl],
+            [ScriptProperties.gitReference[0], gitReference],
+            [ScriptProperties.gitScriptPath[0], gitScriptPath],
+          )
+        }
       }
 
       const actionValues: ScriptActionValues = {
         scriptBody: inlineScript,
         scriptSyntax,
         runbook: isRunbook,
+        disabledDraftProperties: disabledRunbookDraft ? disabledDraftProperties : undefined,
       }
 
       const actionProperties = buildActionProperties(action, actionValues)
@@ -596,6 +625,7 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps & { 
       )
       const actionEnvironments = conditions.environmentMode === 'include' ? conditions.environmentIds : []
       const actionExcludedEnvironments = conditions.environmentMode === 'exclude' ? conditions.environmentIds : []
+      const keepDeploymentOptions = !isRunbook || disabledRunbookDraft
 
       const nextAction: DeploymentActionDto = {
         id: action?.id ?? 0,
@@ -603,15 +633,15 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps & { 
         actionOrder: action?.actionOrder ?? 0,
         name: normalizedStepName,
         actionType: ACTION_TYPE,
-        workerPoolId: isRunbook ? null : (action?.workerPoolId ?? null),
+        workerPoolId: keepDeploymentOptions ? (action?.workerPoolId ?? null) : null,
         isDisabled: conditions.disabled,
         isRequired: conditions.required,
-        canBeUsedForProjectVersioning: !isRunbook && (action?.canBeUsedForProjectVersioning ?? false),
+        canBeUsedForProjectVersioning: keepDeploymentOptions && (action?.canBeUsedForProjectVersioning ?? false),
         createdAt: action?.createdAt ?? new Date().toISOString(),
         properties: actionProperties,
         environments: actionEnvironments,
         excludedEnvironments: actionExcludedEnvironments,
-        channels: isRunbook ? [] : conditions.channelIds,
+        channels: keepDeploymentOptions ? conditions.channelIds : [],
       }
 
       const nextStep: DeploymentStepDto = {
@@ -622,7 +652,7 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps & { 
         stepType: 'RunScript',
         condition: conditions.runCondition,
         startTrigger,
-        packageRequirement: isRunbook ? 'LetSquidDecide' : conditions.packageRequirement,
+        packageRequirement: keepDeploymentOptions ? conditions.packageRequirement : 'LetSquidDecide',
         isDisabled: conditions.disabled,
         isRequired: conditions.required,
         createdAt: step?.createdAt ?? new Date().toISOString(),

@@ -58,8 +58,18 @@ export default function RunbookCreatePage() {
         setFormError(details.message)
         return
       }
+      const errors: Partial<Record<RunbookFieldName, string>> = {}
       const field = resolveRunbookValidationField(details)
-      setFieldErrors(field ? { [field]: details.message } : {})
+      if (field === 'name' || field === 'description' || field === 'tags') {
+        errors[field] = details.message
+      }
+      for (const { field: path, message } of details.fieldErrors) {
+        const mapped = resolveRunbookValidationField({ validationField: path, message })
+        if (mapped === 'name' || mapped === 'description' || mapped === 'tags') {
+          errors[mapped] = message
+        }
+      }
+      setFieldErrors(errors)
       setFormError(details.message)
     } finally {
       setSaving(false)

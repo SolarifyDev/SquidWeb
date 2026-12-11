@@ -1555,6 +1555,17 @@ export const DeployToIisEditor = forwardRef<StepEditorHandle, StepEditorProps>(
 
           <CollapsibleSection title="IIS Web Site and Application Pool" subtitle="Configure IIS deployment mode, website, app pool, bindings, and auth." summary={summarizeIisTarget(deploymentType, webSiteName, childPathValue)} defaultOpen fullWidth>
             <CollapsibleSection title="IIS Deployment Type" subtitle="Configure the type of deployment." summary={summarizeDeploymentType(deploymentType)} defaultOpen>
+              <p className="m-0 text-xs text-slate-500">
+                Learn more about deploying{' '}
+                <a
+                  href="https://oc.to/IISWebsitesAndApplications"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-squid-blue hover:underline"
+                >
+                  IIS Websites and Applications
+                </a>.
+              </p>
               <Radio.Group
                 value={deploymentType}
                 onChange={(event) => setDeploymentType(event.target.value as IisDeploymentType)}
@@ -2047,6 +2058,12 @@ export const DeployToIisEditor = forwardRef<StepEditorHandle, StepEditorProps>(
                   <p className="mb-0">
                     If your configuration file is named <em>Bar.xml</em>, and your transformation file is named <em>Foo.xml</em>, enter <em>Foo.xml=&gt;Bar.xml</em>. Wildcards are supported, so transform files like <em>xyz.Foo.config</em> and <em>abc.Foo.config</em> can target matching config files with <em>*.Foo.config=&gt;*.Bar.config</em>.
                   </p>
+                  <p className="mb-0">
+                    For more information and advanced examples check{' '}
+                    <a className="text-squid-blue hover:underline" href="https://oc.to/ConfigurationTransforms" target="_blank" rel="noreferrer noopener">
+                      the documentation
+                    </a>.
+                  </p>
                 </div>
               </div>
             </div>
@@ -2340,7 +2357,7 @@ export const DeployToIisEditor = forwardRef<StepEditorHandle, StepEditorProps>(
             </div>
           </CollapsibleSection>
 
-          <CollapsibleSection title="Features" subtitle="Enable or disable optional features for this step." summary={summarizeFeatures(enabledFeatures)} defaultOpen fullWidth>
+          <CollapsibleSection title="Features" subtitle="Toggle Octopus-style feature surfaces on/off for this step." summary={summarizeFeatures(enabledFeatures)} defaultOpen fullWidth>
             <div className="flex w-full flex-col items-center gap-2 py-2">
               <Button type="primary" onClick={openFeaturesModal}>
                 Configure features

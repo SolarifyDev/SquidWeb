@@ -646,6 +646,18 @@ function ContainerModalForm({ container, onChange, feeds, feedsLoading, onRefres
             </label>
           ))}
         </div>
+        <p className="text-xs text-slate-400 mt-3">
+          Learn more about{' '}
+          <a
+            href="https://octopus.com/docs/deployment-examples/kubernetes-deployments/deploy-container#container-type"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-squid-blue hover:underline"
+          >
+            container types
+          </a>
+          .
+        </p>
       </ModalCard>
 
       <ModalCard
@@ -705,6 +717,18 @@ function ContainerModalForm({ container, onChange, feeds, feedsLoading, onRefres
             <Radio value="Never"><span className="text-sm">Never</span></Radio>
           </Radio.Group>
         </div>
+        <p className="text-xs text-slate-400 mt-1 mb-0">
+          Learn more about{' '}
+          <a
+            href="https://octopus.com/docs/deployment-examples/kubernetes-deployments/deploy-container#image-pull-policy"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-squid-blue hover:underline"
+          >
+            image pull policy
+          </a>
+          .
+        </p>
       </ModalCard>
 
       <div className="border border-slate-200 rounded-lg bg-white p-3 mb-3">
@@ -806,6 +830,18 @@ function ContainerModalForm({ container, onChange, feeds, feedsLoading, onRefres
                 placeholder="1"
               />
             </div>
+            <p className="text-xs text-slate-400 mt-1 mb-0">
+              See the{' '}
+              <a
+                href="https://oc.to/K8SGpuSchedule"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-squid-blue hover:underline"
+              >
+                Kubernetes documentation
+              </a>
+              {' '}for details on scheduling GPU resources.
+            </p>
           </div>
         </ModalCard>
       </div>
@@ -1137,7 +1173,28 @@ function ContainerModalForm({ container, onChange, feeds, feedsLoading, onRefres
         >
           <div className="space-y-4">
             <p className="text-xs text-slate-400 mt-1 mb-0">
-              Environment variables can expose pod and container fields such as <code className="text-xs bg-slate-100 px-1 rounded">spec.nodeName</code>.
+              Environment variables can expose{' '}
+              <a
+                href="https://oc.to/KubernetesEnvironmentVariableExposePodInformation"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-squid-blue hover:underline"
+              >
+                Pod and Container fields
+              </a>
+              . For example <code className="text-xs bg-slate-100 px-1 rounded">spec.nodeName</code>.
+            </p>
+            <p className="text-xs text-slate-400 mt-1 mb-0">
+              See the{' '}
+              <a
+                href="https://oc.to/KubernetesDownwardApiCapabilities"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-squid-blue hover:underline"
+              >
+                Kubernetes documentation
+              </a>
+              {' '}for the fields available via the Downward API.
             </p>
 
             <div className="flex justify-end">

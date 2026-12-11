@@ -1,6 +1,5 @@
 import { ApiError, get, post } from 'utils/request'
 import { readFieldErrors, type ApiFieldError } from 'utils/apiErrors'
-import type { DeploymentProcessDto } from 'pages/apis/deploymentProcess'
 import type { EnvironmentDto } from 'pages/apis/environment'
 import type { GetServerTaskLogsParams, ServerTaskLogPageDto } from 'pages/apis/serverTask'
 
@@ -148,10 +147,20 @@ export interface RunbookApiErrorDetails {
 }
 
 function normalizeMetadata(input: RunbookMetadataInput) {
+  const seen = new Set<string>()
+  const tags: string[] = []
+  for (const tag of input.tags ?? []) {
+    const trimmed = tag.trim()
+    const key = trimmed.toLocaleLowerCase()
+    if (!trimmed || seen.has(key)) continue
+    seen.add(key)
+    tags.push(trimmed)
+  }
+
   return {
-    Name: input.name.trim(),
-    Description: input.description?.trim() ?? '',
-    Tags: (input.tags ?? []).map((tag) => tag.trim()).filter(Boolean),
+    name: input.name.trim(),
+    description: input.description?.trim() ?? '',
+    tags,
   }
 }
 
@@ -224,9 +233,9 @@ export function getRunbook(id: number, projectId: number, spaceId?: number) {
 export function createRunbook(command: CreateRunbookCommand) {
   return post<RunbookDto>('/runbooks/create', {
     spaceId: command.spaceId,
-    Runbook: {
-      ProjectId: command.projectId,
-      SpaceId: command.spaceId,
+    runbook: {
+      projectId: command.projectId,
+      spaceId: command.spaceId,
       ...normalizeMetadata(command),
     },
   })
@@ -234,26 +243,29 @@ export function createRunbook(command: CreateRunbookCommand) {
 
 export function updateRunbook(command: UpdateRunbookCommand) {
   return post<RunbookDto>('/runbooks/update', {
-    Id: command.id,
-    ProjectId: command.projectId,
+    id: command.id,
+    projectId: command.projectId,
     spaceId: command.spaceId,
-    Runbook: { ...normalizeMetadata(command), AllowedEnvironmentIds: command.allowedEnvironmentIds },
+    runbook: {
+      ...normalizeMetadata(command),
+      ...(command.allowedEnvironmentIds !== undefined ? { allowedEnvironmentIds: command.allowedEnvironmentIds } : {}),
+    },
   })
 }
 
 export function copyRunbook(command: CopyRunbookCommand) {
   return post<RunbookDto>('/runbooks/copy', {
-    SourceRunbookId: command.sourceRunbookId,
-    ProjectId: command.projectId,
+    sourceRunbookId: command.sourceRunbookId,
+    projectId: command.projectId,
     spaceId: command.spaceId,
-    Name: command.name?.trim() ?? '',
+    name: command.name?.trim() ?? '',
   })
 }
 
 export function deleteRunbook(command: DeleteRunbookCommand) {
   return post<{ id: number }>('/runbooks/delete', {
-    Id: command.id,
-    ProjectId: command.projectId,
+    id: command.id,
+    projectId: command.projectId,
     spaceId: command.spaceId,
   })
 }
@@ -282,20 +294,6 @@ export function getRunbookRun(runId: number, spaceId: number, signal?: AbortSign
 
 export function getRunbookRunLogs(runId: number, spaceId: number, params: GetServerTaskLogsParams, signal?: AbortSignal) {
   return get<ServerTaskLogPageDto>(`/runbooks/runs/${runId}/logs`, { params: { ...params, spaceId }, silentLoading: true, signal })
-}
-
-export function getRunbookOwnedProcess(
-  runbookId: number,
-  processId: number,
-  projectId: number,
-  spaceId?: number,
-) {
-  return get<{ deploymentProcess: DeploymentProcessDto }>(
-    `/deployment-processes/detail/${processId}`,
-    {
-      params: { projectId, runbookId, spaceId },
-    },
-  ).then((response) => response.deploymentProcess)
 }
 
 export function getRunbookApiErrorDetails(error: unknown): RunbookApiErrorDetails {
