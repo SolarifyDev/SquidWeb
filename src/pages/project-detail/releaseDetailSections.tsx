@@ -12,6 +12,17 @@ import { deployAllLabel, formatDuration, formatShortDateTime, formatTaskSummaryD
 const BAND = 'bg-[#fbfaf8] shadow-[inset_0_-1px_0_rgba(15,23,42,0.07)]'
 const ROW_RULE = 'border-t border-slate-900/[0.06]'
 
+export function ReleaseSection({ title, delayMs, children }: { title: string; delayMs: number; children: React.ReactNode }) {
+  const headingId = `release-section-${title.toLowerCase().replace(/\s+/g, '-')}`
+
+  return (
+    <section aria-labelledby={headingId} className="animate-step-enter border-t border-slate-200/70" style={{ animationDelay: `${delayMs}ms` }}>
+      <h2 id={headingId} className={`m-0 px-6 py-2.5 text-[13px] font-semibold text-slate-800 ${BAND}`}>{title}</h2>
+      {children}
+    </section>
+  )
+}
+
 export function EmptyNote({ children }: { children: React.ReactNode }) {
   return <p className="m-0 px-6 py-5 text-sm text-slate-500">{children}</p>
 }

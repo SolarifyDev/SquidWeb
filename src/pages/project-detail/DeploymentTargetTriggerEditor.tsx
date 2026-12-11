@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import { TagOutlined } from '@ant-design/icons'
-import { Alert, Button, Descriptions, Form, Input, Select, Switch, Tag, message } from 'antd'
+import { Alert, Descriptions, Form, Input, Select, Switch, message } from 'antd'
+import { StatusChip } from 'components/listPage/ListPage'
 import { usePermissions } from 'contexts/PermissionContext'
-import { createProjectTrigger, getProjectTrigger, updateProjectTrigger, type ProjectTriggerDetail, type ProjectTriggerSummary } from 'pages/apis/projectTrigger'
+import { createProjectTrigger, getProjectTrigger, updateProjectTrigger, type ProjectTriggerSummary } from 'pages/apis/projectTrigger'
 import TriggerEditorForm from './TriggerEditorForm'
 import type { ProjectTriggerEditorProps } from './projectTriggerTypes'
 import { formatTriggerLabel, triggerErrorCode, triggerErrorMessage } from './projectTriggerUi'
-import { loadTriggerEnvironments, useTriggerTargets } from './useTriggerTargets'
+import { loadTriggerEnvironmentNames, useTriggerTargets } from './useTriggerTargets'
 
 export const deploymentTargetAutoDeploy = { triggerType: 'DeploymentTarget', actionType: 'AutoDeploy' } as const
 export const deploymentTargetAutoDeployLabel = 'Deployment target Auto-deploy'
@@ -76,19 +77,6 @@ export function DeploymentTargetTriggerSummary({ configuration }: { configuratio
   )
 }
 
-const pendingEnvironmentNames = new Map<number, Promise<Map<number, string>>>()
-
-function loadActionEnvironmentNames(spaceId: number) {
-  const pending = pendingEnvironmentNames.get(spaceId)
-  if (pending) return pending
-
-  const request = loadTriggerEnvironments(spaceId, { silentLoading: true })
-    .then((environments) => new Map(environments.map(({ id, name }) => [id, name])))
-    .finally(() => pendingEnvironmentNames.delete(spaceId))
-  pendingEnvironmentNames.set(spaceId, request)
-  return request
-}
-
 export function DeploymentTargetTriggerActionSummary({ trigger }: { trigger: ProjectTriggerSummary }) {
   const { id, projectId, spaceId, revision, isAvailable } = trigger
   const [summary, setSummary] = useState<{
@@ -108,7 +96,7 @@ export function DeploymentTargetTriggerActionSummary({ trigger }: { trigger: Pro
         setSummary({ filters })
         if (!filters.environmentIds.length) return
 
-        const environmentNames = await loadActionEnvironmentNames(spaceId)
+        const environmentNames = await loadTriggerEnvironmentNames(spaceId)
         if (!controller.signal.aborted) setSummary({ filters, environmentNames })
       })
       .catch(() => {})
@@ -117,19 +105,18 @@ export function DeploymentTargetTriggerActionSummary({ trigger }: { trigger: Pro
 
   if (!summary || !isAvailable) return formatTriggerLabel(trigger.actionType)
   const { filters, environmentNames } = summary
-  const tagClass = '!m-0 !rounded-full'
 
   return (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
       <span>Automatically deploy when</span>
       {eventLabels(filters.eventCategories).map((event) => (
-        <Tag key={event} color="blue" className={tagClass}>{event}</Tag>
+        <StatusChip key={event} tone="info" dot={false}>{event}</StatusChip>
       ))}
       {filters.environmentIds.length ? (
         <>
           <span>in</span>
-          {filters.environmentIds.map((id) => (
-            <Tag key={id} className={tagClass}>{environmentNames?.get(id) ?? `Environment #${id}`}</Tag>
+          {filters.environmentIds.map((envId) => (
+            <StatusChip key={envId} tone="neutral" dot={false}>{environmentNames?.get(envId) ?? `Environment #${envId}`}</StatusChip>
           ))}
         </>
       ) : <span>in any environment</span>}
@@ -137,7 +124,7 @@ export function DeploymentTargetTriggerActionSummary({ trigger }: { trigger: Pro
         <>
           <span>for targets tagged</span>
           {filters.tags.map((tag) => (
-            <Tag key={tag} icon={<TagOutlined />} className={tagClass}>{tag}</Tag>
+            <StatusChip key={tag} tone="neutral" dot={false}><TagOutlined aria-hidden />{tag}</StatusChip>
           ))}
         </>
       )}
@@ -335,10 +322,20 @@ export default function DeploymentTargetTriggerEditor({ scope, trigger, cancelPa
           description={refreshRequired
             ? 'Load the latest revision to continue. Your edits are still in the form.'
             : `Latest revision is ${current?.revision}. Review your edits before saving them against this revision.`}
-          action={refreshRequired && <Button loading={saving} onClick={async () => {
-            setSaving(true)
-            try { await readLatest() } finally { setSaving(false) }
-          }}>Reload revision</Button>}
+          action={refreshRequired && (
+            <button
+              type="button"
+              className="sq-btn sq-btn-neutral sq-btn-sm"
+              disabled={saving}
+              aria-busy={saving}
+              onClick={async () => {
+                setSaving(true)
+                try { await readLatest() } finally { setSaving(false) }
+              }}
+            >
+              {saving ? <><span className="sq-btn-spinner" aria-hidden />Reloading…</> : 'Reload revision'}
+            </button>
+          )}
         />
       )}
       {!canUpdate && <Alert type="warning" showIcon message="The latest revision has no editable configuration." />}

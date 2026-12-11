@@ -45,7 +45,7 @@ vi.mock('pages/apis/projectTrigger', () => ({
 }))
 
 const type = { triggerType: 'DeploymentTarget', actionType: 'AutoDeploy' }
-const trigger = {
+const trigger: ProjectTriggerDetail = {
   ...type,
   id: 31,
   projectId: 17,
@@ -56,6 +56,13 @@ const trigger = {
   isAvailable: true,
   isDisabled: false,
   executionUserId: 8,
+  lastCheckedAt: null,
+  lastOutcome: null,
+  nextDueAt: null,
+  createdDate: '2026-11-27T08:00:00Z',
+  createdBy: 8,
+  lastModifiedDate: '2026-11-27T08:00:00Z',
+  lastModifiedBy: 8,
   configuration: { schemaVersion: 1, tags: [' Web ', 'web'] },
 } as unknown as ProjectTriggerDetail
 const change = { id: 31, revision: 3, isDisabled: false, isDeleted: false, executionUserId: 8 }
@@ -329,6 +336,8 @@ it('paginates history for a deleted trigger and only links records with IDs', as
   vi.mocked(getServerTaskDetails).mockResolvedValue({
     task: { id: 183, name: 'Deploy to target', state: 'Success' },
     activityLogs: [],
+    physicalLogSize: 0,
+    progress: {},
   } as unknown as ServerTaskDetailsDto)
   renderPage('31')
 
@@ -360,7 +369,11 @@ it.each([
   ['deployments/138', 'releases/1.0.0/deployments/138'],
 ])('opens %s from trigger history using the existing detail route', async (path, destination) => {
   vi.mocked(getDeployment).mockResolvedValue({ deployment: { releaseId: 21 } as DeploymentDto, taskDetails: null })
-  vi.mocked(getRelease).mockResolvedValue({ id: 21, version: '1.0.0' } as Awaited<ReturnType<typeof getRelease>>)
+  vi.mocked(getRelease).mockResolvedValue({
+    id: 21,
+    version: '1.0.0',
+    lastModified: undefined,
+  } as Awaited<ReturnType<typeof getRelease>>)
   const projectPath = '/Spaces-1/projects/web'
   const projectRoute = '/:spaceId/projects/:projectName'
 

@@ -6,7 +6,6 @@ import { StatusChip } from 'components/listPage/ListPage'
 import { CalmLoadingPlaceholder } from 'components/ui/SmoothLoading'
 import { usePermissions } from 'contexts/PermissionContext'
 import { useSpace } from 'contexts/SpaceContext'
-import { getProjects } from 'pages/apis/project'
 import {
   changeProjectTrigger,
   getProjectTrigger,
@@ -20,6 +19,7 @@ import {
   type ProjectTriggerSummary,
   type ProjectTriggerType,
 } from 'pages/apis/projectTrigger'
+import { resolveActiveProject, useProjectContext } from './ProjectContext'
 import { ProjectPageHeader } from './ProjectPageHeader'
 import { TriggerSection } from './TriggerSection'
 import ProjectTriggerHistory from './ProjectTriggerHistory'
@@ -328,7 +328,16 @@ function TriggerList({ scope, basePath }: TriggerPageProps) {
 
       {error ? (
         <div className="px-6 py-5">
-          <Alert type="error" showIcon message={error} action={<button type="button" className="sq-btn sq-btn-neutral sq-btn-sm" onClick={() => setReload((value) => value + 1)}>Retry</button>} />
+          <Alert
+            type="error"
+            showIcon
+            message={error}
+            action={
+              <button type="button" className="sq-btn sq-btn-neutral sq-btn-sm" onClick={() => setReload((value) => value + 1)}>
+                Retry
+              </button>
+            }
+          />
         </div>
       ) : loading ? (
         <div className="px-6 py-5">
@@ -482,7 +491,18 @@ function NewTrigger({ scope, basePath, projectLifecycleId }: TriggerPageProps) {
   } else if (!canEdit) {
     notice = <Alert type="warning" showIcon message="Creating triggers requires ProjectEdit." />
   } else if (error) {
-    notice = <Alert type="error" showIcon message={error} action={<button type="button" className="sq-btn sq-btn-neutral sq-btn-sm" onClick={() => setReload((value) => value + 1)}>Retry</button>} />
+    notice = (
+      <Alert
+        type="error"
+        showIcon
+        message={error}
+        action={
+          <button type="button" className="sq-btn sq-btn-neutral sq-btn-sm" onClick={() => setReload((value) => value + 1)}>
+            Retry
+          </button>
+        }
+      />
+    )
   } else if (types == null) {
     notice = <CalmLoadingPlaceholder rows={3} minHeight={176} label="Loading trigger types" variant="detail" />
   } else if (typeId) {
@@ -721,7 +741,16 @@ function TriggerDetail({ scope, basePath, projectLifecycleId, triggerId, edit }:
         <div className="px-6 py-4"><CalmLoadingPlaceholder label="Loading trigger" variant="detail" /></div>
       ) : error ? (
         <div className="px-6 pb-4">
-          <Alert type="error" showIcon message={error} action={<button type="button" className="sq-btn sq-btn-neutral sq-btn-sm" onClick={() => setReload((value) => value + 1)}>Retry</button>} />
+          <Alert
+            type="error"
+            showIcon
+            message={error}
+            action={
+              <button type="button" className="sq-btn sq-btn-neutral sq-btn-sm" onClick={() => setReload((value) => value + 1)}>
+                Retry
+              </button>
+            }
+          />
         </div>
       ) : trigger && isExternalFeed ? (
         <ExternalFeedTriggerDetail
@@ -767,35 +796,55 @@ function TriggerDetail({ scope, basePath, projectLifecycleId, triggerId, edit }:
 }
 
 function ProjectTriggerRoutes({ spaceId, projectName, basePath }: { spaceId: number; projectName: string; basePath: string }) {
-  const [projectLifecycleId, setProjectLifecycleId] = useState<number>()
-  const [scope, setScope] = useState<ProjectTriggerScope | null>(null)
+  const { project: contextProject } = useProjectContext()
+  const matchedContextProject = contextProject
+    && (contextProject.slug === projectName || contextProject.name === projectName)
+    && contextProject.spaceId === spaceId
+    ? contextProject
+    : null
+  const [projectLifecycleId, setProjectLifecycleId] = useState<number | undefined>(() => matchedContextProject?.lifecycleId)
+  const [scope, setScope] = useState<ProjectTriggerScope | null>(() => (
+    matchedContextProject ? { projectId: matchedContextProject.id, spaceId: matchedContextProject.spaceId } : null
+  ))
   const [error, setError] = useState('')
   const [reload, setReload] = useState(0)
 
   useEffect(() => {
-    const controller = new AbortController()
+    let cancelled = false
     setError('')
-    getProjects({ spaceId, keyword: projectName, pageSize: 1000 }, { signal: controller.signal })
-      .then(({ projects }) => {
-        if (controller.signal.aborted) return
-        const project = projects.find((item) => item.slug === projectName)
-          ?? projects.find((item) => item.name === projectName)
+    resolveActiveProject(projectName, matchedContextProject)
+      .then((project) => {
+        if (cancelled) return
         if (project) {
-          setScope({ projectId: project.id, spaceId: project.spaceId })
+          setScope((current) => (
+            current && current.projectId === project.id && current.spaceId === project.spaceId
+              ? current
+              : { projectId: project.id, spaceId: project.spaceId }
+          ))
           setProjectLifecycleId(project.lifecycleId)
         } else setError('Project not found.')
       })
       .catch((err: unknown) => {
-        if (!controller.signal.aborted) setError(triggerErrorMessage(err, 'Failed to load the project.'))
+        if (!cancelled) setError(triggerErrorMessage(err, 'Failed to load the project.'))
       })
-    return () => controller.abort()
-  }, [projectName, spaceId, reload])
+    return () => { cancelled = true }
+  }, [projectName, matchedContextProject, reload])
 
   if (error || !scope) {
     return (
       <TriggerPage title="Triggers">
-        {error ? <Alert type="error" showIcon message={error} action={<button type="button" className="sq-btn sq-btn-neutral sq-btn-sm" onClick={() => setReload((value) => value + 1)}>Retry</button>} />
-          : <CalmLoadingPlaceholder rows={3} minHeight={176} label="Loading triggers" variant="grid" />}
+        {error ? (
+          <Alert
+            type="error"
+            showIcon
+            message={error}
+            action={
+              <button type="button" className="sq-btn sq-btn-neutral sq-btn-sm" onClick={() => setReload((value) => value + 1)}>
+                Retry
+              </button>
+            }
+          />
+        ) : <CalmLoadingPlaceholder rows={3} minHeight={176} label="Loading triggers" variant="grid" />}
       </TriggerPage>
     )
   }

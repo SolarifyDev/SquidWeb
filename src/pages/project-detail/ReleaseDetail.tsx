@@ -6,8 +6,7 @@ import { PackageNoLongerStoredAlert, deployBlockedReason } from './releasePackag
 import DeploymentHistory from './DeploymentHistory'
 import { buildEnvironmentIdsQuery, buildPhaseRows, filterSnapshotRows, formatRelativeTime, formatWhen, nextDeployEnvIds, releaseCreatedAt } from './releaseDetailModel'
 import { useVariableSnapshot, usePackageNotes, useReleasePackages, useReleasePage, type VariableSnapshotState } from './releaseDetailData'
-import { ChannelChip, DeployMenu, PackageList, ProgressionTable, ReleaseDetailSkeleton, SnapshotTable } from './releaseDetailSections'
-import { ProjectDetailHeader, ProjectDetailSection } from './ProjectDetailLayout'
+import { ChannelChip, DeployMenu, PackageList, ProgressionTable, ReleaseDetailSkeleton, ReleaseSection, SnapshotTable } from './releaseDetailSections'
 
 const CARD = 'min-h-full w-full bg-[var(--sq-bg-surface)]'
 
@@ -48,19 +47,25 @@ function ReleaseHeader({ release, releasesPath, channelName, deployTargets, envi
   const quickDeployTitle = blockedReason ?? (firstTarget != null ? `Deploy to ${environmentName(firstTarget) ?? 'the next environment'}` : undefined)
 
   return (
-    <ProjectDetailHeader
-      backTo={releasesPath}
-      backLabel="Releases"
-      current={release.version}
-      title={`Release ${release.version}`}
-      meta={<ReleaseMeta release={release} channelName={channelName} />}
-      actions={(
-        <>
+    <header className="relative z-40 px-6 pb-5 pt-5">
+      <nav aria-label="Breadcrumb" className="mb-1.5 text-[13px] text-slate-500">
+        <Link to={releasesPath} className="text-squid-blue hover:underline">Releases</Link>
+        <span aria-hidden className="mx-1.5 text-slate-300">/</span>
+        <span aria-current="page" className="font-mono">{release.version}</span>
+      </nav>
+
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="m-0 text-2xl font-semibold text-slate-900">Release {release.version}</h1>
+          <ReleaseMeta release={release} channelName={channelName} />
+        </div>
+
+        <div className="flex items-center gap-2">
           <button type="button" className="sq-btn sq-btn-primary" disabled={firstTarget == null || blockedReason != null} title={quickDeployTitle} onClick={() => onDeploy([firstTarget])}>Deploy</button>
           <DeployMenu environmentIds={deployTargets} environmentName={environmentName} disabledReason={blockedReason} onDeploy={onDeploy} />
-        </>
-      )}
-    />
+        </div>
+      </div>
+    </header>
   )
 }
 
@@ -171,24 +176,24 @@ const ReleaseDetail: React.FC = () => {
 
       {blockedReason && <div className="px-6"><PackageNoLongerStoredAlert reason={blockedReason} /></div>}
 
-      <ProjectDetailSection title="Progression" headingId="release-section-progression" delayMs={40}>
+      <ReleaseSection title="Progression" delayMs={40}>
         <LifecycleLine lifecycleName={progression?.lifecycleName ?? lifecycle?.name} channelName={channel?.name} />
         <ProgressionTable rows={phaseRows} deploymentHref={(id) => `${releasePath}/deployments/${id}`} disabledReason={blockedReason} onDeploy={deployTo} />
-      </ProjectDetailSection>
+      </ReleaseSection>
 
-      <ProjectDetailSection title="Packages" headingId="release-section-packages" delayMs={80}>
+      <ReleaseSection title="Packages" delayMs={80}>
         <PackageList packages={packages} notesByKey={notes.notesByKey} notesLoading={notes.loading} releaseNote={release.releaseNote} />
-      </ProjectDetailSection>
+      </ReleaseSection>
 
-      <ProjectDetailSection title="Variable Snapshot" headingId="release-section-variable-snapshot" delayMs={120}>
+      <ReleaseSection title="Variable Snapshot" delayMs={120}>
         <VariableSnapshotBody snapshot={snapshot} />
-      </ProjectDetailSection>
+      </ReleaseSection>
 
-      <ProjectDetailSection title="Deployment history" headingId="release-section-deployment-history" delayMs={160}>
+      <ReleaseSection title="Deployment history" delayMs={160}>
         <div className="overflow-hidden rounded-b-xl [&>div]:mb-0 [&>div]:rounded-none [&>div]:border-0">
           <DeploymentHistory releaseId={release.id} releaseVersion={release.version} projectName={project?.name ?? 'Project'} basePath={basePath} />
         </div>
-      </ProjectDetailSection>
+      </ReleaseSection>
     </article>
   )
 }
