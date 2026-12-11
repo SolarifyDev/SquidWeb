@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { Alert, ConfigProvider, Table, type TableColumnsType } from 'antd'
-import { StatusChip, type StatusTone } from 'components/listPage/ListPage'
+import { StatusChip } from 'components/listPage/ListPage'
 import { usePermissions } from 'contexts/PermissionContext'
 import { useSpace } from 'contexts/SpaceContext'
 import {
@@ -10,32 +10,25 @@ import {
   type ProjectTriggerPage,
   type ProjectTriggerRun,
 } from 'pages/apis/projectTrigger'
-import { formatTriggerDate, triggerErrorMessage, TRIGGER_PAGE_SIZE } from './projectTriggerUi'
+import { formatTriggerDate, triggerErrorMessage, triggerRunStates, TRIGGER_PAGE_SIZE } from './projectTriggerUi'
 import { TriggerSection } from './TriggerSection'
 import { useTriggerTargets } from './useTriggerTargets'
 
-const runStates: Record<string, { label: string; tone: StatusTone }> = {
-  Pending: { label: 'Pending', tone: 'neutral' },
-  AwaitingDispatch: { label: 'Awaiting dispatch', tone: 'info' },
-  Dispatched: { label: 'Dispatched', tone: 'info' },
-  Skipped: { label: 'Skipped', tone: 'neutral' },
-  Failed: { label: 'Failed', tone: 'danger' },
-  ReleaseCreated: { label: 'Release created', tone: 'success' },
-}
-
 const runColumns: TableColumnsType<ProjectTriggerRun> = [
-  { title: 'Observed', dataIndex: 'observedAt', render: formatTriggerDate },
-  { title: 'Processing completed', dataIndex: 'completedAt', render: formatTriggerDate },
+  { title: 'Last executed at', dataIndex: 'observedAt', render: formatTriggerDate },
+  { title: 'Completed at', dataIndex: 'completedAt', render: formatTriggerDate },
   {
-    title: 'Status',
+    title: 'Outcome',
     render: (_, run) => (
-      <>
-        <StatusChip tone={runStates[run.status]?.tone ?? 'neutral'}>
-          {runStates[run.status]?.label ?? run.status}
-        </StatusChip>
-        {run.reason && <div className="mt-1 text-sm text-[var(--sq-text-secondary)] break-words">{run.reason}</div>}
-      </>
+      <StatusChip tone={triggerRunStates[run.status]?.tone ?? 'neutral'}>
+        {triggerRunStates[run.status]?.label ?? run.status}
+      </StatusChip>
     ),
+  },
+  {
+    title: 'Reason',
+    dataIndex: 'reason',
+    render: (value: string | null) => value ? <div className="max-w-[360px] break-words">{value}</div> : '—',
   },
   { title: 'Attempts', dataIndex: 'attempts' },
   { title: 'Revision', dataIndex: 'revision' },

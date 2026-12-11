@@ -64,7 +64,7 @@ const trigger: ProjectTriggerDetail = {
   lastModifiedDate: '2026-11-27T08:00:00Z',
   lastModifiedBy: 8,
   configuration: { schemaVersion: 1, tags: [' Web ', 'web'] },
-}
+} as unknown as ProjectTriggerDetail
 const change = { id: 31, revision: 3, isDisabled: false, isDeleted: false, executionUserId: 8 }
 
 function triggerRequestError(status: number, msg: string) {
@@ -294,23 +294,20 @@ it('keeps the draft after a revision conflict and uses the latest untouched conf
   })))
 })
 
-it('returns to the trigger list after deleting from the details page', async () => {
-  vi.mocked(changeProjectTrigger).mockResolvedValueOnce({ ...change, isDeleted: true })
+it('toggles the trigger from the details page without a confirmation dialog', async () => {
+  vi.mocked(changeProjectTrigger).mockResolvedValueOnce({ ...change, isDisabled: true })
   renderPage('31')
 
   const configuration = await screen.findByRole('region', { name: 'Configuration' })
   expect(within(configuration).getByText('Target tags')).toBeInTheDocument()
-  fireEvent.click(screen.getByRole('button', { name: 'Actions' }))
-  fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }))
-  const confirmation = await screen.findByRole('dialog', { name: 'Delete trigger' })
-  fireEvent.click(within(confirmation).getByRole('button', { name: 'Delete' }))
+  fireEvent.click(screen.getByRole('button', { name: /Actions/ }))
+  expect(await screen.findByRole('menuitem', { name: 'Delete' })).toBeInTheDocument()
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Disable' }))
 
-  expect(await screen.findByRole('heading', { name: 'Triggers' })).toBeInTheDocument()
-  expect(await screen.findByText('No triggers configured.')).toBeInTheDocument()
-  expect(changeProjectTrigger).toHaveBeenCalledWith('delete', { projectId: 17, spaceId: 1, triggerId: 31, expectedRevision: 2 })
-  expect(getProjectTriggers).toHaveBeenCalledWith(
-    { projectId: 17, spaceId: 1, pageIndex: 1, pageSize: 20 }, expect.anything(),
-  )
+  await waitFor(() => expect(changeProjectTrigger).toHaveBeenCalledWith('disable', {
+    projectId: 17, spaceId: 1, triggerId: 31, expectedRevision: 2,
+  }))
+  expect(screen.queryByRole('dialog')).toBeNull()
 })
 
 it('paginates history for a deleted trigger and only links records with IDs', async () => {
@@ -345,6 +342,10 @@ it('paginates history for a deleted trigger and only links records with IDs', as
   renderPage('31')
 
   expect(await screen.findByText('Dispatch failed')).toBeInTheDocument()
+  const history = screen.getByRole('region', { name: 'Run history' })
+  for (const label of ['Last executed at', 'Completed at', 'Outcome', 'Reason']) {
+    expect(within(history).getByRole('columnheader', { name: label })).toBeVisible()
+  }
   expect(screen.getByText('Environment #9')).toBeInTheDocument()
   expect(screen.getByText('Target #52')).toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'Baseline deployment #138' })).toHaveAttribute('href', '/Spaces-1/projects/web/deployments/138')

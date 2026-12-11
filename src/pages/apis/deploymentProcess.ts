@@ -1,4 +1,4 @@
-import { apiV2, deleteEach, get, getPage, pageWindow } from 'utils/request'
+import { apiV2, deleteEach, get, getPage, pageWindow, type RequestConfig } from 'utils/request'
 
 // --- DTOs ---
 
@@ -203,9 +203,10 @@ export interface GetPackageReferencesRequest {
   channelId?: number
 }
 
-export function getPackageReferences(projectId: number, params?: GetPackageReferencesRequest) {
+export function getPackageReferences(projectId: number, params?: GetPackageReferencesRequest, config?: RequestConfig) {
   const query = typeof params?.channelId === 'number' ? { channelId: params.channelId } : undefined
   return apiV2.get<GetPackageReferencesResponseData>(`/v2/projects/${projectId}/package-references`, {
+    ...config,
     params: query,
   })
 }

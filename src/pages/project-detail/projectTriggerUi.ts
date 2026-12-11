@@ -1,7 +1,17 @@
 import { isAxiosError } from 'axios'
+import type { StatusTone } from 'components/listPage/ListPage'
 import { ApiError } from 'utils/request'
 
 export const TRIGGER_PAGE_SIZE = 20
+
+export const triggerRunStates: Record<string, { label: string; tone: StatusTone }> = {
+  Pending: { label: 'Pending', tone: 'neutral' },
+  AwaitingDispatch: { label: 'Awaiting dispatch', tone: 'info' },
+  Dispatched: { label: 'Dispatched', tone: 'info' },
+  Skipped: { label: 'Skipped', tone: 'neutral' },
+  Failed: { label: 'Failed', tone: 'danger' },
+  ReleaseCreated: { label: 'Release created', tone: 'success' },
+}
 
 export function formatTriggerLabel(value: string) {
   if (value === 'AutoDeploy') return 'Auto-deploy'

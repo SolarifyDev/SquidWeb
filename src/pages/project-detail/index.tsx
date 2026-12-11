@@ -9,6 +9,7 @@ import { isProjectFavorited, subscribeFavoriteProjects, toggleFavoriteProject } 
 import { SidebarDivider, SidebarNavLink } from "components/ui/SidebarNav";
 import { prefetchProjectSiblingRoutes } from "routes/prefetch";
 import { peekViewCache, writeViewCache } from "utils/readCache";
+import { UnsavedChangesProvider } from "contexts/UnsavedChangesContext";
 import { ProjectContext } from "./ProjectContext";
 
 // ── Monochrome Minimalist Nav Icons (15px, crisp Apple/Octopus line weight) ──
@@ -286,6 +287,7 @@ const ProjectDetail: React.FC = () => {
   };
 
   return (
+    <UnsavedChangesProvider>
     <ProjectContext.Provider value={projectContextValue}>
       <div className="flex h-full min-h-0 flex-col bg-[var(--sq-bg-canvas)]">
         {/* ── Classic Octopus × Squid Full-Width Project Banner ─────────────── */}
@@ -389,6 +391,7 @@ const ProjectDetail: React.FC = () => {
         </div>
       </div>
     </ProjectContext.Provider>
+    </UnsavedChangesProvider>
   );
 };
 
