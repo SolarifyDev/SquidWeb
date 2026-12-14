@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { AxiosError, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios'
 import { usePermissions } from 'contexts/PermissionContext'
 import { deleteRelease, type ReleaseDto } from 'pages/apis/release'
 import { ApiError } from 'utils/request'
@@ -10,13 +11,18 @@ vi.mock('pages/apis/release', () => ({ deleteRelease: vi.fn() }))
 
 const release: ReleaseDto = { id: 12, version: '1.2.3', channelId: 2, projectId: 3, spaceId: 4, assembled: '2026-01-01' }
 
-function openDialog(onDeleted = vi.fn()) {
-  render(<DeleteReleaseButton release={release} onDeleted={onDeleted} />)
+function httpError(status: number) {
+  const response = { status, statusText: String(status), headers: {}, config: {} as InternalAxiosRequestConfig, data: {} } as AxiosResponse
+  return new AxiosError(`Request failed with status code ${status}`, 'ERR_BAD_RESPONSE', response.config, null, response)
+}
+
+async function openDialog(onDeleted = vi.fn()) {
+  const view = render(<DeleteReleaseButton release={release} onDeleted={onDeleted} />)
   expect(screen.queryByRole('menuitem', { name: /Delete/ })).toBeNull()
-  fireEvent.click(screen.getByRole('button', { name: 'Actions for release 1.2.3' }))
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Actions for release 1.2.3' })) })
   expect(screen.queryByRole('dialog')).toBeNull()
-  fireEvent.click(screen.getByRole('menuitem', { name: /Delete/ }))
-  return within(screen.getByRole('dialog'))
+  await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: /Delete/ })) })
+  return { dialog: within(screen.getByRole('dialog')), unmount: view.unmount }
 }
 
 beforeEach(() => {
@@ -39,14 +45,14 @@ describe('DeleteReleaseButton', () => {
   })
 
   it('centers the dialog and focuses Cancel when opened', async () => {
-    const dialog = openDialog()
+    const { dialog } = await openDialog()
     expect(dialog.getByText('Delete release “1.2.3”?')).toBeInTheDocument()
     expect(screen.getByRole('dialog').closest('.ant-modal-wrap')).toHaveClass('ant-modal-centered')
     await waitFor(() => expect(dialog.getByRole('button', { name: 'Cancel' })).toHaveFocus())
   })
 
-  it('allows cancellation without sending a request', () => {
-    const dialog = openDialog()
+  it('allows cancellation without sending a request', async () => {
+    const { dialog } = await openDialog()
     fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }))
     expect(deleteRelease).not.toHaveBeenCalled()
   })
@@ -55,11 +61,11 @@ describe('DeleteReleaseButton', () => {
     let resolve!: () => void
     vi.mocked(deleteRelease).mockReturnValue(new Promise<void>((done) => { resolve = done }))
     const onDeleted = vi.fn()
-    const dialog = openDialog(onDeleted)
+    const { dialog } = await openDialog(onDeleted)
     const confirm = dialog.getByRole('button', { name: /Delete$/ })
     act(() => { fireEvent.click(confirm); fireEvent.click(confirm) })
     expect(deleteRelease).toHaveBeenCalledOnce()
-    expect(deleteRelease).toHaveBeenCalledWith({ releaseId: 12, spaceId: 4 })
+    expect(deleteRelease).toHaveBeenCalledWith({ releaseId: 12 })
     expect(onDeleted).not.toHaveBeenCalled()
     expect(dialog.getByRole('button', { name: /Deleting/ })).toBeDisabled()
     expect(dialog.getByRole('button', { name: 'Cancel' })).toBeDisabled()
@@ -69,17 +75,69 @@ describe('DeleteReleaseButton', () => {
 
   it.each([
     [new ApiError('Forbidden', 403), "You don't have permission to do this."],
+    [httpError(403), "You don't have permission to do this."],
     [new ApiError('Release is in use', 500), 'Release is in use'],
     [new Error('Network Error'), 'Network Error'],
   ])('keeps the dialog open and allows retry after %s', async (error, text) => {
     vi.mocked(deleteRelease).mockRejectedValueOnce(error).mockResolvedValueOnce(undefined)
     const onDeleted = vi.fn()
-    const dialog = openDialog(onDeleted)
+    const { dialog } = await openDialog(onDeleted)
     fireEvent.click(dialog.getByRole('button', { name: /Delete$/ }))
     expect(await dialog.findByText(text)).toBeInTheDocument()
     expect(onDeleted).not.toHaveBeenCalled()
     fireEvent.click(dialog.getByRole('button', { name: /Delete$/ }))
     await waitFor(() => expect(onDeleted).toHaveBeenCalledOnce())
     expect(deleteRelease).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([
+    [404, httpError(404)],
+    [404, new ApiError('Release 12 not found', 404)],
+  ])('treats an already deleted release (%s) as gone and refreshes the page', async (_status, error) => {
+    vi.mocked(deleteRelease).mockRejectedValueOnce(error)
+    const onDeleted = vi.fn()
+    const { dialog } = await openDialog(onDeleted)
+    fireEvent.click(dialog.getByRole('button', { name: /Delete$/ }))
+
+    await waitFor(() => expect(onDeleted).toHaveBeenCalledOnce())
+    expect(dialog.queryByText(/not found/i)).toBeNull()
+  })
+
+  it('treats 409 as a refusal: keeps the dialog, shows the server message and stops retrying', async () => {
+    vi.mocked(deleteRelease).mockRejectedValueOnce(new ApiError('Release has deployments and cannot be deleted', 409))
+    const onDeleted = vi.fn()
+    const { dialog } = await openDialog(onDeleted)
+    fireEvent.click(dialog.getByRole('button', { name: /Delete$/ }))
+
+    expect(await dialog.findByText('Release has deployments and cannot be deleted')).toBeInTheDocument()
+    expect(onDeleted).not.toHaveBeenCalled()
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    expect(dialog.getByRole('button', { name: /Delete$/ })).toBeDisabled()
+    expect(dialog.getByRole('button', { name: 'Cancel' })).toBeEnabled()
+    expect(deleteRelease).toHaveBeenCalledOnce()
+  })
+
+  it('re-enables Delete when the dialog is reopened after a 409', async () => {
+    vi.mocked(deleteRelease).mockRejectedValueOnce(new ApiError('Release has deployments and cannot be deleted', 409))
+    const { dialog } = await openDialog()
+    fireEvent.click(dialog.getByRole('button', { name: /Delete$/ }))
+    expect(await dialog.findByRole('button', { name: /Delete$/ })).toBeDisabled()
+
+    fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }))
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Actions for release 1.2.3' })) })
+    await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: /Delete/ })) })
+
+    expect(within(screen.getByRole('dialog')).getByRole('button', { name: /Delete$/ })).toBeEnabled()
+  })
+
+  it('does not notify the page when it unmounts while the delete is in flight', async () => {
+    let resolve!: () => void
+    vi.mocked(deleteRelease).mockReturnValue(new Promise<void>((done) => { resolve = done }))
+    const onDeleted = vi.fn()
+    const { dialog, unmount } = await openDialog(onDeleted)
+    await act(async () => { fireEvent.click(dialog.getByRole('button', { name: /Delete$/ })) })
+    unmount()
+    await act(async () => { resolve() })
+    expect(onDeleted).not.toHaveBeenCalled()
   })
 })

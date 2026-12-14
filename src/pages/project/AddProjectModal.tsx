@@ -4,7 +4,7 @@ import { Input, Modal, Select, message } from 'antd';
 import type { InputRef } from 'antd';
 import { createProject, type ProjectDto } from 'pages/apis/project';
 import { getLifecycles, type LifecycleDto } from 'pages/apis/lifecycle';
-import { getProjectGroups, type ProjectGroupDto } from 'pages/apis/projectGroup';
+import { getAllProjectGroups, type ProjectGroupDto } from 'pages/apis/projectGroup';
 import { apiErrorMessage } from 'utils/apiErrors';
 import { useFocusWhenOpen } from 'components/useFocusWhenOpen';
 import { projectNameProblem } from './projectsModel';
@@ -28,8 +28,9 @@ interface ProjectDraft {
   lifecycleId?: number;
 }
 
-function useLifecycles(open: boolean) {
+function useLifecycles(open: boolean, spaceId: number) {
   const [lifecycles, setLifecycles] = useState<LifecycleDto[]>([]);
+  const [loadedSpaceId, setLoadedSpaceId] = useState(spaceId);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
@@ -38,14 +39,15 @@ function useLifecycles(open: boolean) {
     let cancelled = false;
     setLoading(true);
     getLifecycles({ pageIndex: 1, pageSize: 200 })
-      .then((response) => { if (!cancelled) setLifecycles(response.lifecycles ?? []); })
-      .catch(() => { if (!cancelled) setLifecycles([]); })
+      .then((response) => { if (!cancelled) { setLifecycles(response.lifecycles ?? []); setLoadedSpaceId(spaceId); } })
+      .catch(() => { if (!cancelled) { setLifecycles([]); setLoadedSpaceId(spaceId); } })
       .finally(() => { if (!cancelled) setLoading(false); });
 
     return () => { cancelled = true; };
-  }, [open]);
+  }, [open, spaceId]);
 
-  return { lifecycles, loading };
+  // Until the new space's lifecycles arrive, never offer the previous space's list.
+  return { lifecycles: loadedSpaceId === spaceId ? lifecycles : [], loading };
 }
 
 function buildCreateCommand(draft: ProjectDraft, spaceId: number) {
@@ -73,7 +75,7 @@ function buildCreateCommand(draft: ProjectDraft, spaceId: number) {
 
 // Octopus' "Add New Project": name, description, group, lifecycle — then straight into the new project.
 export function AddProjectModal({ open, spaceId, spaceSlug, groups, defaultGroupId, existingNames, onClose, onCreated }: AddProjectModalProps) {
-  const { lifecycles, loading } = useLifecycles(open);
+  const { lifecycles, loading } = useLifecycles(open, spaceId);
   const [draft, setDraft] = useState<ProjectDraft>({ name: '', description: '' });
   const [touched, setTouched] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -82,16 +84,21 @@ export function AddProjectModal({ open, spaceId, spaceSlug, groups, defaultGroup
   const [groupsError, setGroupsError] = useState<string | null>(null);
   const [groupsRetry, setGroupsRetry] = useState(0);
   const nameRef = useRef<InputRef>(null);
+  // The groups the page already knows, read by the refresh without re-running it on every summaries poll.
+  const knownGroupsRef = useRef(groups);
   useFocusWhenOpen(nameRef, open);
+
+  useEffect(() => { knownGroupsRef.current = groups }, [groups]);
 
   useEffect(() => {
     if (open) {
-      setDraft({ name: '', description: '', groupId: groups.find((group) => group.id === defaultGroupId)?.id ?? groups[0]?.id });
-      setGroupOptions(groups);
+      const spaceGroups = groups.filter((group) => group.spaceId === spaceId);
+      setDraft({ name: '', description: '', groupId: spaceGroups.find((group) => group.id === defaultGroupId)?.id ?? spaceGroups[0]?.id });
+      setGroupOptions(spaceGroups);
       setGroupsError(null);
       setTouched(false);
     }
-  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [open, spaceId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!open) return;
@@ -99,25 +106,20 @@ export function AddProjectModal({ open, spaceId, spaceSlug, groups, defaultGroup
     let cancelled = false;
     setGroupsLoading(true);
     setGroupsError(null);
-    getProjectGroups({ spaceId })
-      .then(async (response) => {
-        const availableGroups = [...(response.projectGroups ?? [])];
-        let pageIndex = 1;
-        while (availableGroups.length < response.count) {
-          if (cancelled) return;
-          const next = await getProjectGroups({ spaceId, pageIndex: ++pageIndex });
-          if (next.projectGroups.length === 0) throw new Error('Could not load all project groups. Please retry.');
-          availableGroups.push(...next.projectGroups);
-        }
+    getAllProjectGroups(spaceId, { noCache: true })
+      .then((availableGroups) => {
         if (cancelled) return;
-        setGroupOptions(availableGroups);
-        setDraft((current) => {
-          const selectionRemoved = current.groupId != null && !availableGroups.some((group) => group.id === current.groupId);
-          return {
-            ...current,
-            groupId: selectionRemoved ? undefined : current.groupId ?? availableGroups[0]?.id,
-          };
-        });
+        // The list can lag behind a group just created here, so keep every group this page already knows;
+        // a successful read must never drop a group the user is looking at.
+        const known = knownGroupsRef.current.filter((group) => group.spaceId === spaceId);
+        const merged = [...availableGroups, ...known.filter((group) => !availableGroups.some((item) => item.id === group.id))];
+        setGroupOptions(merged);
+        setDraft((current) => ({
+          ...current,
+          groupId: current.groupId != null && merged.some((group) => group.id === current.groupId)
+            ? current.groupId
+            : current.groupId == null ? merged[0]?.id : undefined,
+        }));
       })
       .catch((error) => {
         if (!cancelled) setGroupsError(apiErrorMessage(error, 'Could not load project groups'));
@@ -125,13 +127,14 @@ export function AddProjectModal({ open, spaceId, spaceSlug, groups, defaultGroup
       .finally(() => { if (!cancelled) setGroupsLoading(false); });
 
     return () => { cancelled = true; };
-  }, [open, spaceId, defaultGroupId, groupsRetry]);
+  }, [open, spaceId, groupsRetry]);
 
   useEffect(() => {
     if (open && draft.lifecycleId == null && lifecycles.length > 0) setDraft((current) => ({ ...current, lifecycleId: lifecycles[0].id }));
   }, [open, lifecycles]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const nameProblem = projectNameProblem(draft.name, existingNames);
+  const noGroups = !groupsLoading && !groupsError && groupOptions.length === 0;
   const ready = !nameProblem && groupOptions.some((group) => group.id === draft.groupId) && draft.lifecycleId != null;
   const lifecycle = lifecycles.find((item) => item.id === draft.lifecycleId);
 
@@ -171,8 +174,11 @@ export function AddProjectModal({ open, spaceId, spaceSlug, groups, defaultGroup
         </Field>
 
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Project group" error={!groupsLoading && !groupsError && groupOptions.length > 0 && draft.groupId == null ? 'The selected group is no longer available. Choose a group.' : null}>
-            <Select className="w-full" loading={groupsLoading} value={groupOptions.some((group) => group.id === draft.groupId) ? draft.groupId : undefined} onChange={(groupId) => update({ groupId })} options={groupOptions.map((group) => ({ value: group.id, label: group.name }))} placeholder={groupsLoading ? 'Loading…' : 'Choose a group'} />
+          <Field
+            label="Project group"
+            hint={noGroups ? 'This space has no project groups yet. Create a project group first, then add a project to it.' : undefined}
+          >
+            <Select className="w-full" loading={groupsLoading} disabled={noGroups} value={groupOptions.some((group) => group.id === draft.groupId) ? draft.groupId : undefined} onChange={(groupId) => update({ groupId })} options={groupOptions.map((group) => ({ value: group.id, label: group.name }))} placeholder={groupsLoading ? 'Loading…' : noGroups ? 'No project groups yet' : 'Choose a group'} />
           </Field>
           <Field label="Lifecycle">
             <Select className="w-full" loading={loading} value={draft.lifecycleId} onChange={(lifecycleId) => update({ lifecycleId })} options={lifecycles.map((item) => ({ value: item.id, label: item.name }))} placeholder={loading ? 'Loading…' : 'Choose a lifecycle'} />
@@ -191,7 +197,7 @@ export function AddProjectModal({ open, spaceId, spaceSlug, groups, defaultGroup
 
       <div className="mt-6 flex items-center justify-end gap-2">
         <button type="button" className="sq-btn sq-btn-neutral" disabled={saving} onClick={onClose}>Cancel</button>
-        <button type="button" className={`sq-btn sq-btn-primary ${saving ? 'is-loading' : ''}`} aria-busy={saving} disabled={saving || (touched && !ready)} onClick={() => void submit()}>
+        <button type="button" className={`sq-btn sq-btn-primary ${saving ? 'is-loading' : ''}`} aria-busy={saving} disabled={saving || noGroups || (touched && !ready)} onClick={() => void submit()}>
           {saving ? <span className="sq-btn-spinner" aria-hidden /> : null}
           {saving ? 'Creating…' : 'Create Project'}
         </button>

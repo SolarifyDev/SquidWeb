@@ -27,6 +27,13 @@ export async function getProjectGroups(params?: GetProjectGroupsRequest, config?
   return { count: page.totalCount, projectGroups: page.items }
 }
 
+/** Every project group of one space in a single read, deduplicated by id so a concurrent insert cannot repeat an option. */
+export async function getAllProjectGroups(spaceId: number, config?: RequestConfig): Promise<ProjectGroupDto[]> {
+  const page = await getPage<ProjectGroupDto>('/v2/project-groups', { skip: 0, take: Number.POSITIVE_INFINITY }, { spaceId }, config)
+
+  return [...new Map(page.items.map((group) => [group.id, group])).values()]
+}
+
 export interface CreateProjectGroupCommand {
   projectGroup: ProjectGroupDto
 }
