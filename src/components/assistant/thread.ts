@@ -17,7 +17,7 @@ export interface ToolEntry {
   key: string
   kind: 'tool'
   name: string
-  status: 'running' | 'ok' | 'error'
+  status: 'running' | 'ok' | 'error' | 'stopped'
   preview?: string
   argumentsJson?: string
 }

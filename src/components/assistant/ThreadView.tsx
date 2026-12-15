@@ -22,7 +22,7 @@ export const SAFE_MARKDOWN: Components = {
   },
 }
 
-const STATUS_TEXT: Record<ToolEntry['status'], string> = { running: 'running', ok: 'ok', error: 'error' }
+const STATUS_TEXT: Record<ToolEntry['status'], string> = { running: 'running', ok: 'ok', error: 'error', stopped: 'stopped' }
 
 function ToolRow({ entry }: { entry: ToolEntry }) {
   const color = entry.status === 'error' ? 'text-red-600' : entry.status === 'running' ? 'text-slate-500' : 'text-emerald-700'

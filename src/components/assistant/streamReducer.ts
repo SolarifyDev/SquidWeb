@@ -9,7 +9,7 @@ export interface LiveTool {
   kind: 'tool'
   id: string
   name: string
-  status: 'running' | 'ok' | 'error'
+  status: 'running' | 'ok' | 'error' | 'stopped'
   preview?: string
 }
 
@@ -79,6 +79,11 @@ function applyToPending(state: RunStreamState, event: RunEvent): RunStreamState 
   }
 }
 
+/** A tool still running when the run ended will never report: it shows as stopped, not as running forever. */
+function stopRunningTools(items: LiveItem[]): LiveItem[] {
+  return items.map((item) => (item.kind === 'tool' && item.status === 'running' ? { ...item, status: 'stopped' as const } : item))
+}
+
 function completeTurn(state: RunStreamState, event: RunEvent): RunStreamState {
   const turn = Number(event.payload.turn)
   const completed = state.retainCompleted ? [...state.completed, { turn, items: state.pending }] : state.completed
@@ -101,9 +106,9 @@ export function applyRunEvent(state: RunStreamState, event: RunEvent): RunStream
     case RUN_EVENT.turnCompleted:
       return completeTurn(next, event)
     case RUN_EVENT.failed:
-      return { ...next, failure: { kind: text(event.payload.kind) || undefined, message: text(event.payload.message) || undefined } }
+      return { ...next, pending: stopRunningTools(next.pending), failure: { kind: text(event.payload.kind) || undefined, message: text(event.payload.message) || undefined } }
     case RUN_EVENT.finished:
-      return { ...next, finishedStatus: text(event.payload.status) || 'Completed' }
+      return { ...next, pending: stopRunningTools(next.pending), finishedStatus: text(event.payload.status) || 'Completed' }
     default:
       return applyToPending(next, event)
   }
