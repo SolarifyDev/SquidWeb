@@ -1,81 +1,105 @@
-import { useState } from 'react'
-import { Badge, Drawer, Tabs } from 'antd'
-import { RobotOutlined } from '@ant-design/icons'
+import { useEffect, useMemo } from 'react'
+import { Drawer } from 'antd'
 import { useSpace } from 'contexts/SpaceContext'
-import ApprovalsTab from './ApprovalsTab'
+import AgentIcon from './AgentIcon'
 import ChatTab from './ChatTab'
+import { isExternalApproval } from './PendingApprovalsSection'
 import { useAssistantChat } from './useAssistantChat'
+import { useDrawerWidth } from './useDrawerWidth'
 import { usePendingApprovals } from './usePendingApprovals'
 import './assistant.css'
 
-export default function AssistantDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
+export interface AssistantActivity {
+  awaitingCount: number
+  running: boolean
+}
+
+interface AssistantDrawerProps {
+  open: boolean
+  onClose: () => void
+  onActivityChange?: (activity: AssistantActivity) => void
+}
+
+export default function AssistantDrawer({ open, onClose, onActivityChange }: AssistantDrawerProps) {
   const { space } = useSpace()
+  const drawerWidth = useDrawerWidth()
   const approvals = usePendingApprovals(space.id, open)
   const chat = useAssistantChat(space.id, {
     autoReopen: open,
     pendingApprovals: approvals.items,
     pendingApprovalsSpaceId: approvals.loadedSpaceId,
   })
-  const [tab, setTab] = useState('chat')
 
-  const openConversation = (id: string) => {
-    chat.select(id)
-    setTab('chat')
-  }
+  const externalApprovals = useMemo(
+    () => approvals.items.filter((item) => isExternalApproval(item)),
+    [approvals.items],
+  )
+
+  const awaitingCount = useMemo(() => {
+    const waitingConversationCount = Object.values(chat.conversationStatuses).filter((s) => s === 'AwaitingApproval').length
+    return Math.max(approvals.items.length, waitingConversationCount + externalApprovals.length)
+  }, [approvals.items.length, chat.conversationStatuses, externalApprovals.length])
+
+  const anyRunning = chat.running || Object.values(chat.conversationStatuses).some((s) => s === 'Running' || s === 'Queued' || s === 'Cancelling')
+
+  useEffect(() => {
+    onActivityChange?.({ awaitingCount, running: anyRunning })
+  }, [anyRunning, awaitingCount, onActivityChange])
 
   return (
     <Drawer
-      rootClassName="sq-asst-drawer"
+      rootClassName={`sq-asst-drawer${drawerWidth.resizing ? ' sq-asst-drawer-resizing' : ''}`}
       title={
-        <div className="flex items-center gap-2">
-          <span className="inline-flex h-6 w-6 items-center justify-center rounded-lg bg-[var(--sq-accent-soft)] text-[var(--sq-accent-text)]">
-            <RobotOutlined className="text-xs" aria-hidden />
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="sq-asst-drawer-logo" aria-hidden>
+            <AgentIcon className="h-[14px] w-[14px]" />
           </span>
-          <span className="text-sm font-semibold text-[var(--sq-text-primary)]">Assistant</span>
-          <span className="rounded-md border border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)] px-1.5 py-0.5 text-[11px] font-normal text-[var(--sq-text-tertiary)]">
+          <span className="truncate text-sm font-semibold text-[var(--sq-text-primary)]">Squid Agent</span>
+          <span className="flex-shrink-0 rounded-md border border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)] px-1.5 py-0.5 text-[11px] font-normal text-[var(--sq-text-tertiary)]">
             {space.name}
           </span>
         </div>
       }
       placement="right"
-      width={460}
+      width={drawerWidth.isNarrowViewport ? '100%' : drawerWidth.width}
       open={open}
       onClose={onClose}
       mask={false}
       styles={{
         wrapper: { maxWidth: '100vw' },
-        body: { padding: '8px 14px 12px', display: 'flex', flexDirection: 'column' },
+        body: { padding: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' },
       }}
     >
-      <Tabs
-        activeKey={tab}
-        onChange={setTab}
-        className="sq-asst-tabs flex min-h-0 flex-1 flex-col [&_.ant-tabs-content-holder]:min-h-0 [&_.ant-tabs-content-holder]:flex-1 [&_.ant-tabs-content]:h-full [&_.ant-tabs-tabpane]:h-full"
-        items={[
-          {
-            key: 'chat',
-            label: 'Chat',
-            children: <ChatTab chat={chat} open={open} onApprovalsChanged={() => void approvals.reload()} />,
-          },
-          {
-            key: 'approvals',
-            label: (
-              <span>
-                Approvals <Badge count={approvals.items.length} size="small" showZero={false} />
-              </span>
-            ),
-            children: (
-              <ApprovalsTab
-                items={approvals.items}
-                error={approvals.error}
-                onChanged={() => void approvals.reload()}
-                onDecided={(planId, action) => chat.markDecided(planId, action === 'approve' ? 'approved' : 'rejected')}
-                onOpenConversation={openConversation}
-                conversationOfRun={chat.conversationOfRun}
-              />
-            ),
-          },
-        ]}
+      {drawerWidth.resizable ? (
+        <div
+          role="separator"
+          aria-label="Resize Squid Agent panel"
+          aria-orientation="vertical"
+          aria-valuemin={drawerWidth.minWidth}
+          aria-valuemax={drawerWidth.maxWidth}
+          aria-valuenow={drawerWidth.width}
+          tabIndex={0}
+          title="Drag to resize · Double-click to reset"
+          className="sq-asst-resize-handle"
+          data-resizing={drawerWidth.resizing ? 'true' : undefined}
+          data-testid="drawer-resize-handle"
+          onMouseDown={drawerWidth.handleMouseDown}
+          onTouchStart={drawerWidth.handleTouchStart}
+          onKeyDown={drawerWidth.handleKeyDown}
+          onDoubleClick={drawerWidth.resetWidth}
+        >
+          <span className="sq-asst-resize-grip" aria-hidden />
+        </div>
+      ) : null}
+
+      <ChatTab
+        chat={chat}
+        open={open}
+        drawerWidth={drawerWidth.width}
+        externalApprovals={externalApprovals}
+        approvalsError={approvals.error}
+        onApprovalsChanged={() => void approvals.reload()}
+        onApprovalDecided={(planId, action) => chat.markDecided(planId, action === 'approve' ? 'approved' : 'rejected')}
       />
     </Drawer>
   )

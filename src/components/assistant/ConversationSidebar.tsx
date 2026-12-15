@@ -1,0 +1,274 @@
+import { useMemo, useRef, useState } from 'react'
+import { Button, Input, Spin } from 'antd'
+import {
+  CloseOutlined,
+  LoadingOutlined,
+  PlusOutlined,
+  SearchOutlined,
+} from '@ant-design/icons'
+import type { AssistantConversation, AssistantRunStatus } from 'pages/apis/assistantConversation'
+import type { PlanApproval } from 'pages/apis/planApproval'
+import { formatRelativeTime, groupConversationsByDate } from './conversationGroups'
+import PendingApprovalsSection from './PendingApprovalsSection'
+
+const SEARCH_THRESHOLD = 8
+const INFINITE_SCROLL_THRESHOLD_PX = 64
+
+export interface ConversationSidebarProps {
+  mode: 'split' | 'overlay'
+  conversations: AssistantConversation[]
+  totalCount: number
+  selectedId: string | null
+  statuses: Record<string, AssistantRunStatus>
+  loading: boolean
+  error: string | null
+  hasMore: boolean
+  externalApprovals: PlanApproval[]
+  approvalsError: string | null
+  onSelect: (id: string) => void
+  onStartNew: () => void
+  onLoadMore: () => void
+  onApprovalsChanged: () => void
+  onApprovalDecided?: (planId: string, action: 'approve' | 'reject') => void
+  onOpenConversation?: (id: string) => void
+  conversationOfRun?: (runId: string) => string | undefined
+  onClose: () => void
+}
+
+function StatusIndicator({ status }: { status?: AssistantRunStatus }) {
+  if (status === 'AwaitingApproval') {
+    return (
+      <span
+        className="sq-asst-conv-marker"
+        data-tone="waiting"
+        data-testid="conv-status-awaiting"
+        title="Needs approval"
+      >
+        <span className="sq-asst-conv-dot" aria-hidden />
+        <span>Needs approval</span>
+      </span>
+    )
+  }
+
+  if (status === 'Running' || status === 'Queued') {
+    return (
+      <span
+        className="sq-asst-conv-marker"
+        data-tone="running"
+        data-testid="conv-status-running"
+        title="Running"
+      >
+        <LoadingOutlined spin className="text-[10px]" aria-hidden />
+        <span>Running</span>
+      </span>
+    )
+  }
+
+  if (status === 'Cancelling') {
+    return (
+      <span
+        className="sq-asst-conv-marker"
+        data-tone="stopped"
+        data-testid="conv-status-running"
+        title="Stopping"
+      >
+        <span>Stopping</span>
+      </span>
+    )
+  }
+
+  return null
+}
+
+/**
+ * Harness-grade collapsible conversation sidebar:
+ * - Total conversation count badge in header.
+ * - "New conversation" button right at the top.
+ * - Compact "Waiting for you (n)" section for external (MCP / API-key) approvals.
+ * - Search/filter input when more than 8 conversations exist.
+ * - Date-grouped list (Today / Yesterday / Previous 7 days / Older) with relative timestamps,
+ *   running/needs-approval status markers, current highlight, infinite scroll, and Load more.
+ */
+export default function ConversationSidebar({
+  mode,
+  conversations,
+  totalCount,
+  selectedId,
+  statuses,
+  loading,
+  error,
+  hasMore,
+  externalApprovals,
+  approvalsError,
+  onSelect,
+  onStartNew,
+  onLoadMore,
+  onApprovalsChanged,
+  onApprovalDecided,
+  onOpenConversation,
+  conversationOfRun,
+  onClose,
+}: ConversationSidebarProps) {
+  const [query, setQuery] = useState('')
+  const listScrollRef = useRef<HTMLDivElement>(null)
+
+  const displayTotal = Math.max(totalCount, conversations.length)
+  const showSearch = displayTotal > SEARCH_THRESHOLD
+  const normalizedQuery = query.trim().toLowerCase()
+
+  const filtered = useMemo(() => {
+    if (!normalizedQuery) return conversations
+    return conversations.filter((item) => (item.title || 'Untitled conversation').toLowerCase().includes(normalizedQuery))
+  }, [conversations, normalizedQuery])
+
+  const groups = useMemo(() => groupConversationsByDate(filtered), [filtered])
+
+  const handleScroll = () => {
+    if (!hasMore || loading) return
+    const el = listScrollRef.current
+    if (!el) return
+    const distance = el.scrollHeight - el.scrollTop - el.clientHeight
+    if (distance <= INFINITE_SCROLL_THRESHOLD_PX) onLoadMore()
+  }
+
+  const handleSelect = (id: string) => {
+    onSelect(id)
+    if (mode === 'overlay') onClose()
+  }
+
+  const handleStartNew = () => {
+    onStartNew()
+    if (mode === 'overlay') onClose()
+  }
+
+  return (
+    <aside
+      className="sq-asst-sidebar"
+      data-mode={mode}
+      aria-label="Conversations sidebar"
+      data-testid="conversation-sidebar"
+    >
+      <div className="sq-asst-sidebar-top">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5">
+            <span className="text-xs font-semibold text-[var(--sq-text-primary)]">Conversations</span>
+            <span className="sq-asst-count-pill" data-testid="sidebar-total-count">
+              {displayTotal}
+            </span>
+          </div>
+          {mode === 'overlay' ? (
+            <button
+              type="button"
+              className="sq-asst-icon-btn"
+              aria-label="Close conversations"
+              title="Close conversations"
+              onClick={onClose}
+            >
+              <CloseOutlined className="text-[11px]" aria-hidden />
+            </button>
+          ) : null}
+        </div>
+
+        <button
+          type="button"
+          className="sq-asst-new-conv-btn"
+          onClick={handleStartNew}
+        >
+          <PlusOutlined className="text-xs" aria-hidden />
+          <span>New conversation</span>
+        </button>
+
+        {showSearch ? (
+          <Input
+            size="small"
+            allowClear
+            prefix={<SearchOutlined className="text-[var(--sq-text-tertiary)]" />}
+            placeholder="Search conversations…"
+            aria-label="Search conversations"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            className="sq-asst-sidebar-search"
+          />
+        ) : null}
+      </div>
+
+      <div
+        ref={listScrollRef}
+        className="sq-asst-sidebar-scroll"
+        onScroll={handleScroll}
+      >
+        <PendingApprovalsSection
+          items={externalApprovals}
+          error={approvalsError}
+          onChanged={onApprovalsChanged}
+          onDecided={onApprovalDecided}
+          onOpenConversation={onOpenConversation}
+          conversationOfRun={conversationOfRun}
+        />
+
+        {error ? <div role="alert" className="px-2 py-1 text-xs text-[var(--sq-danger)]">{error}</div> : null}
+
+        {groups.map((group) => (
+          <div key={group.id} className="sq-asst-conv-group">
+            <div className="sq-asst-conv-group-label">{group.label}</div>
+            <ul className="m-0 flex list-none flex-col gap-0.5 p-0" aria-label={group.label}>
+              {group.items.map((conversation) => {
+                const status = statuses[conversation.id] ?? conversation.activeRunStatus ?? undefined
+                const active = conversation.id === selectedId
+                const title = conversation.title?.trim() || 'Untitled conversation'
+
+                return (
+                  <li key={conversation.id}>
+                    <button
+                      type="button"
+                      onClick={() => handleSelect(conversation.id)}
+                      aria-current={active ? 'true' : undefined}
+                      className="sq-asst-sidebar-row"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-[var(--sq-text-primary)]">
+                          {title}
+                        </span>
+                        <span
+                          className="flex-shrink-0 text-[11px] tabular-nums text-[var(--sq-text-tertiary)]"
+                          title={new Date(conversation.updatedDate).toLocaleString()}
+                        >
+                          {formatRelativeTime(conversation.updatedDate)}
+                        </span>
+                      </div>
+                      {status ? (
+                        <div className="mt-1 flex items-center">
+                          <StatusIndicator status={status} />
+                        </div>
+                      ) : null}
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+          </div>
+        ))}
+
+        {loading ? (
+          <div className="py-3 text-center">
+            <Spin size="small" />
+          </div>
+        ) : null}
+
+        {!loading && filtered.length === 0 && !error ? (
+          <div className="px-2.5 py-5 text-center text-xs text-[var(--sq-text-tertiary)]">
+            {normalizedQuery ? 'No matching conversations.' : 'No conversations in this space yet.'}
+          </div>
+        ) : null}
+
+        {hasMore && !loading ? (
+          <div className="px-1 pt-2">
+            <Button size="small" block onClick={onLoadMore}>
+              Load more
+            </Button>
+          </div>
+        ) : null}
+      </div>
+    </aside>
+  )
+}

@@ -1,16 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Alert, Badge, Button, Spin } from 'antd'
-import { ArrowRightOutlined, PlusOutlined, RobotOutlined, UnorderedListOutlined } from '@ant-design/icons'
+import { Alert, Button, Spin, Tooltip } from 'antd'
+import { ArrowRightOutlined, MenuFoldOutlined, MenuUnfoldOutlined, PlusOutlined } from '@ant-design/icons'
 import { Link } from 'react-router-dom'
 import { useSpace } from 'contexts/SpaceContext'
 import { usePermissions } from 'contexts/PermissionContext'
-import ConversationList from './ConversationList'
+import type { PlanApproval } from 'pages/apis/planApproval'
+import AgentIcon from './AgentIcon'
+import { DEFAULT_ASSISTANT_ENGINE, type AssistantEngine } from './assistantEngine'
 import Composer from './Composer'
+import ConversationSidebar from './ConversationSidebar'
 import { applyContextToMessage, type PageContext } from './pageContext'
 import { getFollowUpSuggestions, getStarterSuggestions, type SuggestionChip } from './suggestions'
 import ThreadView from './ThreadView'
 import { useApprovalDecision } from './useApprovalDecision'
 import type { AssistantChat } from './useAssistantChat'
+import { SIDEBAR_SPLIT_MIN_WIDTH } from './useDrawerWidth'
 import { usePageContext } from './usePageContext'
 import './assistant.css'
 
@@ -43,7 +47,7 @@ function emptyHeading(context: PageContext): string {
   if (context.kind === 'targets' || context.kind === 'target') return 'Deployment targets'
   if (context.kind === 'tasks') return 'Tasks'
 
-  return `Squid Assistant`
+  return 'Squid Agent'
 }
 
 function EmptyThread({ context, disabled, onPick }: { context: PageContext; disabled: boolean; onPick: (chip: SuggestionChip) => void }) {
@@ -53,7 +57,7 @@ function EmptyThread({ context, disabled, onPick }: { context: PageContext; disa
     <div className="sq-asst-empty" data-testid="assistant-empty-state">
       <div className="flex items-start gap-3">
         <span className="sq-asst-empty-badge flex-shrink-0" aria-hidden>
-          <RobotOutlined className="text-base" />
+          <AgentIcon className="h-[18px] w-[18px]" />
         </span>
         <div className="min-w-0">
           <div className="text-sm font-semibold text-[var(--sq-text-primary)]">{emptyHeading(context)}</div>
@@ -82,7 +86,15 @@ function EmptyThread({ context, disabled, onPick }: { context: PageContext; disa
   )
 }
 
-function Thread({ chat, open, onApprovalsChanged }: { chat: AssistantChat; open: boolean; onApprovalsChanged: () => void }) {
+interface ThreadProps {
+  chat: AssistantChat
+  open: boolean
+  engine: AssistantEngine
+  onEngineChange: (next: AssistantEngine) => void
+  onApprovalsChanged: () => void
+}
+
+function Thread({ chat, open, engine, onEngineChange, onApprovalsChanged }: ThreadProps) {
   const { space } = useSpace()
   const pageContext = usePageContext(open)
   const [dismissedContextKey, setDismissedContextKey] = useState<string | null>(null)
@@ -126,8 +138,8 @@ function Thread({ chat, open, onApprovalsChanged }: { chat: AssistantChat; open:
   )
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2">
-      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto pr-0.5">
+    <div className="sq-asst-thread-pane">
+      <div ref={scrollRef} className="sq-asst-thread-scroll">
         {chat.loadingThread ? (
           <div className="flex items-center justify-center py-8"><Spin /></div>
         ) : null}
@@ -158,86 +170,172 @@ function Thread({ chat, open, onApprovalsChanged }: { chat: AssistantChat; open:
           />
         ) : null}
       </div>
-      <Notice chat={chat} />
-      <Composer
-        disabled={composerDisabled}
-        running={chat.running}
-        awaiting={chat.awaitingApproval}
-        stopping={chat.stopping}
-        pageContext={pageContext}
-        contextAttached={contextAttached}
-        onToggleContext={(attached) => setDismissedContextKey(attached ? null : pageContext.key)}
-        onSend={sendWithContext}
-        onStop={chat.stop}
-      />
+
+      <div className="sq-asst-composer-dock">
+        <Notice chat={chat} />
+        <Composer
+          disabled={composerDisabled}
+          running={chat.running}
+          awaiting={chat.awaitingApproval}
+          stopping={chat.stopping}
+          active={open}
+          pageContext={pageContext}
+          contextAttached={contextAttached}
+          onToggleContext={(attached) => setDismissedContextKey(attached ? null : pageContext.key)}
+          engine={engine}
+          onEngineChange={onEngineChange}
+          onSend={sendWithContext}
+          onStop={chat.stop}
+        />
+      </div>
     </div>
   )
 }
 
-export default function ChatTab({ chat, open = true, onApprovalsChanged = () => {} }: { chat: AssistantChat; open?: boolean; onApprovalsChanged?: () => void }) {
-  const [view, setView] = useState<'thread' | 'list'>('thread')
+interface ChatTabProps {
+  chat: AssistantChat
+  open?: boolean
+  drawerWidth?: number
+  externalApprovals?: PlanApproval[]
+  approvalsError?: string | null
+  onApprovalsChanged?: () => void
+  onApprovalDecided?: (planId: string, action: 'approve' | 'reject') => void
+}
 
-  // Whoever explicitly opens a conversation (the list, or the Approvals tab) wants to see its thread;
-  // background auto-reopen must not yank the user out of the list if they already clicked Conversations.
+export default function ChatTab({
+  chat,
+  open = true,
+  drawerWidth = 480,
+  externalApprovals = [],
+  approvalsError = null,
+  onApprovalsChanged = () => {},
+  onApprovalDecided,
+}: ChatTabProps) {
+  const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [engine, setEngine] = useState<AssistantEngine>(DEFAULT_ASSISTANT_ENGINE)
+  const sidebarMode: 'split' | 'overlay' = drawerWidth >= SIDEBAR_SPLIT_MIN_WIDTH ? 'split' : 'overlay'
+  const prevSidebarMode = useRef(sidebarMode)
+
+  // If the user narrows a wide split drawer below the threshold, collapse the sidebar rather than covering the thread.
   useEffect(() => {
-    if (chat.manualSelectSeq > 0) setView('thread')
-  }, [chat.manualSelectSeq])
+    if (prevSidebarMode.current === 'split' && sidebarMode === 'overlay') {
+      setSidebarOpen(false)
+    }
+    prevSidebarMode.current = sidebarMode
+  }, [sidebarMode])
 
-  const toggleList = () => {
-    const next = view === 'list' ? 'thread' : 'list'
-    if (next === 'list') chat.refreshConversationStatuses()
-    setView(next)
-  }
+  // Close the overlay sidebar when the user explicitly selects a conversation; keep split mode open.
+  useEffect(() => {
+    if (chat.manualSelectSeq > 0 && sidebarMode === 'overlay') {
+      setSidebarOpen(false)
+    }
+  }, [chat.manualSelectSeq, sidebarMode])
 
-  const choose = (id: string) => {
-    chat.select(id)
-    setView('thread')
-  }
+  useEffect(() => {
+    if (!sidebarOpen || sidebarMode !== 'overlay') return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSidebarOpen(false)
+    }
 
-  const startNew = () => {
-    chat.startNew()
-    setView('thread')
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [sidebarMode, sidebarOpen])
+
+  const toggleSidebar = () => {
+    const next = !sidebarOpen
+    if (next) chat.refreshConversationStatuses()
+    setSidebarOpen(next)
   }
 
   const otherAwaitingCount = Object.entries(chat.conversationStatuses)
     .filter(([id, status]) => id !== chat.selectedId && status === 'AwaitingApproval')
     .length
+  const attentionCount = otherAwaitingCount + externalApprovals.length
+  const totalCount = chat.totalConversations
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-2">
+    <div className="flex h-full min-h-0 flex-col">
       <div className="sq-asst-toolbar">
         <div className="flex min-w-0 flex-1 items-center gap-2">
-          <Badge dot={otherAwaitingCount > 0} offset={[-2, 4]} color="var(--sq-warning)">
-            <Button
-              size="small"
-              type={view === 'list' ? 'default' : 'text'}
-              icon={<UnorderedListOutlined />}
+          <Tooltip title={sidebarOpen ? 'Hide conversations' : `Conversations (${totalCount})`} placement="bottomLeft">
+            <button
+              type="button"
+              className="sq-asst-sidebar-toggle"
               aria-label="Conversations"
-              aria-pressed={view === 'list'}
-              title="Conversations"
-              onClick={toggleList}
-            />
-          </Badge>
-          <span className="sq-asst-title">
-            {view === 'list' ? 'Conversations' : (chat.selectedTitle || '')}
-          </span>
+              aria-expanded={sidebarOpen}
+              aria-pressed={sidebarOpen}
+              onClick={toggleSidebar}
+            >
+              {sidebarOpen ? (
+                <MenuFoldOutlined className="text-[13px]" aria-hidden />
+              ) : (
+                <MenuUnfoldOutlined className="text-[13px]" aria-hidden />
+              )}
+              <span className="sq-asst-count-pill" data-testid="conversations-count">{totalCount}</span>
+              {attentionCount > 0 ? (
+                <span className="sq-asst-attention-dot" data-testid="sidebar-attention-dot" aria-hidden />
+              ) : null}
+            </button>
+          </Tooltip>
+          <span className="sq-asst-title">{chat.selectedTitle || 'New conversation'}</span>
         </div>
-        <Button size="small" icon={<PlusOutlined />} onClick={startNew}>New conversation</Button>
+
+        <Tooltip title="New conversation" placement="bottomRight">
+          <button
+            type="button"
+            className="sq-asst-toolbar-new"
+            aria-label="New conversation"
+            onClick={() => {
+              chat.startNew()
+              if (sidebarMode === 'overlay') setSidebarOpen(false)
+            }}
+          >
+            <PlusOutlined className="text-[11px]" aria-hidden />
+            <span>New</span>
+          </button>
+        </Tooltip>
       </div>
-      {view === 'list' ? (
-        <div className="min-h-0 flex-1 overflow-y-auto pr-0.5">
-          <ConversationList
+
+      <div className="sq-asst-workspace" data-sidebar-mode={sidebarOpen ? sidebarMode : 'closed'}>
+        {sidebarOpen && sidebarMode === 'overlay' ? (
+          <div
+            className="sq-asst-sidebar-scrim"
+            aria-hidden
+            onClick={() => setSidebarOpen(false)}
+          />
+        ) : null}
+
+        {sidebarOpen ? (
+          <ConversationSidebar
+            mode={sidebarMode}
             conversations={chat.conversations}
+            totalCount={totalCount}
             selectedId={chat.selectedId}
             statuses={chat.conversationStatuses}
             loading={chat.loadingList}
             error={chat.listError}
             hasMore={chat.hasMoreConversations}
-            onSelect={choose}
+            externalApprovals={externalApprovals}
+            approvalsError={approvalsError}
+            onSelect={chat.select}
+            onStartNew={chat.startNew}
             onLoadMore={chat.loadMoreConversations}
+            onApprovalsChanged={onApprovalsChanged}
+            onApprovalDecided={onApprovalDecided}
+            onOpenConversation={chat.select}
+            conversationOfRun={chat.conversationOfRun}
+            onClose={() => setSidebarOpen(false)}
           />
-        </div>
-      ) : <Thread chat={chat} open={open} onApprovalsChanged={onApprovalsChanged} />}
+        ) : null}
+
+        <Thread
+          chat={chat}
+          open={open}
+          engine={engine}
+          onEngineChange={setEngine}
+          onApprovalsChanged={onApprovalsChanged}
+        />
+      </div>
     </div>
   )
 }

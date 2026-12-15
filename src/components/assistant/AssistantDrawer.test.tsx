@@ -240,7 +240,7 @@ describe('AssistantDrawer chat', () => {
     renderDrawer()
 
     fireEvent.click(await screen.findByRole('button', { name: 'Conversations' }))
-    fireEvent.click(await screen.findByText('Hello'))
+    fireEvent.click(await within(screen.getByTestId('conversation-sidebar')).findByText('Hello'))
 
     await waitFor(() => expect(followRun).toHaveBeenCalledWith(expect.objectContaining({ conversationId: 'c1', runId: 'r1', after: 0 })))
     await waitFor(() => expect(box()).toBeDisabled())
@@ -272,21 +272,38 @@ describe('AssistantDrawer chat', () => {
       expect(screen.queryByText('The assistant is working...')).toBeNull()
     })
 
-    it('decidingInTheApprovalsTabSettlesTheCardInTheThread', async () => {
+    it('hasNoApprovalsTabAndHandlesExternalApprovalsInTheConversationSidebar', async () => {
       planApi.approvePlan.mockResolvedValue({} as never)
-      planApi.listPendingPlanApprovals.mockResolvedValue({ items: [{ planId: 'p1', spaceId: 1, status: 1, expiresAt: confirmation.expiresAt, createdDate: new Date().toISOString(), confirmation } as never], totalCount: 1 })
-      await startAwaiting()
-      await screen.findByTestId('approval-card')
+      const externalPlan: plans.PlanApproval = {
+        planId: 'p-ext',
+        spaceId: 1,
+        status: 1,
+        expiresAt: confirmation.expiresAt,
+        createdDate: new Date().toISOString(),
+        requester: { origin: 1, label: 'claude-code' },
+        confirmation: {
+          planId: 'p-ext',
+          risk: 'High',
+          expiresAt: confirmation.expiresAt,
+          operations: [{ ref: 'a', operationId: 'CreateDeployment', summary: 'Deploy Web Shop 2.0 to Staging' }],
+        },
+      }
+      planApi.listPendingPlanApprovals.mockResolvedValue({ items: [externalPlan], totalCount: 1 })
+      renderDrawer()
 
-      fireEvent.click(screen.getByRole('tab', { name: /Approvals/ }))
-      const tab = within(document.querySelector('.ant-tabs-tabpane-active') as HTMLElement)
-      fireEvent.click(await tab.findByRole('button', { name: 'Approve' }))
+      expect(screen.queryByRole('tab', { name: /Approvals/ })).toBeNull()
+      expect(await screen.findByTestId('sidebar-attention-dot')).toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Conversations' }))
+      expect(await screen.findByText('Waiting for you (1)')).toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole('button', { name: /Deploy Web Shop 2\.0 to Staging/ }))
+      const sidebar = within(screen.getByTestId('conversation-sidebar'))
+      expect(within(sidebar.getByTestId('approval-card')).getByText('Requested by API key claude-code')).toBeInTheDocument()
+
+      fireEvent.click(sidebar.getByRole('button', { name: 'Approve' }))
       fireEvent.click(within(document.querySelector('.ant-modal-confirm') as HTMLElement).getByRole('button', { name: 'Approve' }))
-      await waitFor(() => expect(planApi.approvePlan).toHaveBeenCalledWith('p1'))
-
-      fireEvent.click(screen.getByRole('tab', { name: 'Chat' }))
-      expect(await screen.findByText('Approved — deploying…')).toBeInTheDocument()
-      expect(within(document.querySelector('.ant-tabs-tabpane-active') as HTMLElement).queryByTestId('approval-card')).toBeNull()
+      await waitFor(() => expect(planApi.approvePlan).toHaveBeenCalledWith('p-ext'))
     })
 
     it('approvingAfterConfirmCollapsesTheCardToAnOutcomeLine_ThenTheResumedTurnContinues', async () => {
@@ -352,7 +369,7 @@ describe('AssistantDrawer chat', () => {
       renderDrawer()
 
       fireEvent.click(await screen.findByRole('button', { name: 'Conversations' }))
-      fireEvent.click(await screen.findByText('Hello'))
+      fireEvent.click(await within(screen.getByTestId('conversation-sidebar')).findByText('Hello'))
 
       // The run is joined from its first event; the stream replays the request, so the card needs no other source.
       await waitFor(() => expect(followRun).toHaveBeenCalledWith(expect.objectContaining({ runId: 'r1', after: 0 })))
@@ -364,12 +381,13 @@ describe('AssistantDrawer chat', () => {
       expect(box().placeholder).toBe('Waiting for your approval')
     })
 
-    it('togglesPlanDetailsInlineAndNeverSwitchesToApprovalsTabWhenDeciding', async () => {
+    it('togglesPlanDetailsInlineWithNoTabSwitchingWhenDeciding', async () => {
       planApi.approvePlan.mockResolvedValue({} as never)
       await startAwaiting()
 
       const card = within(await screen.findByTestId('approval-card'))
       expect(screen.queryByTestId('approval-plan-details')).toBeNull()
+      expect(screen.queryByRole('tab')).toBeNull()
 
       fireEvent.click(card.getByRole('button', { name: /Show plan details/ }))
       expect(await screen.findByTestId('approval-plan-details')).toHaveTextContent('p1')
@@ -379,7 +397,7 @@ describe('AssistantDrawer chat', () => {
       fireEvent.click(within(document.querySelector('.ant-modal-confirm') as HTMLElement).getByRole('button', { name: 'Approve' }))
 
       await waitFor(() => expect(planApi.approvePlan).toHaveBeenCalledWith('p1'))
-      expect(screen.getByRole('tab', { name: 'Chat' })).toHaveAttribute('aria-selected', 'true')
+      expect(await screen.findByText('Approved — deploying…')).toBeInTheDocument()
     })
 
     it('marksApplyToolRejectedInsteadOfOkWhenRejected', async () => {
@@ -390,7 +408,7 @@ describe('AssistantDrawer chat', () => {
       await screen.findByText('Rejected')
       await emit('tool.finished', { id: 'call-1', name: 'squid_apply_plan', isError: false, preview: 'The person rejected this plan' })
 
-      const row = screen.getAllByTestId('tool-row')[0]
+      const row = (await screen.findAllByTestId('tool-row'))[0]
       expect(within(row).getByText('rejected')).toBeInTheDocument()
       expect(within(row).queryByText('ok')).toBeNull()
     })
@@ -512,6 +530,20 @@ describe('AssistantDrawer chat', () => {
       expect(await screen.findByTestId('end-stopped')).toHaveTextContent('Stopped')
       expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
       expect(screen.queryByTestId('suggestion-chips')).toBeNull()
+    })
+
+    it('rendersSquidAgentHeaderResizeHandleTotalConversationCountAndEnginePicker', async () => {
+      api.listAssistantConversations.mockResolvedValue({ items: [CONVERSATION], totalCount: 9 })
+      renderDrawer()
+
+      expect((await screen.findAllByText('Squid Agent')).length).toBeGreaterThanOrEqual(1)
+      expect(await screen.findByTestId('conversations-count')).toHaveTextContent('9')
+
+      const handle = screen.getByRole('separator', { name: 'Resize Squid Agent panel' })
+      expect(handle).toHaveAttribute('aria-orientation', 'vertical')
+      expect(handle).toHaveAttribute('aria-valuemin', '380')
+
+      expect(screen.getByTestId('engine-picker')).toHaveTextContent('Built-in')
     })
   })
 })
