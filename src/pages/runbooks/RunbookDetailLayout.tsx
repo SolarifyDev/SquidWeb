@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Alert, Button, Input, Modal, Spin, type MenuProps } from 'antd'
+import { Alert, Button, Input, Modal, type MenuProps } from 'antd'
 import { Link, Outlet, useLocation, useNavigate, useParams } from 'react-router-dom'
 import PageContainer from 'components/PageContainer'
+import { CalmLoadingPlaceholder } from 'components/ui/SmoothLoading'
 import type { ProjectDto } from 'pages/apis/project'
 import { copyRunbook, deleteRunbook, getRunbook, getRunbookApiErrorDetails, type RunbookDto, type RunbookPublishedSnapshotDto } from 'pages/apis/runbook'
 import RunbookPageShell, { RunbookPermissionsNotice, type RunbookTab } from './RunbookPageShell'
@@ -33,6 +34,8 @@ export type RunbookSettingsActions = {
   dirty: boolean
   saving: boolean
   save: () => Promise<void>
+  allExpanded: boolean
+  toggleAllSections: () => void
 }
 
 function resolveTab(section: string | undefined): RunbookTab {
@@ -47,7 +50,7 @@ export default function RunbookDetailLayout() {
   const runbookId = parsePositiveId(routeRunbookId)
   const { spaceId, projectName, project, loading: projectLoading, error: projectError } = useProjectRunbookContext()
   if (projectLoading) {
-    return <PageContainer><div className="flex min-h-[420px] items-center justify-center"><Spin /></div></PageContainer>
+    return <div className="px-6 py-6"><CalmLoadingPlaceholder rows={3} minHeight={220} label="Loading project" variant="detail" /></div>
   }
   if (projectError || !project) {
     return <PageContainer><Alert type="error" showIcon message={projectError ?? 'Project not found.'} /></PageContainer>
@@ -220,7 +223,7 @@ function RunbookDetail({ spaceId, projectName, project, runbookId }: {
     : null
 
   if (loading) {
-    return <PageContainer><div className="flex min-h-[420px] items-center justify-center"><Spin /></div></PageContainer>
+    return <div className="px-6 py-6"><CalmLoadingPlaceholder rows={3} minHeight={220} label="Loading Runbook" variant="detail" /></div>
   }
 
   if (viewDenied) {
@@ -250,7 +253,7 @@ function RunbookDetail({ spaceId, projectName, project, runbookId }: {
     ) : null}
   </>
   const content = <Outlet key={runbook.id} context={outletContext} />
-  if (usesTaskLayout) return <PageContainer className="h-full min-h-0 overflow-y-auto">{notices}{content}</PageContainer>
+  if (usesTaskLayout) return <div className="h-full min-h-0 overflow-y-auto">{notices}{content}</div>
 
   const basePath = buildRunbookPath(spaceId, projectName ?? '', runbook.id)
   const processPath = buildRunbookProcessPath(spaceId, projectName ?? '', runbook.id)
@@ -262,16 +265,34 @@ function RunbookDetail({ spaceId, projectName, project, runbookId }: {
     ? (canRun ? <Link to={`${basePath}/run`} className="sq-btn sq-btn-primary">Run Now</Link>
       : <button type="button" className="sq-btn sq-btn-primary" disabled>Run Now</button>) : null
   const primaryActions = activeTab === 'settings' && (!permissionsKnown || canEdit) ? (
-    <button
-      type="button"
-      className="sq-btn sq-btn-primary"
-      disabled={!canEdit || !settingsActions?.dirty || settingsActions.saving}
-      aria-busy={settingsActions?.saving}
-      onClick={() => void settingsActions?.save()}
-    >
-      {settingsActions?.saving ? <span className="sq-btn-spinner" aria-hidden="true" /> : null}
-      Save
-    </button>
+    <>
+      {settingsActions?.dirty ? (
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200/90 bg-amber-50 px-2.5 py-0.5 text-[11.5px] font-medium text-amber-700 animate-fade-in">
+          <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+          Unsaved
+        </span>
+      ) : null}
+      {settingsActions ? (
+        <button
+          type="button"
+          className="sq-btn sq-btn-quiet sq-btn-sm"
+          onClick={settingsActions.toggleAllSections}
+        >
+          {settingsActions.allExpanded ? 'Collapse all' : 'Expand all'}
+        </button>
+      ) : null}
+      <button
+        type="button"
+        title="Save (⌘S)"
+        className={`sq-btn sq-btn-primary min-w-[76px] ${settingsActions?.saving ? 'is-loading' : ''}`}
+        disabled={!canEdit || !settingsActions?.dirty || settingsActions.saving}
+        aria-busy={settingsActions?.saving}
+        onClick={() => void settingsActions?.save()}
+      >
+        {settingsActions?.saving ? <span className="sq-btn-spinner" aria-hidden="true" /> : null}
+        {settingsActions?.saving ? 'Saving…' : 'Save'}
+      </button>
+    </>
   ) : showWorkflowActions && activeTab !== 'process' && (!permissionsKnown || canEdit) && !runAction
     && !processState.hasProcess && !processState.processLoading && !processState.processUnavailable ? (
     canEdit ? <Link to={processPath} className="sq-btn sq-btn-primary">Define your Runbook Process</Link>
@@ -313,9 +334,10 @@ function RunbookDetail({ spaceId, projectName, project, runbookId }: {
       <Modal
         open={deleteOpen}
         title={`Delete ${runbook.name}?`}
-        okText="Delete"
-        okButtonProps={{ danger: true, disabled: !canEdit || published || deleteConfirmation !== runbook.name, loading: deleting }}
-        onOk={() => void confirmDelete()}
+        footer={null}
+        width={480}
+        destroyOnHidden
+        maskClosable={!deleting}
         onCancel={() => !deleting && setDeleteOpen(false)}
         centered
       >
@@ -326,27 +348,72 @@ function RunbookDetail({ spaceId, projectName, project, runbookId }: {
           message="This is a destructive action"
           description="The Runbook and its owned draft process will be permanently deleted."
         />
-        <label className="mb-2 block text-sm text-slate-700">
-          Type <strong>{runbook.name}</strong> to confirm.
+        <label className="mb-2 block text-[13px] text-[var(--sq-text-secondary)]">
+          Type <strong className="font-semibold text-[var(--sq-text-primary)]">{runbook.name}</strong> to confirm.
         </label>
-        <Input aria-label="Confirm Runbook name" value={deleteConfirmation} onChange={(event) => setDeleteConfirmation(event.target.value)} autoFocus />
+        <Input
+          aria-label="Confirm Runbook name"
+          value={deleteConfirmation}
+          onChange={(event) => setDeleteConfirmation(event.target.value)}
+          onPressEnter={() => void confirmDelete()}
+          autoFocus
+        />
         {deleteError ? <Alert className="mt-3" type="error" showIcon message={deleteError} /> : null}
+        <div className="mt-5 flex items-center justify-end gap-2">
+          <button type="button" className="sq-btn sq-btn-neutral" disabled={deleting} onClick={() => setDeleteOpen(false)}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            aria-label="Delete"
+            className={`sq-btn sq-btn-destructive ${deleting ? 'is-loading' : ''}`}
+            aria-busy={deleting}
+            disabled={!canEdit || published || deleting || deleteConfirmation !== runbook.name}
+            onClick={() => void confirmDelete()}
+          >
+            {deleting ? <span className="sq-btn-spinner" aria-hidden="true" /> : null}
+            {deleting ? 'Deleting…' : 'Delete'}
+          </button>
+        </div>
       </Modal>
 
       <Modal
         open={copyOpen}
         title="Copy Runbook"
-        okText="Copy"
-        confirmLoading={copying}
-        okButtonProps={{ 'aria-label': 'Copy', disabled: !canEdit || !copyName.trim() }}
-        onOk={() => void confirmCopy()}
+        footer={null}
+        width={480}
+        destroyOnHidden
+        maskClosable={!copying}
         onCancel={() => !copying && setCopyOpen(false)}
         centered
       >
-        <label className="mb-2 block text-sm font-medium text-slate-700">Name</label>
-        <Input aria-label="Runbook copy name" value={copyName} maxLength={RUNBOOK_NAME_MAX_LENGTH}
-          onChange={(event) => { setCopyName(event.target.value); setCopyError(null) }} autoFocus />
+        <label className="mb-1.5 block text-[13px] font-medium text-[var(--sq-text-secondary)]">Name</label>
+        <Input
+          aria-label="Runbook copy name"
+          value={copyName}
+          maxLength={RUNBOOK_NAME_MAX_LENGTH}
+          showCount
+          onChange={(event) => { setCopyName(event.target.value); setCopyError(null) }}
+          onPressEnter={() => void confirmCopy()}
+          autoFocus
+        />
         {copyError ? <Alert className="mt-3" type="error" showIcon message={copyError} /> : null}
+        <div className="mt-5 flex items-center justify-end gap-2">
+          <button type="button" className="sq-btn sq-btn-neutral" disabled={copying} onClick={() => setCopyOpen(false)}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            aria-label="Copy"
+            className={`sq-btn sq-btn-primary ${copying ? 'is-loading' : ''}`}
+            aria-busy={copying}
+            disabled={!canEdit || copying || !copyName.trim()}
+            onClick={() => void confirmCopy()}
+          >
+            {copying ? <span className="sq-btn-spinner" aria-hidden="true" /> : null}
+            {copying ? 'Copying…' : 'Copy'}
+          </button>
+        </div>
       </Modal>
     </>
   )

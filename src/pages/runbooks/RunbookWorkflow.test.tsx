@@ -13,7 +13,7 @@ import RunbookOverviewPage from './RunbookOverviewPage'
 import RunbookSettingsPage from './RunbookSettingsPage'
 import { RunbookRunPage } from './RunbookWorkflowPage'
 
-const { hasPermission } = vi.hoisted(() => ({ hasPermission: vi.fn(() => true) }))
+const { hasPermission } = vi.hoisted(() => ({ hasPermission: vi.fn((_permission?: string) => true) }))
 
 vi.mock('utils/request', async (importOriginal) => ({
   ...await importOriginal<typeof import('utils/request')>(),
@@ -55,8 +55,8 @@ const runStatus = (state: string, errorMessage: string | null = null): RunbookRu
   ...accepted, state, errorMessage, startTime: null, completedTime: null,
 })
 
-const logPage = (message?: string, sequenceNumber = 1, hasMore = false, category = 0) => ({
-  items: message ? [{ id: sequenceNumber, sequenceNumber, messageText: message, category }] : [],
+const logPage = (message?: string, sequenceNumber = 1, hasMore = false, category = 0, occurredAt = '2026-12-07T09:00:05Z') => ({
+  items: message ? [{ id: sequenceNumber, sequenceNumber, messageText: message, category, occurredAt }] : [],
   nextAfterSequenceNumber: message ? sequenceNumber : null,
   hasMore,
 })
@@ -234,6 +234,7 @@ describe('Server-backed Runbook options', () => {
     expect(await screen.findByText(message)).toBeInTheDocument()
     expect(screen.getByRole('radio', { name: 'Run in specific environments' })).toBeDisabled()
     expect(environments).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: /^Environments/ }))
     expect(screen.getByRole('button', { name: /Environments 1 selected/ })).toBeInTheDocument()
     expect(name).toBeEnabled()
     expect(name).toHaveValue('Nightly backup')
@@ -590,6 +591,24 @@ describe('Run Now', () => {
     expect(await screen.findByText('Cancelled')).toBeInTheDocument()
   })
 
+  it('shows cancellation failure and hides Cancel run without RunbookRun permission', async () => {
+    const readRun = vi.fn().mockReturnValue(runStatus('Executing'))
+    vi.spyOn(axiosInstance, 'post').mockRejectedValueOnce({
+      response: { status: 500, data: { msg: 'Cancellation request failed.' } },
+    })
+    openPage('runs/by-id/21', published, { readRun })
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel run' }))
+    const confirmation = await screen.findByText('Cancel this Runbook run?')
+    fireEvent.click(confirmation.closest('.ant-popconfirm-inner-content')!.querySelector('button:last-child')!)
+    expect(await screen.findByText('Cancellation request failed.')).toBeInTheDocument()
+
+    cleanup()
+    hasPermission.mockImplementation((permission) => permission !== 'RunbookRun')
+    openPage('runs/by-id/21', published, { readRun })
+    expect(await screen.findByText(/Run #21/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Cancel run' })).not.toBeInTheDocument()
+  })
+
   it('keeps the form open and displays the backend rejection', async () => {
     const send = vi.spyOn(axiosInstance, 'post').mockRejectedValue({
       response: { data: { msg: 'Staging is no longer eligible.' } },
@@ -751,6 +770,7 @@ describe('Run Now', () => {
     await act(async () => { openPage('runs/by-id/21', published, { readLogs, readRun }) })
     fireEvent.click(screen.getByRole('tab', { name: 'Live Output' }))
     expect(screen.getByText('First log line')).toBeInTheDocument()
+    expect(document.querySelector('time[datetime="2026-12-07T09:00:05Z"]')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Following' }))
     expect(screen.getByRole('button', { name: 'Follow' })).toHaveAttribute('aria-pressed', 'false')
 
@@ -827,8 +847,15 @@ it('searches and filters runs across the full history, including records after 1
   expect(screen.queryByText('Staging · Task #1001')).not.toBeInTheDocument()
 
   fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
-  fireEvent.change(screen.getByRole('combobox', { name: 'Environment' }), { target: { value: 'Cold storage' } })
-  fireEvent.change(screen.getByRole('combobox', { name: 'Filter by task state' }), { target: { value: 'failed' } })
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Environment' }))
+  fireEvent.click(await screen.findByTitle('Cold storage'))
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Filter by task state' }))
+  const failedOption = await waitFor(() => {
+    const match = screen.getAllByTitle('Failed').find((element) => element.classList.contains('ant-select-item-option'))
+    expect(match).toBeTruthy()
+    return match!
+  })
+  fireEvent.click(failedOption)
   expect(screen.getByText('Cold storage · Task #1101')).toBeInTheDocument()
   expect(screen.queryByText('Staging · Task #1001')).not.toBeInTheDocument()
 

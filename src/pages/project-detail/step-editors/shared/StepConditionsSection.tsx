@@ -5,7 +5,7 @@ import { getEnvironments, type EnvironmentDto } from 'pages/apis/environment'
 import { getAllRunbookEnvironments } from 'pages/apis/runbook'
 import { CollapsibleSection } from './CollapsibleSection'
 import { Default, Val } from './Summary'
-import { useRunbookProcessContext } from './RunbookProcessContext'
+import { useProcessCapabilities, useRunbookProcessContext } from './RunbookProcessContext'
 
 export type StepEnvironmentMode = 'all' | 'include' | 'exclude'
 
@@ -94,9 +94,9 @@ function namesOf(ids: number[], items: { id: number; name: string }[]): string[]
   return ids.map((id) => items.find((item) => item.id === id)?.name ?? `#${id}`)
 }
 
-function summarizeEnvironments(mode: StepEnvironmentMode, ids: number[], environments: EnvironmentDto[], isRunbook = false): React.ReactNode {
+function summarizeEnvironments(mode: StepEnvironmentMode, ids: number[], environments: EnvironmentDto[], defaultSummary: string): React.ReactNode {
   if (mode === 'all' || ids.length === 0) {
-    return <>This step will run for {isRunbook ? 'any allowed environment' : 'all applicable Lifecycle environments'}<Default /></>
+    return <>This step will run for {defaultSummary}<Default /></>
   }
   const verb = mode === 'include' ? 'only run in' : 'skip'
   return <>This step will {verb} {joinNames(namesOf(ids, environments))}</>
@@ -146,7 +146,8 @@ export function StepConditionsSection({
   readOnly = false,
 }: StepConditionsSectionProps) {
   const runbookContext = useRunbookProcessContext()
-  const isRunbook = Boolean(runbookContext)
+  const capabilities = useProcessCapabilities()
+  const supportsChannels = !hideChannels && capabilities.supportsChannels
   const runbookSpaceId = runbookContext?.spaceId
   const needsEnvironments = !readOnly || value.environmentIds.length > 0
   const [loading, setLoading] = useState(false)
@@ -162,7 +163,7 @@ export function StepConditionsSection({
           !needsEnvironments ? Promise.resolve([])
             : runbookSpaceId != null ? getAllRunbookEnvironments(runbookSpaceId, controller.signal).catch(() => [])
               : getEnvironments({ pageSize: 1000 }).then(({ environments }) => environments).catch(() => []),
-          !hideChannels && !isRunbook && typeof projectId === 'number'
+          supportsChannels && typeof projectId === 'number'
             ? getChannels({ projectId, pageSize: 1000 }).catch(() => null)
             : Promise.resolve(null),
         ])
@@ -176,7 +177,7 @@ export function StepConditionsSection({
     })()
 
     return () => controller.abort()
-  }, [hideChannels, isRunbook, needsEnvironments, projectId, runbookSpaceId])
+  }, [needsEnvironments, projectId, runbookSpaceId, supportsChannels])
 
   const environmentOptions = useMemo(
     () => environments.map((env) => ({ label: env.name, value: env.id })),
@@ -194,8 +195,8 @@ export function StepConditionsSection({
     <>
       <CollapsibleSection
         title='Environments'
-        subtitle={isRunbook ? 'Choose which environments this Runbook step applies to.' : 'Choose which environments this step applies to.'}
-        summary={summarizeEnvironments(value.environmentMode, value.environmentIds, environments, isRunbook)}
+        subtitle={capabilities.terminology.environmentSubtitle}
+        summary={summarizeEnvironments(value.environmentMode, value.environmentIds, environments, capabilities.terminology.environmentDefaultSummary)}
         defaultOpen={false}
       >
         {loading ? (
@@ -274,7 +275,7 @@ export function StepConditionsSection({
 
       {afterEnvironments}
 
-      {!hideChannels && !isRunbook ? (
+      {supportsChannels ? (
         <CollapsibleSection
           title='Channels'
           subtitle='Choose which channels this step applies to.'
@@ -362,7 +363,7 @@ export function StepConditionsSection({
 
       <CollapsibleSection
         title='Required'
-        subtitle={isRunbook ? 'Required steps cannot be skipped when running a Runbook.' : 'Required steps cannot be skipped when deploying a release.'}
+        subtitle={capabilities.terminology.requiredSubtitle}
         summary={summarizeRequired(requiredLocked || value.required)}
         defaultOpen={false}
       >
@@ -373,7 +374,7 @@ export function StepConditionsSection({
           onChange={(event) => onChange({ ...value, required: event.target.checked })}
         >
           <span className='text-sm'>
-            {isRunbook ? 'Prevent this step from being skipped when running' : 'Prevent this step from being skipped when deploying'}
+            {capabilities.terminology.requiredCheckboxLabel}
           </span>
         </Checkbox>
       </CollapsibleSection>
@@ -381,7 +382,7 @@ export function StepConditionsSection({
       {!hideDisabled ? (
         <CollapsibleSection
           title='Disabled'
-          subtitle={isRunbook ? 'Disabled steps are skipped when running this Runbook.' : 'Disabled steps are skipped during deployment.'}
+          subtitle={capabilities.terminology.disabledSubtitle}
           summary={summarizeDisabled(value.disabled)}
           defaultOpen={false}
         >

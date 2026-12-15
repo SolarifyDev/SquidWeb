@@ -232,14 +232,14 @@ function RunbookRunForm({ userId, storagePrefix }: { userId: number | null; stor
   }
 
   return (
-    <form onSubmit={run} className="space-y-4">
+    <form onSubmit={run} className="sq-page-enter mx-auto max-w-[960px] space-y-4 px-6 py-5">
       <ExecutionOptionsHeader title={`Run ${runbook.name}`}
         breadcrumb={<nav aria-label="Breadcrumb" className="mb-2 flex items-center gap-1.5 text-[13px]">
-          <Link to="../runs" className="text-squid-blue hover:underline">Runs</Link>
-          {runbook.publishedSnapshot && <><span className="text-slate-300">/</span><span>Version {runbook.publishedSnapshot.version}</span></>}
+          <Link to="../runs" className="text-[var(--sq-accent-text)] hover:underline">Runs</Link>
+          {runbook.publishedSnapshot && <><span className="text-[var(--sq-text-quaternary)]">/</span><span className="text-[var(--sq-text-tertiary)]">Version {runbook.publishedSnapshot.version}</span></>}
         </nav>}
         actions={<>
-          <Link to="../runs" className="sq-btn sq-btn-secondary">Cancel</Link>
+          <Link to="../runs" className="sq-btn sq-btn-neutral">Cancel</Link>
           <Popconfirm disabled={!canSubmit || !hasPendingRuns || submitting} title="Start a new run?"
             description="An earlier request may already have started a run."
             okText="Start new run" onConfirm={startRun}>
@@ -251,11 +251,11 @@ function RunbookRunForm({ userId, storagePrefix }: { userId: number | null; stor
           </Popconfirm>
         </>} />
       {userId == null ? (
-        <Alert className="m-5 sm:m-7" type="warning" showIcon message="Sign in again to run this Runbook." />
+        <Alert type="warning" showIcon message="Sign in again to run this Runbook." />
       ) : !hasPublishedVersion ? (
-        <Alert className="m-5 sm:m-7" type="warning" showIcon message="Publish this Runbook before it can be run." />
+        <Alert type="warning" showIcon message="Publish this Runbook before it can be run." />
       ) : !canRun ? (
-        permissionsKnown ? <Alert className="m-5 sm:m-7" type="warning" showIcon message="RunbookRun permission is required to run this Runbook." /> : null
+        permissionsKnown ? <Alert type="warning" showIcon message="RunbookRun permission is required to run this Runbook." /> : null
       ) : (
         <>
           {storageUnavailable ? <Alert type="warning" showIcon
@@ -285,7 +285,7 @@ function RunbookRunForm({ userId, storagePrefix }: { userId: number | null; stor
                   options={environments.map(({ id, name }) => ({ value: id, label: name, disabled: deniedEnvironments.includes(id) }))}
                   value={selectedEnvironmentId} disabled={submitting || snapshotChanged || refreshingVersion}
                   onChange={(id) => { setSelectedEnvironmentId(id); setError('') }} />
-              ) : <p className="m-0 text-slate-500">No eligible environments are available for the published version.</p>}
+              ) : <p className="m-0 text-[var(--sq-text-tertiary)]">No eligible environments are available for the published version.</p>}
             </CollapsibleSection>
           </ExecutionOptionsCard>
         </>

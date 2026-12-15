@@ -50,6 +50,13 @@ const ProcessIcon = () => (
   </NavSvg>
 );
 
+const RunbooksIcon = () => (
+  <NavSvg>
+    <path d="M4.5 3.8A1.8 1.8 0 0 1 6.3 2h9.2v14.2H6.3a1.8 1.8 0 0 0-1.8 1.8V3.8Z" />
+    <path d="M4.5 16.2A1.8 1.8 0 0 1 6.3 14.4h9.2M8.8 6.8l3.2 2.2-3.2 2.2V6.8Z" />
+  </NavSvg>
+);
+
 const ChannelsIcon = () => (
   <NavSvg>
     <circle cx="5.5" cy="5" r="2" />
@@ -148,7 +155,7 @@ const navSections: NavSectionDef[] = [
   {
     id: "runbooks",
     items: [
-      { label: "Runbooks", path: "operations/runbooks", icon: <ProcessIcon /> },
+      { label: "Runbooks", path: "operations/runbooks", icon: <RunbooksIcon /> },
     ],
   },
   {

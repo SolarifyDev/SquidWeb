@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Alert, Button, Input, Pagination } from 'antd'
-import { ClockCircleOutlined, DownOutlined, FilterOutlined, SearchOutlined } from '@ant-design/icons'
+import { Alert, Button, Input, Pagination, Select } from 'antd'
+import { ClockCircleOutlined, FilterOutlined, SearchOutlined } from '@ant-design/icons'
 import { Link, useOutletContext, useSearchParams } from 'react-router-dom'
+import { DeploymentStatusIcon } from 'components/deployments/DeploymentStatusIcon'
 import { EmptyState, ListSkeleton, StatusChip } from 'components/listPage/ListPage'
 import { clampPage, pageSlice } from 'components/listPage/listModel'
 import { RUNBOOK_RUN_PAGE_SIZE } from 'pages/apis/runbook'
@@ -90,81 +91,97 @@ export default function RunbookRunsPage() {
     { key: 'completed', label: 'Completed' },
   ]
 
+  const taskStateOptions = [
+    { value: 'all', label: 'All task states' },
+    { value: 'success', label: 'Success' },
+    { value: 'failed', label: 'Failed' },
+    { value: 'cancelled', label: 'Cancelled' },
+    { value: 'timed out', label: 'Timed out' },
+    { value: 'running', label: 'Running' },
+    { value: 'waiting', label: 'Waiting' },
+  ]
+
   return (
     <div className="sq-data-enter">
-      <div className="space-y-3 border-b border-[var(--sq-border-hairline)] bg-[var(--sq-bg-hover)] px-6 py-3">
-        <div role="group" aria-label="Run status" className="flex flex-wrap items-center gap-1.5">
-          {tabs.map((tab) => {
-            const active = activeTab === tab.key
-            return (
-              <button
-                key={tab.key}
-                type="button"
-                onClick={() => { setActiveTab(tab.key); changePage(1) }}
-                aria-pressed={active}
-                className={`rounded-md px-2.5 py-1.5 text-[13px] font-medium transition-colors ${active ? 'bg-[var(--sq-bg-active)] text-[var(--sq-accent-text)]' : 'text-[var(--sq-text-secondary)] hover:bg-[var(--sq-bg-hover)]'}`}
-              >
-                {tab.label}
-              </button>
-            )
-          })}
-        </div>
-        <div className="flex flex-wrap items-end gap-3">
-          <label className="flex w-full max-w-[240px] flex-col gap-1 text-xs font-medium text-[var(--sq-text-secondary)]">
-            Filter by task state
-            <span className="relative">
-              <select
-                className="octo-native-select"
-                value={taskState}
-                onChange={(event) => { setTaskState(event.target.value); changePage(1) }}
-                aria-label="Filter by task state"
-              >
-                <option value="all">All task states</option>
-                <option value="success">Success</option>
-                <option value="failed">Failed</option>
-                <option value="cancelled">Cancelled</option>
-                <option value="timed out">Timed out</option>
-                <option value="running">Running</option>
-                <option value="waiting">Waiting</option>
-              </select>
-              <DownOutlined aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[10px] text-[var(--sq-text-tertiary)]" />
-            </span>
-          </label>
+      <div role="group" aria-label="Run status" className="flex items-center overflow-x-auto border-b border-[var(--sq-border-hairline)] px-4">
+        {tabs.map((tab) => {
+          const active = activeTab === tab.key
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => { setActiveTab(tab.key); changePage(1) }}
+              aria-pressed={active}
+              className={`relative whitespace-nowrap border-0 bg-transparent px-3.5 py-3 text-[13.5px] transition-colors cursor-pointer ${
+                active ? 'font-semibold text-[var(--sq-accent-text)]' : 'font-medium text-[var(--sq-text-tertiary)] hover:text-[var(--sq-text-primary)]'
+              }`}
+            >
+              {tab.label}
+              {active ? <span aria-hidden="true" className="absolute inset-x-3 bottom-0 h-0.5 rounded-full bg-[var(--sq-accent)]" /> : null}
+            </button>
+          )
+        })}
+      </div>
+
+      <div className="space-y-3 border-b border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)]/40 px-6 py-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <Select
+            aria-label="Filter by task state"
+            className="w-full sm:w-[220px]"
+            value={taskState}
+            onChange={(value) => { setTaskState(value); changePage(1) }}
+            options={taskStateOptions}
+          />
           <button
             type="button"
-            className="sq-btn sq-btn-quiet"
+            className="sq-btn sq-btn-quiet sq-btn-sm"
             aria-expanded={advancedFilters}
             onClick={() => setAdvancedFilters((open) => !open)}
           >
             <FilterOutlined aria-hidden="true" />
             {advancedFilters ? 'Hide advanced filters' : 'Show advanced filters'}
           </button>
-          {searchAll ? <button type="button" className="sq-btn sq-btn-quiet sm:ml-auto" disabled={loading} onClick={processState.reload}>Refresh results</button> : null}
+          {searchAll ? (
+            <button type="button" className="sq-btn sq-btn-quiet sq-btn-sm sm:ml-auto" disabled={loading} onClick={processState.reload}>
+              Refresh results
+            </button>
+          ) : null}
         </div>
 
         {advancedFilters ? (
-          <div className="flex flex-wrap items-end gap-3">
-            <label className="flex w-full max-w-[240px] flex-col gap-1 text-xs font-medium text-[var(--sq-text-secondary)]">
-              Environment
-              <span className="relative">
-                <select className="octo-native-select" value={environment} onChange={(event) => { setEnvironment(event.target.value); changePage(1) }}>
-                  <option value="all">All environments</option>
-                  {environments.map((option) => <option key={option}>{option}</option>)}
-                </select>
-                <DownOutlined aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[10px] text-[var(--sq-text-tertiary)]" />
-              </span>
-            </label>
-            <label className="flex w-full max-w-[260px] flex-col gap-1 text-xs font-medium text-[var(--sq-text-secondary)]">
-              Task or snapshot
-              <Input value={query} onChange={(event) => { setQuery(event.target.value); changePage(1) }} allowClear />
-            </label>
-            <button type="button" className="sq-btn sq-btn-quiet" onClick={() => {
-              setQuery('')
-              setEnvironment('all')
-              setTaskState('all')
-              setActiveTab('all')
-              changePage(1)
-            }}>Clear filters</button>
+          <div className="flex flex-wrap items-center gap-3">
+            <Select
+              aria-label="Environment"
+              className="w-full sm:w-[220px]"
+              value={environment}
+              onChange={(value) => { setEnvironment(value); changePage(1) }}
+              options={[
+                { value: 'all', label: 'All environments' },
+                ...environments.map((option) => ({ value: option, label: option })),
+              ]}
+            />
+            <Input
+              aria-label="Task or snapshot"
+              className="w-full sm:w-[260px]"
+              value={query}
+              onChange={(event) => { setQuery(event.target.value); changePage(1) }}
+              placeholder="Search by task or snapshot…"
+              prefix={<SearchOutlined className="text-[var(--sq-text-quaternary)]" />}
+              allowClear
+            />
+            <button
+              type="button"
+              className="sq-btn sq-btn-quiet sq-btn-sm"
+              onClick={() => {
+                setQuery('')
+                setEnvironment('all')
+                setTaskState('all')
+                setActiveTab('all')
+                changePage(1)
+              }}
+            >
+              Clear filters
+            </button>
           </div>
         ) : null}
       </div>
@@ -200,7 +217,10 @@ export default function RunbookRunsPage() {
               const duration = task.end || task.live ? elapsedSeconds(task.startedAt, task.end, now) : null
               return <tr key={task.id} className="border-b border-[var(--sq-border-hairline)] transition-colors last:border-b-0 hover:bg-[var(--sq-bg-hover)]">
                 <td className="py-3 pl-6 pr-3 align-top">
-                  <StatusChip tone={task.status.tone}>{task.status.label}</StatusChip>
+                  <div className="inline-flex items-center gap-2">
+                    <DeploymentStatusIcon tone={task.status.statusTone} size={18} shape="dot" title={task.status.label} />
+                    <StatusChip tone={task.status.tone} dot={false}>{task.status.label}</StatusChip>
+                  </div>
                 </td>
                 <td className="px-3 py-3 align-top [overflow-wrap:anywhere]">
                   <Link to={task.path} className="font-medium text-[var(--sq-text-primary)] hover:text-[var(--sq-accent-text)] hover:underline">{task.title}</Link>

@@ -56,23 +56,45 @@ export default function RunbookPublishAction({ runbook, disabled, onPublished }:
       <Modal
         open={open}
         title="Publish Runbook draft?"
-        okText="Publish"
-        confirmLoading={publishing}
-        okButtonProps={{ 'aria-label': 'Publish', disabled: disabled || denied || publishing }}
-        cancelButtonProps={{ disabled: publishing }}
-        onOk={() => void confirmPublish()}
+        footer={null}
+        width={480}
+        centered
+        destroyOnHidden
+        maskClosable={!publishing}
         onCancel={() => {
           if (!inFlight.current) setOpen(false)
         }}
-        centered
       >
-        <p>Create a new version from the saved draft of {runbook.name}.</p>
-        {error ? <Alert type="error" showIcon message={error.message}
+        <p className="mb-4 mt-0 text-[13.5px] leading-6 text-[var(--sq-text-secondary)]">
+          Create a new immutable version from the saved draft of <strong className="font-semibold text-[var(--sq-text-primary)]">{runbook.name}</strong>.
+        </p>
+        {error ? <Alert className="mb-4" type="error" showIcon message={error.message}
           description={error.fieldErrors.length > 0 ? (
             <ul className="mb-0">
               {error.fieldErrors.map(({ field, message }, index) => <li key={`${field}:${index}`}>{message}</li>)}
             </ul>
           ) : undefined} /> : null}
+        <div className="mt-5 flex items-center justify-end gap-2">
+          <button
+            type="button"
+            className="sq-btn sq-btn-neutral"
+            disabled={publishing}
+            onClick={() => { if (!inFlight.current) setOpen(false) }}
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            aria-label="Publish"
+            className={`sq-btn sq-btn-primary ${publishing ? 'is-loading' : ''}`}
+            aria-busy={publishing}
+            disabled={disabled || denied || publishing}
+            onClick={() => void confirmPublish()}
+          >
+            {publishing ? <span className="sq-btn-spinner" aria-hidden="true" /> : null}
+            {publishing ? 'Publishing…' : 'Publish'}
+          </button>
+        </div>
       </Modal>
     </>
   )

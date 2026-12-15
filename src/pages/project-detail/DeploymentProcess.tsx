@@ -44,6 +44,12 @@ import type { StepEditorHandle, StepEditorProps } from './step-editors/shared/St
 import { StepIcon } from './step-editors/shared/StepIcon'
 import { CollapseByDefaultContext } from './step-editors/shared/CollapsibleSection'
 import type { RunbookProcessContextValue } from './step-editors/shared/RunbookProcessContext'
+import {
+  DEPLOYMENT_PROCESS_CAPABILITIES,
+  RUNBOOK_PROCESS_CAPABILITIES,
+  isActionTypeSupported,
+  type ProcessCapabilities,
+} from './step-editors/shared/ProcessCapabilities'
 
 // ── Step editor registry ───────────────────────────────────────────────────────
 
@@ -585,9 +591,9 @@ const PICKER_CATEGORIES: Array<{ id: string; label: string }> = [
   { id: 'other', label: 'Other' },
 ]
 
-function AddStepPanel({ onTemplateSelected, isRunbook = false }: { spaceId: string; onTemplateSelected?: (actionType: string) => void; isRunbook?: boolean }) {
+function AddStepPanel({ onTemplateSelected, capabilities = DEPLOYMENT_PROCESS_CAPABILITIES }: { spaceId: string; onTemplateSelected?: (actionType: string) => void; capabilities?: ProcessCapabilities }) {
   const [search, setSearch] = useState('')
-  const [selectedCategory, setSelectedCategory] = useState(isRunbook ? 'script' : 'featured')
+  const [selectedCategory, setSelectedCategory] = useState(capabilities.showPickerCategories ? 'featured' : 'all')
 
   const allCategories = CATEGORY_GROUPS.flatMap((g) => g.items)
   const categoryLabelMap = new Map(allCategories.map((c) => [c.id, c.label]))
@@ -596,7 +602,7 @@ function AddStepPanel({ onTemplateSelected, isRunbook = false }: { spaceId: stri
 
   // Searching always spans every step template so users never hit false empty states.
   const filtered = STEP_TEMPLATES.filter((t) => {
-    if (isRunbook && t.actionType !== 'Squid.Script') return false
+    if (!isActionTypeSupported(capabilities, t.actionType)) return false
     if (keyword) {
       const categoryText = t.categoryIds.map((id) => categoryLabelMap.get(id) ?? id).join(' ').toLowerCase()
       return (
@@ -605,7 +611,7 @@ function AddStepPanel({ onTemplateSelected, isRunbook = false }: { spaceId: stri
         categoryText.includes(keyword)
       )
     }
-    if (selectedCategory === 'all') return true
+    if (!capabilities.showPickerCategories || selectedCategory === 'all') return true
     if (selectedCategory === 'featured') return Boolean(t.featured)
     return t.categoryIds.includes(selectedCategory)
   })
@@ -616,15 +622,13 @@ function AddStepPanel({ onTemplateSelected, isRunbook = false }: { spaceId: stri
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="m-0 text-[18px] font-semibold tracking-[-0.015em] text-[#18181b]">Choose a step</h2>
-            <p className="m-0 mt-0.5 text-[13px] text-[#71717a]">
-              {isRunbook ? 'Pick a template to add to your Runbook process.' : 'Pick a template to add to your deployment process.'}
-            </p>
+            <p className="m-0 mt-0.5 text-[13px] text-[#71717a]">{capabilities.terminology.addStepSubtitle}</p>
           </div>
           <label className="flex h-9 w-full max-w-[320px] items-center gap-2 rounded-[10px] border border-black/[0.1] bg-[#fafaf9] px-3 transition-colors focus-within:border-squid-blue focus-within:bg-white focus-within:ring-[3px] focus-within:ring-squid-blue/12">
             <SearchOutlined className="flex-shrink-0 text-[13px] text-[#a1a1aa]" />
             <input
               type="search"
-              placeholder={isRunbook ? 'Search steps...' : 'Search all steps (e.g. script, helm, manual)...'}
+              placeholder={capabilities.terminology.searchStepsPlaceholder}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="w-full border-0 bg-transparent text-[13px] text-[#18181b] placeholder:text-[#a1a1aa] outline-none"
@@ -633,7 +637,7 @@ function AddStepPanel({ onTemplateSelected, isRunbook = false }: { spaceId: stri
         </div>
 
         {/* Clean horizontal category pills */}
-        {!isRunbook ? (
+        {capabilities.showPickerCategories ? (
           <div className="mt-3.5 flex items-center gap-1.5 overflow-x-auto pb-0.5">
             {PICKER_CATEGORIES.map((cat) => {
               const active = !keyword && selectedCategory === cat.id
@@ -860,7 +864,7 @@ function EnvironmentScopeLine({ names, excluded = false }: { names: string[]; ex
   )
 }
 
-function OverviewStepItem({ step, index, isLast, envMap, isRunbook, onClick }: { step: DeploymentStepDto; index: number; isLast: boolean; envMap: Record<number, string>; isRunbook: boolean; onClick: () => void }) {
+function OverviewStepItem({ step, index, isLast, envMap, capabilities, onClick }: { step: DeploymentStepDto; index: number; isLast: boolean; envMap: Record<number, string>; capabilities: ProcessCapabilities; onClick: () => void }) {
   const firstAction = step.actions[0]
   const description = firstAction ? actionSummary(firstAction.actionType) : ''
   const includedIds = [...new Set(step.actions.flatMap((action) => action.environments ?? []))]
@@ -902,7 +906,7 @@ function OverviewStepItem({ step, index, isLast, envMap, isRunbook, onClick }: {
 
           {description ? <div className={`mt-0.5 text-[13px] leading-5 ${step.isDisabled ? 'text-[#a1a1aa]' : 'text-[#52525b]'}`}>{description}</div> : null}
 
-          {isRunbook ? <>
+          {capabilities.supportsExcludedEnvironmentsSummary ? <>
             {includedIds.length > 0 || excludedIds.length === 0 ? <EnvironmentScopeLine names={scopeNames(includedIds)} /> : null}
             {excludedIds.length > 0 ? <EnvironmentScopeLine names={scopeNames(excludedIds)} excluded /> : null}
           </> : <EnvironmentScopeLine names={scopedEnvironmentNames(step, envMap)} />}
@@ -991,7 +995,7 @@ function ProcessOverview({
   spaceId,
   lifecycle,
   lifecycleOptions,
-  isRunbook,
+  capabilities,
   runbookName,
   canEdit,
   embedded,
@@ -1006,7 +1010,7 @@ function ProcessOverview({
   spaceId: string
   lifecycle: LifecycleDto | null
   lifecycleOptions: LifecycleDto[]
-  isRunbook: boolean
+  capabilities: ProcessCapabilities
   runbookName?: string
   canEdit: boolean
   embedded?: boolean
@@ -1057,8 +1061,8 @@ function ProcessOverview({
       {!embedded ? (
         <div className="flex flex-shrink-0 flex-wrap items-center justify-between gap-3 border-b border-black/[0.07] px-6 py-4">
           <div className="flex items-center gap-2.5">
-            <h1 className="m-0 text-[22px] font-semibold tracking-[-0.02em] text-[#18181b]">{isRunbook ? 'Draft Process' : 'Process'}</h1>
-            {isRunbook && runbookName ? <span className="truncate text-[13px] text-[#71717a]">{runbookName}</span> : null}
+            <h1 className="m-0 text-[22px] font-semibold tracking-[-0.02em] text-[#18181b]">{capabilities.terminology.processTitle}</h1>
+            {runbookName ? <span className="truncate text-[13px] text-[#71717a]">{runbookName}</span> : null}
             {!loading && steps.length > 0 ? (
               <span className="rounded-full bg-black/[0.05] px-2.5 py-0.5 text-[12px] font-medium tabular-nums text-[#52525b]">
                 {steps.length} {steps.length === 1 ? 'step' : 'steps'}
@@ -1066,7 +1070,7 @@ function ProcessOverview({
             ) : null}
           </div>
           <div className="flex items-center gap-2">
-            {!isRunbook ? (
+            {capabilities.supportsReleases ? (
               <button
                 type="button"
                 title="Create Release"
@@ -1128,14 +1132,12 @@ function ProcessOverview({
                 <PlusOutlined style={{ fontSize: 18 }} />
               </div>
               <div className="text-[15px] font-semibold text-[#18181b]">
-                {search ? 'No steps match your filter' : isRunbook ? 'Define your Runbook process' : 'Define your deployment process'}
+                {search ? 'No steps match your filter' : capabilities.terminology.emptyProcessTitle}
               </div>
               <p className="m-0 mt-1.5 max-w-[380px] text-[13px] leading-relaxed text-[#71717a]">
                 {search
                   ? 'Try clearing the filter or search with a different step name.'
-                  : isRunbook
-                    ? 'Add the inline Bash steps that make up this Runbook.'
-                    : 'Add scripts, Kubernetes manifests, Helm charts, packages, or manual approvals in clear sequential order.'}
+                  : capabilities.terminology.emptyProcessDescription}
               </p>
               {search ? (
                 <button type="button" onClick={() => setSearch('')} className="sq-btn sq-btn-secondary mt-5">
@@ -1157,7 +1159,7 @@ function ProcessOverview({
                   index={i}
                   isLast={i === filtered.length - 1}
                   envMap={envMap}
-                  isRunbook={isRunbook}
+                  capabilities={capabilities}
                   onClick={() => onStepClick(step)}
                 />
               ))}
@@ -1167,7 +1169,7 @@ function ProcessOverview({
 
         {/* Right lifecycle sidebar */}
         <div className={`${embedded ? 'hidden' : 'hidden lg:block'} flex-shrink-0 border-l border-black/[0.07] overflow-y-auto bg-white px-5 py-5`} style={{ width: 268 }}>
-          {isRunbook ? (
+          {!capabilities.supportsLifecycle ? (
             <div className="mb-0">
               <div className="mb-3 text-[12px] font-semibold uppercase tracking-[0.07em] text-[#71717a]">Draft</div>
               <p className="m-0 text-[13px] leading-relaxed text-[#71717a]">Step changes apply to the draft until you publish a new version.</p>
@@ -1445,6 +1447,7 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
   const encodedProjectName = encodeURIComponent(projectName ?? '')
   const runbookId = runbookContext?.runbookId
   const isRunbookContext = Boolean(runbookContext)
+  const capabilities = runbookContext ? (runbookContext.capabilities ?? RUNBOOK_PROCESS_CAPABILITIES) : DEPLOYMENT_PROCESS_CAPABILITIES
   const canEditProcess = runbookContext?.canEdit ?? true
   const runbookProject = runbookContext?.project
   const runbookProjectId = runbookProject?.id
@@ -1458,7 +1461,7 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
   const processStepsPath = `${processBasePath}/steps`
   const releaseCreatePath = `/${spaceId}/projects/${encodedProjectName}/releases/create`
   const openCreateRelease = () => {
-    if (!isRunbookContext) navigate(releaseCreatePath)
+    if (capabilities.supportsReleases) navigate(releaseCreatePath)
   }
 
   useEffect(() => {
@@ -1574,7 +1577,7 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
   }
 
   const handleLifecycleChange = async (nextLifecycleId: number) => {
-    if (!projectDetail || isRunbookContext) return
+    if (!projectDetail || !capabilities.supportsLifecycle) return
     if (projectDetail.lifecycleId === nextLifecycleId) return
 
     const payload: ProjectDto = { ...projectDetail, lifecycleId: nextLifecycleId }
@@ -2096,7 +2099,7 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
         spaceId={spaceId}
         lifecycle={lifecycle}
         lifecycleOptions={lifecycleOptions}
-        isRunbook={isRunbookContext}
+        capabilities={capabilities}
         runbookName={runbookContext?.runbookName}
         canEdit={canEditProcess}
         embedded={embedded}
@@ -2129,7 +2132,7 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
             className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-black/[0.08] bg-[#fafaf9] px-2.5 text-[12.5px] font-medium text-[#52525b] transition-colors hover:border-black/[0.15] hover:bg-white hover:text-[#18181b] cursor-pointer"
           >
             <ArrowLeftOutlined aria-hidden="true" style={{ fontSize: 11 }} />
-            <span>{isRunbookContext ? 'Draft Process' : 'Process'}</span>
+            <span>{capabilities.terminology.processTitle}</span>
           </button>
 
           <button
@@ -2142,7 +2145,7 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
             {outlineOpen ? <MenuFoldOutlined style={{ fontSize: 14 }} /> : <MenuUnfoldOutlined style={{ fontSize: 14 }} />}
           </button>
 
-          <h1 className="m-0 truncate text-[17px] font-semibold tracking-[-0.015em] text-[#18181b]">{isRunbookContext ? 'Runbook Process Editor' : 'Process Editor'}</h1>
+          <h1 className="m-0 truncate text-[17px] font-semibold tracking-[-0.015em] text-[#18181b]">{capabilities.terminology.editorTitle}</h1>
           {hasUnsavedEditorChanges ? (
             <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200/90 bg-amber-50 px-2.5 py-0.5 text-[11.5px] font-medium text-amber-700 animate-fade-in">
               <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
@@ -2152,7 +2155,7 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
         </div>
 
         <div className="flex items-center gap-2">
-          {!isRunbookContext ? (
+          {capabilities.supportsReleases ? (
             <button
               type="button"
               title="Create Release"
@@ -2398,7 +2401,7 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
             ) : (
               <AddStepPanel
                 spaceId={spaceId}
-                isRunbook={isRunbookContext}
+                capabilities={capabilities}
                 onTemplateSelected={(actionType) => {
                   requestEditorNavigation({ type: 'startTemplate', actionType })
                 }}

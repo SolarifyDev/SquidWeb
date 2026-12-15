@@ -1,6 +1,7 @@
 import { Alert, Button } from 'antd'
 import { ClockCircleOutlined, FileTextOutlined, RightOutlined } from '@ant-design/icons'
 import { Link, useOutletContext } from 'react-router-dom'
+import { DeploymentStatusIcon } from 'components/deployments/DeploymentStatusIcon'
 import { EmptyState, StatusChip } from 'components/listPage/ListPage'
 import { CalmLoadingPlaceholder } from 'components/ui/SmoothLoading'
 import type { RunbookDetailOutletContext } from './RunbookDetailLayout'
@@ -43,11 +44,16 @@ export default function RunbookOverviewPage() {
         </div>
       ) : latestTask && latestStatus ? (
         <section>
-          <h2 className="mb-2 mt-0 text-[15px] font-semibold text-[var(--sq-text-primary)]">Latest run</h2>
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <h2 className="m-0 text-[15px] font-semibold text-[var(--sq-text-primary)]">Latest run</h2>
+            <Link to={runsPath} className="text-[13px] font-medium text-[var(--sq-accent-text)] hover:underline">
+              View all runs
+            </Link>
+          </div>
           <div className="sq-list-card">
             <Link to={`${runsPath}/by-id/${latestTask.id}`} aria-label="Run details"
               className="sq-list-row" data-interactive="true">
-              <span className="sq-list-row-icon"><ClockCircleOutlined aria-hidden="true" /></span>
+              <DeploymentStatusIcon tone={latestStatus.statusTone} size={32} title={latestStatus.label} />
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <span className="sq-list-row-title tabular-nums">{formatRunbookTaskDateTime(latestTask.startTime ?? latestTask.createdDate)}</span>

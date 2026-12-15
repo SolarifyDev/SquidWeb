@@ -24,16 +24,34 @@ export function useTaskLogPanel(followLiveOutput: boolean, output: object | null
   return { query, setQuery, issuesOnly, setIssuesOnly, verbose, setVerbose, autoFollow, setAutoFollow, endRef, matches }
 }
 
-export function TaskLogLine({ number, category, text, detail, depth = 0 }: {
+function formatLogTimestamp(value: string | null | undefined): string | null {
+  if (!value) return null
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return null
+  return date.toLocaleTimeString(undefined, { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' })
+}
+
+export function TaskLogLine({ number, category, text, detail, occurredAt, depth = 0 }: {
   number: number
   category: TaskLogCategory
   text: string
   detail?: string | null
+  occurredAt?: string | null
   depth?: number
 }) {
+  const timestamp = formatLogTimestamp(occurredAt)
   return (
     <div className="sq-task-line" data-category={category} style={{ paddingLeft: depth * 18 + 22 }}>
       <span className="sq-task-line-no">{number}</span>
+      {timestamp ? (
+        <time
+          dateTime={occurredAt ?? undefined}
+          title={occurredAt ?? undefined}
+          className="shrink-0 select-none text-[11px] tabular-nums text-[var(--sq-text-quaternary)]"
+        >
+          {timestamp}
+        </time>
+      ) : null}
       <div className="min-w-0 whitespace-pre-wrap break-words">
         {text}
         {detail ? <div className="text-[var(--sq-text-tertiary)]">{detail}</div> : null}

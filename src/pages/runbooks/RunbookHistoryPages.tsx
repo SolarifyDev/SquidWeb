@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, Button, Popconfirm } from 'antd'
-import { Link, useLocation, useOutletContext, useParams } from 'react-router-dom'
+import { useLocation, useOutletContext, useParams } from 'react-router-dom'
 import { cancelRunbookRun, getRunbookApiErrorDetails, getRunbookRun, getRunbookRunLogs, getRunbookRuns, RUNBOOK_API_PAGE_SIZE, type RunbookRunStatusDto } from 'pages/apis/runbook'
 import type { ServerTaskLogElementDto } from 'pages/apis/serverTask'
 import { getEvents } from 'pages/apis/events'
@@ -187,22 +187,30 @@ function RunbookTaskDetails({ id, kind }: { id: number; kind: 'run' | 'task' }) 
   if (loading && !result) return <TaskSkeleton />
 
   return (
-    <div className="min-h-full overflow-hidden rounded-xl border border-slate-200/70 bg-white shadow-card">
+    <div className="min-h-full bg-[var(--sq-bg-surface)]">
       <TaskActivityBar tone={tone} active={activeTask} />
-      <header className="border-b border-slate-200 px-6 py-4">
+      <header className="border-b border-[var(--sq-border-hairline)] px-6 py-4">
         <nav aria-label="Breadcrumb" className="mb-2.5 text-sm">
-          <Link to="../runs" className="text-squid-blue hover:underline">Runs</Link>
+          <RunbookBackLink to="../runs">Runs</RunbookBackLink>
         </nav>
         <div className="flex items-start gap-3">
           {result && <TaskStatusTile tone={tone} celebrate={false} />}
           <div className="min-w-0">
-            <h1 className="m-0 truncate text-[22px] font-semibold leading-8 text-slate-900">Run {runbookName}</h1>
+            <h1 className="m-0 truncate text-[22px] font-semibold leading-8 tracking-[-0.02em] text-[var(--sq-text-primary)]">Run {runbookName}</h1>
             {result && <TaskHeaderMeta tone={tone} state={result.state} startedAt={result.startTime}
               completedAt={result.completedTime} active={activeTask} isImported={false} now={now} />}
           </div>
           {(!permissionsKnown || canRun) && run && canCancelRun(run.state) && (
             <Popconfirm disabled={!canRun || cancelDenied} title="Cancel this Runbook run?" okText="Cancel run" cancelText="Keep running" onConfirm={cancel}>
-              <Button className="ml-auto" danger disabled={!canRun || cancelDenied} loading={cancelling}>Cancel run</Button>
+              <button
+                type="button"
+                className={`sq-btn sq-btn-destructive ml-auto ${cancelling ? 'is-loading' : ''}`}
+                disabled={!canRun || cancelDenied || cancelling}
+                aria-busy={cancelling}
+              >
+                {cancelling ? <span className="sq-btn-spinner" aria-hidden="true" /> : null}
+                Cancel run
+              </button>
             </Popconfirm>
           )}
         </div>
@@ -218,21 +226,21 @@ function RunbookTaskDetails({ id, kind }: { id: number; kind: 'run' | 'task' }) 
           <div role="tabpanel" className="animate-step-enter space-y-5 px-6 py-5">
             <TaskFacts environmentName={environmentName} releaseVersion={run ? String(run.snapshotVersion) : '—'}
               versionLabel="Runbook version" startedAt={result.startTime} completedAt={result.completedTime} active={activeTask} now={now} />
-            <p className="m-0 text-sm text-slate-500">Task #{result.taskId} · Run #{result.id}</p>
+            <p className="m-0 text-sm text-[var(--sq-text-tertiary)]">Task #{result.taskId} · Run #{result.id}</p>
             {result.errorMessage && <Alert type="error" showIcon message={result.errorMessage} />}
           </div>
         ) : (
           <TaskLogPanel viewer={viewer} active={activeTask} hasLogs={logEntries.length > 0} issueCount={issueCount}
             taskId={result.taskId} emptyMessage={emptyLogMessage}
-            getLogText={() => logEntries.map(({ sequenceNumber, category, messageText, detail }) => (
-              `${sequenceNumber}: [${category}] ${messageText}${detail ? `\n${detail}` : ''}`
+            getLogText={() => logEntries.map(({ sequenceNumber, occurredAt, category, messageText, detail }) => (
+              `${sequenceNumber}:${occurredAt ? ` ${occurredAt}` : ''} [${category}] ${messageText}${detail ? `\n${detail}` : ''}`
             )).join('\n')}
             pageActions={hasMoreLogs && (
               <button type="button" className="sq-btn sq-btn-quiet sq-btn-sm" disabled={loading} aria-busy={loading}
                 onClick={() => setReloadKey((value) => value + 1)}>Load more logs</button>
             )}
           >
-            {visibleLogs.map((log) => <TaskLogLine key={log.id} number={log.sequenceNumber}
+            {visibleLogs.map((log) => <TaskLogLine key={log.id} number={log.sequenceNumber} occurredAt={log.occurredAt}
               category={log.category} text={log.messageText} detail={viewer.verbose ? log.detail : null} />)}
           </TaskLogPanel>
         )}
