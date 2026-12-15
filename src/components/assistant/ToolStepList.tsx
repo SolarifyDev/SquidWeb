@@ -80,21 +80,36 @@ function formatToolArgs(argumentsJson?: string): string | null {
   }
 }
 
+function redactRawTokenText(text: string): string {
+  return text.replace(/("token"\s*:\s*)"(?:[^"\\]|\\.)*"/gi, '$1"[redacted]"')
+}
+
 function formatPreview(preview?: string): string | null {
   if (!preview) return null
   const trimmed = preview.trim()
   if (!trimmed) return null
 
-  if (trimmed.startsWith('{') && !trimmed.includes('\n')) {
+  const cap = (value: string) => (value.length > 2400 ? `${value.slice(0, 2400)}\n…` : value)
+
+  if (trimmed.startsWith('{')) {
+    const firstNewline = trimmed.indexOf('\n')
+    const leading = firstNewline === -1 ? trimmed : trimmed.slice(0, firstNewline)
+    const trailing = firstNewline === -1 ? '' : trimmed.slice(firstNewline)
+
     try {
-      const pretty = JSON.stringify(JSON.parse(trimmed), null, 2)
-      return pretty.length > 2400 ? `${pretty.slice(0, 2400)}\n…` : pretty
+      const pretty = JSON.stringify(redactToken(JSON.parse(leading)), null, 2)
+      return cap(trailing ? `${pretty}${redactRawTokenText(trailing)}` : pretty)
     } catch {
-      // Keep original text
+      try {
+        const pretty = JSON.stringify(redactToken(JSON.parse(trimmed)), null, 2)
+        return cap(pretty)
+      } catch {
+        // Fall through to scrubbed plain text
+      }
     }
   }
 
-  return trimmed.length > 2400 ? `${trimmed.slice(0, 2400)}\n…` : trimmed
+  return cap(redactRawTokenText(trimmed))
 }
 
 function statusIconColor(status: ToolStatus): string {

@@ -5,8 +5,8 @@ import { getProjects, type ProjectDto } from 'pages/apis/project'
 import { peekViewCache } from 'utils/readCache'
 import { parsePageContext, withResolvedProjectName, type PageContext } from './pageContext'
 
-/** Tracks the current Squid route and resolves friendly entity names from Squid's read cache or project list. */
-export function usePageContext(): PageContext {
+/** Tracks the current Squid route and resolves friendly entity names from Squid's read cache or project list once open. */
+export function usePageContext(enabled = true): PageContext {
   const location = useLocation()
   const { space } = useSpace()
   const [resolvedNames, setResolvedNames] = useState<Record<string, string>>({})
@@ -27,7 +27,7 @@ export function usePageContext(): PageContext {
   useEffect(() => {
     const slug = parsed.projectSlug
 
-    if (!slug || cachedProjectName || resolvedNames[slugKey]) return
+    if (!enabled || !slug || cachedProjectName || resolvedNames[slugKey]) return
 
     let active = true
 
@@ -43,7 +43,7 @@ export function usePageContext(): PageContext {
       })
 
     return () => { active = false }
-  }, [cachedProjectName, parsed.projectSlug, resolvedNames, slugKey, space.id])
+  }, [cachedProjectName, enabled, parsed.projectSlug, resolvedNames, slugKey, space.id])
 
   const resolvedName = cachedProjectName ?? (slugKey ? resolvedNames[slugKey] : undefined)
 

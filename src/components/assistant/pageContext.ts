@@ -55,37 +55,66 @@ export function humanizeSlug(slug: string): string {
     .join(' ')
 }
 
-function parseDeploymentNumber(raw: string): string {
-  const decoded = safeDecode(raw).trim()
-  const match = decoded.match(/(\d+)$/)
+const NUMERIC_ID = /^\d+$/
+const SAFE_SLUG = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/
+const SAFE_VERSION = /^[a-zA-Z0-9][a-zA-Z0-9._+-]{0,63}$/
 
-  return match ? match[1] : decoded
+function parseNumericId(raw: string | number | null | undefined): string | undefined {
+  if (typeof raw === 'number') return Number.isInteger(raw) && raw >= 0 ? String(raw) : undefined
+  if (typeof raw !== 'string') return undefined
+
+  const decoded = safeDecode(raw).trim()
+  return NUMERIC_ID.test(decoded) ? decoded : undefined
+}
+
+function parseDeploymentNumber(raw: string): string | undefined {
+  const decoded = safeDecode(raw).trim()
+  const match = decoded.match(/^(?:Deployments-)?(\d+)$/i)
+
+  return match ? match[1] : undefined
+}
+
+function parseSafeSlug(raw: string | undefined): string | undefined {
+  if (!raw) return undefined
+  const decoded = safeDecode(raw).trim()
+
+  return SAFE_SLUG.test(decoded) ? decoded : undefined
+}
+
+function parseSafeVersion(raw: string | undefined): string | undefined {
+  if (!raw) return undefined
+  const decoded = safeDecode(raw).trim()
+
+  return SAFE_VERSION.test(decoded) ? decoded : undefined
 }
 
 /** Derives frontend-only page context purely from the current route, search params, and space. */
 export function parsePageContext(pathname: string, search: string, space: SpaceInfo, locationState?: { taskId?: number | string } | null): PageContext {
   const base = { spaceId: space.id, spaceSlug: space.slug, spaceName: space.name }
   const params = new URLSearchParams(search)
-  const taskFromQuery = params.get('taskId')?.trim() || (locationState?.taskId != null ? String(locationState.taskId) : undefined)
+  const taskFromQuery = parseNumericId(params.get('taskId')) ?? parseNumericId(locationState?.taskId)
 
   const deploymentMatch = matchPath('/:spaceId/projects/:projectName/releases/:version/deployments/:deploymentId', pathname)
   if (deploymentMatch?.params.projectName && deploymentMatch.params.version && deploymentMatch.params.deploymentId && deploymentMatch.params.deploymentId !== 'create') {
-    const projectSlug = safeDecode(deploymentMatch.params.projectName)
-    const projectName = humanizeSlug(projectSlug)
-    const releaseVersion = safeDecode(deploymentMatch.params.version)
+    const projectSlug = parseSafeSlug(deploymentMatch.params.projectName)
+    const releaseVersion = parseSafeVersion(deploymentMatch.params.version)
     const deploymentId = parseDeploymentNumber(deploymentMatch.params.deploymentId)
 
-    return {
-      ...base,
-      kind: 'deployment',
-      key: `deployment:${space.id}:${projectSlug}:${releaseVersion}:${deploymentId}`,
-      projectSlug,
-      projectName,
-      releaseVersion,
-      deploymentId,
-      taskId: taskFromQuery,
-      chipKindLabel: 'Deployment',
-      chipLabel: `${projectName} · ${releaseVersion} · #${deploymentId}`,
+    if (projectSlug && releaseVersion && deploymentId) {
+      const projectName = humanizeSlug(projectSlug)
+
+      return {
+        ...base,
+        kind: 'deployment',
+        key: `deployment:${space.id}:${projectSlug}:${releaseVersion}:${deploymentId}`,
+        projectSlug,
+        projectName,
+        releaseVersion,
+        deploymentId,
+        taskId: taskFromQuery,
+        chipKindLabel: 'Deployment',
+        chipLabel: `${projectName} · ${releaseVersion} · #${deploymentId}`,
+      }
     }
   }
 
@@ -94,19 +123,22 @@ export function parsePageContext(pathname: string, search: string, space: SpaceI
     matchPath('/:spaceId/projects/:projectName/releases/:version/deploy', pathname) ??
     matchPath('/:spaceId/projects/:projectName/releases/:version', pathname)
   if (releaseMatch?.params.projectName && releaseMatch.params.version && releaseMatch.params.version !== 'create') {
-    const projectSlug = safeDecode(releaseMatch.params.projectName)
-    const projectName = humanizeSlug(projectSlug)
-    const releaseVersion = safeDecode(releaseMatch.params.version)
+    const projectSlug = parseSafeSlug(releaseMatch.params.projectName)
+    const releaseVersion = parseSafeVersion(releaseMatch.params.version)
 
-    return {
-      ...base,
-      kind: 'release',
-      key: `release:${space.id}:${projectSlug}:${releaseVersion}`,
-      projectSlug,
-      projectName,
-      releaseVersion,
-      chipKindLabel: 'Release',
-      chipLabel: `${projectName} · ${releaseVersion}`,
+    if (projectSlug && releaseVersion) {
+      const projectName = humanizeSlug(projectSlug)
+
+      return {
+        ...base,
+        kind: 'release',
+        key: `release:${space.id}:${projectSlug}:${releaseVersion}`,
+        projectSlug,
+        projectName,
+        releaseVersion,
+        chipKindLabel: 'Release',
+        chipLabel: `${projectName} · ${releaseVersion}`,
+      }
     }
   }
 
@@ -115,15 +147,15 @@ export function parsePageContext(pathname: string, search: string, space: SpaceI
 
   if (!isImport && !isGroup) {
     const projectTasksMatch = matchPath('/:spaceId/projects/:projectName/tasks', pathname)
-    if (projectTasksMatch?.params.projectName) {
-      const projectSlug = safeDecode(projectTasksMatch.params.projectName)
-      const projectName = humanizeSlug(projectSlug)
+    const tasksSlug = parseSafeSlug(projectTasksMatch?.params.projectName)
+    if (tasksSlug) {
+      const projectName = humanizeSlug(tasksSlug)
 
       return {
         ...base,
         kind: 'project-tasks',
-        key: `project-tasks:${space.id}:${projectSlug}`,
-        projectSlug,
+        key: `project-tasks:${space.id}:${tasksSlug}`,
+        projectSlug: tasksSlug,
         projectName,
         chipKindLabel: 'Project',
         chipLabel: `${projectName} · Tasks`,
@@ -131,15 +163,15 @@ export function parsePageContext(pathname: string, search: string, space: SpaceI
     }
 
     const projectReleasesMatch = matchPath('/:spaceId/projects/:projectName/releases/*', pathname)
-    if (projectReleasesMatch?.params.projectName) {
-      const projectSlug = safeDecode(projectReleasesMatch.params.projectName)
-      const projectName = humanizeSlug(projectSlug)
+    const releasesSlug = parseSafeSlug(projectReleasesMatch?.params.projectName)
+    if (releasesSlug) {
+      const projectName = humanizeSlug(releasesSlug)
 
       return {
         ...base,
         kind: 'project-releases',
-        key: `project-releases:${space.id}:${projectSlug}`,
-        projectSlug,
+        key: `project-releases:${space.id}:${releasesSlug}`,
+        projectSlug: releasesSlug,
         projectName,
         chipKindLabel: 'Project',
         chipLabel: projectName,
@@ -147,8 +179,8 @@ export function parsePageContext(pathname: string, search: string, space: SpaceI
     }
 
     const projectMatch = matchPath('/:spaceId/projects/:projectName/*', pathname) ?? matchPath('/:spaceId/projects/:projectName', pathname)
-    if (projectMatch?.params.projectName) {
-      const projectSlug = safeDecode(projectMatch.params.projectName)
+    const projectSlug = parseSafeSlug(projectMatch?.params.projectName)
+    if (projectSlug) {
       const projectName = humanizeSlug(projectSlug)
 
       return {
@@ -175,15 +207,17 @@ export function parsePageContext(pathname: string, search: string, space: SpaceI
 
   const targetMatch = matchPath('/:spaceId/deployment/targets/:targetId/*', pathname) ?? matchPath('/:spaceId/deployment/targets/:targetId', pathname)
   if (targetMatch?.params.targetId && targetMatch.params.targetId !== 'add') {
-    const targetId = safeDecode(targetMatch.params.targetId)
+    const targetId = parseNumericId(targetMatch.params.targetId)
 
-    return {
-      ...base,
-      kind: 'target',
-      key: `target:${space.id}:${targetId}`,
-      targetId,
-      chipKindLabel: 'Target',
-      chipLabel: /^\d+$/.test(targetId) ? `Target #${targetId}` : humanizeSlug(targetId),
+    if (targetId) {
+      return {
+        ...base,
+        kind: 'target',
+        key: `target:${space.id}:${targetId}`,
+        targetId,
+        chipKindLabel: 'Target',
+        chipLabel: `Target #${targetId}`,
+      }
     }
   }
 
@@ -228,7 +262,7 @@ export function parsePageContext(pathname: string, search: string, space: SpaceI
 
 /** Updates a parsed PageContext with an exact project display name once resolved from cache or API. */
 export function withResolvedProjectName(context: PageContext, resolvedName: string | null | undefined): PageContext {
-  const name = resolvedName?.trim()
+  const name = resolvedName?.replace(/[\r\n\t]+/g, ' ').trim()
 
   if (!name || !context.projectSlug || name === context.projectName) return context
 

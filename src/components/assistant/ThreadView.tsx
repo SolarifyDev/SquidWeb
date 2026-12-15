@@ -13,7 +13,7 @@ import {
 import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { toolLabel, type ApprovalEntry, type AssistantEntry, type ThreadEntry, type ToolEntry } from './thread'
-import { isGenericDeploySummary } from './approvalTargets'
+import { operationHeading } from './approvalTargets'
 import ApprovalCard from './ApprovalCard'
 import SuggestionChips from './SuggestionChips'
 import type { SuggestionChip } from './suggestions'
@@ -81,8 +81,7 @@ function OutcomeIcon({ outcome }: { outcome: NonNullable<ApprovalEntry['approval
 
 function InlineApproval({ entry, actions, spaceId, now }: { entry: ApprovalEntry; actions: ApprovalActions; spaceId?: number; now: number }) {
   const { approval } = entry
-  const firstSummary = approval.confirmation?.operations?.[0]?.summary
-  const readableSummary = firstSummary && !isGenericDeploySummary(firstSummary) ? firstSummary : null
+  const readableSummary = operationHeading(approval.confirmation?.operations?.[0]) ?? null
 
   if (approval.outcome) {
     const statusText = approval.outcome === 'approved' && !entry.finished ? DEPLOYING_TEXT : OUTCOME_TEXT[approval.outcome]
@@ -91,6 +90,17 @@ function InlineApproval({ entry, actions, spaceId, now }: { entry: ApprovalEntry
       <div role="status" data-testid="approval-outcome" data-outcome={approval.outcome} className="sq-asst-approval-outcome">
         <OutcomeIcon outcome={approval.outcome} />
         <span className="font-medium">{statusText}</span>
+        {readableSummary ? <span className="min-w-0 truncate text-[var(--sq-text-tertiary)]">· {readableSummary}</span> : null}
+      </div>
+    )
+  }
+
+  // Defensive guard: a settled/finished entry without an outcome must never render live Approve/Reject buttons.
+  if (entry.finished) {
+    return (
+      <div role="status" data-testid="approval-outcome" data-outcome="stopped" className="sq-asst-approval-outcome">
+        <OutcomeIcon outcome="stopped" />
+        <span className="font-medium">{OUTCOME_TEXT.stopped}</span>
         {readableSummary ? <span className="min-w-0 truncate text-[var(--sq-text-tertiary)]">· {readableSummary}</span> : null}
       </div>
     )
@@ -108,7 +118,7 @@ function InlineApproval({ entry, actions, spaceId, now }: { entry: ApprovalEntry
           spaceId={spaceId}
           now={now}
           busy={actions.busyId != null}
-          onApprove={() => actions.onApprove(approval.planId, readableSummary ?? undefined)}
+          onApprove={(heading) => actions.onApprove(approval.planId, heading ?? readableSummary ?? undefined)}
           onReject={() => actions.onReject(approval.planId)}
         />
       </ul>
@@ -118,12 +128,22 @@ function InlineApproval({ entry, actions, spaceId, now }: { entry: ApprovalEntry
 
 function AssistantMessage({ entry, isStreaming }: { entry: AssistantEntry; isStreaming: boolean }) {
   const [copied, setCopied] = useState(false)
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => () => {
+    if (copyTimer.current) clearTimeout(copyTimer.current)
+  }, [])
 
   const copy = async () => {
+    const writeText = navigator.clipboard?.writeText
+
+    if (typeof writeText !== 'function') return
+
     try {
-      await navigator.clipboard?.writeText(entry.text)
+      await writeText.call(navigator.clipboard, entry.text)
       setCopied(true)
-      setTimeout(() => setCopied(false), 1500)
+      if (copyTimer.current) clearTimeout(copyTimer.current)
+      copyTimer.current = setTimeout(() => setCopied(false), 1500)
     } catch {
       // Clipboard API unavailable (non-secure context or denied).
     }
