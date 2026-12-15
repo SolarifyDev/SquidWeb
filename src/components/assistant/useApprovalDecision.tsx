@@ -18,6 +18,7 @@ export function useApprovalDecision({ onSettled, onDecided }: Options) {
   const [notice, setNotice] = useState<DecisionNotice | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
   const inFlight = useRef(false)
+  const confirming = useRef(false)
   // The hook form keeps the app's theme (the static Modal.confirm cannot read it, so its primary button came out default blue).
   const [modal, holder] = Modal.useModal()
 
@@ -40,13 +41,19 @@ export function useApprovalDecision({ onSettled, onDecided }: Options) {
     }
   }
 
-  const approve = (planId: string) =>
+  // A second click while the confirm dialog is up would open a second dialog.
+  const approve = (planId: string) => {
+    if (confirming.current) return
+    confirming.current = true
+
     modal.confirm({
       title: 'Approve this plan?',
       content: 'The agent that asked can now apply exactly the operations on this card. You are approving what Squid shows, not what the agent says.',
       okText: 'Approve',
       onOk: () => decide(planId, 'approve'),
+      afterClose: () => { confirming.current = false },
     })
+  }
 
   return { notice, clearNotice: () => setNotice(null), busyId, approve, reject: (planId: string) => void decide(planId, 'reject'), holder: holder as ReactNode }
 }
