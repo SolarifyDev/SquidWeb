@@ -69,7 +69,7 @@ export function liveThread(items: LiveItem[], overrides: Record<string, ToolOver
   return items.map((item, index) => (
     item.kind === 'text'
       ? { key: `live-${index}`, kind: 'assistant', text: item.text } as AssistantEntry
-      : { key: `live-${index}-${item.id}`, callId: item.id, kind: 'tool', name: item.name, status: item.status, preview: item.preview, ...overrides[item.id] } as ToolEntry
+      : { key: `live-${index}-${item.id}`, callId: item.id, kind: 'tool', name: item.name, ...{ status: item.status, preview: item.preview }, ...overrides[item.id] } as ToolEntry
   ))
 }
 
