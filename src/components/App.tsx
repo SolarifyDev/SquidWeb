@@ -8,6 +8,7 @@ import "./deployFlyout.css";
 import TopProgressBar from "./TopProgressBar";
 import SpaceSwitcherDropdown from "./SpaceSwitcherDropdown";
 import ProjectSearchPalette from "./ProjectSearchPalette";
+import AssistantPanel from "./assistant/AssistantPanel";
 import { PageFallback } from "./ui/PageFallback";
 import { SpaceContext, SpaceInfo } from "../contexts/SpaceContext";
 import { PermissionProvider } from "../contexts/PermissionContext";
@@ -404,6 +405,10 @@ function App() {
 
         <div className="flex items-center min-w-0">
           <ProjectSearchPalette />
+        </div>
+
+        <div className="ml-auto flex items-center">
+          <AssistantPanel />
         </div>
       </header>
 

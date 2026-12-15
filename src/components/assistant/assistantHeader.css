@@ -1,0 +1,88 @@
+/* Header trigger for Squid Agent — matches Squid's 36px rounded-10px top-bar controls (.sq-space-trigger / .sq-search-box). */
+
+.sq-asst-header-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 12px 0 10px;
+  border-radius: 10px;
+  border: 1px solid var(--sq-border-subtle);
+  background: var(--sq-bg-surface);
+  color: var(--sq-text-primary);
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  user-select: none;
+  box-shadow: var(--sq-shadow-xs);
+  transition:
+    background-color 140ms var(--sq-ease),
+    border-color 140ms var(--sq-ease),
+    color 140ms var(--sq-ease),
+    box-shadow 140ms var(--sq-ease);
+}
+
+.sq-asst-header-btn:hover {
+  background: var(--sq-accent-soft);
+  border-color: var(--sq-accent);
+  color: var(--sq-accent-text);
+}
+
+.sq-asst-header-btn[aria-pressed='true'] {
+  background: var(--sq-accent-soft);
+  border-color: var(--sq-accent);
+  color: var(--sq-accent-text);
+  box-shadow: 0 0 0 2px var(--sq-accent-ring);
+}
+
+.sq-asst-header-btn:focus-visible {
+  outline: none;
+  border-color: var(--sq-accent);
+  box-shadow: 0 0 0 3px var(--sq-accent-ring);
+}
+
+.sq-asst-header-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--sq-accent-text);
+  flex-shrink: 0;
+}
+
+.sq-asst-header-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  flex-shrink: 0;
+}
+
+.sq-asst-header-dot[data-tone='waiting'] {
+  background: var(--sq-warning);
+  box-shadow: 0 0 0 2px var(--sq-warning-soft);
+}
+
+.sq-asst-header-dot[data-tone='running'] {
+  background: var(--sq-accent);
+  animation: sq-asst-pulse 1.5s ease-in-out infinite;
+}
+
+@keyframes sq-asst-pulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.85);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sq-asst-header-btn,
+  .sq-asst-header-dot[data-tone='running'] {
+    transition: none;
+    animation: none;
+  }
+}
