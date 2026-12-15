@@ -135,4 +135,17 @@ describe('followRun', () => {
 
     expect(await done).toEqual({ kind: 'aborted' })
   })
+
+  it('countsOnlyConsecutiveFailedConnections_ASuccessfulConnectStartsTheCountAgain', async () => {
+    const responses: Array<Response | Error> = [new Error('down'), ok(), new Error('down'), ok(), new Error('down'), ok(frame(1, 'run.finished', { status: 'Completed' }))]
+    const fetchImpl = vi.fn(async () => {
+      const next = responses.shift()
+      if (next instanceof Error) throw next
+      return next as Response
+    })
+
+    const outcome = await followRun({ conversationId: 'c', runId: 'r', after: 0, signal: new AbortController().signal, onEvent: () => {}, fetchImpl: fetchImpl as unknown as typeof fetch, sleep: async () => {}, backoffMs: [1], maxFailures: 2 })
+
+    expect(outcome).toEqual({ kind: 'finished' })
+  })
 })
