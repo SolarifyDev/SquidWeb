@@ -14,7 +14,7 @@ export function usePendingApprovals(spaceId: number, active: boolean) {
     const ticket = ++latest.current
 
     try {
-      const page = await listPendingPlanApprovals(spaceId)
+      const page = await listPendingPlanApprovals(spaceId, 50, { silentLoading: true })
 
       if (ticket !== latest.current) return
       setItems(page.items)

@@ -1,4 +1,4 @@
-import { apiV2, getPage, type PagedResult } from 'utils/request'
+import { apiV2, getPage, type PagedResult, type RequestConfig } from 'utils/request'
 
 export interface PlanRiskReason {
   code: string
@@ -71,8 +71,8 @@ export interface PlanApproval {
   conversationId?: string | null
 }
 
-export function listPendingPlanApprovals(spaceId: number, take = 50): Promise<PagedResult<PlanApproval>> {
-  return getPage<PlanApproval>('/v2/plans/approvals/pending', { skip: 0, take }, { spaceId }, { noCache: true })
+export function listPendingPlanApprovals(spaceId: number, take = 50, config?: RequestConfig): Promise<PagedResult<PlanApproval>> {
+  return getPage<PlanApproval>('/v2/plans/approvals/pending', { skip: 0, take }, { spaceId }, { noCache: true, ...config })
 }
 
 export function approvePlan(planId: string) {

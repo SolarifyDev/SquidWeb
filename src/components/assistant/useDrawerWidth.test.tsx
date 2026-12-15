@@ -152,4 +152,56 @@ describe('useDrawerWidth', () => {
     expect(document.body.style.userSelect).toBe('')
     expect(document.body.style.cursor).toBe('')
   })
+
+  it('capturesAndReleasesPointerDuringPointerDragAndOnBlur', () => {
+    const { result } = renderHook(() => useDrawerWidth())
+    const start = result.current.width
+    const target = {
+      setPointerCapture: vi.fn(),
+      hasPointerCapture: vi.fn(() => true),
+      releasePointerCapture: vi.fn(),
+      setAttribute: vi.fn(),
+    }
+
+    act(() => {
+      result.current.handlePointerDown({
+        clientX: 900,
+        button: 0,
+        pointerId: 42,
+        preventDefault: vi.fn(),
+        currentTarget: target,
+      } as unknown as React.PointerEvent)
+    })
+    expect(target.setPointerCapture).toHaveBeenCalledWith(42)
+
+    act(() => {
+      window.dispatchEvent(new MouseEvent('pointermove', { clientX: 800 }))
+    })
+    expect(document.documentElement.style.getPropertyValue('--sq-asst-drag-width')).toBe(`${start + 100}px`)
+    expect(target.setAttribute).toHaveBeenCalledWith('aria-valuenow', String(start + 100))
+
+    act(() => {
+      window.dispatchEvent(new Event('pointerup'))
+    })
+    expect(target.hasPointerCapture).toHaveBeenCalledWith(42)
+    expect(target.releasePointerCapture).toHaveBeenCalledWith(42)
+    expect(result.current.width).toBe(start + 100)
+
+    // Blur also releases active pointer capture.
+    act(() => {
+      result.current.handlePointerDown({
+        clientX: 900,
+        button: 0,
+        pointerId: 43,
+        preventDefault: vi.fn(),
+        currentTarget: target,
+      } as unknown as React.PointerEvent)
+    })
+    expect(target.setPointerCapture).toHaveBeenCalledWith(43)
+
+    act(() => {
+      window.dispatchEvent(new Event('blur'))
+    })
+    expect(target.releasePointerCapture).toHaveBeenCalledWith(43)
+  })
 })

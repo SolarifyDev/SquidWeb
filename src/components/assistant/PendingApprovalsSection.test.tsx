@@ -179,6 +179,7 @@ describe('usePendingApprovals', () => {
 
     await act(async () => { await vi.advanceTimersByTimeAsync(0) })
     expect(api.listPendingPlanApprovals).toHaveBeenCalledTimes(1)
+    expect(api.listPendingPlanApprovals).toHaveBeenCalledWith(1, 50, { silentLoading: true })
     expect(result.current.items).toHaveLength(1)
     expect(result.current.loadedSpaceId).toBe(1)
 

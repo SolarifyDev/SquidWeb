@@ -20,10 +20,21 @@ export default function AssistantPanel() {
   const [available, setAvailable] = useState(false)
   const [open, setOpen] = useState(false)
   const [everOpened, setEverOpened] = useState(false)
-  const [drawerActivity, setDrawerActivity] = useState<AssistantActivity>(IDLE_ACTIVITY)
+  const [drawerActivityState, setDrawerActivityState] = useState<{ spaceId: number; activity: AssistantActivity; reported: boolean }>({
+    spaceId: space.id,
+    activity: IDLE_ACTIVITY,
+    reported: false,
+  })
+
+  const hasDrawerActivity = drawerActivityState.spaceId === space.id && drawerActivityState.reported
+  const drawerActivity = hasDrawerActivity ? drawerActivityState.activity : IDLE_ACTIVITY
 
   // Low-frequency background check while closed so the waiting dot works before first open and clears after external approvals.
-  const backgroundAwaitingCount = useHeaderApprovalCount(space.id, available && !open)
+  const backgroundAwaitingCount = useHeaderApprovalCount(
+    space.id,
+    available && !open,
+    open && hasDrawerActivity ? drawerActivity.awaitingCount : undefined,
+  )
 
   useEffect(() => {
     let current = true
@@ -39,12 +50,19 @@ export default function AssistantPanel() {
   }
 
   const handleActivityChange = useCallback((next: AssistantActivity) => {
-    setDrawerActivity((prev) => (prev.awaitingCount === next.awaitingCount && prev.running === next.running ? prev : next))
-  }, [])
+    setDrawerActivityState((prev) => (
+      prev.spaceId === space.id
+      && prev.reported
+      && prev.activity.awaitingCount === next.awaitingCount
+      && prev.activity.running === next.running
+        ? prev
+        : { spaceId: space.id, activity: next, reported: true }
+    ))
+  }, [space.id])
 
   if (!available) return null
 
-  const awaitingCount = open ? drawerActivity.awaitingCount : backgroundAwaitingCount
+  const awaitingCount = open && hasDrawerActivity ? drawerActivity.awaitingCount : backgroundAwaitingCount
   const running = drawerActivity.running
 
   return (

@@ -67,19 +67,65 @@ export default function Composer({
   onStop,
 }: ComposerProps) {
   const [text, setText] = useState('')
+  const shellRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<TextAreaRef>(null)
+  const lastHandledFocusSeq = useRef(0)
   const pendingFocusSeq = useRef(0)
+  const stateRef = useRef({ disabled, running })
+  stateRef.current = { disabled, running }
   const trimmed = text.trim()
 
+  const isFocusOutsideDrawer = (target: EventTarget | null): boolean => {
+    if (!(target instanceof Node) || target === document.body || target === document.documentElement) return false
+    const drawer = shellRef.current?.closest('.sq-asst-drawer')
+    if (drawer) return !drawer.contains(target)
+    return !shellRef.current?.contains(target)
+  }
+
   useEffect(() => {
-    if (focusSeq > 0) pendingFocusSeq.current = focusSeq
+    if (focusSeq <= 0 || focusSeq === lastHandledFocusSeq.current) return
+    lastHandledFocusSeq.current = focusSeq
+
+    // Never defer focus across a running turn; otherwise focus would jump back into the drawer when the run ends.
+    if (stateRef.current.running) {
+      pendingFocusSeq.current = 0
+      return
+    }
+
+    pendingFocusSeq.current = focusSeq
+    if (!stateRef.current.disabled) return
+
+    let raf1 = 0
+    let raf2 = 0
+    const drop = () => {
+      if (pendingFocusSeq.current === focusSeq) pendingFocusSeq.current = 0
+    }
+    const onFocusIn = (event: FocusEvent) => {
+      if (isFocusOutsideDrawer(event.target)) drop()
+    }
+
+    document.addEventListener('focusin', onFocusIn, true)
+    raf1 = window.requestAnimationFrame(() => {
+      raf2 = window.requestAnimationFrame(drop)
+    })
+
+    return () => {
+      document.removeEventListener('focusin', onFocusIn, true)
+      window.cancelAnimationFrame(raf1)
+      window.cancelAnimationFrame(raf2)
+    }
   }, [focusSeq])
 
   useEffect(() => {
+    if (running) {
+      pendingFocusSeq.current = 0
+      return
+    }
     if (pendingFocusSeq.current <= 0 || disabled) return
     pendingFocusSeq.current = 0
+    if (isFocusOutsideDrawer(document.activeElement)) return
     textareaRef.current?.resizableTextArea?.textArea?.focus()
-  }, [disabled, focusSeq])
+  }, [disabled, focusSeq, running])
 
   const submit = async () => {
     if (disabled || !trimmed) return
@@ -100,7 +146,7 @@ export default function Composer({
 
   return (
     <div className="flex flex-col gap-1.5">
-      <div className="sq-asst-composer-shell" data-testid="composer-shell" data-state={composerState}>
+      <div ref={shellRef} className="sq-asst-composer-shell" data-testid="composer-shell" data-state={composerState}>
         <Input.TextArea
           ref={textareaRef}
           aria-label="Message to the assistant"

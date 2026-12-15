@@ -49,14 +49,28 @@ export default function AssistantDrawer({ open, onClose, onActivityChange }: Ass
     dismissOverlayRef.current = fn
   }, [])
 
-  // Deterministic layered Escape handling: confirm modal -> inner popover -> overlay sidebar -> drawer.
+  // Deterministic layered Escape handling scoped to the drawer:
+  // confirm modal -> inner popover -> overlay sidebar -> drawer.
+  // Runs in bubble phase and ignores events outside the drawer or during IME composition.
   useEffect(() => {
     if (!open) return
 
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.keyCode === 229) return
       // Let open AntD confirm modals handle Escape on their own.
       if (hasVisibleModal()) return
+
+      const drawerRoot = document.querySelector('.sq-asst-drawer.ant-drawer-open') ?? document.querySelector('.sq-asst-drawer')
+      if (!drawerRoot) return
+
+      const target = event.target instanceof Node ? event.target : null
+      const targetInDrawer = target != null && drawerRoot.contains(target)
+      const bodyWithDrawerFocus =
+        target === document.body
+        && document.activeElement instanceof Node
+        && drawerRoot.contains(document.activeElement)
+
+      if (!targetInDrawer && !bodyWithDrawerFocus) return
 
       if (dismissPopoverRef.current?.()) {
         event.preventDefault()
@@ -74,8 +88,8 @@ export default function AssistantDrawer({ open, onClose, onActivityChange }: Ass
       onClose()
     }
 
-    window.addEventListener('keydown', onKeyDown, true)
-    return () => window.removeEventListener('keydown', onKeyDown, true)
+    window.addEventListener('keydown', onKeyDown, false)
+    return () => window.removeEventListener('keydown', onKeyDown, false)
   }, [onClose, open])
 
   const externalApprovals = useMemo(

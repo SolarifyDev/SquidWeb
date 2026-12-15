@@ -6,14 +6,22 @@ export const HEADER_APPROVALS_POLL_MS = 45000
 
 /**
  * Lightweight pending-approvals count poller for the header Agent button while the drawer is closed.
- * Pauses automatically while the browser tab is hidden and never imports the drawer bundle.
+ * Pauses automatically while the browser tab is hidden, resets cleanly on space changes/failures,
+ * mirrors the drawer's live count while open to prevent stale flashes on close, and never imports the drawer bundle.
  */
-export function useHeaderApprovalCount(spaceId: number, active: boolean): number {
-  const [count, setCount] = useState(0)
+export function useHeaderApprovalCount(spaceId: number, active: boolean, liveCount?: number): number {
+  const [state, setState] = useState<{ spaceId: number; count: number }>({ spaceId, count: 0 })
   const latest = useRef(0)
 
   useEffect(() => {
+    if (liveCount !== undefined) {
+      setState({ spaceId, count: liveCount })
+    }
+  }, [liveCount, spaceId])
+
+  useEffect(() => {
     latest.current += 1
+    setState((prev) => (prev.spaceId === spaceId ? prev : { spaceId, count: 0 }))
 
     if (!active) return
 
@@ -24,12 +32,13 @@ export function useHeaderApprovalCount(spaceId: number, active: boolean): number
       const ticket = ++latest.current
 
       try {
-        const page = await listPendingPlanApprovals(spaceId)
+        const page = await listPendingPlanApprovals(spaceId, 50, { silentLoading: true })
 
         if (disposed || ticket !== latest.current) return
-        setCount(Math.max(page.totalCount ?? 0, page.items?.length ?? 0))
+        setState({ spaceId, count: Math.max(page.totalCount ?? 0, page.items?.length ?? 0) })
       } catch {
-        // Ignore background poll failures silently so the header stays calm.
+        if (disposed || ticket !== latest.current) return
+        setState({ spaceId, count: 0 })
       }
     }
 
@@ -53,5 +62,5 @@ export function useHeaderApprovalCount(spaceId: number, active: boolean): number
     }
   }, [active, spaceId])
 
-  return count
+  return state.spaceId === spaceId ? state.count : 0
 }

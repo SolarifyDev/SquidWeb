@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { Select } from 'antd'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as conversations from 'pages/apis/assistantConversation'
@@ -56,6 +57,7 @@ describe('AssistantDrawer chat', () => {
   })
 
   afterEach(() => {
+    vi.useRealTimers()
     vi.resetAllMocks()
     document.body.innerHTML = ''
   })
@@ -565,41 +567,138 @@ describe('AssistantDrawer chat', () => {
 
       const engineTrigger = await screen.findByTestId('engine-picker')
       fireEvent.click(engineTrigger)
-      expect(await screen.findByRole('menu', { name: 'Agent engine' })).toBeInTheDocument()
+      const menu = await screen.findByRole('menu', { name: 'Agent engine' })
 
-      // First Esc closes ONLY the engine popover; drawer stays open.
-      fireEvent.keyDown(window, { key: 'Escape' })
+      // First Esc fired on a real element inside the drawer closes ONLY the engine popover; drawer stays open.
+      fireEvent.keyDown(within(menu).getByRole('menuitemradio', { name: /Built-in/ }), { key: 'Escape', code: 'Escape', keyCode: 27, which: 27 })
       await waitFor(() => expect(screen.queryByRole('menu', { name: 'Agent engine' })).toBeNull())
       expect(onClose).not.toHaveBeenCalled()
 
-      // Open overlay sidebar; Esc closes ONLY the sidebar and returns focus to toggle.
+      // Open overlay sidebar; Esc fired on a real button inside the sidebar closes ONLY the sidebar
+      // (removing `keyboard={false}` from AntD Drawer makes rc-drawer's bubble handler call onClose here).
       const toggle = screen.getByRole('button', { name: 'Conversations' })
       fireEvent.click(toggle)
-      expect(await screen.findByTestId('conversation-sidebar')).toBeInTheDocument()
+      const sidebar = await screen.findByTestId('conversation-sidebar')
+      const sidebarBtn = within(sidebar).getByRole('button', { name: /New conversation/ })
 
-      fireEvent.keyDown(window, { key: 'Escape' })
+      fireEvent.keyDown(sidebarBtn, { key: 'Escape', code: 'Escape', keyCode: 27, which: 27 })
       await waitFor(() => expect(screen.queryByTestId('conversation-sidebar')).toBeNull())
       expect(onClose).not.toHaveBeenCalled()
       expect(document.activeElement).toBe(toggle)
 
-      // Next Esc with nothing inner open closes the drawer.
-      fireEvent.keyDown(window, { key: 'Escape' })
+      // Next Esc fired on the focused toggle inside the drawer closes the drawer.
+      fireEvent.keyDown(toggle, { key: 'Escape', code: 'Escape', keyCode: 27, which: 27 })
       expect(onClose).toHaveBeenCalledTimes(1)
     })
 
-    it('focusesComposerAfterSelectingAConversationFromOverlaySidebarAndShowsNoCoveringToggleTooltip', async () => {
+    it('scopesEscapeToDrawerAndIgnoresPageInputsAntdSelectAndImeComposing', async () => {
+      const onClose = vi.fn()
+      api.listAssistantConversations.mockResolvedValue({ items: [], totalCount: 0 })
+      render(
+        <MemoryRouter>
+          <div>
+            <input aria-label="Page filter input" />
+            <Select
+              aria-label="Page environment select"
+              defaultOpen
+              options={[{ value: 'dev', label: 'Development' }, { value: 'prod', label: 'Production' }]}
+            />
+          </div>
+          <AssistantDrawer open onClose={onClose} />
+        </MemoryRouter>,
+      )
+
+      const composer = await screen.findByLabelText('Message to the assistant')
+
+      // 1. Esc inside a page input outside the drawer must NOT close the drawer.
+      const pageInput = screen.getByLabelText('Page filter input')
+      pageInput.focus()
+      fireEvent.keyDown(pageInput, { key: 'Escape', code: 'Escape', keyCode: 27, which: 27 })
+      expect(onClose).not.toHaveBeenCalled()
+
+      // 2. Esc inside an open AntD Select on the page must NOT close the drawer.
+      const selectCombo = screen.getByRole('combobox')
+      selectCombo.focus()
+      fireEvent.keyDown(selectCombo, { key: 'Escape', code: 'Escape', keyCode: 27, which: 27 })
+      expect(onClose).not.toHaveBeenCalled()
+
+      // 3. Esc while composing with an IME inside the drawer must NOT close the drawer.
+      composer.focus()
+      const imeEsc = new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true, cancelable: true, isComposing: true })
+      composer.dispatchEvent(imeEsc)
+      expect(onClose).not.toHaveBeenCalled()
+
+      // 4. Esc on document.body while focus is outside the drawer must NOT close the drawer.
+      pageInput.focus()
+      fireEvent.keyDown(document.body, { key: 'Escape', code: 'Escape', keyCode: 27, which: 27 })
+      expect(onClose).not.toHaveBeenCalled()
+
+      // 5. Plain Esc inside the drawer closes it.
+      composer.focus()
+      fireEvent.keyDown(composer, { key: 'Escape', code: 'Escape', keyCode: 27, which: 27 })
+      expect(onClose).toHaveBeenCalledTimes(1)
+    })
+
+    it('focusesComposerAfterSelectingAConversationFromOverlaySidebar', async () => {
       api.listAssistantConversations.mockResolvedValue({ items: [CONVERSATION], totalCount: 1 })
       renderDrawer()
 
       const toggle = await screen.findByRole('button', { name: 'Conversations' })
-      fireEvent.mouseEnter(toggle)
       fireEvent.click(toggle)
       expect(await screen.findByTestId('conversation-sidebar')).toBeInTheDocument()
-      expect(screen.queryByText('Hide conversations')).toBeNull()
 
       fireEvent.click(await within(screen.getByTestId('conversation-sidebar')).findByText('Hello'))
       await waitFor(() => expect(screen.queryByTestId('conversation-sidebar')).toBeNull())
       await waitFor(() => expect(document.activeElement).toBe(box()))
+    })
+
+    it('showsNoTooltipOnSidebarToggleEvenAfterHoveringPastTooltipDelay', async () => {
+      vi.useFakeTimers()
+      api.listAssistantConversations.mockResolvedValue({ items: [CONVERSATION], totalCount: 1 })
+      renderDrawer()
+      await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+
+      const toggle = screen.getByRole('button', { name: 'Conversations' })
+      fireEvent.mouseEnter(toggle)
+      fireEvent.mouseOver(toggle)
+      await act(async () => { await vi.advanceTimersByTimeAsync(500) })
+
+      expect(document.querySelector('.ant-tooltip')).toBeNull()
+      expect(document.querySelector('[role="tooltip"]')).toBeNull()
+
+      fireEvent.click(toggle)
+      fireEvent.mouseEnter(toggle)
+      fireEvent.mouseOver(toggle)
+      await act(async () => { await vi.advanceTimersByTimeAsync(500) })
+
+      expect(document.querySelector('.ant-tooltip')).toBeNull()
+      expect(screen.queryByText('Hide conversations')).toBeNull()
+    })
+
+    it('showsLoadingConversationTooltipOnSendWhileThreadIsLoading', async () => {
+      vi.useFakeTimers()
+      let resolveDetail!: (value: conversations.AssistantConversationDetail) => void
+      api.listAssistantConversations.mockResolvedValue({ items: [CONVERSATION], totalCount: 1 })
+      api.getAssistantConversation.mockImplementation(() => new Promise((resolve) => { resolveDetail = resolve }))
+
+      renderDrawer()
+      await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+
+      const sendBtn = screen.getByRole('button', { name: 'Send' })
+      expect(sendBtn).toBeDisabled()
+      const sendWrap = sendBtn.closest('.sq-asst-send-wrap') as HTMLElement
+      expect(sendWrap).not.toBeNull()
+
+      fireEvent.mouseEnter(sendWrap)
+      fireEvent.mouseOver(sendWrap)
+      await act(async () => { await vi.advanceTimersByTimeAsync(500) })
+
+      expect(screen.getByText('Loading conversation…')).toBeInTheDocument()
+
+      await act(async () => {
+        resolveDetail({ ...CONVERSATION, messages: [userMessage(1, 'hi'), assistantMessage(2, 'ok')] })
+        await vi.advanceTimersByTimeAsync(0)
+      })
     })
 
     it('rendersSquidAgentHeaderResizeHandleTotalConversationCountAndEnginePicker', async () => {

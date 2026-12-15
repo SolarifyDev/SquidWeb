@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_ASSISTANT_ENGINE } from './assistantEngine'
 import Composer, { getSendTooltipText } from './Composer'
@@ -96,5 +96,96 @@ describe('Composer', () => {
 
     expect(screen.getByTestId('composer-shell')).toHaveAttribute('data-state', 'awaiting')
     expect(screen.getByLabelText('Message to the assistant')).toHaveAttribute('placeholder', 'Waiting for your approval')
+  })
+
+  it('doesNotStealFocusLaterWhenARunningConversationFinishesOrFocusMovesToThePage', () => {
+    const rafQueue: FrameRequestCallback[] = []
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+      rafQueue.push(cb)
+      return rafQueue.length
+    })
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {})
+
+    const baseProps = {
+      stopping: false,
+      engine: DEFAULT_ASSISTANT_ENGINE,
+      onEngineChange: vi.fn(),
+      onSend: vi.fn().mockResolvedValue(false),
+      onStop: vi.fn(),
+    }
+
+    // 1. Selecting a running conversation: user works on a page input while run finishes later -> no focus jump.
+    const { rerender } = render(
+      <div>
+        <input aria-label="External page input" />
+        <div className="sq-asst-drawer">
+          <Composer {...baseProps} disabled running focusSeq={1} />
+        </div>
+      </div>,
+    )
+
+    const pageInput = screen.getByLabelText('External page input')
+    pageInput.focus()
+    expect(document.activeElement).toBe(pageInput)
+
+    rerender(
+      <div>
+        <input aria-label="External page input" />
+        <div className="sq-asst-drawer">
+          <Composer {...baseProps} disabled={false} running={false} focusSeq={1} />
+        </div>
+      </div>,
+    )
+    expect(document.activeElement).toBe(pageInput)
+
+    // 2. Selecting a loading conversation, then clicking a page input before load resolves -> no focus jump.
+    rerender(
+      <div>
+        <input aria-label="External page input" />
+        <div className="sq-asst-drawer">
+          <Composer {...baseProps} disabled running={false} loading focusSeq={2} />
+        </div>
+      </div>,
+    )
+
+    pageInput.blur()
+    fireEvent.focusIn(pageInput)
+    pageInput.focus()
+
+    rerender(
+      <div>
+        <input aria-label="External page input" />
+        <div className="sq-asst-drawer">
+          <Composer {...baseProps} disabled={false} running={false} loading={false} focusSeq={2} />
+        </div>
+      </div>,
+    )
+    expect(document.activeElement).toBe(pageInput)
+
+    // 3. Pending focus drops after two animation frames if still disabled, even if activeElement is body.
+    pageInput.blur()
+    rafQueue.length = 0
+    rerender(
+      <div>
+        <input aria-label="External page input" />
+        <div className="sq-asst-drawer">
+          <Composer {...baseProps} disabled running={false} loading focusSeq={3} />
+        </div>
+      </div>,
+    )
+
+    act(() => {
+      while (rafQueue.length > 0) rafQueue.shift()?.(16)
+    })
+
+    rerender(
+      <div>
+        <input aria-label="External page input" />
+        <div className="sq-asst-drawer">
+          <Composer {...baseProps} disabled={false} running={false} loading={false} focusSeq={3} />
+        </div>
+      </div>,
+    )
+    expect(document.activeElement).not.toBe(screen.getByLabelText('Message to the assistant'))
   })
 })
