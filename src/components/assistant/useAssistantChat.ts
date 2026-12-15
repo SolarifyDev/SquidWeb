@@ -99,11 +99,10 @@ export function useAssistantChat(spaceId: number): AssistantChat {
   const fetchPage = useCallback(async (skip: number) => {
     setLoadingList(true)
     try {
-      // The server lists the person's conversations in every space; only this space's are shown.
+      // The server lists the conversations of the space in the X-Space-Id header, newest first.
       const page = await listAssistantConversations(skip, PAGE_SIZE)
-      const here = page.items.filter((item) => item.spaceId === spaceId)
 
-      setConversations((previous) => (skip === 0 ? here : [...previous, ...here]))
+      setConversations((previous) => (skip === 0 ? page.items : [...previous, ...page.items]))
       setRawLoaded(skip + page.items.length)
       setRawTotal(page.totalCount)
       setListError(null)
@@ -112,7 +111,7 @@ export function useAssistantChat(spaceId: number): AssistantChat {
     } finally {
       setLoadingList(false)
     }
-  }, [spaceId])
+  }, [])
 
   const refreshDetail = useCallback(async (id: string, gen: number) => {
     const next = await getAssistantConversation(id)

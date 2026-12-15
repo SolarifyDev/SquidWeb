@@ -98,16 +98,37 @@ describe('AssistantSettings', () => {
     expect(result.getAllByRole('img', { name: 'Failed' })).toHaveLength(1)
   })
 
-  it('surfacesTheServersRefusalToEnableWithoutAPassingTest', async () => {
-    mocked.saveAssistantModelSettings.mockRejectedValue(new ApiError('The assistant cannot be enabled until a connection test has passed for exactly this endpoint, format, model and key. Run the connection test, then save again', 409, 409, {}))
+  it('pointsAtTheTestButtonWhenTheServerRefusesToEnableWithoutAPassingTest', async () => {
+    mocked.saveAssistantModelSettings.mockRejectedValue(new ApiError('server words', 409, 409, { errorKind: 'AssistantModelNotTested' }))
     await renderPage()
 
     fireEvent.click(screen.getByLabelText('Enable the assistant'))
     expect(screen.getByText('Run Test connection before saving with the assistant enabled.')).toBeInTheDocument()
     click('Save')
 
-    expect(await screen.findByText(/Not saved\. The assistant cannot be enabled until a connection test has passed/)).toBeInTheDocument()
+    expect(await screen.findByText(/run Test connection for exactly these settings first/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Test connection' })).toHaveAttribute('data-highlight', 'true')
     expect(screen.queryByText('Settings saved.')).toBeNull()
+  })
+
+  it('highlightsTheKeyFieldWhenTheKeyMustBeEnteredAgain', async () => {
+    mocked.saveAssistantModelSettings.mockRejectedValue(new ApiError('server words', 400, 400, { errorKind: 'AssistantModelKeyNeedsReentry' }))
+    await renderPage()
+
+    click('Save')
+
+    expect(await screen.findByText('Enter the API key again')).toBeInTheDocument()
+    expect(screen.getByText(/the stored key cannot be reused/)).toBeInTheDocument()
+    expect(screen.getByPlaceholderText(/Unchanged/)).toHaveAttribute('aria-invalid', 'true')
+  })
+
+  it('showsTheServersMessageForAKindItDoesNotKnow', async () => {
+    mocked.saveAssistantModelSettings.mockRejectedValue(new ApiError('Reload them and try again', 409, 409, { errorKind: 'AssistantModelSettingsConcurrentChange' }))
+    await renderPage()
+
+    click('Save')
+
+    expect(await screen.findByText('Reload them and try again')).toBeInTheDocument()
   })
 
   it('stopsTheHintOnceTheTestPassed_AndSavesEnabled', async () => {

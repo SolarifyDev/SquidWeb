@@ -147,7 +147,7 @@ describe('AssistantDrawer chat', () => {
 
   it('tellsAnAdminWhereToTurnTheAssistantOnWhenItIsOff', async () => {
     permissions.admin = true
-    api.sendAssistantMessage.mockRejectedValue(new ApiError('The assistant is not enabled on this Squid instance', 409, 409, {}))
+    api.sendAssistantMessage.mockRejectedValue(new ApiError('server words', 409, 409, { errorKind: 'AssistantNotEnabled' }))
     renderDrawer()
     await sendMessage('hi')
 
@@ -157,7 +157,7 @@ describe('AssistantDrawer chat', () => {
   })
 
   it('showsNoSettingsLinkToSomeoneWhoIsNotAnAdmin', async () => {
-    api.sendAssistantMessage.mockRejectedValue(new ApiError('The assistant is not enabled on this Squid instance', 409, 409, {}))
+    api.sendAssistantMessage.mockRejectedValue(new ApiError('server words', 409, 409, { errorKind: 'AssistantNotEnabled' }))
     renderDrawer()
     await sendMessage('hi')
 
@@ -174,12 +174,11 @@ describe('AssistantDrawer chat', () => {
   })
 
   it('opensAConversationWithARunInProgressAndJoinsItsStream', async () => {
-    api.listAssistantConversations.mockResolvedValue({ items: [CONVERSATION, { ...CONVERSATION, id: 'other', spaceId: 2, title: 'Elsewhere' }], totalCount: 2 })
+    api.listAssistantConversations.mockResolvedValue({ items: [CONVERSATION], totalCount: 1 })
     api.getAssistantConversation.mockResolvedValue({ ...CONVERSATION, messages: [userMessage(1, 'hi')], activeRun: RUN })
     renderDrawer()
 
     fireEvent.click(await screen.findByRole('button', { name: 'Conversations' }))
-    expect(screen.queryByText('Elsewhere')).toBeNull()
     fireEvent.click(await screen.findByText('Hello'))
 
     await waitFor(() => expect(followRun).toHaveBeenCalledWith(expect.objectContaining({ conversationId: 'c1', runId: 'r1', after: 0 })))

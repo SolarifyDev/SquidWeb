@@ -15,14 +15,26 @@ describe('runFailureText', () => {
 
 describe('classifySendError', () => {
   it.each([
-    [api('The assistant is not enabled on this Squid instance', 409), 'disabled'],
-    [api('The assistant is still answering the previous message in this conversation.', 409), 'busy'],
-    [api('The assistant is not available in space 2: AI agents are disabled there', 403), 'spaceDisabled'],
-    [api('You are not a member of space 2', 403), 'notMember'],
-    [api('x', 403, { errorKind: 'InteractiveSessionRequired' }), 'notInteractive'],
-    [api('The message is not valid: empty', 400), 'invalid'],
-    [new Error('Network Error'), 'other'],
-  ])('classifies %#', (error, problem) => {
-    expect(classifySendError(error).problem).toBe(problem)
+    ['AssistantNotEnabled', 409, 'disabled'],
+    ['AssistantRunActive', 409, 'busy'],
+    ['AssistantSpaceDisabled', 403, 'spaceDisabled'],
+    ['AssistantSpaceNotAccessible', 403, 'notMember'],
+    ['InteractiveSessionRequired', 403, 'notInteractive'],
+    ['AssistantConversationNotFound', 404, 'gone'],
+    ['AssistantRunNotFound', 404, 'gone'],
+  ])('classifiesTheKind%sBySomethingOtherThanItsMessage', (kind, status, problem) => {
+    expect(classifySendError(api('words that match nothing', status, { errorKind: kind })).problem).toBe(problem)
+  })
+
+  it('ignoresTheMessageText_SoSameWordsWithoutAKindAreNotClassified', () => {
+    expect(classifySendError(api('The assistant is not enabled on this Squid instance', 409)).problem).toBe('other')
+  })
+
+  it.each([
+    [api('The message is not valid: empty', 400, { errorKind: 'AssistantMessageInvalid' }), 'The message is not valid: empty'],
+    [api('Something new', 409, { errorKind: 'FutureKind' }), 'Something new'],
+    [new Error('Network Error'), 'Network Error'],
+  ])('showsTheServersMessageForOtherErrors %#', (error, text) => {
+    expect(classifySendError(error)).toEqual({ problem: 'other', text })
   })
 })

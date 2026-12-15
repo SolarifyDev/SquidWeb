@@ -13,7 +13,7 @@ import {
   type AssistantModelSettings,
   type AssistantModelTestResult,
 } from 'pages/apis/assistantModel'
-import { buildConnection, buildSaveCommand, formatFields, LIMIT_FIELDS, saveFailureText } from './assistant/assistantSettingsForm'
+import { buildConnection, buildSaveCommand, formatFields, LIMIT_FIELDS, saveFailure } from './assistant/assistantSettingsForm'
 
 function errorMessage(error: unknown, fallback: string) {
   return (error as { message?: string })?.message || fallback
@@ -60,6 +60,7 @@ export function AssistantSettings() {
   const [testResult, setTestResult] = useState<AssistantModelTestResult | null>(null)
   const [testedThisSession, setTestedThisSession] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
+  const [pointAtTest, setPointAtTest] = useState(false)
   const [saved, setSaved] = useState(false)
 
   const format = useMemo(() => formats.find((item) => item.kind === formatKind), [formats, formatKind])
@@ -92,6 +93,7 @@ export function AssistantSettings() {
   const clearOutcome = () => {
     setTestResult(null)
     setFailure(null)
+    setPointAtTest(false)
     setSaved(false)
   }
 
@@ -146,7 +148,11 @@ export function AssistantSettings() {
       apply(next, formats)
       setSaved(true)
     } catch (error) {
-      setFailure(saveFailureText(error))
+      const refused = saveFailure(error)
+
+      setFailure(refused.text)
+      setPointAtTest(Boolean(refused.pointAtTest))
+      if (refused.field) setErrors({ [refused.field]: 'Enter the API key again' })
     } finally {
       setBusy(null)
     }
@@ -190,8 +196,8 @@ export function AssistantSettings() {
       {needsTest ? <div className="mb-3 text-xs text-amber-700">Run Test connection before saving with the assistant enabled.</div> : null}
 
       <div className="flex gap-2">
-        <Button onClick={runTest} loading={busy === 'test'} disabled={busy === 'save'}>Test connection</Button>
-        <Button type="primary" onClick={save} loading={busy === 'save'} disabled={busy === 'test'}>Save</Button>
+        <Button type={pointAtTest ? 'primary' : 'default'} data-highlight={pointAtTest ? 'true' : undefined} className={pointAtTest ? 'ring-2 ring-amber-400' : undefined} onClick={runTest} loading={busy === 'test'} disabled={busy === 'save'}>Test connection</Button>
+        <Button type={pointAtTest ? 'default' : 'primary'} onClick={save} loading={busy === 'save'} disabled={busy === 'test'}>Save</Button>
       </div>
     </div>
   )

@@ -1,5 +1,6 @@
 import type { ProviderFieldDescriptor } from 'pages/apis/packageStore'
 import type { AssistantModelConnection, AssistantModelFormat, AssistantModelLimits, SaveAssistantModelCommand } from 'pages/apis/assistantModel'
+import { errorKindOf, ERROR_KIND } from 'components/assistant/assistantErrors'
 import { buildSubmission, type ProviderFormValue } from 'components/providerForm/providerFormValues'
 
 export const LIMIT_FIELDS: { key: keyof AssistantModelLimits; label: string; min: number; max: number }[] = [
@@ -40,10 +41,24 @@ export function buildSaveCommand(enabled: boolean, connection: AssistantModelCon
   return { ...connection, enabled, limits }
 }
 
-/** Why a save was refused, in words that say what to do: the server answers 409 when enabling needs a passing test first. */
-export function saveFailureText(error: unknown): string {
-  const status = (error as { status?: number })?.status
+export interface SaveFailure {
+  text: string
+  /** The field the person has to fix: the API key must be typed again. */
+  field?: 'apiKey'
+  /** The person has to run the connection test before saving with the assistant enabled. */
+  pointAtTest?: boolean
+}
+
+/** Why a save was refused, in words that say what to do, by the server's `errorKind`; a kind not known here shows the server's own message. */
+export function saveFailure(error: unknown): SaveFailure {
   const message = (error as { message?: string })?.message || 'Failed to save the settings.'
 
-  return status === 409 ? `Not saved. ${message}` : message
+  switch (errorKindOf(error)) {
+    case ERROR_KIND.modelKeyNeedsReentry:
+      return { text: 'Enter the API key again: the endpoint now points to another host, so the stored key cannot be reused.', field: 'apiKey' }
+    case ERROR_KIND.modelNotTested:
+      return { text: 'Not saved: run Test connection for exactly these settings first, then save again.', pointAtTest: true }
+    default:
+      return { text: message }
+  }
 }

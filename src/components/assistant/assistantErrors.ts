@@ -19,46 +19,48 @@ export function runFailureText(kind?: string | null): string {
   return (kind && RUN_FAILURE_TEXT[kind]) || GENERIC_RUN_ERROR
 }
 
-export type SendProblem = 'disabled' | 'spaceDisabled' | 'notMember' | 'notInteractive' | 'busy' | 'invalid' | 'other'
+/** The server's machine-readable error kind (the envelope's `errorKind`), when the answer carries one. */
+export function errorKindOf(error: unknown): string | undefined {
+  const raw = error instanceof ApiError ? error.raw as { errorKind?: unknown } | undefined : undefined
+
+  return typeof raw?.errorKind === 'string' ? raw.errorKind : undefined
+}
+
+export const ERROR_KIND = {
+  notEnabled: 'AssistantNotEnabled',
+  runActive: 'AssistantRunActive',
+  spaceDisabled: 'AssistantSpaceDisabled',
+  spaceNotAccessible: 'AssistantSpaceNotAccessible',
+  interactiveRequired: 'InteractiveSessionRequired',
+  conversationNotFound: 'AssistantConversationNotFound',
+  runNotFound: 'AssistantRunNotFound',
+  modelKeyNeedsReentry: 'AssistantModelKeyNeedsReentry',
+  modelNotTested: 'AssistantModelNotTested',
+} as const
+
+export type SendProblem = 'disabled' | 'spaceDisabled' | 'notMember' | 'notInteractive' | 'busy' | 'gone' | 'other'
 
 export interface SendError {
   problem: SendProblem
   text: string
 }
 
-function statusOf(error: unknown) {
-  return error instanceof ApiError ? error.status ?? error.code : undefined
+const SEND_PROBLEMS: Record<string, SendError> = {
+  [ERROR_KIND.notEnabled]: { problem: 'disabled', text: 'The assistant is turned off on this Squid instance.' },
+  [ERROR_KIND.runActive]: { problem: 'busy', text: 'The assistant is still answering the previous message. Wait for it to finish or stop it.' },
+  [ERROR_KIND.spaceDisabled]: { problem: 'spaceDisabled', text: 'The assistant is not available in this space: AI agents are disabled here.' },
+  [ERROR_KIND.spaceNotAccessible]: { problem: 'notMember', text: 'You are not a member of this space, so you cannot use the assistant here.' },
+  [ERROR_KIND.interactiveRequired]: { problem: 'notInteractive', text: 'The assistant is only available when you are signed in to Squid yourself, not through an API key.' },
+  [ERROR_KIND.conversationNotFound]: { problem: 'gone', text: 'This conversation no longer exists.' },
+  [ERROR_KIND.runNotFound]: { problem: 'gone', text: 'This run no longer exists.' },
 }
 
-function errorKindOf(error: unknown) {
-  const raw = error instanceof ApiError ? error.raw as { errorKind?: unknown } | undefined : undefined
-
-  return typeof raw?.errorKind === 'string' ? raw.errorKind : undefined
-}
-
-function conflict(message: string): SendError {
-  // The server answers 409 both for "the assistant is off" and "a run is still active", with no kind to tell them apart: the message does.
-  if (/not enabled/i.test(message)) return { problem: 'disabled', text: 'The assistant is turned off on this Squid instance.' }
-
-  return { problem: 'busy', text: 'The assistant is still answering the previous message. Wait for it to finish or stop it.' }
-}
-
-function forbidden(message: string, kind?: string): SendError {
-  if (kind === 'InteractiveSessionRequired' || kind === 'HumanOnlyOperation') return { problem: 'notInteractive', text: 'The assistant is only available when you are signed in to Squid yourself, not through an API key.' }
-  if (/AI agents are disabled/i.test(message)) return { problem: 'spaceDisabled', text: 'The assistant is not available in this space: AI agents are disabled here.' }
-  if (/not a member/i.test(message)) return { problem: 'notMember', text: 'You are not a member of this space, so you cannot use the assistant here.' }
-
-  return { problem: 'other', text: message || "You don't have permission to use the assistant here." }
-}
-
-/** Turns a refused send (or conversation start) into a message the person can act on. */
+/** Turns a refused send (or conversation start) into a message the person can act on. A kind this version does not know shows the server's own message. */
 export function classifySendError(error: unknown): SendError {
-  const message = error instanceof Error ? error.message : ''
-  const status = statusOf(error)
+  const kind = errorKindOf(error)
+  const known = kind ? SEND_PROBLEMS[kind] : undefined
 
-  if (status === 409) return conflict(message)
-  if (status === 403) return forbidden(message, errorKindOf(error))
-  if (status === 400) return { problem: 'invalid', text: message || 'The message was not accepted.' }
+  if (known) return known
 
-  return { problem: 'other', text: message || 'The message could not be sent. Try again.' }
+  return { problem: 'other', text: (error instanceof Error && error.message) || 'The message could not be sent. Try again.' }
 }

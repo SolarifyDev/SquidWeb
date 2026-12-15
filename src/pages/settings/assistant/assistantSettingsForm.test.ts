@@ -1,5 +1,6 @@
+import { ApiError } from 'utils/request'
 import { describe, expect, it } from 'vitest'
-import { buildConnection, buildSaveCommand, formatFields, saveFailureText } from './assistantSettingsForm'
+import { buildConnection, buildSaveCommand, formatFields, saveFailure } from './assistantSettingsForm'
 
 const FORMAT = {
   kind: 'openai-chat',
@@ -34,8 +35,16 @@ describe('assistantSettingsForm', () => {
     expect(buildSaveCommand(true, { format: 'f', endpoint: 'e', model: 'm' }, LIMITS)).toEqual({ format: 'f', endpoint: 'e', model: 'm', enabled: true, limits: LIMITS })
   })
 
-  it('explainsAConflictAsNotSaved', () => {
-    expect(saveFailureText({ status: 409, message: 'run the test' })).toBe('Not saved. run the test')
-    expect(saveFailureText({ status: 400, message: 'bad' })).toBe('bad')
+  it('pointsAtTheKeyFieldWhenTheKeyMustBeEnteredAgain', () => {
+    expect(saveFailure(new ApiError('words', 400, 400, { errorKind: 'AssistantModelKeyNeedsReentry' }))).toMatchObject({ field: 'apiKey' })
+  })
+
+  it('pointsAtTheTestButtonWhenTheSettingsWereNotTested', () => {
+    expect(saveFailure(new ApiError('words', 409, 409, { errorKind: 'AssistantModelNotTested' }))).toMatchObject({ pointAtTest: true })
+  })
+
+  it('showsTheServersMessageForAnyOtherKindOrNone_NeverMatchingItsText', () => {
+    expect(saveFailure(new ApiError('Reload and try again', 409, 409, { errorKind: 'AssistantModelSettingsConcurrentChange' }))).toEqual({ text: 'Reload and try again' })
+    expect(saveFailure(new ApiError('cannot be enabled until a connection test has passed', 409, 409, {}))).toEqual({ text: 'cannot be enabled until a connection test has passed' })
   })
 })

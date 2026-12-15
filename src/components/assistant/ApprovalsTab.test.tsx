@@ -2,13 +2,14 @@ import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@te
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as plans from 'pages/apis/planApproval'
+import * as conversations from 'pages/apis/assistantConversation'
 import { ApiError } from 'utils/request'
 import ApprovalsTab from './ApprovalsTab'
 import AssistantDrawer from './AssistantDrawer'
 import { APPROVALS_POLL_MS, usePendingApprovals } from './usePendingApprovals'
 
 vi.mock('pages/apis/planApproval', () => ({ listPendingPlanApprovals: vi.fn(), approvePlan: vi.fn(), rejectPlan: vi.fn() }))
-vi.mock('pages/apis/assistantConversation', async (importOriginal) => ({ ...(await importOriginal<object>()), listAssistantConversations: vi.fn().mockResolvedValue({ items: [], totalCount: 0 }) }))
+vi.mock('pages/apis/assistantConversation', async (importOriginal) => ({ ...(await importOriginal<object>()), listAssistantConversations: vi.fn() }))
 vi.mock('contexts/PermissionContext', () => ({ usePermissions: () => ({ hasPermission: () => false }) }))
 
 const api = vi.mocked(plans)
@@ -128,6 +129,10 @@ describe('usePendingApprovals', () => {
 })
 
 describe('AssistantDrawer approvals badge', () => {
+  beforeEach(() => {
+    vi.mocked(conversations.listAssistantConversations).mockResolvedValue({ items: [], totalCount: 0 })
+  })
+
   afterEach(() => {
     vi.resetAllMocks()
     document.body.innerHTML = ''
