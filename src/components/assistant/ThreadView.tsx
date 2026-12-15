@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { memo, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { Button } from 'antd'
 import {
   ArrowDownOutlined,
@@ -251,7 +251,7 @@ interface ThreadViewProps {
   scrollRef?: RefObject<HTMLDivElement>
 }
 
-export default function ThreadView({
+function ThreadView({
   entries,
   working,
   runStartedAt,
@@ -325,3 +325,5 @@ export default function ThreadView({
     </div>
   )
 }
+
+export default memo(ThreadView)

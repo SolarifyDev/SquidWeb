@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { Alert, Button, Spin, Tooltip } from 'antd'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Alert, Button, Spin } from 'antd'
 import { ArrowRightOutlined, MenuFoldOutlined, MenuUnfoldOutlined, PlusOutlined } from '@ant-design/icons'
 import { Link } from 'react-router-dom'
 import { useSpace } from 'contexts/SpaceContext'
@@ -90,11 +90,21 @@ interface ThreadProps {
   chat: AssistantChat
   open: boolean
   engine: AssistantEngine
+  focusComposerSeq: number
   onEngineChange: (next: AssistantEngine) => void
+  registerPopoverDismiss?: (dismiss: (() => boolean) | null) => void
   onApprovalsChanged: () => void
 }
 
-function Thread({ chat, open, engine, onEngineChange, onApprovalsChanged }: ThreadProps) {
+function Thread({
+  chat,
+  open,
+  engine,
+  focusComposerSeq,
+  onEngineChange,
+  registerPopoverDismiss,
+  onApprovalsChanged,
+}: ThreadProps) {
   const { space } = useSpace()
   const pageContext = usePageContext(open)
   const [dismissedContextKey, setDismissedContextKey] = useState<string | null>(null)
@@ -108,15 +118,15 @@ function Thread({ chat, open, engine, onEngineChange, onApprovalsChanged }: Thre
   const empty = chat.thread.length === 0 && !chat.running
   const composerDisabled = chat.running || chat.sending || chat.loadingThread
 
-  const sendWithContext = (rawText: string) => {
+  const sendWithContext = useCallback((rawText: string) => {
     const outgoing = contextAttached ? applyContextToMessage(rawText, pageContext) : rawText
     return chat.send(outgoing)
-  }
+  }, [chat, contextAttached, pageContext])
 
-  const sendChip = (chip: SuggestionChip) => {
+  const sendChip = useCallback((chip: SuggestionChip) => {
     if (composerDisabled) return
     void sendWithContext(chip.prompt)
-  }
+  }, [composerDisabled, sendWithContext])
 
   const lastUserMessage = useMemo(() => {
     for (let i = chat.thread.length - 1; i >= 0; i -= 1) {
@@ -137,6 +147,16 @@ function Thread({ chat, open, engine, onEngineChange, onApprovalsChanged }: Thre
     [chat.awaitingApproval, chat.endNote, chat.running, chat.thread, pageContext],
   )
 
+  const approvalActions = useMemo(
+    () => ({ busyId: decision.busyId, onApprove: decision.approve, onReject: decision.reject }),
+    [decision.approve, decision.busyId, decision.reject],
+  )
+
+  const onRetry = useMemo(
+    () => (lastUserMessage && !composerDisabled ? () => { void chat.send(lastUserMessage) } : undefined),
+    [chat, composerDisabled, lastUserMessage],
+  )
+
   return (
     <div className="sq-asst-thread-pane">
       <div ref={scrollRef} className="sq-asst-thread-scroll">
@@ -152,10 +172,10 @@ function Thread({ chat, open, engine, onEngineChange, onApprovalsChanged }: Thre
           runStartedAt={chat.runStartedAt}
           spaceId={space.id}
           endNote={chat.endNote}
-          approvalActions={{ busyId: decision.busyId, onApprove: decision.approve, onReject: decision.reject }}
+          approvalActions={approvalActions}
           suggestions={empty ? [] : followUps}
           onSelectSuggestion={sendChip}
-          onRetry={lastUserMessage && !composerDisabled ? () => { void chat.send(lastUserMessage) } : undefined}
+          onRetry={onRetry}
           scrollRef={scrollRef}
         />
         {decision.holder}
@@ -178,12 +198,16 @@ function Thread({ chat, open, engine, onEngineChange, onApprovalsChanged }: Thre
           running={chat.running}
           awaiting={chat.awaitingApproval}
           stopping={chat.stopping}
+          sending={chat.sending}
+          loading={chat.loadingThread}
           active={open}
+          focusSeq={focusComposerSeq}
           pageContext={pageContext}
           contextAttached={contextAttached}
           onToggleContext={(attached) => setDismissedContextKey(attached ? null : pageContext.key)}
           engine={engine}
           onEngineChange={onEngineChange}
+          registerPopoverDismiss={registerPopoverDismiss}
           onSend={sendWithContext}
           onStop={chat.stop}
         />
@@ -198,6 +222,8 @@ interface ChatTabProps {
   drawerWidth?: number
   externalApprovals?: PlanApproval[]
   approvalsError?: string | null
+  registerPopoverDismiss?: (dismiss: (() => boolean) | null) => void
+  registerOverlayDismiss?: (dismiss: (() => boolean) | null) => void
   onApprovalsChanged?: () => void
   onApprovalDecided?: (planId: string, action: 'approve' | 'reject') => void
 }
@@ -208,13 +234,36 @@ export default function ChatTab({
   drawerWidth = 480,
   externalApprovals = [],
   approvalsError = null,
+  registerPopoverDismiss,
+  registerOverlayDismiss,
   onApprovalsChanged = () => {},
   onApprovalDecided,
 }: ChatTabProps) {
   const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [focusComposerSeq, setFocusComposerSeq] = useState(0)
   const [engine, setEngine] = useState<AssistantEngine>(DEFAULT_ASSISTANT_ENGINE)
   const sidebarMode: 'split' | 'overlay' = drawerWidth >= SIDEBAR_SPLIT_MIN_WIDTH ? 'split' : 'overlay'
   const prevSidebarMode = useRef(sidebarMode)
+  const toggleBtnRef = useRef<HTMLButtonElement>(null)
+  const sidebarStateRef = useRef({ open: sidebarOpen, mode: sidebarMode })
+  sidebarStateRef.current = { open: sidebarOpen, mode: sidebarMode }
+
+  const closeOverlayReturningFocus = useCallback(() => {
+    setSidebarOpen(false)
+    toggleBtnRef.current?.focus()
+  }, [])
+
+  // Register overlay sidebar dismissal for layered Escape handling (inner popover -> overlay sidebar -> drawer).
+  useEffect(() => {
+    if (!registerOverlayDismiss) return
+    registerOverlayDismiss(() => {
+      if (!sidebarStateRef.current.open || sidebarStateRef.current.mode !== 'overlay') return false
+      closeOverlayReturningFocus()
+      return true
+    })
+
+    return () => registerOverlayDismiss(null)
+  }, [closeOverlayReturningFocus, registerOverlayDismiss])
 
   // If the user narrows a wide split drawer below the threshold, collapse the sidebar rather than covering the thread.
   useEffect(() => {
@@ -224,27 +273,29 @@ export default function ChatTab({
     prevSidebarMode.current = sidebarMode
   }, [sidebarMode])
 
-  // Close the overlay sidebar when the user explicitly selects a conversation; keep split mode open.
+  // Close overlay sidebar if drawer itself closes so reopening doesn't surprise the user with a stale overlay.
   useEffect(() => {
-    if (chat.manualSelectSeq > 0 && sidebarMode === 'overlay') {
+    if (!open && sidebarMode === 'overlay') {
       setSidebarOpen(false)
     }
-  }, [chat.manualSelectSeq, sidebarMode])
-
-  useEffect(() => {
-    if (!sidebarOpen || sidebarMode !== 'overlay') return
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setSidebarOpen(false)
-    }
-
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [sidebarMode, sidebarOpen])
+  }, [open, sidebarMode])
 
   const toggleSidebar = () => {
     const next = !sidebarOpen
     if (next) chat.refreshConversationStatuses()
     setSidebarOpen(next)
+  }
+
+  const selectConversation = (id: string) => {
+    chat.select(id)
+    if (sidebarMode === 'overlay') setSidebarOpen(false)
+    setFocusComposerSeq((seq) => seq + 1)
+  }
+
+  const startNewConversation = () => {
+    chat.startNew()
+    if (sidebarMode === 'overlay') setSidebarOpen(false)
+    setFocusComposerSeq((seq) => seq + 1)
   }
 
   const otherAwaitingCount = Object.entries(chat.conversationStatuses)
@@ -257,43 +308,37 @@ export default function ChatTab({
     <div className="flex h-full min-h-0 flex-col">
       <div className="sq-asst-toolbar">
         <div className="flex min-w-0 flex-1 items-center gap-2">
-          <Tooltip title={sidebarOpen ? 'Hide conversations' : `Conversations (${totalCount})`} placement="bottomLeft">
-            <button
-              type="button"
-              className="sq-asst-sidebar-toggle"
-              aria-label="Conversations"
-              aria-expanded={sidebarOpen}
-              aria-pressed={sidebarOpen}
-              onClick={toggleSidebar}
-            >
-              {sidebarOpen ? (
-                <MenuFoldOutlined className="text-[13px]" aria-hidden />
-              ) : (
-                <MenuUnfoldOutlined className="text-[13px]" aria-hidden />
-              )}
-              <span className="sq-asst-count-pill" data-testid="conversations-count">{totalCount}</span>
-              {attentionCount > 0 ? (
-                <span className="sq-asst-attention-dot" data-testid="sidebar-attention-dot" aria-hidden />
-              ) : null}
-            </button>
-          </Tooltip>
+          <button
+            ref={toggleBtnRef}
+            type="button"
+            className="sq-asst-sidebar-toggle"
+            aria-label="Conversations"
+            aria-expanded={sidebarOpen}
+            aria-pressed={sidebarOpen}
+            onClick={toggleSidebar}
+          >
+            {sidebarOpen ? (
+              <MenuFoldOutlined className="text-[13px]" aria-hidden />
+            ) : (
+              <MenuUnfoldOutlined className="text-[13px]" aria-hidden />
+            )}
+            <span className="sq-asst-count-pill" data-testid="conversations-count">{totalCount}</span>
+            {attentionCount > 0 ? (
+              <span className="sq-asst-attention-dot" data-testid="sidebar-attention-dot" aria-hidden />
+            ) : null}
+          </button>
           <span className="sq-asst-title">{chat.selectedTitle || 'New conversation'}</span>
         </div>
 
-        <Tooltip title="New conversation" placement="bottomRight">
-          <button
-            type="button"
-            className="sq-asst-toolbar-new"
-            aria-label="New conversation"
-            onClick={() => {
-              chat.startNew()
-              if (sidebarMode === 'overlay') setSidebarOpen(false)
-            }}
-          >
-            <PlusOutlined className="text-[11px]" aria-hidden />
-            <span>New</span>
-          </button>
-        </Tooltip>
+        <button
+          type="button"
+          className="sq-asst-toolbar-new"
+          aria-label="New conversation"
+          onClick={startNewConversation}
+        >
+          <PlusOutlined className="text-[11px]" aria-hidden />
+          <span>New</span>
+        </button>
       </div>
 
       <div className="sq-asst-workspace" data-sidebar-mode={sidebarOpen ? sidebarMode : 'closed'}>
@@ -301,7 +346,7 @@ export default function ChatTab({
           <div
             className="sq-asst-sidebar-scrim"
             aria-hidden
-            onClick={() => setSidebarOpen(false)}
+            onClick={closeOverlayReturningFocus}
           />
         ) : null}
 
@@ -317,14 +362,12 @@ export default function ChatTab({
             hasMore={chat.hasMoreConversations}
             externalApprovals={externalApprovals}
             approvalsError={approvalsError}
-            onSelect={chat.select}
-            onStartNew={chat.startNew}
+            onSelect={selectConversation}
+            onStartNew={startNewConversation}
             onLoadMore={chat.loadMoreConversations}
             onApprovalsChanged={onApprovalsChanged}
             onApprovalDecided={onApprovalDecided}
-            onOpenConversation={chat.select}
-            conversationOfRun={chat.conversationOfRun}
-            onClose={() => setSidebarOpen(false)}
+            onClose={closeOverlayReturningFocus}
           />
         ) : null}
 
@@ -332,7 +375,9 @@ export default function ChatTab({
           chat={chat}
           open={open}
           engine={engine}
+          focusComposerSeq={focusComposerSeq}
           onEngineChange={setEngine}
+          registerPopoverDismiss={registerPopoverDismiss}
           onApprovalsChanged={onApprovalsChanged}
         />
       </div>

@@ -23,8 +23,6 @@ interface PendingApprovalsSectionProps {
   error: string | null
   onChanged: () => void
   onDecided?: (planId: string, action: 'approve' | 'reject') => void
-  onOpenConversation?: (conversationId: string) => void
-  conversationOfRun?: (runId: string) => string | undefined
 }
 
 /**
@@ -36,8 +34,6 @@ export default function PendingApprovalsSection({
   error,
   onChanged,
   onDecided,
-  onOpenConversation,
-  conversationOfRun,
 }: PendingApprovalsSectionProps) {
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const [now, setNow] = useState(() => Date.now())
@@ -88,7 +84,6 @@ export default function PendingApprovalsSection({
             const heading = operationHeading(firstOp) || firstOp?.summary?.trim() || firstOp?.operationId || 'Pending approval'
             const requesterLabel = requesterText(item.requester)
             const timeLeft = formatCountdown(item.expiresAt, now)
-            const conversationId = item.conversationId ?? (item.runId ? conversationOfRun?.(item.runId) : undefined)
 
             return (
               <li key={item.planId} className="list-none">
@@ -127,7 +122,6 @@ export default function PendingApprovalsSection({
                         busy={decision.busyId != null}
                         onApprove={(resolvedHeading) => decision.approve(item.planId, resolvedHeading ?? heading)}
                         onReject={() => decision.reject(item.planId)}
-                        onOpenConversation={conversationId && onOpenConversation ? () => onOpenConversation(conversationId) : undefined}
                       />
                     </ul>
                   </div>

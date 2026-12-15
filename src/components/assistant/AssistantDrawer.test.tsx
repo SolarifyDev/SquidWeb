@@ -515,21 +515,91 @@ describe('AssistantDrawer chat', () => {
     })
 
     it('showsStoppedAndRetryWithoutFollowUpChipsWhenReopeningACancelledRun', async () => {
-      api.listAssistantConversations.mockResolvedValue({ items: [CONVERSATION], totalCount: 1 })
-      api.getAssistantConversation.mockResolvedValue({
-        ...CONVERSATION,
-        activeRun: null,
-        messages: [
-          userMessage(1, 'list targets'),
-          { seq: 2, role: 'assistant', text: '', toolCalls: [{ id: 't1', name: 'squid_list_targets' }], isError: false, createdDate: '' },
-          { seq: 3, role: 'tool', toolCallId: 't1', text: '{"items":[]}', isError: false, createdDate: '' },
-        ],
-      })
+      let finish!: (outcome: follow.FollowOutcome) => void
+      followRun.mockImplementationOnce((req) => { request = req; return new Promise((resolve) => { finish = resolve }) })
+      const secondConv: conversations.AssistantConversation = { ...CONVERSATION, id: 'c2', title: 'Other chat' }
+      api.listAssistantConversations.mockResolvedValue({ items: [secondConv], totalCount: 1 })
+      api.createAssistantConversation.mockResolvedValue(CONVERSATION)
+      api.sendAssistantMessage.mockResolvedValueOnce({ message: userMessage(1, 'list targets'), run: RUN })
+      api.getAssistantConversation.mockImplementation(async (id) => (
+        id === 'c1'
+          ? {
+              ...CONVERSATION,
+              activeRun: null,
+              messages: [
+                userMessage(1, 'list targets'),
+                { seq: 2, role: 'assistant', text: '', toolCalls: [{ id: 't1', name: 'squid_list_targets' }], isError: false, createdDate: '' },
+                { seq: 3, role: 'tool', toolCallId: 't1', text: '{"items":[]}', isError: false, createdDate: '' },
+              ],
+            }
+          : { ...secondConv, messages: [userMessage(1, 'other'), assistantMessage(2, 'done')] }
+      ))
       renderDrawer()
+      await waitFor(() => expect(api.getAssistantConversation).toHaveBeenCalledWith('c2'))
+
+      fireEvent.click(screen.getByRole('button', { name: 'New conversation' }))
+      await sendMessage('list targets')
+      await waitFor(() => expect(followRun).toHaveBeenCalledTimes(1))
+
+      await emit('run.finished', { status: 'Cancelled' })
+      await act(async () => { finish({ kind: 'finished' }) })
+      expect(await screen.findByTestId('end-stopped')).toHaveTextContent('Stopped')
+
+      // Switch to c2, then back to c1: Stopped + Retry must return with no follow-up chips.
+      fireEvent.click(screen.getByRole('button', { name: 'Conversations' }))
+      fireEvent.click(await within(screen.getByTestId('conversation-sidebar')).findByText('Other chat'))
+      await screen.findByText('done')
+
+      fireEvent.click(screen.getByRole('button', { name: 'Conversations' }))
+      fireEvent.click(await within(screen.getByTestId('conversation-sidebar')).findByText('Hello'))
 
       expect(await screen.findByTestId('end-stopped')).toHaveTextContent('Stopped')
       expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
       expect(screen.queryByTestId('suggestion-chips')).toBeNull()
+    })
+
+    it('handlesLayeredEscape_EnginePopoverThenOverlaySidebarThenDrawer', async () => {
+      const onClose = vi.fn()
+      api.listAssistantConversations.mockResolvedValue({ items: [CONVERSATION], totalCount: 1 })
+      render(<MemoryRouter><AssistantDrawer open onClose={onClose} /></MemoryRouter>)
+
+      const engineTrigger = await screen.findByTestId('engine-picker')
+      fireEvent.click(engineTrigger)
+      expect(await screen.findByRole('menu', { name: 'Agent engine' })).toBeInTheDocument()
+
+      // First Esc closes ONLY the engine popover; drawer stays open.
+      fireEvent.keyDown(window, { key: 'Escape' })
+      await waitFor(() => expect(screen.queryByRole('menu', { name: 'Agent engine' })).toBeNull())
+      expect(onClose).not.toHaveBeenCalled()
+
+      // Open overlay sidebar; Esc closes ONLY the sidebar and returns focus to toggle.
+      const toggle = screen.getByRole('button', { name: 'Conversations' })
+      fireEvent.click(toggle)
+      expect(await screen.findByTestId('conversation-sidebar')).toBeInTheDocument()
+
+      fireEvent.keyDown(window, { key: 'Escape' })
+      await waitFor(() => expect(screen.queryByTestId('conversation-sidebar')).toBeNull())
+      expect(onClose).not.toHaveBeenCalled()
+      expect(document.activeElement).toBe(toggle)
+
+      // Next Esc with nothing inner open closes the drawer.
+      fireEvent.keyDown(window, { key: 'Escape' })
+      expect(onClose).toHaveBeenCalledTimes(1)
+    })
+
+    it('focusesComposerAfterSelectingAConversationFromOverlaySidebarAndShowsNoCoveringToggleTooltip', async () => {
+      api.listAssistantConversations.mockResolvedValue({ items: [CONVERSATION], totalCount: 1 })
+      renderDrawer()
+
+      const toggle = await screen.findByRole('button', { name: 'Conversations' })
+      fireEvent.mouseEnter(toggle)
+      fireEvent.click(toggle)
+      expect(await screen.findByTestId('conversation-sidebar')).toBeInTheDocument()
+      expect(screen.queryByText('Hide conversations')).toBeNull()
+
+      fireEvent.click(await within(screen.getByTestId('conversation-sidebar')).findByText('Hello'))
+      await waitFor(() => expect(screen.queryByTestId('conversation-sidebar')).toBeNull())
+      await waitFor(() => expect(document.activeElement).toBe(box()))
     })
 
     it('rendersSquidAgentHeaderResizeHandleTotalConversationCountAndEnginePicker', async () => {

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Button, Input, Spin } from 'antd'
 import {
   CloseOutlined,
@@ -13,6 +13,7 @@ import PendingApprovalsSection from './PendingApprovalsSection'
 
 const SEARCH_THRESHOLD = 8
 const INFINITE_SCROLL_THRESHOLD_PX = 64
+const FOCUSABLE_SELECTOR = 'button:not([disabled]), input:not([disabled]), [href], [tabindex]:not([tabindex="-1"])'
 
 export interface ConversationSidebarProps {
   mode: 'split' | 'overlay'
@@ -30,8 +31,6 @@ export interface ConversationSidebarProps {
   onLoadMore: () => void
   onApprovalsChanged: () => void
   onApprovalDecided?: (planId: string, action: 'approve' | 'reject') => void
-  onOpenConversation?: (id: string) => void
-  conversationOfRun?: (runId: string) => string | undefined
   onClose: () => void
 }
 
@@ -85,9 +84,10 @@ function StatusIndicator({ status }: { status?: AssistantRunStatus }) {
  * - Total conversation count badge in header.
  * - "New conversation" button right at the top.
  * - Compact "Waiting for you (n)" section for external (MCP / API-key) approvals.
- * - Search/filter input when more than 8 conversations exist.
+ * - Search/filter input when more than 8 conversations exist (with clear loaded-scope notice).
  * - Date-grouped list (Today / Yesterday / Previous 7 days / Older) with relative timestamps,
  *   running/needs-approval status markers, current highlight, infinite scroll, and Load more.
+ * - Focus moves in on open and traps Tab navigation while in overlay mode.
  */
 export default function ConversationSidebar({
   mode,
@@ -105,11 +105,10 @@ export default function ConversationSidebar({
   onLoadMore,
   onApprovalsChanged,
   onApprovalDecided,
-  onOpenConversation,
-  conversationOfRun,
   onClose,
 }: ConversationSidebarProps) {
   const [query, setQuery] = useState('')
+  const asideRef = useRef<HTMLElement>(null)
   const listScrollRef = useRef<HTMLDivElement>(null)
 
   const displayTotal = Math.max(totalCount, conversations.length)
@@ -123,6 +122,40 @@ export default function ConversationSidebar({
 
   const groups = useMemo(() => groupConversationsByDate(filtered), [filtered])
 
+  // Move focus into the overlay sidebar on open so keyboard users land right inside it.
+  useEffect(() => {
+    if (mode !== 'overlay') return
+    const container = asideRef.current
+    if (!container) return
+    if (!container.contains(document.activeElement)) {
+      const first = container.querySelector<HTMLElement>(FOCUSABLE_SELECTOR)
+      ;(first ?? container).focus()
+    }
+  }, [mode])
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (mode !== 'overlay' || event.key !== 'Tab') return
+    const container = asideRef.current
+    if (!container) return
+
+    const focusables = [...container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)]
+    if (focusables.length === 0) return
+
+    const first = focusables[0]
+    const last = focusables[focusables.length - 1]
+    const current = document.activeElement as HTMLElement | null
+
+    if (event.shiftKey) {
+      if (!current || current === first || !container.contains(current)) {
+        event.preventDefault()
+        last.focus()
+      }
+    } else if (!current || current === last || !container.contains(current)) {
+      event.preventDefault()
+      first.focus()
+    }
+  }
+
   const handleScroll = () => {
     if (!hasMore || loading) return
     const el = listScrollRef.current
@@ -131,22 +164,17 @@ export default function ConversationSidebar({
     if (distance <= INFINITE_SCROLL_THRESHOLD_PX) onLoadMore()
   }
 
-  const handleSelect = (id: string) => {
-    onSelect(id)
-    if (mode === 'overlay') onClose()
-  }
-
-  const handleStartNew = () => {
-    onStartNew()
-    if (mode === 'overlay') onClose()
-  }
-
   return (
     <aside
+      ref={asideRef}
+      tabIndex={mode === 'overlay' ? -1 : undefined}
+      role={mode === 'overlay' ? 'dialog' : undefined}
+      aria-modal={mode === 'overlay' ? true : undefined}
       className="sq-asst-sidebar"
       data-mode={mode}
       aria-label="Conversations sidebar"
       data-testid="conversation-sidebar"
+      onKeyDown={handleKeyDown}
     >
       <div className="sq-asst-sidebar-top">
         <div className="flex items-center justify-between gap-2">
@@ -161,7 +189,6 @@ export default function ConversationSidebar({
               type="button"
               className="sq-asst-icon-btn"
               aria-label="Close conversations"
-              title="Close conversations"
               onClick={onClose}
             >
               <CloseOutlined className="text-[11px]" aria-hidden />
@@ -172,23 +199,30 @@ export default function ConversationSidebar({
         <button
           type="button"
           className="sq-asst-new-conv-btn"
-          onClick={handleStartNew}
+          onClick={onStartNew}
         >
           <PlusOutlined className="text-xs" aria-hidden />
           <span>New conversation</span>
         </button>
 
         {showSearch ? (
-          <Input
-            size="small"
-            allowClear
-            prefix={<SearchOutlined className="text-[var(--sq-text-tertiary)]" />}
-            placeholder="Search conversations…"
-            aria-label="Search conversations"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            className="sq-asst-sidebar-search"
-          />
+          <>
+            <Input
+              size="small"
+              allowClear
+              prefix={<SearchOutlined className="text-[var(--sq-text-tertiary)]" />}
+              placeholder="Search conversations…"
+              aria-label="Search conversations"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              className="sq-asst-sidebar-search"
+            />
+            {normalizedQuery && hasMore ? (
+              <div className="px-0.5 text-[11px] leading-snug text-[var(--sq-text-tertiary)]" role="status">
+                Searching {conversations.length} of {displayTotal} loaded conversations — load more to search older ones.
+              </div>
+            ) : null}
+          </>
         ) : null}
       </div>
 
@@ -202,8 +236,6 @@ export default function ConversationSidebar({
           error={approvalsError}
           onChanged={onApprovalsChanged}
           onDecided={onApprovalDecided}
-          onOpenConversation={onOpenConversation}
-          conversationOfRun={conversationOfRun}
         />
 
         {error ? <div role="alert" className="px-2 py-1 text-xs text-[var(--sq-danger)]">{error}</div> : null}
@@ -221,7 +253,7 @@ export default function ConversationSidebar({
                   <li key={conversation.id}>
                     <button
                       type="button"
-                      onClick={() => handleSelect(conversation.id)}
+                      onClick={() => onSelect(conversation.id)}
                       aria-current={active ? 'true' : undefined}
                       className="sq-asst-sidebar-row"
                     >

@@ -103,7 +103,7 @@ describe('useDrawerWidth', () => {
     expect(result.current.width).toBe(result.current.maxWidth)
   })
 
-  it('resizesSmoothlyDuringLeftEdgeMouseDrag', () => {
+  it('updatesLiveCssVariableDuringDragAndCommitsWidthOnRelease', () => {
     const { result } = renderHook(() => useDrawerWidth())
     const start = result.current.width
 
@@ -115,12 +115,41 @@ describe('useDrawerWidth', () => {
     act(() => {
       window.dispatchEvent(new MouseEvent('mousemove', { clientX: 780 }))
     })
-    expect(result.current.width).toBe(start + 120)
+    // Live width is applied via CSS variable during drag without committing state on every pixel.
+    expect(document.documentElement.style.getPropertyValue('--sq-asst-drag-width')).toBe(`${start + 120}px`)
+    expect(result.current.width).toBe(start)
 
     act(() => {
       window.dispatchEvent(new MouseEvent('mouseup'))
     })
     expect(result.current.resizing).toBe(false)
+    expect(result.current.width).toBe(start + 120)
+    expect(document.documentElement.style.getPropertyValue('--sq-asst-drag-width')).toBe('')
     expect(window.localStorage.getItem('squid:assistant:drawerWidth:v1:7')).toBe(String(start + 120))
+  })
+
+  it('cleansUpListenersAndBodyStylesWhenInterruptedByBlurOrUnmount', () => {
+    const { result, unmount } = renderHook(() => useDrawerWidth())
+
+    act(() => {
+      result.current.handleMouseDown({ clientX: 900, button: 0, preventDefault: vi.fn() } as unknown as React.MouseEvent)
+    })
+    expect(document.body.style.userSelect).toBe('none')
+
+    act(() => {
+      window.dispatchEvent(new Event('blur'))
+    })
+    expect(result.current.resizing).toBe(false)
+    expect(document.body.style.userSelect).toBe('')
+    expect(document.body.style.cursor).toBe('')
+
+    act(() => {
+      result.current.handleMouseDown({ clientX: 900, button: 0, preventDefault: vi.fn() } as unknown as React.MouseEvent)
+    })
+    expect(document.body.style.userSelect).toBe('none')
+
+    unmount()
+    expect(document.body.style.userSelect).toBe('')
+    expect(document.body.style.cursor).toBe('')
   })
 })

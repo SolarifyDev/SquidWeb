@@ -76,4 +76,37 @@ describe('ThreadView markdown safety', () => {
     expect(text).toContain('[redacted]')
     expect(text).toContain('Next step: call squid_apply_plan')
   })
+
+  it('I1: neverShowsApproveOrRejectForAFinishedApprovalEntryWithoutAnOutcome', () => {
+    render(
+      <ThreadView
+        entries={[
+          {
+            key: 'approval-p-old',
+            kind: 'approval',
+            finished: true,
+            approval: {
+              planId: 'p-old',
+              toolCallId: 'call-1',
+              expiresAt: '2026-12-20T10:00:00Z',
+              outcome: null,
+              confirmation: {
+                planId: 'p-old',
+                risk: 'High',
+                expiresAt: '2026-12-20T10:00:00Z',
+                operations: [{ ref: 'op1', operationId: 'Deployment_CreateDeployment', summary: 'Deploy Web Shop 1.1.0 to Staging' }],
+              },
+            },
+          },
+        ]}
+        working={false}
+        approvalActions={{ busyId: null, onApprove: vi.fn(), onReject: vi.fn() }}
+      />,
+    )
+
+    expect(screen.queryByTestId('approval-card')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Reject' })).toBeNull()
+    expect(screen.getByTestId('approval-outcome')).toHaveTextContent('Not decided: the run was stopped')
+  })
 })

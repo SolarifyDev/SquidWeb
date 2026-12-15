@@ -145,4 +145,70 @@ describe('ConversationSidebar', () => {
     expect(screen.getByText('Waiting for you (1)')).toBeInTheDocument()
     expect(screen.getByText(/claude-code-mcp/)).toBeInTheDocument()
   })
+
+  it('explainsWhenSearchCoversOnlyLoadedConversations', () => {
+    const loaded = Array.from({ length: 9 }, (_, idx) => makeConv(`c${idx}`, `Project chat ${idx}`, 0))
+
+    render(
+      <ConversationSidebar
+        mode="split"
+        conversations={loaded}
+        totalCount={25}
+        selectedId={null}
+        statuses={{}}
+        loading={false}
+        error={null}
+        hasMore
+        externalApprovals={[]}
+        approvalsError={null}
+        onSelect={vi.fn()}
+        onStartNew={vi.fn()}
+        onLoadMore={vi.fn()}
+        onApprovalsChanged={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    )
+
+    fireEvent.change(screen.getByPlaceholderText(/Search conversations/i), { target: { value: 'chat' } })
+
+    expect(screen.getByText(/Searching 9 of 25 loaded conversations/i)).toBeInTheDocument()
+    expect(screen.getByText(/load more to search older ones/i)).toBeInTheDocument()
+  })
+
+  it('movesFocusIntoOverlaySidebarAndTrapsTabNavigation', () => {
+    render(
+      <ConversationSidebar
+        mode="overlay"
+        conversations={[makeConv('c1', 'Deploy Web Shop', 0)]}
+        totalCount={1}
+        selectedId="c1"
+        statuses={{}}
+        loading={false}
+        error={null}
+        hasMore={false}
+        externalApprovals={[]}
+        approvalsError={null}
+        onSelect={vi.fn()}
+        onStartNew={vi.fn()}
+        onLoadMore={vi.fn()}
+        onApprovalsChanged={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    )
+
+    const sidebar = screen.getByTestId('conversation-sidebar')
+    expect(sidebar.contains(document.activeElement)).toBe(true)
+
+    const focusables = [...sidebar.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled])')]
+    const first = focusables[0]
+    const last = focusables[focusables.length - 1]
+
+    last.focus()
+    fireEvent.keyDown(sidebar, { key: 'Tab' })
+    expect(document.activeElement).toBe(first)
+
+    first.focus()
+    fireEvent.keyDown(sidebar, { key: 'Tab', shiftKey: true })
+    expect(document.activeElement).toBe(last)
+  })
 })

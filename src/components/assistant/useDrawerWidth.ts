@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type TouchEvent as ReactTouchEvent } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
+  type TouchEvent as ReactTouchEvent,
+} from 'react'
 import { getAuthUser } from 'utils/auth'
 
 export const DEFAULT_DRAWER_WIDTH = 480
@@ -9,6 +18,7 @@ export const SIDEBAR_SPLIT_MIN_WIDTH = 720
 const KEYBOARD_STEP = 24
 const KEYBOARD_BIG_STEP = 64
 const STORAGE_PREFIX = 'squid:assistant:drawerWidth:v1:'
+const LIVE_WIDTH_CSS_VAR = '--sq-asst-drag-width'
 
 function storageKey(): string {
   const user = getAuthUser()
@@ -58,6 +68,7 @@ export interface DrawerWidthControl {
   resizing: boolean
   setWidth: (next: number) => void
   resetWidth: () => void
+  handlePointerDown: (event: ReactPointerEvent) => void
   handleMouseDown: (event: ReactMouseEvent) => void
   handleTouchStart: (event: ReactTouchEvent) => void
   handleKeyDown: (event: KeyboardEvent) => void
@@ -68,7 +79,8 @@ export interface DrawerWidthControl {
  * - Persisted in localStorage per authenticated user.
  * - Clamped between 380px and 75vw.
  * - Full-width and non-resizable on narrow viewports (< 640px).
- * - Supports mouse/touch left-edge drag and keyboard resizing.
+ * - During drag, updates a CSS custom property (`--sq-asst-drag-width`) with zero React re-renders
+ *   and commits width on release, cleaning up reliably on pointer release, window blur, or unmount.
  */
 export function useDrawerWidth(): DrawerWidthControl {
   const [viewportWidth, setViewportWidth] = useState<number>(getViewportWidth)
@@ -78,6 +90,7 @@ export function useDrawerWidth(): DrawerWidthControl {
   const viewportRef = useRef(viewportWidth)
   viewportRef.current = viewportWidth
   const widthRef = useRef(preferredWidth)
+  const dragCleanupRef = useRef<(() => void) | null>(null)
 
   const isNarrowViewport = viewportWidth < NARROW_VIEWPORT_BREAKPOINT
   const maxWidth = maxWidthFor(viewportWidth)
@@ -102,6 +115,11 @@ export function useDrawerWidth(): DrawerWidthControl {
     }
   }, [])
 
+  // Ensure listeners, body styles, and CSS variables are always cleaned up if unmounted mid-drag.
+  useEffect(() => () => {
+    dragCleanupRef.current?.()
+  }, [])
+
   const setWidth = useCallback((next: number) => {
     const clamped = clampWidth(next, viewportRef.current)
     setPreferredWidth(clamped)
@@ -112,60 +130,110 @@ export function useDrawerWidth(): DrawerWidthControl {
     setWidth(DEFAULT_DRAWER_WIDTH)
   }, [setWidth])
 
-  const startDrag = useCallback((startX: number) => {
+  const startDrag = useCallback((startX: number, captureTarget?: HTMLElement | null, pointerId?: number) => {
     if (viewportRef.current < NARROW_VIEWPORT_BREAKPOINT) return
+    if (dragCleanupRef.current) return
 
     const startWidth = widthRef.current
     let latestWidth = startWidth
+    let finished = false
 
+    document.documentElement.style.setProperty(LIVE_WIDTH_CSS_VAR, `${startWidth}px`)
     setResizing(true)
+
     const previousCursor = document.body.style.cursor
     const previousSelect = document.body.style.userSelect
     document.body.style.cursor = 'col-resize'
     document.body.style.userSelect = 'none'
 
+    if (captureTarget && pointerId != null) {
+      try {
+        captureTarget.setPointerCapture?.(pointerId)
+      } catch {
+        // Ignore capture failures in synthetic environments.
+      }
+    }
+
     const moveTo = (clientX: number) => {
       // Right-anchored drawer: dragging left (smaller clientX) widens it.
       const next = clampWidth(startWidth + (startX - clientX), viewportRef.current)
       latestWidth = next
-      setPreferredWidth(next)
+      document.documentElement.style.setProperty(LIVE_WIDTH_CSS_VAR, `${next}px`)
+      captureTarget?.setAttribute?.('aria-valuenow', String(next))
     }
 
+    const onPointerMove = (event: PointerEvent) => moveTo(event.clientX)
     const onMouseMove = (event: MouseEvent) => moveTo(event.clientX)
     const onTouchMove = (event: TouchEvent) => {
       const touch = event.touches[0]
       if (touch) moveTo(touch.clientX)
     }
 
-    const finish = () => {
+    const cleanup = (commit: boolean) => {
+      if (finished) return
+      finished = true
+      dragCleanupRef.current = null
+
+      window.removeEventListener('pointermove', onPointerMove)
+      window.removeEventListener('pointerup', onEnd)
+      window.removeEventListener('pointercancel', onEnd)
       window.removeEventListener('mousemove', onMouseMove)
-      window.removeEventListener('mouseup', finish)
+      window.removeEventListener('mouseup', onEnd)
       window.removeEventListener('touchmove', onTouchMove)
-      window.removeEventListener('touchend', finish)
-      window.removeEventListener('touchcancel', finish)
+      window.removeEventListener('touchend', onEnd)
+      window.removeEventListener('touchcancel', onEnd)
+      window.removeEventListener('blur', onEnd)
+
+      if (captureTarget && pointerId != null) {
+        try {
+          if (captureTarget.hasPointerCapture?.(pointerId)) captureTarget.releasePointerCapture(pointerId)
+        } catch {
+          // Ignore release failures.
+        }
+      }
+
+      document.documentElement.style.removeProperty(LIVE_WIDTH_CSS_VAR)
       document.body.style.cursor = previousCursor
       document.body.style.userSelect = previousSelect
-      setResizing(false)
-      writeStoredWidth(latestWidth)
+
+      if (commit) {
+        setPreferredWidth(latestWidth)
+        writeStoredWidth(latestWidth)
+        setResizing(false)
+      }
     }
 
+    const onEnd = () => cleanup(true)
+
+    dragCleanupRef.current = () => cleanup(false)
+
+    window.addEventListener('pointermove', onPointerMove)
+    window.addEventListener('pointerup', onEnd)
+    window.addEventListener('pointercancel', onEnd)
     window.addEventListener('mousemove', onMouseMove)
-    window.addEventListener('mouseup', finish)
+    window.addEventListener('mouseup', onEnd)
     window.addEventListener('touchmove', onTouchMove, { passive: true })
-    window.addEventListener('touchend', finish)
-    window.addEventListener('touchcancel', finish)
+    window.addEventListener('touchend', onEnd)
+    window.addEventListener('touchcancel', onEnd)
+    window.addEventListener('blur', onEnd)
   }, [])
+
+  const handlePointerDown = useCallback((event: ReactPointerEvent) => {
+    if (event.button !== 0) return
+    event.preventDefault()
+    startDrag(event.clientX, event.currentTarget as HTMLElement, event.pointerId)
+  }, [startDrag])
 
   const handleMouseDown = useCallback((event: ReactMouseEvent) => {
     if (event.button !== 0) return
     event.preventDefault()
-    startDrag(event.clientX)
+    startDrag(event.clientX, event.currentTarget as HTMLElement)
   }, [startDrag])
 
   const handleTouchStart = useCallback((event: ReactTouchEvent) => {
     const touch = event.touches[0]
     if (!touch) return
-    startDrag(touch.clientX)
+    startDrag(touch.clientX, event.currentTarget as HTMLElement)
   }, [startDrag])
 
   const handleKeyDown = useCallback((event: KeyboardEvent) => {
@@ -207,6 +275,7 @@ export function useDrawerWidth(): DrawerWidthControl {
     resizing,
     setWidth,
     resetWidth,
+    handlePointerDown,
     handleMouseDown,
     handleTouchStart,
     handleKeyDown,

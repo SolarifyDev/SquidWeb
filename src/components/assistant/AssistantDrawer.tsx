@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react'
+import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { Drawer } from 'antd'
 import { useSpace } from 'contexts/SpaceContext'
 import AgentIcon from './AgentIcon'
@@ -20,6 +20,14 @@ interface AssistantDrawerProps {
   onActivityChange?: (activity: AssistantActivity) => void
 }
 
+function hasVisibleModal(): boolean {
+  const wraps = document.querySelectorAll<HTMLElement>('.ant-modal-wrap')
+  for (const wrap of wraps) {
+    if (wrap.style.display !== 'none') return true
+  }
+  return false
+}
+
 export default function AssistantDrawer({ open, onClose, onActivityChange }: AssistantDrawerProps) {
   const { space } = useSpace()
   const drawerWidth = useDrawerWidth()
@@ -29,6 +37,46 @@ export default function AssistantDrawer({ open, onClose, onActivityChange }: Ass
     pendingApprovals: approvals.items,
     pendingApprovalsSpaceId: approvals.loadedSpaceId,
   })
+
+  const dismissPopoverRef = useRef<(() => boolean) | null>(null)
+  const dismissOverlayRef = useRef<(() => boolean) | null>(null)
+
+  const registerPopoverDismiss = useCallback((fn: (() => boolean) | null) => {
+    dismissPopoverRef.current = fn
+  }, [])
+
+  const registerOverlayDismiss = useCallback((fn: (() => boolean) | null) => {
+    dismissOverlayRef.current = fn
+  }, [])
+
+  // Deterministic layered Escape handling: confirm modal -> inner popover -> overlay sidebar -> drawer.
+  useEffect(() => {
+    if (!open) return
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      // Let open AntD confirm modals handle Escape on their own.
+      if (hasVisibleModal()) return
+
+      if (dismissPopoverRef.current?.()) {
+        event.preventDefault()
+        event.stopPropagation()
+        return
+      }
+
+      if (dismissOverlayRef.current?.()) {
+        event.preventDefault()
+        event.stopPropagation()
+        return
+      }
+
+      event.preventDefault()
+      onClose()
+    }
+
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
+  }, [onClose, open])
 
   const externalApprovals = useMemo(
     () => approvals.items.filter((item) => isExternalApproval(item)),
@@ -64,6 +112,7 @@ export default function AssistantDrawer({ open, onClose, onActivityChange }: Ass
       width={drawerWidth.isNarrowViewport ? '100%' : drawerWidth.width}
       open={open}
       onClose={onClose}
+      keyboard={false}
       mask={false}
       styles={{
         wrapper: { maxWidth: '100vw' },
@@ -83,6 +132,7 @@ export default function AssistantDrawer({ open, onClose, onActivityChange }: Ass
           className="sq-asst-resize-handle"
           data-resizing={drawerWidth.resizing ? 'true' : undefined}
           data-testid="drawer-resize-handle"
+          onPointerDown={drawerWidth.handlePointerDown}
           onMouseDown={drawerWidth.handleMouseDown}
           onTouchStart={drawerWidth.handleTouchStart}
           onKeyDown={drawerWidth.handleKeyDown}
@@ -98,6 +148,8 @@ export default function AssistantDrawer({ open, onClose, onActivityChange }: Ass
         drawerWidth={drawerWidth.width}
         externalApprovals={externalApprovals}
         approvalsError={approvals.error}
+        registerPopoverDismiss={registerPopoverDismiss}
+        registerOverlayDismiss={registerOverlayDismiss}
         onApprovalsChanged={() => void approvals.reload()}
         onApprovalDecided={(planId, action) => chat.markDecided(planId, action === 'approve' ? 'approved' : 'rejected')}
       />
