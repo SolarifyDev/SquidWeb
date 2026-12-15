@@ -99,4 +99,20 @@ describe('useAssistantChat', () => {
     expect(requests[0].signal.aborted).toBe(true)
     expect(requests[1].signal.aborted).toBe(false)
   })
+
+  it('readsTheConversationOnceWhenReopeningOneWithManyCompletedTurns', async () => {
+    api.getAssistantConversation.mockImplementation(async (id) => ({ ...conv(id), messages: [message(1, 'user', 'q')], activeRun: run('r9', id) }))
+    const { result } = renderHook(() => useAssistantChat(1))
+    await waitFor(() => expect(result.current.conversations).toHaveLength(2))
+
+    act(() => result.current.select('A'))
+    await waitFor(() => expect(requests).toHaveLength(1))
+    vi.useFakeTimers()
+    const reads = api.getAssistantConversation.mock.calls.length
+
+    act(() => { for (let seq = 1; seq <= 5; seq += 1) requests[0].onEvent({ seq, kind: 'turn.completed', payload: { turn: seq } } as RunEvent) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
+
+    expect(api.getAssistantConversation.mock.calls.length - reads).toBeLessThanOrEqual(1)
+  })
 })

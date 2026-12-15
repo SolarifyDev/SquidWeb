@@ -266,7 +266,7 @@ describe('AssistantDrawer chat', () => {
       const card = within(await screen.findByTestId('approval-card'))
       expect(card.getByText('Deploy release 1.2 to Production')).toBeInTheDocument()
       expect(screen.getByText('Waiting for your approval')).toBeInTheDocument()
-      expect(within(screen.getAllByTestId('tool-row')[0]).getByText('waiting for approval')).toBeInTheDocument()
+      expect(within((await screen.findAllByTestId('tool-row'))[0]).getByText('waiting for approval')).toBeInTheDocument()
       expect(box().placeholder).toBe('Waiting for your approval')
       expect(box()).toBeDisabled()
       expect(screen.queryByText('The assistant is working...')).toBeNull()

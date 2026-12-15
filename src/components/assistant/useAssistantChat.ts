@@ -17,6 +17,8 @@ import { buildThread, liveThread, withApproval, type ThreadEntry } from './threa
 import type { EndNote } from './ThreadView'
 
 const PAGE_SIZE = 30
+/** Turns completing close together (a reopened run replays all of them) are saved-read once, after the last. */
+const PERSIST_DELAY_MS = 100
 
 type LiveAction =
   | { type: 'reset'; retainCompleted: boolean }
@@ -101,11 +103,19 @@ export function useAssistantChat(spaceId: number): AssistantChat {
   const selectedRef = useRef(selectedId)
   selectedRef.current = selectedId
 
+  const persistTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const cancelPersist = useCallback(() => {
+    if (persistTimer.current) clearTimeout(persistTimer.current)
+    persistTimer.current = null
+  }, [])
+
   const stopFollowing = useCallback(() => {
     abortRef.current?.abort()
     abortRef.current = null
     generation.current += 1
-  }, [])
+    cancelPersist()
+  }, [cancelPersist])
 
   const fetchPage = useCallback(async (skip: number) => {
     setLoadingList(true)
@@ -150,6 +160,9 @@ export function useAssistantChat(spaceId: number): AssistantChat {
   }, [refreshDetail])
 
   const settle = useCallback(async (id: string, gen: number) => {
+    // The read below holds every turn, so a turn read still waiting to start is not needed.
+    cancelPersist()
+
     try {
       await readCovering(id, gen)
     } catch {
@@ -161,7 +174,7 @@ export function useAssistantChat(spaceId: number): AssistantChat {
     setActiveRunId(null)
     setStopping(false)
     void fetchPage(0)
-  }, [fetchPage, readCovering])
+  }, [cancelPersist, fetchPage, readCovering])
 
   const persistTurn = useCallback(async (id: string, gen: number, turn: number) => {
     try {
@@ -171,6 +184,14 @@ export function useAssistantChat(spaceId: number): AssistantChat {
       // The completed turn stays on screen until the run settles.
     }
   }, [refreshDetail])
+
+  const schedulePersist = useCallback((id: string, gen: number, turn: number) => {
+    cancelPersist()
+    persistTimer.current = setTimeout(() => {
+      persistTimer.current = null
+      void persistTurn(id, gen, turn)
+    }, PERSIST_DELAY_MS)
+  }, [cancelPersist, persistTurn])
 
   const afterStreamFailed = useCallback(async (id: string, gen: number) => {
     try {
@@ -206,7 +227,7 @@ export function useAssistantChat(spaceId: number): AssistantChat {
       if (event.kind !== RUN_EVENT.turnCompleted) return
 
       turnSeq.current = event.seq
-      void persistTurn(id, gen, Number(event.payload.turn))
+      schedulePersist(id, gen, Number(event.payload.turn))
     }
 
     void followRun({ conversationId: id, runId: run.id, after, signal: controller.signal, onEvent }).then((outcome) => {
@@ -214,7 +235,7 @@ export function useAssistantChat(spaceId: number): AssistantChat {
       if (outcome.kind === 'finished') void settle(id, gen)
       else void afterStreamFailed(id, gen)
     })
-  }, [afterStreamFailed, persistTurn, settle])
+  }, [afterStreamFailed, schedulePersist, settle])
 
   const resetLive = (retainCompleted: boolean) => {
     dispatch({ type: 'reset', retainCompleted })
