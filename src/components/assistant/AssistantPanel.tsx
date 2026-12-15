@@ -49,6 +49,10 @@ export default function AssistantPanel() {
     setOpen((current) => !current)
   }
 
+  const handleClose = useCallback(() => {
+    setOpen(false)
+  }, [])
+
   const handleActivityChange = useCallback((next: AssistantActivity) => {
     setDrawerActivityState((prev) => (
       prev.spaceId === space.id
@@ -86,7 +90,7 @@ export default function AssistantPanel() {
       </button>
       {everOpened ? (
         <Suspense fallback={null}>
-          <AssistantDrawer open={open} onClose={() => setOpen(false)} onActivityChange={handleActivityChange} />
+          <AssistantDrawer open={open} onClose={handleClose} onActivityChange={handleActivityChange} />
         </Suspense>
       ) : null}
     </>

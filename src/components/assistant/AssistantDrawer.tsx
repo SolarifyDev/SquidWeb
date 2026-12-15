@@ -41,6 +41,8 @@ export default function AssistantDrawer({ open, onClose, onActivityChange }: Ass
   const dismissPopoverRef = useRef<(() => boolean) | null>(null)
   const dismissOverlayRef = useRef<(() => boolean) | null>(null)
   const lastFocusInDrawerRef = useRef(false)
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
 
   const registerPopoverDismiss = useCallback((fn: (() => boolean) | null) => {
     dismissPopoverRef.current = fn
@@ -102,7 +104,7 @@ export default function AssistantDrawer({ open, onClose, onActivityChange }: Ass
       }
 
       event.preventDefault()
-      onClose()
+      onCloseRef.current()
     }
 
     document.addEventListener('focusin', onFocusIn, true)
@@ -111,7 +113,7 @@ export default function AssistantDrawer({ open, onClose, onActivityChange }: Ass
       document.removeEventListener('focusin', onFocusIn, true)
       window.removeEventListener('keydown', onKeyDown, false)
     }
-  }, [onClose, open])
+  }, [open])
 
   const externalApprovals = useMemo(
     () => approvals.items.filter((item) => isExternalApproval(item)),

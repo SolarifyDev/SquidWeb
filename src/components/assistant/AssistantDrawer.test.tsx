@@ -267,7 +267,8 @@ describe('AssistantDrawer chat', () => {
 
       const card = within(await screen.findByTestId('approval-card'))
       expect(card.getByText('Deploy release 1.2 to Production')).toBeInTheDocument()
-      expect(screen.getByText('Waiting for your approval')).toBeInTheDocument()
+      expect(screen.getAllByText('Waiting for your approval').length).toBeGreaterThanOrEqual(1)
+      expect(screen.getByTestId('composer-status')).toHaveTextContent('Waiting for your approval')
       expect(within((await screen.findAllByTestId('tool-row'))[0]).getByText('waiting for approval')).toBeInTheDocument()
       expect(box().placeholder).toBe('Waiting for your approval')
       expect(box()).toBeDisabled()
@@ -442,7 +443,9 @@ describe('AssistantDrawer chat', () => {
     it('showsPageSpecificStarterPromptsAndSendsOnClick', async () => {
       renderDrawer(['/Spaces-1/projects/web-shop/deployments'])
 
-      const starters = within(await screen.findByTestId('starter-prompts'))
+      const startersEl = await screen.findByTestId('starter-prompts')
+      expect(startersEl.querySelectorAll('[title]')).toHaveLength(0)
+      const starters = within(startersEl)
       fireEvent.click(starters.getByRole('button', { name: /What's deployed where for Web Shop/i }))
 
       await waitFor(() => expect(api.sendAssistantMessage).toHaveBeenCalledWith('c1', "What's deployed where for Web Shop?"))
@@ -471,7 +474,9 @@ describe('AssistantDrawer chat', () => {
       await emit('run.finished', { status: 'Completed' })
       await act(async () => { finish({ kind: 'finished' }) })
 
-      const chips = within(await screen.findByTestId('suggestion-chips'))
+      const chipsEl = await screen.findByTestId('suggestion-chips')
+      expect(chipsEl.querySelectorAll('[title]')).toHaveLength(0)
+      const chips = within(chipsEl)
       fireEvent.click(chips.getByRole('button', { name: 'Show recent deployments' }))
 
       await waitFor(() => expect(api.sendAssistantMessage).toHaveBeenLastCalledWith('c1', 'Show recent deployments'))
@@ -669,6 +674,25 @@ describe('AssistantDrawer chat', () => {
       expect(document.activeElement).toBe(document.body)
       fireEvent.keyDown(document.body, { key: 'Escape', code: 'Escape', keyCode: 27, which: 27 })
       expect(onClose).toHaveBeenCalledTimes(1)
+    })
+
+    it('preservesBodyEscapeWhenParentRerendersWithANewOnCloseReference', async () => {
+      const firstClose = vi.fn()
+      const secondClose = vi.fn()
+      api.listAssistantConversations.mockResolvedValue({ items: [], totalCount: 0 })
+
+      const { rerender } = render(<MemoryRouter><AssistantDrawer open onClose={firstClose} /></MemoryRouter>)
+      const composer = await screen.findByLabelText('Message to the assistant')
+      composer.focus()
+      composer.blur()
+      expect(document.activeElement).toBe(document.body)
+
+      // Parent re-renders with an inline arrow onClose while focus is on <body>.
+      rerender(<MemoryRouter><AssistantDrawer open onClose={secondClose} /></MemoryRouter>)
+
+      fireEvent.keyDown(document.body, { key: 'Escape', code: 'Escape', keyCode: 27, which: 27 })
+      expect(firstClose).not.toHaveBeenCalled()
+      expect(secondClose).toHaveBeenCalledTimes(1)
     })
 
     it('ignoresEscapeWhileAnAntdModalIsVisible', async () => {
