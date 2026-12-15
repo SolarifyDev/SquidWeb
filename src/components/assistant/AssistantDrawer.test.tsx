@@ -245,4 +245,98 @@ describe('AssistantDrawer chat', () => {
     await waitFor(() => expect(followRun).toHaveBeenCalledWith(expect.objectContaining({ conversationId: 'c1', runId: 'r1', after: 0 })))
     await waitFor(() => expect(box()).toBeDisabled())
   })
+
+  describe('inline approval', () => {
+    const confirmation = { planId: 'p1', risk: 'High', expiresAt: new Date(Date.now() + 600000).toISOString(), operations: [{ ref: 'a', operationId: 'CreateDeployment', summary: 'Deploy release 1.2 to Production' }] }
+    const request = () => emit('approval.requested', { planId: 'p1', toolCallId: 'call-1', expiresAt: confirmation.expiresAt, confirmation })
+
+    async function startAwaiting() {
+      renderDrawer()
+      await sendMessage('deploy 1.2')
+      await waitFor(() => expect(followRun).toHaveBeenCalled())
+      await emit('turn.completed', { turn: 1 })
+      await request()
+    }
+
+    it('showsTheServerBuiltCardInTheThreadAndWaitsInTheComposer', async () => {
+      await startAwaiting()
+
+      const card = within(await screen.findByTestId('approval-card'))
+      expect(card.getByText('Deploy release 1.2 to Production')).toBeInTheDocument()
+      expect(screen.getByText('Waiting for your approval')).toBeInTheDocument()
+      expect(box().placeholder).toBe('Waiting for your approval')
+      expect(box()).toBeDisabled()
+      expect(screen.queryByText('The assistant is working...')).toBeNull()
+    })
+
+    it('approvingAfterConfirmCollapsesTheCardToAnOutcomeLine_ThenTheResumedTurnContinues', async () => {
+      planApi.approvePlan.mockResolvedValue({} as never)
+      await startAwaiting()
+
+      fireEvent.click(within(await screen.findByTestId('approval-card')).getByRole('button', { name: 'Approve' }))
+      expect(planApi.approvePlan).not.toHaveBeenCalled()
+      await screen.findAllByText('Approve this plan?')
+      fireEvent.click(within(document.querySelector('.ant-modal-confirm') as HTMLElement).getByRole('button', { name: 'Approve' }))
+
+      expect(await screen.findByText('Approved — deploying…')).toBeInTheDocument()
+      expect(planApi.approvePlan).toHaveBeenCalledWith('p1')
+      expect(screen.queryByTestId('approval-card')).toBeNull()
+
+      await emit('run.resumed', { attempt: 2 })
+      await emit('approval.decided', { planId: 'p1', outcome: 'approved' })
+      await emit('approval.decided', { planId: 'p1', outcome: 'approved' })
+      await emit('tool.finished', { id: 'call-1', name: 'squid_apply_plan', isError: false, preview: 'Deployed' })
+      await emit('text.delta', { text: 'Deployment started.' })
+
+      expect(screen.getAllByText('Approved — deploying…')).toHaveLength(1)
+      expect(screen.getByText('Deployment started.')).toBeInTheDocument()
+    })
+
+    it('rejectingShowsRejected', async () => {
+      planApi.rejectPlan.mockResolvedValue({} as never)
+      await startAwaiting()
+
+      fireEvent.click(within(await screen.findByTestId('approval-card')).getByRole('button', { name: 'Reject' }))
+
+      expect(await screen.findByText('Rejected')).toBeInTheDocument()
+      expect(planApi.rejectPlan).toHaveBeenCalledWith('p1')
+    })
+
+    it('showsExpiredWhenTheServerSaysSo', async () => {
+      await startAwaiting()
+
+      await emit('approval.decided', { planId: 'p1', outcome: 'expired' })
+
+      expect(await screen.findByTestId('approval-outcome')).toHaveTextContent('Expired')
+    })
+
+    it('stopWhileAwaitingCancelsTheRun_AndTheCardEndsAsNotDecided', async () => {
+      await startAwaiting()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Stop' }))
+      await waitFor(() => expect(api.cancelAssistantRun).toHaveBeenCalledWith('c1', 'r1'))
+
+      await emit('run.finished', { status: 'Cancelled' })
+
+      expect(await screen.findByTestId('approval-outcome')).toHaveTextContent('Not decided: the run was stopped')
+    })
+
+    it('bringsTheCardBackWhenAConversationWhoseRunAwaitsApprovalIsReopened', async () => {
+      api.listAssistantConversations.mockResolvedValue({ items: [CONVERSATION], totalCount: 1 })
+      api.getAssistantConversation.mockResolvedValue({ ...CONVERSATION, messages: [userMessage(1, 'deploy 1.2')], activeRun: { ...RUN, status: 'AwaitingApproval' } })
+      renderDrawer()
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Conversations' }))
+      fireEvent.click(await screen.findByText('Hello'))
+
+      // The run is joined from its first event; the stream replays the request, so the card needs no other source.
+      await waitFor(() => expect(followRun).toHaveBeenCalledWith(expect.objectContaining({ runId: 'r1', after: 0 })))
+      await emit('text.delta', { text: 'Preparing' })
+      await emit('turn.completed', { turn: 1 })
+      await request()
+
+      expect(await screen.findByTestId('approval-card')).toBeInTheDocument()
+      expect(box().placeholder).toBe('Waiting for your approval')
+    })
+  })
 })

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { approvalFailureText, formatCountdown, riskLabel } from './approvalFormat'
+import { approvalFailureText, formatCountdown, requesterText, riskLabel } from './approvalFormat'
 
 describe('approvalFormat', () => {
   it('namesTheRiskWhetherTheServerSendsANumberOrAName', () => {
@@ -21,5 +21,13 @@ describe('approvalFormat', () => {
     expect(approvalFailureText(409, 'reject', '')).toMatch(/already decided/)
     expect(approvalFailureText(410, 'approve', '')).toMatch(/expired/)
     expect(approvalFailureText(500, 'approve', 'Boom')).toBe('Boom')
+  })
+
+  it('saysWhoAsked_AndNothingForAPerson', () => {
+    expect(requesterText({ origin: 3, label: 'Squid assistant' })).toBe('Requested by Squid assistant')
+    expect(requesterText({ origin: 1, label: 'ci-agent' })).toBe('Requested by API key ci-agent')
+    expect(requesterText({ origin: 2, label: 'deploy-bot' })).toBe('Requested by API key deploy-bot')
+    expect(requesterText({ origin: 0, label: null })).toBeNull()
+    expect(requesterText(undefined)).toBeNull()
   })
 })

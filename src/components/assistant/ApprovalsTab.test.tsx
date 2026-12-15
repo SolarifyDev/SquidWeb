@@ -90,6 +90,36 @@ describe('ApprovalsTab', () => {
     expect(onChanged).toHaveBeenCalled()
   })
 
+  it.each([
+    [{ origin: 3, label: 'Squid assistant' }, 'Requested by Squid assistant'],
+    [{ origin: 1, label: 'ci-agent' }, 'Requested by API key ci-agent'],
+  ])('showsWhoAsked %#', (requester, text) => {
+    renderTab(vi.fn(), [{ ...PLAN, requester }])
+
+    expect(screen.getByText(text)).toBeInTheDocument()
+  })
+
+  it('showsNoRequesterLineForAPerson', () => {
+    renderTab(vi.fn(), [{ ...PLAN, requester: { origin: 0, label: null } }])
+
+    expect(screen.queryByText(/Requested by/)).toBeNull()
+  })
+
+  it('offersOpenConversationWhenTheRunsConversationIsKnown_AndOpensIt', () => {
+    const onOpen = vi.fn()
+    render(<ApprovalsTab items={[{ ...PLAN, runId: 'r9' }]} error={null} onChanged={vi.fn()} onOpenConversation={onOpen} conversationOfRun={(runId) => (runId === 'r9' ? 'c9' : undefined)} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open conversation' }))
+
+    expect(onOpen).toHaveBeenCalledWith('c9')
+  })
+
+  it('hidesOpenConversationWhenThereIsNoRunOrItsConversationIsUnknown', () => {
+    render(<ApprovalsTab items={[{ ...PLAN, runId: 'r9' }, { ...approval('p3', 'No run') }]} error={null} onChanged={vi.fn()} onOpenConversation={vi.fn()} conversationOfRun={() => undefined} />)
+
+    expect(screen.queryByRole('button', { name: 'Open conversation' })).toBeNull()
+  })
+
   it('marksAPlanPastItsExpiryAsExpired', () => {
     renderTab(vi.fn(), [approval('p2', 'Old plan', new Date(Date.now() - 1000).toISOString())])
 

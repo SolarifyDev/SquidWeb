@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { RUN_EVENT, type RunEvent } from './runEvents'
-import { applyRunEvent, initialStreamState, liveItems, markPersisted, settleRun, type RunStreamState } from './streamReducer'
+import { applyRunEvent, decideLocally, initialStreamState, isAwaitingApproval, liveItems, markPersisted, settleRun, type RunStreamState } from './streamReducer'
 
 let seq = 0
 const ev = (kind: string, payload: Record<string, unknown> = {}, at = ++seq): RunEvent => ({ seq: at, kind, payload })
@@ -131,5 +131,78 @@ describe('settleRun', () => {
 
     expect(liveItems(settled)).toEqual([])
     expect(settled.failure).toEqual({ kind: 'Internal', message: undefined })
+  })
+})
+
+describe('approval events', () => {
+  const confirmation = { planId: 'p1', risk: 'High', expiresAt: '2026-12-20T10:00:00Z', operations: [{ ref: 'a', operationId: 'CreateDeployment', summary: 'Deploy 1.2 to Production' }] }
+  const requested = () => ev(RUN_EVENT.approvalRequested, { planId: 'p1', toolCallId: 'call-1', expiresAt: '2026-12-20T10:00:00Z', confirmation })
+  const decided = (outcome: string) => ev(RUN_EVENT.approvalDecided, { planId: 'p1', outcome })
+
+  it('holdsTheServerBuiltConfirmationWhileWaiting', () => {
+    const state = run(initialStreamState(true), requested())
+
+    expect(isAwaitingApproval(state)).toBe(true)
+    expect(state.approval).toMatchObject({ planId: 'p1', toolCallId: 'call-1', outcome: null, confirmation })
+    expect(state.toolOverrides['call-1']).toEqual({ status: 'running' })
+  })
+
+  it('collapsesToTheOutcomeWhenDecided', () => {
+    const state = run(initialStreamState(true), requested(), decided('approved'))
+
+    expect(isAwaitingApproval(state)).toBe(false)
+    expect(state.approval?.outcome).toBe('approved')
+  })
+
+  it.each(['approved', 'rejected', 'expired'])('showsTheOutcome%s', (outcome) => {
+    expect(run(initialStreamState(true), requested(), decided(outcome)).approval?.outcome).toBe(outcome)
+  })
+
+  it('treatsAnIdenticalDecidedSentTwiceAsOne_AndNeverChangesADecisionAlreadyShown', () => {
+    const once = run(initialStreamState(true), requested(), decided('approved'))
+    const twice = run(once, decided('approved'), decided('rejected'))
+
+    expect(twice.approval?.outcome).toBe('approved')
+  })
+
+  it('ignoresADecisionForAnotherPlan', () => {
+    const state = run(initialStreamState(true), requested(), ev(RUN_EVENT.approvalDecided, { planId: 'other', outcome: 'approved' }))
+
+    expect(isAwaitingApproval(state)).toBe(true)
+  })
+
+  it('aSecondRequestForTheSamePlanChangesNothing', () => {
+    const state = run(initialStreamState(true), requested(), decided('approved'), requested())
+
+    expect(state.approval?.outcome).toBe('approved')
+  })
+
+  it('theResumedRunContinuesOnTheSameStream_AndTheLateToolResultReplacesTheWaitingRow', () => {
+    const waiting = run(initialStreamState(false), ev(RUN_EVENT.toolStarted, { id: 'call-1', name: 'apply' }), ev(RUN_EVENT.toolFinished, { id: 'call-1', name: 'apply', isError: false, preview: 'Waiting for the person' }), ev(RUN_EVENT.turnCompleted, { turn: 1 }), requested())
+    const resumed = run(waiting, ev(RUN_EVENT.resumed, { attempt: 2 }), decided('approved'), ev(RUN_EVENT.toolFinished, { id: 'call-1', name: 'apply', isError: false, preview: 'Deployed' }), delta('Done.'))
+
+    expect(resumed.toolOverrides['call-1']).toEqual({ status: 'ok', preview: 'Deployed' })
+    expect(liveItems(resumed)).toEqual([{ kind: 'text', text: 'Done.' }])
+    expect(resumed.approval?.outcome).toBe('approved')
+  })
+
+  it('showsTheDecisionAtOnceWhenThePersonDecidedOnTheCard', () => {
+    const state = decideLocally(run(initialStreamState(true), requested()), 'p1', 'rejected')
+
+    expect(state.approval?.outcome).toBe('rejected')
+    expect(run(state, decided('rejected')).approval?.outcome).toBe('rejected')
+  })
+
+  it('marksAnUndecidedApprovalStoppedWhenTheRunIsCancelled', () => {
+    const state = run(initialStreamState(true), requested(), ev(RUN_EVENT.finished, { status: 'Cancelled' }))
+
+    expect(state.approval?.outcome).toBe('stopped')
+  })
+
+  it('keepsTheOutcomeLineAfterTheRunSettlesButDropsTheToolOverrides', () => {
+    const settled = settleRun(run(initialStreamState(true), requested(), decided('approved'), ev(RUN_EVENT.finished, { status: 'Completed' })))
+
+    expect(settled.approval?.outcome).toBe('approved')
+    expect(settled.toolOverrides).toEqual({})
   })
 })

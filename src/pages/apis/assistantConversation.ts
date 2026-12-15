@@ -25,7 +25,7 @@ export interface AssistantMessage {
   createdDate: string
 }
 
-export type AssistantRunStatus = 'Queued' | 'Running' | 'Cancelling' | 'Completed' | 'Failed' | 'Cancelled'
+export type AssistantRunStatus = 'Queued' | 'Running' | 'Cancelling' | 'AwaitingApproval' | 'Completed' | 'Failed' | 'Cancelled'
 
 export interface AssistantRun {
   id: string

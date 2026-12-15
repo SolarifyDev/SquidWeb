@@ -22,8 +22,14 @@ describe('classifySendError', () => {
     ['InteractiveSessionRequired', 403, 'notInteractive'],
     ['AssistantConversationNotFound', 404, 'gone'],
     ['AssistantRunNotFound', 404, 'gone'],
+    ['AssistantOperationNotAllowed', 403, 'other'],
+    ['AssistantProtectedEnvironment', 403, 'other'],
   ])('classifiesTheKind%sBySomethingOtherThanItsMessage', (kind, status, problem) => {
     expect(classifySendError(api('words that match nothing', status, { errorKind: kind })).problem).toBe(problem)
+  })
+
+  it.each(['AssistantOperationNotAllowed', 'AssistantProtectedEnvironment'])('givesFriendlyTextForTheKind%s', (kind) => {
+    expect(classifySendError(api('raw server words', 403, { errorKind: kind })).text).toMatch(/Make the change yourself/)
   })
 
   it('ignoresTheMessageText_SoSameWordsWithoutAKindAreNotClassified', () => {

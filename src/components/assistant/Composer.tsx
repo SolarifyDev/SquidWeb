@@ -6,11 +6,13 @@ interface ComposerProps {
   disabled: boolean
   running: boolean
   stopping: boolean
+  /** The run is paused for the person's approval. */
+  awaiting?: boolean
   onSend: (text: string) => Promise<boolean>
   onStop: () => void
 }
 
-export default function Composer({ disabled, running, stopping, onSend, onStop }: ComposerProps) {
+export default function Composer({ disabled, running, stopping, awaiting, onSend, onStop }: ComposerProps) {
   const [text, setText] = useState('')
   const trimmed = text.trim()
 
@@ -33,7 +35,7 @@ export default function Composer({ disabled, running, stopping, onSend, onStop }
         autoSize={{ minRows: 1, maxRows: 6 }}
         value={text}
         disabled={disabled}
-        placeholder={running ? 'Answering…' : 'Ask the assistant…'}
+        placeholder={awaiting ? 'Waiting for your approval' : running ? 'Answering…' : 'Ask the assistant…'}
         onChange={(event) => setText(event.target.value)}
         onKeyDown={onKeyDown}
       />

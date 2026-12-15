@@ -36,3 +36,14 @@ export function approvalFailureText(status: number | undefined, action: Approval
 
   return fallback || `The plan could not be ${action === 'approve' ? 'approved' : 'rejected'}. Try again.`
 }
+
+/** Who asked for a plan: nothing for a person, otherwise the assistant or the API key's name. */
+export function requesterText(requester: { origin: number | string; label?: string | null } | null | undefined): string | null {
+  const origin = String(requester?.origin ?? 0).toLowerCase()
+  const label = requester?.label?.trim()
+
+  if (origin === '0' || origin === 'none') return null
+  if (origin === '3' || origin === 'assistant') return `Requested by ${label || 'Squid assistant'}`
+
+  return label ? `Requested by API key ${label}` : 'Requested by an AI agent'
+}
