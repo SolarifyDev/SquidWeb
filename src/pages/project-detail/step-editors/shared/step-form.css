@@ -99,9 +99,9 @@
   cursor: pointer;
   background: transparent;
   border: 0;
-  gap: var(--sq-col-gap);
-  padding-left: var(--sq-pad-x);
-  padding-right: var(--sq-pad-x);
+  gap: var(--sq-col-gap, 20px);
+  padding-left: var(--sq-pad-x, 20px);
+  padding-right: var(--sq-pad-x, 20px);
   transition: background-color 150ms ease;
 }
 
@@ -111,7 +111,7 @@
 }
 
 .sq-title-col {
-  width: var(--sq-title-col);
+  width: var(--sq-title-col, 184px);
   flex-shrink: 0;
 }
 
@@ -210,7 +210,7 @@
   padding-top: 6px;
   padding-bottom: 20px;
   padding-right: 24px;
-  padding-left: calc(var(--sq-pad-x) + var(--sq-title-col) + var(--sq-col-gap));
+  padding-left: calc(var(--sq-pad-x, 20px) + var(--sq-title-col, 184px) + var(--sq-col-gap, 20px));
 }
 
 /* Container bodies (holding nested .sq-row items) stay flush edge-to-edge so child rows align cleanly. */
@@ -256,9 +256,24 @@
   border-radius: 0 0 13px 13px;
 }
 
+/* Flat full-bleed settings row list (depth-1 CollapsibleSection rows outside a .sq-card). */
+.sq-row-list {
+  --sq-title-col: 200px;
+  --sq-col-gap: 20px;
+  --sq-pad-x: 24px;
+
+  container-type: inline-size;
+  container-name: sq-card;
+}
+
+.sq-row-list > .sq-row:first-child {
+  border-top: 0;
+}
+
 /* Responsive container query: gracefully tighten title spine on medium widths, stack cleanly on narrow panes. */
 @container sq-card (max-width: 760px) {
-  .sq-card {
+  .sq-card,
+  .sq-row-list .sq-row {
     --sq-title-col: 156px;
     --sq-col-gap: 16px;
   }
@@ -266,8 +281,8 @@
 
 @container sq-card (max-width: 580px) {
   .sq-body-wrap:not(:has(.sq-row)) {
-    padding-left: var(--sq-pad-x);
-    padding-right: var(--sq-pad-x);
+    padding-left: var(--sq-pad-x, 20px);
+    padding-right: var(--sq-pad-x, 20px);
   }
 }
 

@@ -181,13 +181,12 @@ export default function RunbookSettingsPage() {
 
       <ExpandAllContext.Provider value={expandSignal}>
         <SectionDepthContext.Provider value={1}>
-          <div className="divide-y divide-[var(--sq-border-hairline)]">
+          <div className="sq-row-list">
             <CollapsibleSection
               title="Name"
               subtitle="A short, unique name for this Runbook."
               summary={metadata.name || 'No name provided'}
               error={fieldErrors.name ?? null}
-              titleWidth={200}
             >
               <RunbookMetadataFields
                 value={metadata}
@@ -204,7 +203,6 @@ export default function RunbookSettingsPage() {
               subtitle="Describe what this Runbook automates and when operators should run it."
               summary={metadata.description || 'No description provided'}
               error={fieldErrors.description ?? null}
-              titleWidth={200}
             >
               <RunbookMetadataFields
                 value={metadata}
@@ -221,7 +219,6 @@ export default function RunbookSettingsPage() {
               subtitle="Categorize and filter this Runbook in the project list."
               summary={metadata.tags.length ? metadata.tags.join(', ') : 'No tags'}
               error={fieldErrors.tags ?? null}
-              titleWidth={200}
             >
               <RunbookMetadataFields
                 value={metadata}
@@ -239,7 +236,6 @@ export default function RunbookSettingsPage() {
                 subtitle="Restrict which environments this Runbook is allowed to run in."
                 summary={scope === 'all' ? 'Run in any environment (default)' : `${allowedIds.length} selected environment(s)`}
                 error={fieldErrors.scope ?? null}
-                titleWidth={200}
               >
                 <div className="grid max-w-lg gap-3">
                   <Radio.Group
