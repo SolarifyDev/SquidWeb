@@ -5,7 +5,7 @@ import { AxiosError, type InternalAxiosRequestConfig } from 'axios'
 import type { RunbookDto, RunbookRunDto, RunbookRunStatusDto } from 'pages/apis/runbook'
 import { getDeploymentSteps } from 'pages/apis/deploymentProcess'
 import { AUTH_USER_KEY, clearAuthSession, setAuthSession } from 'utils/auth'
-import { axiosInstance, get } from 'utils/request'
+import { apiV2, axiosInstance } from 'utils/request'
 import RunbookDetailLayout from './RunbookDetailLayout'
 import { RunbookAuditPage, RunbookRunDetailPage } from './RunbookHistoryPages'
 import RunbookRunsPage from './RunbookRunsPage'
@@ -13,12 +13,22 @@ import RunbookOverviewPage from './RunbookOverviewPage'
 import RunbookSettingsPage from './RunbookSettingsPage'
 import { RunbookRunPage } from './RunbookWorkflowPage'
 
-const { hasPermission } = vi.hoisted(() => ({ hasPermission: vi.fn((_permission?: string) => true) }))
-
-vi.mock('utils/request', async (importOriginal) => ({
-  ...await importOriginal<typeof import('utils/request')>(),
-  get: vi.fn(),
+const { hasPermission, realApiV2Get } = vi.hoisted(() => ({
+  hasPermission: vi.fn((_permission?: string) => true),
+  realApiV2Get: { current: null as ((url: string, config?: any) => Promise<any>) | null },
 }))
+
+vi.mock('utils/request', async (importOriginal) => {
+  const original = await importOriginal<typeof import('utils/request')>()
+  realApiV2Get.current = original.apiV2.get
+  return {
+    ...original,
+    apiV2: {
+      ...original.apiV2,
+      get: vi.fn(),
+    },
+  }
+})
 vi.mock('pages/apis/deploymentProcess', () => ({ getDeploymentSteps: vi.fn() }))
 vi.mock('contexts/PermissionContext', () => ({
   usePermissions: () => ({ hasPermission, loading: false }),
@@ -67,19 +77,20 @@ function openPage(path: string, detail: RunbookDto | (() => RunbookDto) = runboo
   readLogs = (_after?: number) => logPage(),
   history = [] as RunbookRunStatusDto[],
 } = {}) {
-  vi.mocked(get).mockImplementation(async (url, config) => {
-    if (url === '/runbooks/detail/9') return typeof detail === 'function' ? detail() : detail
-    if (url === '/runbooks/eligible-environments/9') return { environments }
+  vi.mocked(apiV2.get).mockImplementation(async (url, config) => {
+    if (url === '/v2/runbooks/9') return typeof detail === 'function' ? detail() : detail
+    if (url === '/v2/runbooks/9/eligible-environments') return { environments }
     if (url === '/v2/environments') {
       const { skip, take } = config?.params
       return { totalCount: environments.length, items: environments.slice(skip, skip + take) }
     }
-    if (url === '/runbooks/runs/list/9') {
+    if (url === '/v2/runbooks/9/runs') {
       const { pageIndex, pageSize } = config?.params
-      return { count: history.length, runs: history.slice((pageIndex - 1) * pageSize, pageIndex * pageSize) }
+      return { totalCount: history.length, items: history.slice((pageIndex - 1) * pageSize, pageIndex * pageSize) }
     }
-    if (url === '/runbooks/runs/21') return readRun()
-    if (url === '/runbooks/runs/21/logs') return readLogs(config?.params?.afterSequenceNumber)
+    if (url === '/v2/runbooks/runs/21') return readRun()
+    if (url === '/v2/runbooks/runs/21/logs') return readLogs(config?.params?.afterSequenceNumber)
+    if (url === '/v2/events' && realApiV2Get.current) return realApiV2Get.current(url, config)
     throw new Error(`Unexpected GET ${url}`)
   })
   vi.mocked(getDeploymentSteps).mockResolvedValue({
@@ -136,7 +147,7 @@ describe('Server-backed Runbook options', () => {
   })
 
   it('saves an environment restriction with real space environment IDs', async () => {
-    const send = vi.spyOn(axiosInstance, 'post').mockResolvedValue({
+    const send = vi.spyOn(axiosInstance, 'put').mockResolvedValue({
       data: { code: 200, data: { ...runbook, allowedEnvironmentIds: [2] } }, status: 200,
     })
     openPage('settings')
@@ -145,17 +156,17 @@ describe('Server-backed Runbook options', () => {
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Allowed environments' }))
     fireEvent.click(await screen.findByText('Staging'))
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
-    expect(get).toHaveBeenCalledWith('/v2/environments', expect.objectContaining({
+    expect(apiV2.get).toHaveBeenCalledWith('/v2/environments', expect.objectContaining({
       params: { skip: 0, take: 100, spaceId: 1 },
     }))
-    await waitFor(() => expect(send).toHaveBeenCalledWith('/runbooks/update', expect.objectContaining({
+    await waitFor(() => expect(send).toHaveBeenCalledWith('/v2/runbooks/9', expect.objectContaining({
       runbook: expect.objectContaining({ allowedEnvironmentIds: [2] }),
     }), undefined))
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled())
   })
 
   it.each([published, runbook])('uses the published snapshot returned by a metadata update (previous ID: $publishedSnapshotId)', async (previous) => {
-    const send = vi.fn(async (config: InternalAxiosRequestConfig) => config.url === '/runbooks/run' ? respondToRun(config) : ({
+    const send = vi.fn(async (config: InternalAxiosRequestConfig) => config.url === '/v2/runbooks/9/runs' ? respondToRun(config) : ({
       config, status: 200, statusText: 'OK', headers: {},
       data: { code: 200, data: { ...runbook, name: 'Renamed backup', publishedSnapshotId: 12 } },
     }))
@@ -173,14 +184,14 @@ describe('Server-backed Runbook options', () => {
     await selectStaging()
     fireEvent.click(screen.getByRole('button', { name: 'Run Now' }))
     await screen.findByText(/Run #21/)
-    const request = send.mock.calls.find(([config]) => config.url === '/runbooks/run')![0]
+    const request = send.mock.calls.find(([config]) => config.url === '/v2/runbooks/9/runs')![0]
     expect(JSON.parse(request.data)).toMatchObject({ expectedSnapshotId: 12, environmentId: 2 })
   })
 
   it.each([published, { ...runbook, publishedSnapshotId: null }])('keeps a newer publication when an earlier settings response arrives late (previous ID: $publishedSnapshotId)', async (previous) => {
     let finishSettings!: () => void
     axiosInstance.defaults.adapter = async (config) => {
-      if (config.url === '/runbooks/update') {
+      if (config.url === '/v2/runbooks/9' && config.method === 'put') {
         await new Promise<void>((resolve) => { finishSettings = resolve })
         return { config, status: 200, statusText: 'OK', headers: {},
           data: { code: 200, data: { ...previous, name: 'Renamed backup', publishedSnapshot: null } } }
@@ -208,7 +219,8 @@ describe('Server-backed Runbook options', () => {
     const detail = { ...runbook, allowedEnvironmentIds: [1] }
     const message = 'Runbook edit permission does not cover the requested environment changes.'
     const send = vi.fn(async (config: InternalAxiosRequestConfig) => {
-      expect(config.url).toBe('/runbooks/update')
+      expect(config.url).toBe('/v2/runbooks/9')
+      expect(config.method).toBe('put')
       const { runbook: input } = JSON.parse(config.data)
       const response = { config, status: 200, statusText: 'OK', headers: {}, data: {} }
       if (input.allowedEnvironmentIds !== undefined) {
@@ -299,7 +311,7 @@ describe('Server-backed Runbook options', () => {
       fieldErrors: [{ field: 'ProjectId', message: 'Project Id must be greater than zero.' }] } },
   ])('renders publication errors from the API response (HTTP $status)', async ({ status, body }) => {
     axiosInstance.defaults.adapter = async (config) => {
-      expect(config.url).toBe('/runbooks/publish')
+      expect(config.url).toBe('/v2/runbooks/9/publications')
       const response = { config, status, statusText: status === 200 ? 'OK' : 'Bad Request', headers: {}, data: { code: 400, ...body } }
       if (status === 400) throw new AxiosError('Bad Request', 'ERR_BAD_REQUEST', config, undefined, response)
       return response
@@ -316,7 +328,7 @@ describe('Server-backed Runbook options', () => {
   })
 
   it('hides local-only settings and cannot save an unchanged settings form', async () => {
-    const send = vi.spyOn(axiosInstance, 'post')
+    const send = vi.spyOn(axiosInstance, 'put')
     openPage('settings')
     const save = await screen.findByRole('button', { name: 'Save' })
     expect(screen.queryByText(/Multi-tenancy|Deployment Target Status|Default Failure Mode|Retention Policy|Force Package Download|Fail Target Discovery/)).not.toBeInTheDocument()
@@ -368,7 +380,7 @@ describe('Run Now', () => {
     openPage('run')
     expect(await screen.findByText('Publish this Runbook before it can be run.')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Run Now' })).toBeDisabled()
-    expect(get).not.toHaveBeenCalledWith('/runbooks/eligible-environments/9', expect.anything())
+    expect(apiV2.get).not.toHaveBeenCalledWith('/v2/runbooks/9/eligible-environments', expect.anything())
   })
 
   it('requires RunbookRun permission even with edit permission', async () => {
@@ -376,7 +388,7 @@ describe('Run Now', () => {
     openPage('run', published)
     expect(await screen.findByText(/RunbookRun permission is required/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Run Now' })).toBeDisabled()
-    expect(get).not.toHaveBeenCalledWith('/runbooks/eligible-environments/9', expect.anything())
+    expect(apiV2.get).not.toHaveBeenCalledWith('/v2/runbooks/9/eligible-environments', expect.anything())
   })
 
   it('does not allow submitting without eligible environments', async () => {
@@ -393,7 +405,7 @@ describe('Run Now', () => {
     openPage('', published, { readRun, readLogs })
     fireEvent.click(await screen.findByRole('link', { name: 'Run Now' }))
     const environment = await screen.findByRole('combobox', { name: 'Environment' })
-    expect(get).toHaveBeenCalledWith('/runbooks/eligible-environments/9', { params: { projectId: 7, spaceId: 1 } })
+    expect(apiV2.get).toHaveBeenCalledWith('/v2/runbooks/9/eligible-environments', { params: { projectId: 7, spaceId: 1 } })
     const trigger = screen.getByRole('button', { name: 'Run Now' })
     expect(trigger).toBeDisabled()
     expect(screen.queryByText('Current draft')).not.toBeInTheDocument()
@@ -405,7 +417,7 @@ describe('Run Now', () => {
     fireEvent.submit(trigger.closest('form')!)
     fireEvent.submit(trigger.closest('form')!)
     expect(send).toHaveBeenCalledTimes(1)
-    expect(send).toHaveBeenCalledWith('/runbooks/run', {
+    expect(send).toHaveBeenCalledWith('/v2/runbooks/9/runs', {
       id: 9, projectId: 7, spaceId: 1, environmentId: 2, expectedSnapshotId: 11, idempotencyKey: expect.any(String),
     }, undefined)
     expect(trigger).toBeDisabled()
@@ -416,8 +428,8 @@ describe('Run Now', () => {
     expect(screen.getByText('Staging')).toBeInTheDocument()
     expect(screen.getByText('3', { exact: true })).toBeInTheDocument()
     expect(screen.getByText(/Run #21/)).toBeInTheDocument()
-    expect(get).toHaveBeenCalledWith('/runbooks/runs/21', expect.objectContaining({ params: { spaceId: 1 }, silentLoading: true }))
-    expect(get).not.toHaveBeenCalledWith('/tasks/42', expect.anything())
+    expect(apiV2.get).toHaveBeenCalledWith('/v2/runbooks/runs/21', expect.objectContaining({ params: { spaceId: 1 }, silentLoading: true }))
+    expect(apiV2.get).not.toHaveBeenCalledWith('/tasks/42', expect.anything())
 
     await act(async () => vi.advanceTimersByTimeAsync(3000))
     expect(screen.getByText('Succeeded')).toBeInTheDocument()
@@ -437,7 +449,7 @@ describe('Run Now', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Retry submission' }))
     await waitFor(() => expect(send).toHaveBeenCalledTimes(2))
     const [first, retry] = send.mock.calls.map(([config]) => config)
-    expect(first.url).toBe('/runbooks/run')
+    expect(first.url).toBe('/v2/runbooks/9/runs')
     expect(retry.url).toBe(first.url)
     expect(JSON.parse(first.data)).toEqual({
       id: 9, projectId: 7, spaceId: 1, environmentId: 2, expectedSnapshotId: 11, idempotencyKey: expect.any(String),
@@ -555,7 +567,7 @@ describe('Run Now', () => {
     let detail = published
     const send = vi.fn(async (config: InternalAxiosRequestConfig) => respondToRun(config))
       .mockImplementationOnce(async (config) => {
-        const response = { data: { validationCode: 'runbook.snapshot_changed', msg: 'Published version changed.' },
+        const response = { data: { code: 409, errorKind: 'runbook.snapshot_changed', msg: 'Published version changed.' },
           status: 409, statusText: 'Conflict', headers: {}, config }
         throw new AxiosError('Conflict', 'ERR_BAD_REQUEST', config, undefined, response)
       })
@@ -732,7 +744,7 @@ describe('Run Now', () => {
     openPage('runs/by-id/21', published, { readRun: () => ({ ...runStatus('Success'), runbookId: 10 }) })
 
     expect(await screen.findByText('This Runbook run is not available.')).toBeInTheDocument()
-    expect(get).not.toHaveBeenCalledWith('/runbooks/runs/21/logs', expect.anything())
+    expect(apiV2.get).not.toHaveBeenCalledWith('/v2/runbooks/runs/21/logs', expect.anything())
   })
 
   it('resolves existing task-ID links across pages after a Runbook rename', async () => {
@@ -746,17 +758,17 @@ describe('Run Now', () => {
 
     fireEvent.click(await screen.findByRole('tab', { name: 'Live Output' }))
     expect(await screen.findByText('Legacy task output')).toBeInTheDocument()
-    expect(get).toHaveBeenCalledWith('/runbooks/runs/list/9', expect.objectContaining({
+    expect(apiV2.get).toHaveBeenCalledWith('/v2/runbooks/9/runs', expect.objectContaining({
       params: { projectId: 7, spaceId: 1, pageIndex: 2, pageSize: 100 },
     }))
-    expect(get).not.toHaveBeenCalledWith('/tasks/42', expect.anything())
+    expect(apiV2.get).not.toHaveBeenCalledWith('/tasks/42', expect.anything())
   })
 
   it('never loads generic task logs when the scoped Runbook history has no matching task', async () => {
     const unrelatedRun = { ...runStatus('Success'), runbookId: 13 }
     openPage('runs/42', published, { history: [unrelatedRun] })
     expect(await screen.findByText('This Runbook run is not available.')).toBeInTheDocument()
-    expect(vi.mocked(get).mock.calls.some(([url]) => url.startsWith('/tasks/') || url.endsWith('/logs'))).toBe(false)
+    expect(vi.mocked(apiV2.get).mock.calls.some(([url]) => url.startsWith('/tasks/') || url.endsWith('/logs'))).toBe(false)
   })
 
   it('keeps logs and resumes polling from the previous cursor after a transient failure', async () => {
@@ -803,7 +815,7 @@ it('shows saved runs in Overview and Runs, using run IDs for detail links', asyn
   expect(screen.getByText('TEST · Task #41')).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: /needs approval/i })).not.toBeInTheDocument()
   expect(screen.queryByRole('option', { name: /needs approval/i })).not.toBeInTheDocument()
-  expect(get).not.toHaveBeenCalledWith('/tasks', expect.anything())
+  expect(apiV2.get).not.toHaveBeenCalledWith('/tasks', expect.anything())
 })
 
 it('updates live duration and rechecks only the current unfiltered history page', async () => {
@@ -820,7 +832,7 @@ it('updates live duration and rechecks only the current unfiltered history page'
   await act(async () => vi.advanceTimersByTimeAsync(14000))
   expect(within(screen.getByRole('table')).getByText('Success')).toBeInTheDocument()
   expect(screen.getByText('12s')).toBeInTheDocument()
-  expect(vi.mocked(get).mock.calls.filter(([url]) => url === '/runbooks/runs/list/9')
+  expect(vi.mocked(apiV2.get).mock.calls.filter(([url]) => url === '/v2/runbooks/9/runs')
     .map(([, config]) => config?.params)).toEqual(Array(2).fill({ projectId: 7, spaceId: 1, pageIndex: 1, pageSize: 50 }))
 })
 
@@ -830,7 +842,7 @@ it('searches and filters runs across the full history, including records after 1
     environmentName: index === 100 ? 'Cold storage' : 'Staging',
   }))
   openPage('runs', published, { history })
-  const historyQueries = () => vi.mocked(get).mock.calls.filter(([url]) => url === '/runbooks/runs/list/9')
+  const historyQueries = () => vi.mocked(apiV2.get).mock.calls.filter(([url]) => url === '/v2/runbooks/9/runs')
     .map(([, config]) => config?.params)
   const request = (pageIndex: number, pageSize: number) => ({ projectId: 7, spaceId: 1, pageIndex, pageSize })
   expect(await screen.findByText('Staging · Task #1001')).toBeInTheDocument()

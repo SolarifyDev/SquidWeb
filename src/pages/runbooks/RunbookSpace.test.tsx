@@ -54,7 +54,7 @@ it('opens the Runbooks list from its own project navigation section between Sett
   axiosInstance.defaults.adapter = async (config) => {
     if (config.url === '/v2/projects') return response(config, { totalCount: 1, items: [project(2)] })
     if (config.url === '/v2/project-groups') return response(config, { totalCount: 0, items: [] })
-    if (config.url === '/runbooks/list') return response(config, { count: 1, runbooks: [scopedRunbook(2)] })
+    if (config.url === '/v2/runbooks') return response(config, { totalCount: 1, items: [scopedRunbook(2)] })
     throw new Error(`Unexpected request: ${config.url}`)
   }
 
@@ -120,7 +120,7 @@ it('isolates same-name project lookups and Runbook details across Space switches
     if (config.url === '/v2/project-groups') {
       return response(config, { totalCount: 1, items: [{ id: 5, spaceId, name: `Group ${spaceId}` }] })
     }
-    if (config.url === '/runbooks/detail/9') {
+    if (config.url === '/v2/runbooks/9') {
       if (spaceId === 1 && !finishOldDetail) {
         await new Promise<void>((resolve) => { finishOldDetail = resolve })
       }
@@ -157,7 +157,7 @@ it('isolates same-name project lookups and Runbook details across Space switches
 
   const sent = send.mock.calls.map(([config]) => config)
   expect(sent.filter(({ url }) => url === '/v2/projects').map(({ params }) => params.spaceId)).toEqual([1, 1, 2, 2, 1])
-  const details = sent.filter(({ url }) => url === '/runbooks/detail/9')
+  const details = sent.filter(({ url }) => url === '/v2/runbooks/9')
   expect(details.map(({ params }) => params)).toEqual([
     { projectId: 101, spaceId: 1 }, { projectId: 102, spaceId: 2 }, { projectId: 101, spaceId: 1 },
   ])
@@ -202,13 +202,13 @@ it.each(['success', 'error'])('ignores an old Runbook list request that finishes
   const send = vi.fn(async (config: InternalAxiosRequestConfig) => {
     const { spaceId } = config.params
     if (config.url === '/v2/projects') return response(config, { totalCount: 2, items: [project(1), project(2)] })
-    expect(config.url).toBe('/runbooks/list')
+    expect(config.url).toBe('/v2/runbooks')
     if (spaceId === 1) {
       await new Promise<void>((resolve, reject) => {
         finishOldList = () => outcome === 'success' ? resolve() : reject(new Error('Previous Space could not be loaded'))
       })
     }
-    return response(config, { count: 1, runbooks: [scopedRunbook(spaceId)] })
+    return response(config, { totalCount: 1, items: [scopedRunbook(spaceId)] })
   })
   axiosInstance.defaults.adapter = send
   window.location.hash = '#/Spaces-1/projects/checkout'
@@ -229,7 +229,7 @@ it.each(['success', 'error'])('ignores an old Runbook list request that finishes
   expect(screen.getByRole('link', { name: 'Space 2 Runbook' })).toHaveAttribute('href', runbookPath(2))
   expect(screen.queryByRole('link', { name: 'Space 1 Runbook' })).not.toBeInTheDocument()
   expect(screen.queryByText('Failed to load Runbooks.')).not.toBeInTheDocument()
-  const lists = send.mock.calls.map(([config]) => config).filter(({ url }) => url === '/runbooks/list')
+  const lists = send.mock.calls.map(([config]) => config).filter(({ url }) => url === '/v2/runbooks')
   expect(lists.map(({ params, headers }) => [params.projectId, params.spaceId, headers.get('X-Space-Id')])).toEqual([
     [101, 1, '1'], [102, 2, '2'],
   ])
@@ -245,15 +245,18 @@ it('sends one explicit Space ID on Runbook writes even when the current route po
   await copyRunbook({ ...context, sourceRunbookId: 9 })
   await deleteRunbook({ ...context, id: 9 })
 
-  expect(send.mock.calls.map(([config]) => config.url)).toEqual([
-    '/runbooks/create', '/runbooks/update', '/runbooks/copy', '/runbooks/delete',
+  expect(send.mock.calls.map(([config]) => `${String(config.method).toUpperCase()} ${config.url}`)).toEqual([
+    'POST /v2/runbooks', 'PUT /v2/runbooks/9', 'POST /v2/runbooks/9/copies', 'DELETE /v2/runbooks/9',
   ])
-  for (const [config] of send.mock.calls) {
+  for (const [config] of send.mock.calls.slice(0, 3)) {
     const body = JSON.parse(config.data)
     expect(Object.keys(body).filter((name) => name.toLowerCase() === 'spaceid')).toEqual(['spaceId'])
     expect(body.spaceId).toBe(2)
     expect(config.headers.get('X-Space-Id')).toBe('2')
   }
+  const deleteConfig = send.mock.calls[3][0]
+  expect(deleteConfig.params).toEqual({ projectId: 102, spaceId: 2 })
+  expect(deleteConfig.headers.get('X-Space-Id')).toBe('2')
   expect(JSON.parse(send.mock.calls[0][0].data).runbook).toMatchObject({
     spaceId: 2,
     projectId: 102,

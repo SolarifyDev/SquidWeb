@@ -71,6 +71,12 @@ describe('canonical (v2) requests', () => {
     await expect(apiV2.get('/v2/api-keys')).resolves.toEqual({ items: [{ id: 1 }], totalCount: 1 })
   })
 
+  it('returns the envelope data of a 202 Accepted answer', async () => {
+    answer(202, { code: 202, msg: null, data: { id: 21, state: 'Pending' } })
+
+    await expect(apiV2.post('/v2/runbooks/9/runs', { id: 9 })).resolves.toEqual({ id: 21, state: 'Pending' })
+  })
+
   it('turns a 4xx answer carrying the envelope into an ApiError with its code, message and field errors', async () => {
     const body = { code: 400, msg: 'Validation failed', data: null, fieldErrors: [{ field: 'Purpose', message: 'Required' }] }
     answer(400, body)

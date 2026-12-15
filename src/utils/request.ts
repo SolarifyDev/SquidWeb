@@ -379,8 +379,8 @@ function envelopeErrorOf(error: unknown): ApiError | null {
   return new ApiError(body.msg || error.message || 'Request failed', Number(body.code ?? status), status, body)
 }
 
-// A canonical create answers 201 with the created resource in the envelope (its code is 201 too).
-const CANONICAL_SUCCESS_CODES = new Set([0, 200, 201])
+// A canonical create answers 201 with the created resource in the envelope; async submissions (e.g. Runbook runs) answer 202.
+const CANONICAL_SUCCESS_CODES = new Set([0, 200, 201, 202])
 
 /** A canonical answer's data: a 204 (or any empty body) carries none; an envelope must report success in its code. */
 function handleCanonicalResponse<T>(res: AxiosResponse<ApiResponse<T>>): T {

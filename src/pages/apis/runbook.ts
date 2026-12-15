@@ -1,7 +1,14 @@
-import { ApiError, get, post } from 'utils/request'
+import { ApiError, apiV2, type PagedResult } from 'utils/request'
 import { readFieldErrors, type ApiFieldError } from 'utils/apiErrors'
 import type { EnvironmentDto } from 'pages/apis/environment'
 import type { GetServerTaskLogsParams, ServerTaskLogPageDto } from 'pages/apis/serverTask'
+
+export type RunbookRunRetentionMode = 'Default' | 'Forever' | 'Runs' | 'Days'
+
+export interface RunbookRunRetentionPolicy {
+  mode: RunbookRunRetentionMode
+  quantity?: number | null
+}
 
 export interface RunbookDto {
   id: number
@@ -11,6 +18,7 @@ export interface RunbookDto {
   description: string
   tags: string[]
   allowedEnvironmentIds?: number[]
+  runRetentionPolicy?: RunbookRunRetentionPolicy | null
   processId: number
   variableSetId: number
   publishedSnapshotId?: number | null
@@ -53,13 +61,14 @@ export interface RunbookRunStatusDto extends RunbookRunDto {
 export const RUNBOOK_RUN_PAGE_SIZE = 50
 export const RUNBOOK_API_PAGE_SIZE = 100
 
-export function getRunbookRuns(id: number, projectId: number, spaceId: number, pageIndex: number,
+export async function getRunbookRuns(id: number, projectId: number, spaceId: number, pageIndex: number,
   pageSize = RUNBOOK_RUN_PAGE_SIZE, signal?: AbortSignal) {
-  return get<{ count: number; runs: RunbookRunStatusDto[] }>(`/runbooks/runs/list/${id}`, {
+  const page = await apiV2.get<PagedResult<RunbookRunStatusDto>>(`/v2/runbooks/${id}/runs`, {
     params: { projectId, spaceId, pageIndex, pageSize },
     silentLoading: true,
     signal,
   })
+  return { count: page?.totalCount ?? 0, runs: page?.items ?? [] }
 }
 
 export function getAllRunbookRuns(id: number, projectId: number, spaceId: number, signal: AbortSignal) {
@@ -107,6 +116,7 @@ export interface UpdateRunbookCommand {
   description?: string
   tags?: string[]
   allowedEnvironmentIds?: number[]
+  runRetentionPolicy?: RunbookRunRetentionPolicy | null
 }
 
 export interface CopyRunbookCommand {
@@ -164,8 +174,8 @@ function normalizeMetadata(input: RunbookMetadataInput) {
   }
 }
 
-export function getRunbooks(params: GetRunbooksRequest, signal?: AbortSignal) {
-  return get<GetRunbooksResponseData>('/runbooks/list', {
+export async function getRunbooks(params: GetRunbooksRequest, signal?: AbortSignal): Promise<GetRunbooksResponseData> {
+  const page = await apiV2.get<PagedResult<RunbookDto>>('/v2/runbooks', {
     params: {
       projectId: params.projectId,
       spaceId: params.spaceId,
@@ -174,6 +184,7 @@ export function getRunbooks(params: GetRunbooksRequest, signal?: AbortSignal) {
     },
     signal,
   })
+  return { count: page?.totalCount ?? 0, runbooks: page?.items ?? [] }
 }
 
 export function getAllRunbooks(projectId: number, spaceId: number, signal: AbortSignal) {
@@ -185,7 +196,7 @@ export function getAllRunbooks(projectId: number, spaceId: number, signal: Abort
 
 export function getAllRunbookEnvironments(spaceId: number, signal: AbortSignal) {
   return collectRunbookPages(async (pageIndex) => {
-    const { items, totalCount } = await get<{ items: EnvironmentDto[]; totalCount: number }>('/v2/environments', {
+    const { items, totalCount } = await apiV2.get<{ items: EnvironmentDto[]; totalCount: number }>('/v2/environments', {
       params: { spaceId, skip: (pageIndex - 1) * RUNBOOK_API_PAGE_SIZE, take: RUNBOOK_API_PAGE_SIZE },
       signal,
     })
@@ -225,13 +236,13 @@ export async function collectRunbookPages<T extends { id: number }>(
 }
 
 export function getRunbook(id: number, projectId: number, spaceId?: number) {
-  return get<RunbookDto>(`/runbooks/detail/${id}`, {
+  return apiV2.get<RunbookDto>(`/v2/runbooks/${id}`, {
     params: { projectId, spaceId },
   })
 }
 
 export function createRunbook(command: CreateRunbookCommand) {
-  return post<RunbookDto>('/runbooks/create', {
+  return apiV2.post<RunbookDto>('/v2/runbooks', {
     spaceId: command.spaceId,
     runbook: {
       projectId: command.projectId,
@@ -242,19 +253,20 @@ export function createRunbook(command: CreateRunbookCommand) {
 }
 
 export function updateRunbook(command: UpdateRunbookCommand) {
-  return post<RunbookDto>('/runbooks/update', {
+  return apiV2.put<RunbookDto>(`/v2/runbooks/${command.id}`, {
     id: command.id,
     projectId: command.projectId,
     spaceId: command.spaceId,
     runbook: {
       ...normalizeMetadata(command),
       ...(command.allowedEnvironmentIds !== undefined ? { allowedEnvironmentIds: command.allowedEnvironmentIds } : {}),
+      ...(command.runRetentionPolicy !== undefined ? { runRetentionPolicy: command.runRetentionPolicy } : {}),
     },
   })
 }
 
 export function copyRunbook(command: CopyRunbookCommand) {
-  return post<RunbookDto>('/runbooks/copy', {
+  return apiV2.post<RunbookDto>(`/v2/runbooks/${command.sourceRunbookId}/copies`, {
     sourceRunbookId: command.sourceRunbookId,
     projectId: command.projectId,
     spaceId: command.spaceId,
@@ -263,37 +275,38 @@ export function copyRunbook(command: CopyRunbookCommand) {
 }
 
 export function deleteRunbook(command: DeleteRunbookCommand) {
-  return post<{ id: number }>('/runbooks/delete', {
-    id: command.id,
-    projectId: command.projectId,
-    spaceId: command.spaceId,
+  return apiV2.delete<{ id: number }>(`/v2/runbooks/${command.id}`, {
+    params: {
+      projectId: command.projectId,
+      ...(command.spaceId != null ? { spaceId: command.spaceId } : {}),
+    },
   })
 }
 
 export function publishRunbook(command: PublishRunbookCommand) {
-  return post<RunbookPublishedSnapshotDto>('/runbooks/publish', command)
+  return apiV2.post<RunbookPublishedSnapshotDto>(`/v2/runbooks/${command.id}/publications`, command)
 }
 
 export function getRunbookEligibleEnvironments(id: number, projectId: number, spaceId: number) {
-  return get<RunbookEligibleEnvironmentsResponseData>(`/runbooks/eligible-environments/${id}`, {
+  return apiV2.get<RunbookEligibleEnvironmentsResponseData>(`/v2/runbooks/${id}/eligible-environments`, {
     params: { projectId, spaceId },
   })
 }
 
 export function runRunbook(command: RunRunbookCommand) {
-  return post<RunbookRunDto>('/runbooks/run', command)
+  return apiV2.post<RunbookRunDto>(`/v2/runbooks/${command.id}/runs`, command)
 }
 
 export function cancelRunbookRun(runId: number, spaceId: number) {
-  return post<void>(`/v2/runbooks/runs/${runId}/cancellation`, {}, { params: { spaceId }, skipSpaceIdInjection: true })
+  return apiV2.post<void>(`/v2/runbooks/runs/${runId}/cancellation`, {}, { params: { spaceId }, skipSpaceIdInjection: true })
 }
 
 export function getRunbookRun(runId: number, spaceId: number, signal?: AbortSignal) {
-  return get<RunbookRunStatusDto>(`/runbooks/runs/${runId}`, { params: { spaceId }, silentLoading: true, signal })
+  return apiV2.get<RunbookRunStatusDto>(`/v2/runbooks/runs/${runId}`, { params: { spaceId }, silentLoading: true, signal })
 }
 
 export function getRunbookRunLogs(runId: number, spaceId: number, params: GetServerTaskLogsParams, signal?: AbortSignal) {
-  return get<ServerTaskLogPageDto>(`/runbooks/runs/${runId}/logs`, { params: { ...params, spaceId }, silentLoading: true, signal })
+  return apiV2.get<ServerTaskLogPageDto>(`/v2/runbooks/runs/${runId}/logs`, { params: { ...params, spaceId }, silentLoading: true, signal })
 }
 
 export function getRunbookApiErrorDetails(error: unknown): RunbookApiErrorDetails {
@@ -306,6 +319,7 @@ export function getRunbookApiErrorDetails(error: unknown): RunbookApiErrorDetail
   const payload = raw && typeof raw === 'object'
     ? raw as Record<string, unknown>
     : {}
+  const fieldErrors = readFieldErrors(error)
   const message = String(
     payload.msg
       ?? payload.message
@@ -316,10 +330,16 @@ export function getRunbookApiErrorDetails(error: unknown): RunbookApiErrorDetail
 
   return {
     message: message || 'Request failed',
-    fieldErrors: readFieldErrors(error),
-    status: (error as { response?: { status?: number } } | null)?.response?.status ?? apiError?.code,
-    validationCode: typeof payload.validationCode === 'string' ? payload.validationCode : undefined,
-    validationField: typeof payload.validationField === 'string' ? payload.validationField : undefined,
+    fieldErrors,
+    status: (error as { response?: { status?: number } } | null)?.response?.status ?? apiError?.code ?? apiError?.status,
+    validationCode: typeof payload.errorKind === 'string'
+      ? payload.errorKind
+      : typeof payload.validationCode === 'string'
+        ? payload.validationCode
+        : undefined,
+    validationField: typeof payload.validationField === 'string'
+      ? payload.validationField
+      : fieldErrors[0]?.field,
     missingPermission: typeof payload.missingPermission === 'string' ? payload.missingPermission : undefined,
   }
 }
