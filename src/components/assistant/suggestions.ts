@@ -106,7 +106,7 @@ export function getStarterSuggestions(context: PageContext): SuggestionChip[] {
   }
 }
 
-function extractLastTurnTools(entries: ThreadEntry[]): ToolEntry[] {
+function extractLastTurnEntries(entries: ThreadEntry[]): ThreadEntry[] {
   let start = 0
 
   for (let i = entries.length - 1; i >= 0; i -= 1) {
@@ -116,7 +116,11 @@ function extractLastTurnTools(entries: ThreadEntry[]): ToolEntry[] {
     }
   }
 
-  return entries.slice(start).filter((entry): entry is ToolEntry => entry.kind === 'tool')
+  return entries.slice(start)
+}
+
+function extractLastTurnTools(entries: ThreadEntry[]): ToolEntry[] {
+  return extractLastTurnEntries(entries).filter((entry): entry is ToolEntry => entry.kind === 'tool')
 }
 
 function dedupeChips(chips: SuggestionChip[], max = 3): SuggestionChip[] {
@@ -151,7 +155,8 @@ export function getFollowUpSuggestions({ entries, pageContext, running, awaiting
   if (entries.length === 0) return []
   if (endNote?.kind === 'stopped') return []
 
-  const hasAssistantReply = entries.some((entry) => entry.kind === 'assistant')
+  const lastTurnEntries = extractLastTurnEntries(entries)
+  const hasAssistantReply = lastTurnEntries.some((entry) => entry.kind === 'assistant')
   if (!hasAssistantReply && !endNote) return []
 
   const project = pageContext.projectName

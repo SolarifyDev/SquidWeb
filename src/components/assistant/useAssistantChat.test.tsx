@@ -298,6 +298,43 @@ describe('useAssistantChat', () => {
       expect(window.localStorage.getItem('squid:assistant:lastConversation:v1:2')).toBe('s2-c1')
     })
 
+    it('B2: switchingSpaceWithNothingSelectedAfterStartNewDoesNotOpenPreviousSpaceConversation', async () => {
+      const space1Conv: conversations.AssistantConversation = { id: 's1-c1', spaceId: 1, title: 'Space 1 chat', createdDate: at, updatedDate: at }
+      const space2Conv: conversations.AssistantConversation = { id: 's2-c1', spaceId: 2, title: 'Space 2 chat', createdDate: at, updatedDate: at }
+      const space2List = deferred<{ items: conversations.AssistantConversation[]; totalCount: number }>()
+
+      api.listAssistantConversations
+        .mockResolvedValueOnce({ items: [space1Conv], totalCount: 1 })
+        .mockReturnValueOnce(space2List.promise)
+      api.getAssistantConversation.mockImplementation(async (id) => ({
+        ...(id === 's1-c1' ? space1Conv : space2Conv),
+        messages: [message(1, 'user', id)],
+      }))
+
+      const { result, rerender } = renderHook(
+        ({ spaceId }) => useAssistantChat(spaceId, { autoReopen: true }),
+        { initialProps: { spaceId: 1 } },
+      )
+
+      await waitFor(() => expect(result.current.selectedId).toBe('s1-c1'))
+      // User clicks "New conversation" so nothing is selected (selectedId === null).
+      act(() => result.current.startNew())
+      expect(result.current.selectedId).toBeNull()
+      api.getAssistantConversation.mockClear()
+
+      // Switch to space 2 while space 2's list has not resolved yet: must NOT reopen s1-c1 or write lastConversation:v1:2.
+      rerender({ spaceId: 2 })
+
+      expect(result.current.selectedId).toBeNull()
+      expect(api.getAssistantConversation).not.toHaveBeenCalledWith('s1-c1')
+      expect(window.localStorage.getItem('squid:assistant:lastConversation:v1:2')).toBeNull()
+
+      await act(async () => {
+        space2List.resolve({ items: [space2Conv], totalCount: 1 })
+      })
+      await waitFor(() => expect(result.current.selectedId).toBe('s2-c1'))
+    })
+
     it('I1: stalePendingApprovalInSessionStorageDoesNotOutrankSettledServerState', async () => {
       const confirmation = {
         planId: 'p-stale',
@@ -395,29 +432,49 @@ describe('useAssistantChat', () => {
       expect(result.current.endNote).toEqual({ kind: 'stopped', text: 'Stopped' })
     })
 
-    it('I6: restoresStoppedMarkerFromServerLastRunStatusEvenWithoutSessionHistory', async () => {
-      api.getAssistantConversation.mockResolvedValue({
-        ...conv('A'),
-        activeRun: null,
-        lastRun: { ...run('r-old', 'A'), status: 'Cancelled' },
-        messages: [
-          message(1, 'user', 'list targets'),
-          { seq: 2, role: 'assistant', text: '', toolCalls: [{ id: 't1', name: 'squid_list_targets' }], isError: false, createdDate: at },
-          { seq: 3, role: 'tool', toolCallId: 't1', text: '{"items":[]}', isError: false, createdDate: at },
-        ],
-      })
+    it('I6: restoresFailedRunStatusInsteadOfMislabelingItStoppedWhenEndingAfterAToolTurn', async () => {
+      let finish!: (outcome: follow.FollowOutcome) => void
+      followRun.mockImplementationOnce((req) => { requests.push(req); return new Promise((resolve) => { finish = resolve }) })
+      api.createAssistantConversation.mockResolvedValue(conv('C-fail'))
+      api.sendAssistantMessage.mockResolvedValueOnce({ message: message(1, 'user', 'list targets'), run: run('r-fail', 'C-fail') })
+      api.getAssistantConversation.mockImplementation(async (id) => (
+        id === 'C-fail'
+          ? {
+              ...conv('C-fail'),
+              activeRun: null,
+              messages: [
+                message(1, 'user', 'list targets'),
+                { seq: 2, role: 'assistant', text: '', toolCalls: [{ id: 't1', name: 'squid_list_targets' }], isError: false, createdDate: at },
+                { seq: 3, role: 'tool', toolCallId: 't1', text: '{"items":[]}', isError: false, createdDate: at },
+              ],
+            }
+          : { ...conv(id), messages: [message(1, 'user', `old ${id}`), message(2, 'assistant', 'done')] }
+      ))
 
       const { result } = renderHook(() => useAssistantChat(1))
       await waitFor(() => expect(result.current.conversations).toHaveLength(2))
 
-      act(() => result.current.select('A'))
+      await act(async () => { await result.current.send('list targets') })
+      act(() => {
+        requests[0].onEvent({ seq: 1, kind: 'run.failed', payload: { kind: 'ModelUnreachable' } })
+        requests[0].onEvent({ seq: 2, kind: 'run.finished', payload: { status: 'Failed' } })
+      })
+      await act(async () => { finish({ kind: 'finished' }) })
+      await waitFor(() => expect(result.current.endNote?.kind).toBe('failed'))
+
+      act(() => result.current.select('B'))
+      await waitFor(() => expect(result.current.selectedId).toBe('B'))
       await waitFor(() => expect(result.current.loadingThread).toBe(false))
 
-      expect(result.current.running).toBe(false)
-      expect(result.current.endNote).toEqual({ kind: 'stopped', text: 'Stopped' })
+      act(() => result.current.select('C-fail'))
+      await waitFor(() => expect(result.current.selectedId).toBe('C-fail'))
+      await waitFor(() => expect(result.current.loadingThread).toBe(false))
+
+      expect(result.current.endNote?.kind).toBe('failed')
+      expect(result.current.endNote?.text).toMatch(/could not be reached/)
     })
 
-    it('I6: restoresStoppedMarkerWhenReopeningAnInterruptedToolTurnWithoutSessionHistory', async () => {
+    it('I6: doesNotGuessStoppedForAColdConversationWithoutRunStatus', async () => {
       api.getAssistantConversation.mockResolvedValue({
         ...conv('A'),
         activeRun: null,
@@ -435,7 +492,58 @@ describe('useAssistantChat', () => {
       await waitFor(() => expect(result.current.loadingThread).toBe(false))
 
       expect(result.current.running).toBe(false)
-      expect(result.current.endNote).toEqual({ kind: 'stopped', text: 'Stopped' })
+      expect(result.current.endNote).toBeNull()
+    })
+
+    it('paging: deduplicatesOverlappingPagesAfterCreatingAConversationAndPreservesPage2OnRefresh', async () => {
+      const page1: conversations.AssistantConversation[] = [
+        { id: 'c3', spaceId: 1, title: 'Third', createdDate: '2026-12-15T10:03:00Z', updatedDate: '2026-12-15T10:03:00Z' },
+        { id: 'c2', spaceId: 1, title: 'Second', createdDate: '2026-12-15T10:02:00Z', updatedDate: '2026-12-15T10:02:00Z' },
+      ]
+      const created: conversations.AssistantConversation = {
+        id: 'c4',
+        spaceId: 1,
+        title: 'Fourth',
+        createdDate: '2026-12-15T10:04:00Z',
+        updatedDate: '2026-12-15T10:04:00Z',
+      }
+      const page2WithOverlap: conversations.AssistantConversation[] = [
+        { id: 'c2', spaceId: 1, title: 'Second', createdDate: '2026-12-15T10:02:00Z', updatedDate: '2026-12-15T10:02:00Z' },
+        { id: 'c1', spaceId: 1, title: 'First', createdDate: '2026-12-15T10:01:00Z', updatedDate: '2026-12-15T10:01:00Z' },
+      ]
+      const refreshedPage1: conversations.AssistantConversation[] = [
+        { id: 'c4', spaceId: 1, title: 'Fourth updated', createdDate: '2026-12-15T10:04:00Z', updatedDate: '2026-12-15T10:05:00Z' },
+        { id: 'c3', spaceId: 1, title: 'Third', createdDate: '2026-12-15T10:03:00Z', updatedDate: '2026-12-15T10:03:00Z' },
+      ]
+
+      let finish!: (outcome: follow.FollowOutcome) => void
+      followRun.mockImplementationOnce((req) => { requests.push(req); return new Promise((resolve) => { finish = resolve }) })
+      api.listAssistantConversations
+        .mockResolvedValueOnce({ items: page1, totalCount: 3 })
+        .mockResolvedValueOnce({ items: page2WithOverlap, totalCount: 4 })
+        .mockResolvedValueOnce({ items: refreshedPage1, totalCount: 4 })
+      api.createAssistantConversation.mockResolvedValue(created)
+      api.sendAssistantMessage.mockResolvedValueOnce({ message: message(1, 'user', 'hi'), run: run('r4', 'c4') })
+      api.getAssistantConversation.mockResolvedValue({ ...created, messages: [message(1, 'user', 'hi'), message(2, 'assistant', 'ok')] })
+
+      const { result } = renderHook(() => useAssistantChat(1))
+      await waitFor(() => expect(result.current.conversations.map((c) => c.id)).toEqual(['c3', 'c2']))
+
+      // Send creates c4 (shifts server offsets by +1).
+      await act(async () => { await result.current.send('hi') })
+      expect(result.current.conversations.map((c) => c.id)).toEqual(['c4', 'c3', 'c2'])
+
+      // Load more must pass skip=3 (accounting for c4) and deduplicate c2 if server overlaps.
+      await act(async () => { result.current.loadMoreConversations() })
+      await waitFor(() => expect(result.current.conversations.map((c) => c.id)).toEqual(['c4', 'c3', 'c2', 'c1']))
+      expect(api.listAssistantConversations).toHaveBeenNthCalledWith(2, 3, 30)
+
+      // Finishing the run reloads page 1: must merge updates AND preserve already-loaded c2 and c1!
+      act(() => { requests[0].onEvent({ seq: 1, kind: 'run.finished', payload: { status: 'Completed' } }) })
+      await act(async () => { finish({ kind: 'finished' }) })
+      await waitFor(() => expect(result.current.conversations[0].title).toBe('Fourth updated'))
+
+      expect(result.current.conversations.map((c) => c.id)).toEqual(['c4', 'c3', 'c2', 'c1'])
     })
   })
 })

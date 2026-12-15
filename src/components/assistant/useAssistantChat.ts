@@ -60,39 +60,62 @@ function lastMessageSeqOf(messages: AssistantMessage[] | undefined): number {
   return messages.reduce((max, item) => Math.max(max, item.seq), 0)
 }
 
-/** True when a saved conversation's last turn ran tool(s) and ended before any final assistant text reply. */
-function endsWithInterruptedToolTurn(messages: AssistantMessage[] | undefined): boolean {
-  if (!messages || messages.length === 0) return false
-
-  let lastUserIdx = -1
-  for (let i = messages.length - 1; i >= 0; i -= 1) {
-    if (messages[i].role === 'user') {
-      lastUserIdx = i
-      break
-    }
-  }
-
-  const tail = lastUserIdx >= 0 ? messages.slice(lastUserIdx + 1) : messages
-  let sawTool = false
-  let sawFinalAssistantText = false
-
-  for (const msg of tail) {
-    if (msg.role === 'tool' || (msg.role === 'assistant' && (msg.toolCalls?.length ?? 0) > 0)) {
-      sawTool = true
-      sawFinalAssistantText = false
-    } else if (msg.role === 'assistant' && msg.text && msg.text.trim()) {
-      sawFinalAssistantText = true
-    }
-  }
-
-  return sawTool && !sawFinalAssistantText
-}
-
 function endNoteFromRunStatus(status: AssistantRunStatus | null | undefined, errorKind?: string | null): EndNote | null {
   if (status === 'Cancelled') return { kind: 'stopped', text: 'Stopped' }
   if (status === 'Failed') return { kind: 'failed', text: runFailureText(errorKind ?? undefined) }
 
   return null
+}
+
+function timestampOf(iso: string): number {
+  const parsed = Date.parse(iso)
+  return Number.isFinite(parsed) ? parsed : 0
+}
+
+/**
+ * Merges a fetched conversation page into the currently loaded list without duplicates or shrinking:
+ * - `refresh` (page 0 after a run settles): updates existing entries, inserts new ones, preserves
+ *   already-loaded older pages, and re-sorts newest first by `updatedDate`.
+ * - `append` (Load more): updates any overlapping entry shifted across a page boundary and appends unseen IDs.
+ */
+export function mergeConversationPages(
+  existing: AssistantConversation[],
+  incoming: AssistantConversation[],
+  mode: 'refresh' | 'append',
+): AssistantConversation[] {
+  const byId = new Map<string, AssistantConversation>()
+
+  if (mode === 'append') {
+    const order: string[] = []
+    for (const item of existing) {
+      if (!byId.has(item.id)) order.push(item.id)
+      byId.set(item.id, item)
+    }
+    for (const item of incoming) {
+      if (!byId.has(item.id)) order.push(item.id)
+      byId.set(item.id, item)
+    }
+    return order.map((id) => byId.get(id)!)
+  }
+
+  for (const item of existing) byId.set(item.id, item)
+  for (const item of incoming) byId.set(item.id, item)
+
+  // Preserve server ordering for ties while sorting newest updatedDate first.
+  const orderHint = new Map<string, number>()
+  let idx = 0
+  for (const item of incoming) {
+    if (!orderHint.has(item.id)) orderHint.set(item.id, idx++)
+  }
+  for (const item of existing) {
+    if (!orderHint.has(item.id)) orderHint.set(item.id, idx++)
+  }
+
+  return [...byId.values()].sort((a, b) => {
+    const diff = timestampOf(b.updatedDate) - timestampOf(a.updatedDate)
+    if (diff !== 0) return diff
+    return (orderHint.get(a.id) ?? 0) - (orderHint.get(b.id) ?? 0)
+  })
 }
 
 function readLastConversation(spaceId: number): string | null {
@@ -195,8 +218,8 @@ export interface AssistantChat {
 export function useAssistantChat(spaceId: number, options: UseAssistantChatOptions = {}): AssistantChat {
   const { autoReopen = false, pendingApprovals = [], pendingApprovalsSpaceId } = options
   const [conversations, setConversations] = useState<AssistantConversation[]>([])
-  const [rawLoaded, setRawLoaded] = useState(0)
   const [rawTotal, setRawTotal] = useState(0)
+  const [pagingExhausted, setPagingExhausted] = useState(false)
   const [loadingList, setLoadingList] = useState(false)
   const [listError, setListError] = useState<string | null>(null)
   const [listReadySpaceId, setListReadySpaceId] = useState<number | null>(null)
@@ -230,6 +253,8 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
   selectedRef.current = selectedId
   const spaceRef = useRef(spaceId)
   spaceRef.current = spaceId
+  const conversationsRef = useRef(conversations)
+  conversationsRef.current = conversations
   const autoOpenedRef = useRef(false)
   const userInteractedRef = useRef(false)
   const probedKeyRef = useRef<string | null>(null)
@@ -290,7 +315,7 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
     cancelPersist()
   }, [cancelPersist])
 
-  const fetchPage = useCallback(async (skip: number, targetSpaceId = spaceRef.current) => {
+  const fetchPage = useCallback(async (skip: number, mode: 'replace' | 'refresh' | 'append', targetSpaceId = spaceRef.current) => {
     const ticket = ++listTicketRef.current
     setLoadingList(true)
     try {
@@ -298,9 +323,13 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
       const page = await listAssistantConversations(skip, PAGE_SIZE)
 
       if (spaceRef.current !== targetSpaceId || ticket !== listTicketRef.current) return
-      setConversations((previous) => (skip === 0 ? page.items : [...previous, ...page.items]))
-      setRawLoaded(skip + page.items.length)
+      setConversations((previous) => {
+        if (mode === 'replace') return mergeConversationPages([], page.items, 'append')
+        return mergeConversationPages(previous, page.items, mode)
+      })
       setRawTotal(page.totalCount)
+      if (mode === 'append' && page.items.length === 0) setPagingExhausted(true)
+      else if (mode === 'replace') setPagingExhausted(false)
       setListError(null)
     } catch (error) {
       if (spaceRef.current !== targetSpaceId || ticket !== listTicketRef.current) return
@@ -374,7 +403,8 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
     setRunStartFallback(null)
     setStopping(false)
     setConversationStatus(id, null)
-    void fetchPage(0, spaceRef.current)
+    // Merge page 1 into already-loaded pages so pages 2+ never disappear after a run finishes.
+    void fetchPage(0, 'refresh', spaceRef.current)
   }, [cancelPersist, fetchPage, readCovering, recordApprovalsFor, recordEndStatus, setConversationStatus])
 
   const persistTurn = useCallback(async (id: string, gen: number, turn: number) => {
@@ -531,18 +561,14 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
 
     const created = await createAssistantConversation(spaceId)
 
-    if (gen !== generation.current) {
-      setConversations((previous) => [created, ...previous])
-      setRawTotal((previous) => previous + 1)
+    setConversations((previous) => mergeConversationPages(previous, [created], 'refresh'))
+    setRawTotal((previous) => previous + 1)
 
-      return null
-    }
+    if (gen !== generation.current) return null
 
     setSelectedId(created.id)
     writeLastConversation(spaceId, created.id)
     setDetail({ ...created, messages: [] })
-    setConversations((previous) => [created, ...previous])
-    setRawTotal((previous) => previous + 1)
 
     return created.id
   }
@@ -568,7 +594,7 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
       if (gen !== generation.current) return true
 
       dispatch({ type: 'reset', retainCompleted: true })
-      setDetail((current) => (current ? { ...current, activeRun: sent.run, lastRun: undefined, messages: [...current.messages, sent.message] } : current))
+      setDetail((current) => (current ? { ...current, activeRun: sent.run, messages: [...current.messages, sent.message] } : current))
       follow(id, sent.run, 0)
 
       return true
@@ -687,11 +713,11 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
     probedKeyRef.current = null
     setListReadySpaceId(null)
     setRuntimeStatuses({})
-    setRawLoaded(0)
     setRawTotal(0)
+    setPagingExhausted(false)
     startNew(false)
     setConversations([])
-    void fetchPage(0, spaceId)
+    void fetchPage(0, 'replace', spaceId)
   }, [spaceId, startNew, fetchPage])
 
   // Auto-reopen once per space/drawer open once both the list and approvals for this space have loaded.
@@ -758,14 +784,14 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
     return withApprovals(base, combinedApprovals, live.finishedStatus != null, { activePlanIds })
   }, [detail, live, pendingApprovalsSpaceId, savedApprovalsByConv, selectedId, spaceId, spacePendingApprovals])
 
+  // Base Stopped / Failed strictly on real run status (live stream, terminal activeRun, or real recorded session status).
+  // Never guess "Stopped" from saved messages alone, which could mislabel a failed run.
   const endNote = useMemo<EndNote | null>(() => {
     if (live.failure) return { kind: 'failed', text: runFailureText(live.failure.kind) }
     if (live.finishedStatus === 'Cancelled') return { kind: 'stopped', text: 'Stopped' }
     if (activeRunId != null || live.finishedStatus != null || loadingThread || !detail) return null
 
-    const serverRunNote =
-      endNoteFromRunStatus(detail.activeRun?.status, detail.activeRun?.errorKind) ??
-      endNoteFromRunStatus(detail.lastRun?.status, detail.lastRun?.errorKind)
+    const serverRunNote = endNoteFromRunStatus(detail.activeRun?.status, detail.activeRun?.errorKind)
     if (serverRunNote) return serverRunNote
 
     const stored = selectedId ? savedEndStatusByConv[selectedId] : undefined
@@ -773,10 +799,6 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
       return stored.kind === 'stopped'
         ? { kind: 'stopped', text: 'Stopped' }
         : { kind: 'failed', text: runFailureText(stored.errorKind) }
-    }
-
-    if (!detail.activeRun && !detail.lastRun && endsWithInterruptedToolTurn(detail.messages)) {
-      return { kind: 'stopped', text: 'Stopped' }
     }
 
     return null
@@ -787,13 +809,17 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
     return detail?.title ?? conversations.find((item) => item.id === selectedId)?.title ?? null
   }, [conversations, detail, selectedId])
 
+  const loadMoreConversations = useCallback(() => {
+    void fetchPage(conversationsRef.current.length, 'append', spaceRef.current)
+  }, [fetchPage])
+
   return {
     conversations,
     totalConversations: Math.max(rawTotal, conversations.length),
-    hasMoreConversations: rawLoaded < rawTotal,
+    hasMoreConversations: !pagingExhausted && conversations.length < rawTotal,
     loadingList,
     listError,
-    loadMoreConversations: () => void fetchPage(rawLoaded, spaceRef.current),
+    loadMoreConversations,
     selectedId,
     manualSelectSeq,
     selectedTitle,
