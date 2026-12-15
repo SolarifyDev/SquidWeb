@@ -42,6 +42,8 @@ export interface AssistantConversationDetail extends AssistantConversation {
   messages: AssistantMessage[]
   /** The run that is active in the conversation now, if any. */
   activeRun?: AssistantRun | null
+  /** The most recent run in the conversation, when provided by the server. */
+  lastRun?: AssistantRun | null
 }
 
 export interface AssistantMessageSent {

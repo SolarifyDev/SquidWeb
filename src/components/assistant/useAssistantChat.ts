@@ -7,16 +7,36 @@ import {
   sendAssistantMessage,
   type AssistantConversation,
   type AssistantConversationDetail,
+  type AssistantMessage,
   type AssistantRun,
   type AssistantRunStatus,
 } from 'pages/apis/assistantConversation'
 import type { PlanApproval } from 'pages/apis/planApproval'
-import { loadApprovalHistory, mergeApprovals, saveApprovalHistory } from './approvalHistory'
+import {
+  clearRunEndStatus,
+  loadApprovalHistory,
+  loadRunEndStatus,
+  mergeApprovals,
+  saveApprovalHistory,
+  saveRunEndStatus,
+  type StoredRunEndStatus,
+} from './approvalHistory'
 import { classifySendError, runFailureText, type SendError } from './assistantErrors'
 import { followRun } from './followRun'
 import { RUN_EVENT, type RunEvent } from './runEvents'
-import { applyRunEvent, decideLocally, initialStreamState, isAwaitingApproval, liveItems, markPersisted, settleRun, type ApprovalOutcome, type RunApproval, type RunStreamState } from './streamReducer'
-import { buildThread, liveThread, withApprovals, type ThreadEntry } from './thread'
+import {
+  applyRunEvent,
+  decideLocally,
+  initialStreamState,
+  isAwaitingApproval,
+  liveItems,
+  markPersisted,
+  settleRun,
+  type ApprovalOutcome,
+  type RunApproval,
+  type RunStreamState,
+} from './streamReducer'
+import { buildThread, liveThread, withApprovals, type ThreadEntry, type ToolEntry } from './thread'
 import type { EndNote } from './ThreadView'
 
 const PAGE_SIZE = 30
@@ -33,6 +53,46 @@ function isAssistantOriginApproval(approval: PlanApproval): boolean {
   const origin = String(approval.requester?.origin ?? '').toLowerCase()
 
   return origin === '3' || origin === 'assistant' || Boolean(approval.runId)
+}
+
+function lastMessageSeqOf(messages: AssistantMessage[] | undefined): number {
+  if (!messages || messages.length === 0) return 0
+  return messages.reduce((max, item) => Math.max(max, item.seq), 0)
+}
+
+/** True when a saved conversation's last turn ran tool(s) and ended before any final assistant text reply. */
+function endsWithInterruptedToolTurn(messages: AssistantMessage[] | undefined): boolean {
+  if (!messages || messages.length === 0) return false
+
+  let lastUserIdx = -1
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    if (messages[i].role === 'user') {
+      lastUserIdx = i
+      break
+    }
+  }
+
+  const tail = lastUserIdx >= 0 ? messages.slice(lastUserIdx + 1) : messages
+  let sawTool = false
+  let sawFinalAssistantText = false
+
+  for (const msg of tail) {
+    if (msg.role === 'tool' || (msg.role === 'assistant' && (msg.toolCalls?.length ?? 0) > 0)) {
+      sawTool = true
+      sawFinalAssistantText = false
+    } else if (msg.role === 'assistant' && msg.text && msg.text.trim()) {
+      sawFinalAssistantText = true
+    }
+  }
+
+  return sawTool && !sawFinalAssistantText
+}
+
+function endNoteFromRunStatus(status: AssistantRunStatus | null | undefined, errorKind?: string | null): EndNote | null {
+  if (status === 'Cancelled') return { kind: 'stopped', text: 'Stopped' }
+  if (status === 'Failed') return { kind: 'failed', text: runFailureText(errorKind ?? undefined) }
+
+  return null
 }
 
 function readLastConversation(spaceId: number): string | null {
@@ -85,10 +145,13 @@ export interface UseAssistantChatOptions {
   autoReopen?: boolean
   /** Pending approvals in the space, used to highlight and prioritize conversations awaiting approval. */
   pendingApprovals?: PlanApproval[]
+  /** Space ID that `pendingApprovals` were loaded for, preventing stale cross-space approvals from firing auto-reopen. */
+  pendingApprovalsSpaceId?: number | null
 }
 
 export interface AssistantChat {
   conversations: AssistantConversation[]
+  totalConversations: number
   hasMoreConversations: boolean
   loadingList: boolean
   listError: string | null
@@ -130,13 +193,13 @@ export interface AssistantChat {
 
 /** Everything the assistant panel's conversation side does: the list, the open thread, and the run being followed. */
 export function useAssistantChat(spaceId: number, options: UseAssistantChatOptions = {}): AssistantChat {
-  const { autoReopen = false, pendingApprovals = [] } = options
+  const { autoReopen = false, pendingApprovals = [], pendingApprovalsSpaceId } = options
   const [conversations, setConversations] = useState<AssistantConversation[]>([])
   const [rawLoaded, setRawLoaded] = useState(0)
   const [rawTotal, setRawTotal] = useState(0)
   const [loadingList, setLoadingList] = useState(false)
   const [listError, setListError] = useState<string | null>(null)
-  const [listReady, setListReady] = useState(false)
+  const [listReadySpaceId, setListReadySpaceId] = useState<number | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [manualSelectSeq, setManualSelectSeq] = useState(0)
   const [detail, setDetail] = useState<AssistantConversationDetail | null>(null)
@@ -150,10 +213,17 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
   const [streamLost, setStreamLost] = useState(false)
   const [runtimeStatuses, setRuntimeStatuses] = useState<Record<string, AssistantRunStatus>>({})
   const [savedApprovalsByConv, setSavedApprovalsByConv] = useState<Record<string, RunApproval[]>>({})
+  const [savedEndStatusByConv, setSavedEndStatusByConv] = useState<Record<string, StoredRunEndStatus>>({})
+
+  const spacePendingApprovals = useMemo(
+    () => pendingApprovals.filter((item) => item.spaceId === spaceId),
+    [pendingApprovals, spaceId],
+  )
 
   const abortRef = useRef<AbortController | null>(null)
   // Bumped whenever the open conversation changes, so an answer for the one left behind is ignored.
   const generation = useRef(0)
+  const listTicketRef = useRef(0)
   const liveRef = useRef(live)
   liveRef.current = live
   const selectedRef = useRef(selectedId)
@@ -163,8 +233,9 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
   const autoOpenedRef = useRef(false)
   const userInteractedRef = useRef(false)
   const probedKeyRef = useRef<string | null>(null)
-  const pendingApprovalsRef = useRef(pendingApprovals)
-  pendingApprovalsRef.current = pendingApprovals
+  const pendingApprovalsRef = useRef(spacePendingApprovals)
+  pendingApprovalsRef.current = spacePendingApprovals
+  const runOutcomeRef = useRef<{ status: string | null; failureKind?: string }>({ status: null })
 
   const persistTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -184,11 +255,27 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
   const recordApprovalsFor = useCallback((conversationId: string, incoming: RunApproval[]) => {
     if (incoming.length === 0) return
     setSavedApprovalsByConv((previous) => {
-      const merged = mergeApprovals(previous[conversationId] ?? [], incoming)
-      if (merged === previous[conversationId]) return previous
+      const existing = previous[conversationId] ?? []
+      const merged = mergeApprovals(existing, incoming)
+      if (merged === existing) return previous
       saveApprovalHistory(spaceRef.current, conversationId, merged)
       return { ...previous, [conversationId]: merged }
     })
+  }, [])
+
+  const recordEndStatus = useCallback((conversationId: string, status: StoredRunEndStatus | null) => {
+    if (status) {
+      saveRunEndStatus(spaceRef.current, conversationId, status)
+      setSavedEndStatusByConv((prev) => ({ ...prev, [conversationId]: status }))
+    } else {
+      clearRunEndStatus(spaceRef.current, conversationId)
+      setSavedEndStatusByConv((prev) => {
+        if (!(conversationId in prev)) return prev
+        const next = { ...prev }
+        delete next[conversationId]
+        return next
+      })
+    }
   }, [])
 
   const cancelPersist = useCallback(() => {
@@ -203,21 +290,26 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
     cancelPersist()
   }, [cancelPersist])
 
-  const fetchPage = useCallback(async (skip: number) => {
+  const fetchPage = useCallback(async (skip: number, targetSpaceId = spaceRef.current) => {
+    const ticket = ++listTicketRef.current
     setLoadingList(true)
     try {
       // The server lists the conversations of the space in the X-Space-Id header, newest first.
       const page = await listAssistantConversations(skip, PAGE_SIZE)
 
+      if (spaceRef.current !== targetSpaceId || ticket !== listTicketRef.current) return
       setConversations((previous) => (skip === 0 ? page.items : [...previous, ...page.items]))
       setRawLoaded(skip + page.items.length)
       setRawTotal(page.totalCount)
       setListError(null)
     } catch (error) {
+      if (spaceRef.current !== targetSpaceId || ticket !== listTicketRef.current) return
       setListError((error as Error)?.message || 'Failed to load conversations.')
     } finally {
-      setLoadingList(false)
-      if (skip === 0) setListReady(true)
+      if (spaceRef.current === targetSpaceId && ticket === listTicketRef.current) {
+        setLoadingList(false)
+        if (skip === 0) setListReadySpaceId(targetSpaceId)
+      }
     }
   }, [])
 
@@ -230,7 +322,7 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
 
   const refreshDetail = useCallback((id: string, gen: number) => {
     const promise = getAssistantConversation(id).then((next) => {
-      if (next.activeRun) {
+      if (next.activeRun && isActiveStatus(next.activeRun.status)) {
         runConversations.current.set(next.activeRun.id, id)
         setConversationStatus(id, next.activeRun.status)
       } else {
@@ -256,12 +348,25 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
     // The read below holds every turn, so a turn read still waiting to start is not needed.
     cancelPersist()
 
+    let refreshed: AssistantConversationDetail | null = null
     try {
-      await readCovering(id, gen)
+      refreshed = await readCovering(id, gen)
     } catch {
       // The thread keeps what it had; the next open reads it again.
     }
     if (gen !== generation.current) return
+
+    const finalStatus = runOutcomeRef.current.status ?? liveRef.current.finishedStatus
+    const finalFailureKind = runOutcomeRef.current.failureKind ?? liveRef.current.failure?.kind
+    const seq = lastMessageSeqOf(refreshed?.messages)
+
+    if (finalStatus === 'Cancelled') {
+      recordEndStatus(id, { kind: 'stopped', lastMessageSeq: seq })
+    } else if (finalStatus === 'Failed' || finalFailureKind) {
+      recordEndStatus(id, { kind: 'failed', errorKind: finalFailureKind, lastMessageSeq: seq })
+    } else if (finalStatus === 'Completed') {
+      recordEndStatus(id, null)
+    }
 
     recordApprovalsFor(id, liveRef.current.approvals)
     dispatch({ type: 'settle' })
@@ -269,8 +374,8 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
     setRunStartFallback(null)
     setStopping(false)
     setConversationStatus(id, null)
-    void fetchPage(0)
-  }, [cancelPersist, fetchPage, readCovering, recordApprovalsFor, setConversationStatus])
+    void fetchPage(0, spaceRef.current)
+  }, [cancelPersist, fetchPage, readCovering, recordApprovalsFor, recordEndStatus, setConversationStatus])
 
   const persistTurn = useCallback(async (id: string, gen: number, turn: number) => {
     try {
@@ -293,7 +398,7 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
     try {
       const next = await refreshDetail(id, gen)
       if (gen !== generation.current) return
-      if (!next.activeRun) return void (await settle(id, gen))
+      if (!next.activeRun || !isActiveStatus(next.activeRun.status)) return void (await settle(id, gen))
     } catch {
       // Fall through: the connection is lost and so is the way to ask.
     }
@@ -311,6 +416,7 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
     seenSeq.current = after
     turnSeq.current = 0
     lastRead.current = null
+    runOutcomeRef.current = { status: null }
     setActiveRunId(run.id)
     setRunStartFallback(Date.parse(run.createdDate) || Date.now())
     setConversationStatus(id, run.status === 'Queued' ? 'Running' : run.status)
@@ -325,7 +431,12 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
       if (event.kind === RUN_EVENT.approvalRequested) setConversationStatus(id, 'AwaitingApproval')
       else if (event.kind === RUN_EVENT.approvalDecided) setConversationStatus(id, 'Running')
       else if (event.kind === RUN_EVENT.started || event.kind === RUN_EVENT.resumed) setConversationStatus(id, 'Running')
-      else if (event.kind === RUN_EVENT.finished) setConversationStatus(id, null)
+      else if (event.kind === RUN_EVENT.failed) {
+        runOutcomeRef.current = { ...runOutcomeRef.current, failureKind: String(event.payload.kind ?? '') || undefined }
+      } else if (event.kind === RUN_EVENT.finished) {
+        runOutcomeRef.current = { ...runOutcomeRef.current, status: String(event.payload.status ?? '') || null }
+        setConversationStatus(id, null)
+      }
 
       if (event.kind !== RUN_EVENT.turnCompleted) return
 
@@ -348,6 +459,7 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
 
   const resetLive = (retainCompleted: boolean) => {
     dispatch({ type: 'reset', retainCompleted })
+    runOutcomeRef.current = { status: null }
     setActiveRunId(null)
     setRunStartFallback(null)
     setStopping(false)
@@ -367,13 +479,18 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
     const storedApprovals = loadApprovalHistory(spaceRef.current, id)
     if (storedApprovals.length > 0) recordApprovalsFor(id, storedApprovals)
 
+    const storedEndStatus = loadRunEndStatus(spaceRef.current, id)
+    if (storedEndStatus) {
+      setSavedEndStatusByConv((prev) => (prev[id] === storedEndStatus ? prev : { ...prev, [id]: storedEndStatus }))
+    }
+
     const gen = generation.current
 
     getAssistantConversation(id)
       .then((next) => {
         if (gen !== generation.current) return
         setDetail(next)
-        if (next.activeRun) {
+        if (next.activeRun && isActiveStatus(next.activeRun.status)) {
           runConversations.current.set(next.activeRun.id, id)
           setConversationStatus(id, next.activeRun.status)
           // Joined from the first event: the turns already saved are in the thread, so the stream only shows the unfinished one.
@@ -416,6 +533,7 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
 
     if (gen !== generation.current) {
       setConversations((previous) => [created, ...previous])
+      setRawTotal((previous) => previous + 1)
 
       return null
     }
@@ -424,6 +542,7 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
     writeLastConversation(spaceId, created.id)
     setDetail({ ...created, messages: [] })
     setConversations((previous) => [created, ...previous])
+    setRawTotal((previous) => previous + 1)
 
     return created.id
   }
@@ -443,12 +562,13 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
 
       // Preserve any decided approvals from the previous run before resetting live stream state for the next turn.
       recordApprovalsFor(id, liveRef.current.approvals)
+      recordEndStatus(id, null)
 
       const sent = await sendAssistantMessage(id, text)
       if (gen !== generation.current) return true
 
       dispatch({ type: 'reset', retainCompleted: true })
-      setDetail((current) => (current ? { ...current, messages: [...current.messages, sent.message] } : current))
+      setDetail((current) => (current ? { ...current, activeRun: sent.run, lastRun: undefined, messages: [...current.messages, sent.message] } : current))
       follow(id, sent.run, 0)
 
       return true
@@ -470,7 +590,7 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
   const refreshAfterBusy = async (id: string) => {
     try {
       const next = await refreshDetail(id, generation.current)
-      if (next.activeRun && !abortRef.current) {
+      if (next.activeRun && isActiveStatus(next.activeRun.status) && !abortRef.current) {
         dispatch({ type: 'reset', retainCompleted: false })
         follow(id, next.activeRun, 0)
       }
@@ -493,7 +613,7 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
   const reconnect = () => {
     const run = detail?.activeRun
 
-    if (!selectedId || !run) return
+    if (!selectedId || !run || !isActiveStatus(run.status)) return
 
     stopFollowing()
     follow(selectedId, run, liveRef.current.lastSeq)
@@ -524,16 +644,16 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
     for (const [id, status] of Object.entries(runtimeStatuses)) {
       if (isActiveStatus(status)) merged[id] = status
     }
-    for (const approval of pendingApprovals) {
+    for (const approval of spacePendingApprovals) {
       const convId = approval.conversationId ?? (approval.runId ? runConversations.current.get(approval.runId) : undefined)
 
       if (convId) merged[convId] = 'AwaitingApproval'
     }
 
     return merged
-  }, [conversations, pendingApprovals, runtimeStatuses])
+  }, [conversations, runtimeStatuses, spacePendingApprovals])
 
-  // When pending assistant approvals lack `conversationId` on today's server, probe the top recent conversations once.
+  // When pending assistant approvals lack `conversationId` on older servers, probe the top recent conversations once.
   const refreshConversationStatuses = useCallback(() => {
     const unmatchedApprovals = pendingApprovalsRef.current.filter((item) => isAssistantOriginApproval(item) && !item.conversationId && (!item.runId || !runConversations.current.has(item.runId)))
 
@@ -548,7 +668,7 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
     void Promise.all(candidates.map(async (item) => {
       try {
         const inspected = await getAssistantConversation(item.id)
-        if (inspected.activeRun) {
+        if (inspected.activeRun && isActiveStatus(inspected.activeRun.status)) {
           runConversations.current.set(inspected.activeRun.id, item.id)
           setConversationStatus(item.id, inspected.activeRun.status)
         } else {
@@ -561,37 +681,50 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
   }, [conversations, setConversationStatus, spaceId])
 
   useEffect(() => {
+    listTicketRef.current += 1
     autoOpenedRef.current = false
     userInteractedRef.current = false
     probedKeyRef.current = null
-    setListReady(false)
+    setListReadySpaceId(null)
     setRuntimeStatuses({})
+    setRawLoaded(0)
+    setRawTotal(0)
     startNew(false)
     setConversations([])
-    void fetchPage(0)
+    void fetchPage(0, spaceId)
   }, [spaceId, startNew, fetchPage])
 
-  // Auto-reopen the conversation waiting for approval (highest priority), or the last/most recent conversation after reload.
+  // Auto-reopen once per space/drawer open once both the list and approvals for this space have loaded.
+  // Prioritizes a conversation waiting for approval, then the last opened or newest conversation; never interrupts a passive reader later.
   useEffect(() => {
-    if (!autoReopen || !listReady || conversations.length === 0) return
+    const approvalsReady = pendingApprovalsSpaceId === undefined || pendingApprovalsSpaceId === spaceId
 
+    if (!autoReopen || listReadySpaceId !== spaceId || !approvalsReady || conversations.length === 0) return
+    if (autoOpenedRef.current || userInteractedRef.current || selectedRef.current != null) return
+
+    autoOpenedRef.current = true
     const waitingId = conversations.find((item) => conversationStatuses[item.id] === 'AwaitingApproval')?.id
 
-    if (waitingId && !userInteractedRef.current && selectedRef.current !== waitingId && !activeRunId) {
-      autoOpenedRef.current = true
+    if (waitingId) {
       openConversation(waitingId, false)
       return
     }
 
-    if (autoOpenedRef.current || userInteractedRef.current || selectedRef.current != null) return
-
-    autoOpenedRef.current = true
     const remembered = readLastConversation(spaceId)
-    const targetId = (remembered && conversations.some((item) => item.id === remembered) ? remembered : conversations[0].id)
+    const targetId = remembered && conversations.some((item) => item.id === remembered) ? remembered : conversations[0].id
 
     openConversation(targetId, false)
     refreshConversationStatuses()
-  }, [activeRunId, autoReopen, conversationStatuses, conversations, listReady, openConversation, refreshConversationStatuses, spaceId])
+  }, [
+    autoReopen,
+    conversationStatuses,
+    conversations,
+    listReadySpaceId,
+    openConversation,
+    pendingApprovalsSpaceId,
+    refreshConversationStatuses,
+    spaceId,
+  ])
 
   useEffect(() => stopFollowing, [stopFollowing])
 
@@ -600,12 +733,54 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
       ...buildThread(detail?.messages ?? [], live.toolOverrides),
       ...liveThread(liveItems(live), live.toolOverrides, live.toolTimings),
     ]
-    const persistedApprovals = selectedId ? (savedApprovalsByConv[selectedId] ?? []) : []
+    const settledToolCallIds = new Set(
+      base
+        .filter((entry): entry is ToolEntry => entry.kind === 'tool' && Boolean(entry.callId) && entry.status !== 'running' && entry.status !== 'waiting')
+        .map((entry) => entry.callId!),
+    )
+    const pendingPlanIds = new Set(spacePendingApprovals.map((item) => item.planId))
+    const livePlanIds = new Set(live.approvals.map((item) => item.planId))
+    const runAwaiting = detail?.activeRun?.status === 'AwaitingApproval' || isAwaitingApproval(live)
+
+    // A stored approval with no outcome is only actionable when still live, still pending on the server,
+    // or while the run itself is AwaitingApproval and no settled tool result already answers that call.
+    const persistedApprovals = (selectedId ? (savedApprovalsByConv[selectedId] ?? []) : []).filter((item) => {
+      if (item.outcome != null) return true
+      if (livePlanIds.has(item.planId)) return true
+      if (settledToolCallIds.has(item.toolCallId)) return false
+      if (pendingPlanIds.has(item.planId)) return true
+      return runAwaiting && (pendingApprovalsSpaceId !== spaceId || pendingPlanIds.size === 0)
+    })
+
     const combinedApprovals = mergeApprovals(persistedApprovals, live.approvals)
-    const activePlanIds = new Set(live.approvals.map((item) => item.planId))
+    const activePlanIds = new Set([...livePlanIds, ...pendingPlanIds])
 
     return withApprovals(base, combinedApprovals, live.finishedStatus != null, { activePlanIds })
-  }, [detail, live, savedApprovalsByConv, selectedId])
+  }, [detail, live, pendingApprovalsSpaceId, savedApprovalsByConv, selectedId, spaceId, spacePendingApprovals])
+
+  const endNote = useMemo<EndNote | null>(() => {
+    if (live.failure) return { kind: 'failed', text: runFailureText(live.failure.kind) }
+    if (live.finishedStatus === 'Cancelled') return { kind: 'stopped', text: 'Stopped' }
+    if (activeRunId != null || live.finishedStatus != null || loadingThread || !detail) return null
+
+    const serverRunNote =
+      endNoteFromRunStatus(detail.activeRun?.status, detail.activeRun?.errorKind) ??
+      endNoteFromRunStatus(detail.lastRun?.status, detail.lastRun?.errorKind)
+    if (serverRunNote) return serverRunNote
+
+    const stored = selectedId ? savedEndStatusByConv[selectedId] : undefined
+    if (stored && stored.lastMessageSeq === lastMessageSeqOf(detail.messages)) {
+      return stored.kind === 'stopped'
+        ? { kind: 'stopped', text: 'Stopped' }
+        : { kind: 'failed', text: runFailureText(stored.errorKind) }
+    }
+
+    if (!detail.activeRun && !detail.lastRun && endsWithInterruptedToolTurn(detail.messages)) {
+      return { kind: 'stopped', text: 'Stopped' }
+    }
+
+    return null
+  }, [activeRunId, detail, live.failure, live.finishedStatus, loadingThread, savedEndStatusByConv, selectedId])
 
   const selectedTitle = useMemo(() => {
     if (!selectedId) return null
@@ -614,10 +789,11 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
 
   return {
     conversations,
+    totalConversations: Math.max(rawTotal, conversations.length),
     hasMoreConversations: rawLoaded < rawTotal,
     loadingList,
     listError,
-    loadMoreConversations: () => void fetchPage(rawLoaded),
+    loadMoreConversations: () => void fetchPage(rawLoaded, spaceRef.current),
     selectedId,
     manualSelectSeq,
     selectedTitle,
@@ -633,7 +809,7 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
     sending,
     stopping,
     notice,
-    endNote: live.failure ? { kind: 'failed', text: runFailureText(live.failure.kind) } : live.finishedStatus === 'Cancelled' ? { kind: 'stopped', text: 'Stopped' } : null,
+    endNote,
     streamLost,
     select,
     startNew: () => startNew(true),

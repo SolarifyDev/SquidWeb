@@ -82,9 +82,9 @@ function EmptyThread({ context, disabled, onPick }: { context: PageContext; disa
   )
 }
 
-function Thread({ chat, onApprovalsChanged }: { chat: AssistantChat; onApprovalsChanged: () => void }) {
+function Thread({ chat, open, onApprovalsChanged }: { chat: AssistantChat; open: boolean; onApprovalsChanged: () => void }) {
   const { space } = useSpace()
-  const pageContext = usePageContext()
+  const pageContext = usePageContext(open)
   const [dismissedContextKey, setDismissedContextKey] = useState<string | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const decision = useApprovalDecision({
@@ -174,7 +174,7 @@ function Thread({ chat, onApprovalsChanged }: { chat: AssistantChat; onApprovals
   )
 }
 
-export default function ChatTab({ chat, onApprovalsChanged = () => {} }: { chat: AssistantChat; onApprovalsChanged?: () => void }) {
+export default function ChatTab({ chat, open = true, onApprovalsChanged = () => {} }: { chat: AssistantChat; open?: boolean; onApprovalsChanged?: () => void }) {
   const [view, setView] = useState<'thread' | 'list'>('thread')
 
   // Whoever explicitly opens a conversation (the list, or the Approvals tab) wants to see its thread;
@@ -237,7 +237,7 @@ export default function ChatTab({ chat, onApprovalsChanged = () => {} }: { chat:
             onLoadMore={chat.loadMoreConversations}
           />
         </div>
-      ) : <Thread chat={chat} onApprovalsChanged={onApprovalsChanged} />}
+      ) : <Thread chat={chat} open={open} onApprovalsChanged={onApprovalsChanged} />}
     </div>
   )
 }

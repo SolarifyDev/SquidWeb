@@ -495,5 +495,23 @@ describe('AssistantDrawer chat', () => {
       await waitFor(() => expect(api.sendAssistantMessage).toHaveBeenCalledTimes(2))
       expect(api.sendAssistantMessage).toHaveBeenLastCalledWith('c1', 'check status')
     })
+
+    it('showsStoppedAndRetryWithoutFollowUpChipsWhenReopeningACancelledRun', async () => {
+      api.listAssistantConversations.mockResolvedValue({ items: [CONVERSATION], totalCount: 1 })
+      api.getAssistantConversation.mockResolvedValue({
+        ...CONVERSATION,
+        activeRun: null,
+        messages: [
+          userMessage(1, 'list targets'),
+          { seq: 2, role: 'assistant', text: '', toolCalls: [{ id: 't1', name: 'squid_list_targets' }], isError: false, createdDate: '' },
+          { seq: 3, role: 'tool', toolCallId: 't1', text: '{"items":[]}', isError: false, createdDate: '' },
+        ],
+      })
+      renderDrawer()
+
+      expect(await screen.findByTestId('end-stopped')).toHaveTextContent('Stopped')
+      expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
+      expect(screen.queryByTestId('suggestion-chips')).toBeNull()
+    })
   })
 })

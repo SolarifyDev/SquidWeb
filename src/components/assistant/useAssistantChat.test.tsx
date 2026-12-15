@@ -1,10 +1,24 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as conversations from 'pages/apis/assistantConversation'
+import type { PlanApproval } from 'pages/apis/planApproval'
+import { saveApprovalHistory } from './approvalHistory'
 import * as follow from './followRun'
 import type { FollowRequest } from './followRun'
 import type { RunEvent } from './runEvents'
 import { useAssistantChat } from './useAssistantChat'
+
+function createMemoryStorage(): Storage {
+  const store = new Map<string, string>()
+  return {
+    get length() { return store.size },
+    clear() { store.clear() },
+    getItem(key: string) { return store.has(key) ? store.get(key)! : null },
+    key(index: number) { return [...store.keys()][index] ?? null },
+    removeItem(key: string) { store.delete(key) },
+    setItem(key: string, value: string) { store.set(key, String(value)) },
+  }
+}
 
 vi.mock('pages/apis/assistantConversation', async (importOriginal) => {
   const actual = await importOriginal<typeof import('pages/apis/assistantConversation')>()
@@ -212,5 +226,216 @@ describe('useAssistantChat', () => {
     act(() => { requests[0].onEvent({ seq: 2, kind: 'run.finished', payload: { status: 'Completed' } }) })
     await act(async () => { finish({ kind: 'finished' }) })
     await waitFor(() => expect(result.current.conversationStatuses.C1).toBeUndefined())
+  })
+
+  describe('PR #141 review regressions with real storage', () => {
+    let origLocal: PropertyDescriptor | undefined
+    let origSession: PropertyDescriptor | undefined
+
+    beforeEach(() => {
+      origLocal = Object.getOwnPropertyDescriptor(window, 'localStorage')
+      origSession = Object.getOwnPropertyDescriptor(window, 'sessionStorage')
+      Object.defineProperty(window, 'localStorage', { value: createMemoryStorage(), configurable: true, writable: true })
+      Object.defineProperty(window, 'sessionStorage', { value: createMemoryStorage(), configurable: true, writable: true })
+    })
+
+    afterEach(() => {
+      if (origLocal) Object.defineProperty(window, 'localStorage', origLocal)
+      if (origSession) Object.defineProperty(window, 'sessionStorage', origSession)
+    })
+
+    it('B2: switchingSpaceWithDrawerOpenDoesNotSelectAConversationFromThePreviousSpace', async () => {
+      const space1Open: conversations.AssistantConversation = { id: 's1-c1', spaceId: 1, title: 'Space 1 open', createdDate: at, updatedDate: at }
+      const space1Waiting: conversations.AssistantConversation = { id: 's1-c2', spaceId: 1, title: 'Space 1 waiting', createdDate: at, updatedDate: at }
+      const space2Conv: conversations.AssistantConversation = { id: 's2-c1', spaceId: 2, title: 'Space 2 chat', createdDate: at, updatedDate: at }
+      const space1Approval: PlanApproval = {
+        planId: 'p-s1',
+        spaceId: 1,
+        status: 1,
+        expiresAt: '2026-12-20T10:00:00Z',
+        createdDate: at,
+        conversationId: 's1-c2',
+        runId: 'r-s1',
+        confirmation: { planId: 'p-s1', risk: 2, expiresAt: '2026-12-20T10:00:00Z', operations: [] },
+      }
+      const space2List = deferred<{ items: conversations.AssistantConversation[]; totalCount: number }>()
+
+      api.listAssistantConversations
+        .mockResolvedValueOnce({ items: [space1Open, space1Waiting], totalCount: 2 })
+        .mockReturnValueOnce(space2List.promise)
+      api.getAssistantConversation.mockImplementation(async (id) => ({
+        ...(id === 's1-c1' ? space1Open : id === 's1-c2' ? space1Waiting : space2Conv),
+        messages: [message(1, 'user', id)],
+      }))
+
+      const { result, rerender } = renderHook(
+        ({ spaceId, pendingApprovals, pendingApprovalsSpaceId }) =>
+          useAssistantChat(spaceId, { autoReopen: true, pendingApprovals, pendingApprovalsSpaceId }),
+        { initialProps: { spaceId: 1, pendingApprovals: [space1Approval], pendingApprovalsSpaceId: 1 as number | null } },
+      )
+
+      await waitFor(() => expect(result.current.selectedId).toBe('s1-c2'))
+      // User explicitly switches to s1-c1 so s1-c2 is still waiting in space 1.
+      act(() => result.current.select('s1-c1'))
+      await waitFor(() => expect(result.current.selectedId).toBe('s1-c1'))
+      api.getAssistantConversation.mockClear()
+
+      // Switch space while space 1's approvals have not cleared yet and space 2's list is still loading.
+      rerender({ spaceId: 2, pendingApprovals: [space1Approval], pendingApprovalsSpaceId: 1 })
+
+      expect(result.current.selectedId).toBeNull()
+      expect(api.getAssistantConversation).not.toHaveBeenCalledWith('s1-c2')
+      expect(api.getAssistantConversation).not.toHaveBeenCalledWith('s1-c1')
+      expect(window.localStorage.getItem('squid:assistant:lastConversation:v1:2')).toBeNull()
+
+      // Resolve space 2's conversations and approvals.
+      await act(async () => {
+        space2List.resolve({ items: [space2Conv], totalCount: 1 })
+      })
+      rerender({ spaceId: 2, pendingApprovals: [], pendingApprovalsSpaceId: 2 })
+
+      await waitFor(() => expect(result.current.selectedId).toBe('s2-c1'))
+      expect(window.localStorage.getItem('squid:assistant:lastConversation:v1:2')).toBe('s2-c1')
+    })
+
+    it('I1: stalePendingApprovalInSessionStorageDoesNotOutrankSettledServerState', async () => {
+      const confirmation = {
+        planId: 'p-stale',
+        risk: 2,
+        expiresAt: '2026-12-20T10:00:00Z',
+        operations: [{ ref: 'op', operationId: 'Deployment_CreateDeployment', summary: 'Deploy 1.1.0' }],
+      }
+      // Stored earlier while pending (outcome: null) before plan was approved elsewhere.
+      saveApprovalHistory(1, 'A', [{ planId: 'p-stale', toolCallId: 'call-1', expiresAt: confirmation.expiresAt, confirmation, outcome: null }])
+      api.getAssistantConversation.mockResolvedValue({
+        ...conv('A'),
+        activeRun: null,
+        messages: [
+          message(1, 'user', 'deploy'),
+          { seq: 2, role: 'assistant', text: '', toolCalls: [{ id: 'call-1', name: 'squid_apply_plan' }], isError: false, createdDate: at },
+          { seq: 3, role: 'tool', toolCallId: 'call-1', text: '{"planId":"p-stale","status":"Applied"}', isError: false, createdDate: at },
+          message(4, 'assistant', 'Deployed.'),
+        ],
+      })
+
+      const { result } = renderHook(() => useAssistantChat(1, { pendingApprovals: [] }))
+      await waitFor(() => expect(result.current.conversations).toHaveLength(2))
+
+      act(() => result.current.select('A'))
+      await waitFor(() => expect(result.current.loadingThread).toBe(false))
+
+      const approvals = result.current.thread.filter((e) => e.kind === 'approval')
+      expect(approvals).toHaveLength(1)
+      expect(approvals[0]).toMatchObject({ kind: 'approval', finished: true, approval: { planId: 'p-stale', outcome: 'approved' } })
+    })
+
+    it('I5: autoReopenSwitchesOnlyOnceAndNeverInterruptsAPassiveReaderOnLaterPolls', async () => {
+      const waitingForB: PlanApproval = {
+        planId: 'p-b',
+        spaceId: 1,
+        status: 1,
+        expiresAt: '2026-12-20T10:00:00Z',
+        createdDate: at,
+        conversationId: 'B',
+        runId: 'r-b',
+        confirmation: { planId: 'p-b', risk: 2, expiresAt: '2026-12-20T10:00:00Z', operations: [] },
+      }
+
+      const { result, rerender } = renderHook(
+        ({ pendingApprovals }) => useAssistantChat(1, { autoReopen: true, pendingApprovals, pendingApprovalsSpaceId: 1 }),
+        { initialProps: { pendingApprovals: [] as PlanApproval[] } },
+      )
+
+      await waitFor(() => expect(result.current.selectedId).toBe('A'))
+      await waitFor(() => expect(result.current.loadingThread).toBe(false))
+
+      // A later 15 s poll reports that conversation B now awaits approval; passive reader on A must NOT be switched.
+      rerender({ pendingApprovals: [waitingForB] })
+
+      expect(result.current.selectedId).toBe('A')
+      expect(result.current.conversationStatuses.B).toBe('AwaitingApproval')
+    })
+
+    it('I6: restoresStoppedMarkerWhenReopeningAConversationCancelledEarlier', async () => {
+      let finish!: (outcome: follow.FollowOutcome) => void
+      followRun.mockImplementationOnce((req) => { requests.push(req); return new Promise((resolve) => { finish = resolve }) })
+      api.createAssistantConversation.mockResolvedValue(conv('C-stop'))
+      api.sendAssistantMessage.mockResolvedValueOnce({ message: message(1, 'user', 'list targets'), run: run('r-stop', 'C-stop') })
+      api.getAssistantConversation.mockImplementation(async (id) => (
+        id === 'C-stop'
+          ? {
+              ...conv('C-stop'),
+              activeRun: null,
+              messages: [
+                message(1, 'user', 'list targets'),
+                { seq: 2, role: 'assistant', text: '', toolCalls: [{ id: 't1', name: 'squid_list_targets' }], isError: false, createdDate: at },
+                { seq: 3, role: 'tool', toolCallId: 't1', text: '{"items":[]}', isError: false, createdDate: at },
+              ],
+            }
+          : { ...conv(id), messages: [message(1, 'user', `old ${id}`), message(2, 'assistant', 'done')] }
+      ))
+
+      const { result } = renderHook(() => useAssistantChat(1))
+      await waitFor(() => expect(result.current.conversations).toHaveLength(2))
+
+      await act(async () => { await result.current.send('list targets') })
+      act(() => { requests[0].onEvent({ seq: 1, kind: 'run.finished', payload: { status: 'Cancelled' } }) })
+      await act(async () => { finish({ kind: 'finished' }) })
+      await waitFor(() => expect(result.current.endNote).toEqual({ kind: 'stopped', text: 'Stopped' }))
+
+      // Switch away to B, then reopen C-stop: Stopped marker must return.
+      act(() => result.current.select('B'))
+      await waitFor(() => expect(result.current.selectedId).toBe('B'))
+      await waitFor(() => expect(result.current.loadingThread).toBe(false))
+      expect(result.current.endNote).toBeNull()
+
+      act(() => result.current.select('C-stop'))
+      await waitFor(() => expect(result.current.selectedId).toBe('C-stop'))
+      await waitFor(() => expect(result.current.loadingThread).toBe(false))
+      expect(result.current.endNote).toEqual({ kind: 'stopped', text: 'Stopped' })
+    })
+
+    it('I6: restoresStoppedMarkerFromServerLastRunStatusEvenWithoutSessionHistory', async () => {
+      api.getAssistantConversation.mockResolvedValue({
+        ...conv('A'),
+        activeRun: null,
+        lastRun: { ...run('r-old', 'A'), status: 'Cancelled' },
+        messages: [
+          message(1, 'user', 'list targets'),
+          { seq: 2, role: 'assistant', text: '', toolCalls: [{ id: 't1', name: 'squid_list_targets' }], isError: false, createdDate: at },
+          { seq: 3, role: 'tool', toolCallId: 't1', text: '{"items":[]}', isError: false, createdDate: at },
+        ],
+      })
+
+      const { result } = renderHook(() => useAssistantChat(1))
+      await waitFor(() => expect(result.current.conversations).toHaveLength(2))
+
+      act(() => result.current.select('A'))
+      await waitFor(() => expect(result.current.loadingThread).toBe(false))
+
+      expect(result.current.running).toBe(false)
+      expect(result.current.endNote).toEqual({ kind: 'stopped', text: 'Stopped' })
+    })
+
+    it('I6: restoresStoppedMarkerWhenReopeningAnInterruptedToolTurnWithoutSessionHistory', async () => {
+      api.getAssistantConversation.mockResolvedValue({
+        ...conv('A'),
+        activeRun: null,
+        messages: [
+          message(1, 'user', 'list targets'),
+          { seq: 2, role: 'assistant', text: '', toolCalls: [{ id: 't1', name: 'squid_list_targets' }], isError: false, createdDate: at },
+          { seq: 3, role: 'tool', toolCallId: 't1', text: '{"items":[]}', isError: false, createdDate: at },
+        ],
+      })
+
+      const { result } = renderHook(() => useAssistantChat(1))
+      await waitFor(() => expect(result.current.conversations).toHaveLength(2))
+
+      act(() => result.current.select('A'))
+      await waitFor(() => expect(result.current.loadingThread).toBe(false))
+
+      expect(result.current.running).toBe(false)
+      expect(result.current.endNote).toEqual({ kind: 'stopped', text: 'Stopped' })
+    })
   })
 })

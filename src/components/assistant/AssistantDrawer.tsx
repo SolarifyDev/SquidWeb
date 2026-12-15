@@ -11,7 +11,11 @@ import './assistant.css'
 export default function AssistantDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { space } = useSpace()
   const approvals = usePendingApprovals(space.id, open)
-  const chat = useAssistantChat(space.id, { autoReopen: open, pendingApprovals: approvals.items })
+  const chat = useAssistantChat(space.id, {
+    autoReopen: open,
+    pendingApprovals: approvals.items,
+    pendingApprovalsSpaceId: approvals.loadedSpaceId,
+  })
   const [tab, setTab] = useState('chat')
 
   const openConversation = (id: string) => {
@@ -51,7 +55,7 @@ export default function AssistantDrawer({ open, onClose }: { open: boolean; onCl
           {
             key: 'chat',
             label: 'Chat',
-            children: <ChatTab chat={chat} onApprovalsChanged={() => void approvals.reload()} />,
+            children: <ChatTab chat={chat} open={open} onApprovalsChanged={() => void approvals.reload()} />,
           },
           {
             key: 'approvals',
