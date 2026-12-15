@@ -36,7 +36,10 @@ describe('Composer', () => {
 
     const shell = screen.getByTestId('composer-shell')
     expect(shell).toHaveAttribute('data-state', 'idle')
-    expect(screen.getByTestId('context-chip')).toHaveTextContent('Web Shop')
+    const chip = screen.getByTestId('context-chip')
+    expect(chip).toHaveTextContent('Web Shop')
+    expect(chip.querySelector('.truncate')).toBeNull()
+    expect(chip.querySelector('.sq-asst-context-label')).toHaveTextContent('Web Shop')
     expect(screen.getByRole('button', { name: /Engine: Built-in/i })).toBeInTheDocument()
 
     const sendBtn = screen.getByRole('button', { name: 'Send' })
@@ -158,14 +161,34 @@ describe('Composer', () => {
     expect(document.querySelector('[role="tooltip"]')).toBeNull()
   })
 
-  it('focusesAfterSlowLoadingButNeverStealsFocusAfterRunningOrOutsideFocus', () => {
+  it('announcesComposerStatusViaVisuallyHiddenPoliteLiveRegion', () => {
+    const baseProps = {
+      stopping: false,
+      engine: DEFAULT_ASSISTANT_ENGINE,
+      onEngineChange: vi.fn(),
+      onSend: vi.fn().mockResolvedValue(false),
+      onStop: vi.fn(),
+    }
+
+    const { rerender } = render(<Composer {...baseProps} disabled={false} running={false} />)
+    const status = screen.getByTestId('composer-status')
+    expect(status).toHaveAttribute('role', 'status')
+    expect(status).toHaveAttribute('aria-live', 'polite')
+    expect(status).toHaveClass('sr-only')
+    expect(status).toHaveTextContent('')
+
+    rerender(<Composer {...baseProps} disabled running={false} loading />)
+    expect(status).toHaveTextContent('Loading conversation…')
+
+    rerender(<Composer {...baseProps} disabled running={false} sending />)
+    expect(status).toHaveTextContent('Sending…')
+
+    rerender(<Composer {...baseProps} disabled running awaiting />)
+    expect(status).toHaveTextContent('Waiting for your approval')
+  })
+
+  it('focusesAfterSlowLoadingButNeverStealsFocusAfterRunningOutsideFocusOrTimeout', () => {
     vi.useFakeTimers()
-    const rafQueue: FrameRequestCallback[] = []
-    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
-      rafQueue.push(cb)
-      return rafQueue.length
-    })
-    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {})
 
     const baseProps = {
       stopping: false,
@@ -178,80 +201,180 @@ describe('Composer', () => {
     // 1. Selecting a running conversation: user works on a page input while run finishes later -> no focus jump.
     const { rerender } = render(
       <div>
+        <div data-testid="page-bg">Page background</div>
         <input aria-label="External page input" />
         <div className="sq-asst-drawer">
+          <div data-testid="drawer-header">Drawer header</div>
           <Composer {...baseProps} disabled running focusSeq={1} />
         </div>
       </div>,
     )
 
     const pageInput = screen.getByLabelText('External page input')
+    const pageBg = screen.getByTestId('page-bg')
+    const drawerHeader = screen.getByTestId('drawer-header')
+    const textarea = screen.getByLabelText('Message to the assistant')
+
     pageInput.focus()
     expect(document.activeElement).toBe(pageInput)
 
     rerender(
       <div>
+        <div data-testid="page-bg">Page background</div>
         <input aria-label="External page input" />
         <div className="sq-asst-drawer">
+          <div data-testid="drawer-header">Drawer header</div>
           <Composer {...baseProps} disabled={false} running={false} focusSeq={1} />
         </div>
       </div>,
     )
     expect(document.activeElement).toBe(pageInput)
 
-    // 2. Selecting a loading conversation, then clicking a page input before load resolves -> no focus jump.
+    // 2. Focus a page input, then blur to body while loading -> pending focus MUST already have been dropped.
     rerender(
       <div>
+        <div data-testid="page-bg">Page background</div>
         <input aria-label="External page input" />
         <div className="sq-asst-drawer">
+          <div data-testid="drawer-header">Drawer header</div>
           <Composer {...baseProps} disabled running={false} loading focusSeq={2} />
         </div>
       </div>,
     )
 
     pageInput.blur()
-    fireEvent.focusIn(pageInput)
     pageInput.focus()
+    pageInput.blur()
+    expect(document.activeElement).toBe(document.body)
 
-    act(() => {
-      while (rafQueue.length > 0) rafQueue.shift()?.(16)
-      vi.advanceTimersByTime(150)
-    })
+    act(() => { vi.advanceTimersByTime(150) })
 
     rerender(
       <div>
+        <div data-testid="page-bg">Page background</div>
         <input aria-label="External page input" />
         <div className="sq-asst-drawer">
+          <div data-testid="drawer-header">Drawer header</div>
           <Composer {...baseProps} disabled={false} running={false} loading={false} focusSeq={2} />
         </div>
       </div>,
     )
-    expect(document.activeElement).toBe(pageInput)
+    expect(document.activeElement).toBe(document.body)
 
-    // 3. Loading a conversation for ~150ms (well past two animation frames) while user did not leave drawer -> composer MUST get focus.
-    pageInput.blur()
+    // 3. Loading a conversation for ~150ms while user stays inside drawer (even clicking drawer header) -> composer gets focus.
     rerender(
       <div>
+        <div data-testid="page-bg">Page background</div>
         <input aria-label="External page input" />
         <div className="sq-asst-drawer">
+          <div data-testid="drawer-header">Drawer header</div>
           <Composer {...baseProps} disabled running={false} loading focusSeq={3} />
         </div>
       </div>,
     )
 
-    act(() => {
-      while (rafQueue.length > 0) rafQueue.shift()?.(16)
-      vi.advanceTimersByTime(150)
-    })
+    fireEvent.pointerDown(drawerHeader)
+    act(() => { vi.advanceTimersByTime(150) })
 
     rerender(
       <div>
+        <div data-testid="page-bg">Page background</div>
         <input aria-label="External page input" />
         <div className="sq-asst-drawer">
+          <div data-testid="drawer-header">Drawer header</div>
           <Composer {...baseProps} disabled={false} running={false} loading={false} focusSeq={3} />
         </div>
       </div>,
     )
-    expect(document.activeElement).toBe(screen.getByLabelText('Message to the assistant'))
+    expect(document.activeElement).toBe(textarea)
+
+    // 4. Pointerdown outside the drawer (e.g. clicking empty page space or starting text selection) drops pending focus.
+    textarea.blur()
+    rerender(
+      <div>
+        <div data-testid="page-bg">Page background</div>
+        <input aria-label="External page input" />
+        <div className="sq-asst-drawer">
+          <div data-testid="drawer-header">Drawer header</div>
+          <Composer {...baseProps} disabled running={false} loading focusSeq={4} />
+        </div>
+      </div>,
+    )
+
+    fireEvent.pointerDown(pageBg)
+    act(() => { vi.advanceTimersByTime(150) })
+
+    rerender(
+      <div>
+        <div data-testid="page-bg">Page background</div>
+        <input aria-label="External page input" />
+        <div className="sq-asst-drawer">
+          <div data-testid="drawer-header">Drawer header</div>
+          <Composer {...baseProps} disabled={false} running={false} loading={false} focusSeq={4} />
+        </div>
+      </div>,
+    )
+    expect(document.activeElement).not.toBe(textarea)
+
+    // 5. 5s focus cap: a load that finishes after 5s must not take focus.
+    rerender(
+      <div>
+        <div data-testid="page-bg">Page background</div>
+        <input aria-label="External page input" />
+        <div className="sq-asst-drawer">
+          <div data-testid="drawer-header">Drawer header</div>
+          <Composer {...baseProps} disabled running={false} loading focusSeq={5} />
+        </div>
+      </div>,
+    )
+
+    act(() => { vi.advanceTimersByTime(5100) })
+
+    rerender(
+      <div>
+        <div data-testid="page-bg">Page background</div>
+        <input aria-label="External page input" />
+        <div className="sq-asst-drawer">
+          <div data-testid="drawer-header">Drawer header</div>
+          <Composer {...baseProps} disabled={false} running={false} loading={false} focusSeq={5} />
+        </div>
+      </div>,
+    )
+    expect(document.activeElement).not.toBe(textarea)
+
+    // 6. Loading ended while composer remained disabled -> pending focus is dropped and does not fire when later enabled.
+    rerender(
+      <div>
+        <div data-testid="page-bg">Page background</div>
+        <input aria-label="External page input" />
+        <div className="sq-asst-drawer">
+          <div data-testid="drawer-header">Drawer header</div>
+          <Composer {...baseProps} disabled running={false} loading focusSeq={6} />
+        </div>
+      </div>,
+    )
+
+    rerender(
+      <div>
+        <div data-testid="page-bg">Page background</div>
+        <input aria-label="External page input" />
+        <div className="sq-asst-drawer">
+          <div data-testid="drawer-header">Drawer header</div>
+          <Composer {...baseProps} disabled running={false} loading={false} focusSeq={6} />
+        </div>
+      </div>,
+    )
+
+    rerender(
+      <div>
+        <div data-testid="page-bg">Page background</div>
+        <input aria-label="External page input" />
+        <div className="sq-asst-drawer">
+          <div data-testid="drawer-header">Drawer header</div>
+          <Composer {...baseProps} disabled={false} running={false} loading={false} focusSeq={6} />
+        </div>
+      </div>,
+    )
+    expect(document.activeElement).not.toBe(textarea)
   })
 })

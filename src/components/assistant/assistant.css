@@ -515,6 +515,7 @@
   font-size: 13px;
   line-height: 1.38;
   text-align: left;
+  overflow-wrap: anywhere;
   cursor: pointer;
   transition: border-color 140ms var(--sq-ease), background-color 140ms var(--sq-ease);
 }
@@ -805,13 +806,16 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  max-width: 100%;
   padding: 5px 11px;
-  border-radius: 999px;
+  border-radius: 14px;
   border: 1px solid var(--sq-border-subtle);
   background: var(--sq-bg-surface);
   color: var(--sq-text-primary);
   font-size: 12px;
   line-height: 1.3;
+  text-align: left;
+  overflow-wrap: anywhere;
   cursor: pointer;
   transition: border-color 140ms var(--sq-ease), background-color 140ms var(--sq-ease), color 140ms var(--sq-ease);
 }
@@ -980,21 +984,32 @@
   align-items: center;
   gap: 5px;
   max-width: 100%;
-  height: 26px;
-  padding: 0 5px 0 8px;
+  min-height: 26px;
+  padding: 4px 5px 4px 8px;
   border-radius: 8px;
   background: var(--sq-accent-soft);
   color: var(--sq-accent-text);
   border: 1px solid var(--sq-border-hairline);
   font-size: 11.5px;
   font-weight: 500;
-  line-height: 1;
+  line-height: 1.35;
+}
+
+.sq-asst-context-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
 }
 
 .sq-asst-context-remove {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
   width: 16px;
   height: 16px;
   border-radius: 4px;
@@ -1016,14 +1031,15 @@
   align-items: center;
   gap: 4px;
   max-width: 100%;
-  height: 26px;
-  padding: 0 8px;
+  min-height: 26px;
+  padding: 4px 8px;
   border-radius: 8px;
   border: 1px dashed var(--sq-border-control);
   background: transparent;
   color: var(--sq-text-tertiary);
   font-size: 11.5px;
-  line-height: 1;
+  line-height: 1.35;
+  text-align: left;
   cursor: pointer;
   transition: border-color 130ms ease, color 130ms ease;
 }

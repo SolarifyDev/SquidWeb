@@ -58,11 +58,16 @@ export default function Composer({
   stateRef.current = { disabled, running }
   const trimmed = text.trim()
 
+  const isInsideDrawer = (target: EventTarget | null): boolean => {
+    if (!(target instanceof Node)) return false
+    const drawer = shellRef.current?.closest('.sq-asst-drawer')
+    if (drawer) return drawer.contains(target)
+    return Boolean(shellRef.current?.contains(target))
+  }
+
   const isFocusOutsideDrawer = (target: EventTarget | null): boolean => {
     if (!(target instanceof Node) || target === document.body || target === document.documentElement) return false
-    const drawer = shellRef.current?.closest('.sq-asst-drawer')
-    if (drawer) return !drawer.contains(target)
-    return !shellRef.current?.contains(target)
+    return !isInsideDrawer(target)
   }
 
   useEffect(() => {
@@ -84,12 +89,17 @@ export default function Composer({
     const onFocusIn = (event: FocusEvent) => {
       if (isFocusOutsideDrawer(event.target)) drop()
     }
+    const onPointerDown = (event: PointerEvent) => {
+      if (!isInsideDrawer(event.target)) drop()
+    }
 
     document.addEventListener('focusin', onFocusIn, true)
+    document.addEventListener('pointerdown', onPointerDown, true)
     const timer = window.setTimeout(drop, PENDING_FOCUS_TIMEOUT_MS)
 
     return () => {
       document.removeEventListener('focusin', onFocusIn, true)
+      document.removeEventListener('pointerdown', onPointerDown, true)
       window.clearTimeout(timer)
     }
   }, [focusSeq])
@@ -123,6 +133,13 @@ export default function Composer({
   const chipLabel = pageContext?.chipLabel ?? null
   const composerState = awaiting ? 'awaiting' : running ? 'running' : disabled ? 'disabled' : 'idle'
   const canSend = !disabled && Boolean(trimmed)
+  const composerStatusText = awaiting
+    ? 'Waiting for your approval'
+    : sending
+      ? 'Sending…'
+      : loading
+        ? 'Loading conversation…'
+        : ''
   const placeholder = awaiting
     ? 'Waiting for your approval'
     : running
@@ -135,6 +152,9 @@ export default function Composer({
 
   return (
     <div className="flex flex-col gap-1.5">
+      <span className="sr-only" role="status" aria-live="polite" aria-atomic="true" data-testid="composer-status">
+        {composerStatusText}
+      </span>
       <div ref={shellRef} className="sq-asst-composer-shell" data-testid="composer-shell" data-state={composerState}>
         <Input.TextArea
           ref={textareaRef}
@@ -155,7 +175,7 @@ export default function Composer({
               contextAttached ? (
                 <span className="sq-asst-context-chip" data-testid="context-chip">
                   <CompassOutlined className="flex-shrink-0 text-[11px]" aria-hidden />
-                  <span className="truncate">
+                  <span className="sq-asst-context-label">
                     {pageContext?.chipKindLabel ? <span className="opacity-75">{pageContext.chipKindLabel}: </span> : null}
                     <span>{chipLabel}</span>
                   </span>
@@ -177,8 +197,8 @@ export default function Composer({
                   className="sq-asst-context-restore"
                   onClick={() => onToggleContext(true)}
                 >
-                  <PlusOutlined className="text-[10px]" aria-hidden />
-                  <span className="truncate">Attach {chipLabel}</span>
+                  <PlusOutlined className="flex-shrink-0 text-[10px]" aria-hidden />
+                  <span className="sq-asst-context-label">Attach {chipLabel}</span>
                 </button>
               ) : null
             ) : null}

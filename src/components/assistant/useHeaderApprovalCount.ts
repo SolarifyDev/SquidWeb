@@ -6,8 +6,9 @@ export const HEADER_APPROVALS_POLL_MS = 45000
 
 /**
  * Lightweight pending-approvals count poller for the header Agent button while the drawer is closed.
- * Pauses automatically while the browser tab is hidden, resets cleanly on space changes/failures,
- * mirrors the drawer's live count while open to prevent stale flashes on close, and never imports the drawer bundle.
+ * Pauses automatically while the browser tab is hidden, resets cleanly on space changes while preserving
+ * the last known count across transient errors, mirrors the drawer's live count while open to prevent
+ * stale flashes on close, and never imports the drawer bundle.
  */
 export function useHeaderApprovalCount(spaceId: number, active: boolean, liveCount?: number): number {
   const [state, setState] = useState<{ spaceId: number; count: number }>({ spaceId, count: 0 })
