@@ -1,13 +1,23 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_ASSISTANT_ENGINE } from './assistantEngine'
-import Composer from './Composer'
+import Composer, { getSendTooltipText } from './Composer'
 import { parsePageContext } from './pageContext'
 
 vi.mock('contexts/PermissionContext', () => ({ usePermissions: () => ({ hasPermission: () => false }) }))
 
 const SPACE = { id: 1, slug: 'Spaces-1', name: 'Default' }
 const PROJECT_CTX = parsePageContext('/Spaces-1/projects/web-shop/deployments', '', SPACE)
+
+describe('getSendTooltipText', () => {
+  it('matchesTheExactReasonSendIsEnabledOrDisabled', () => {
+    expect(getSendTooltipText({ awaiting: true, loading: false, sending: false, disabled: true, hasText: false })).toBe('Waiting for your approval')
+    expect(getSendTooltipText({ awaiting: false, loading: true, sending: false, disabled: true, hasText: false })).toBe('Loading conversation…')
+    expect(getSendTooltipText({ awaiting: false, loading: false, sending: true, disabled: true, hasText: true })).toBe('Sending…')
+    expect(getSendTooltipText({ awaiting: false, loading: false, sending: false, disabled: false, hasText: false })).toBe('Type a message to send')
+    expect(getSendTooltipText({ awaiting: false, loading: false, sending: false, disabled: false, hasText: true })).toBe('Send (Enter)')
+  })
+})
 
 describe('Composer', () => {
   afterEach(() => {
