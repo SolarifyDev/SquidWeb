@@ -1,6 +1,6 @@
 import { Button, Tag } from 'antd'
 import type { PlanApproval, PlanOperationSummary } from 'pages/apis/planApproval'
-import { formatCountdown, riskColor, riskLabel } from './approvalFormat'
+import { formatCountdown, requesterText, riskColor, riskLabel } from './approvalFormat'
 
 function shown(value: unknown) {
   return typeof value === 'string' ? value : JSON.stringify(value)
@@ -40,17 +40,22 @@ function Operation({ operation }: { operation: PlanOperationSummary }) {
   )
 }
 
+/** What a card needs: the server-built confirmation, and optionally who asked. */
+export type ApprovalView = Pick<PlanApproval, 'confirmation' | 'expiresAt'> & Partial<Pick<PlanApproval, 'requester'>>
+
 interface ApprovalCardProps {
-  approval: PlanApproval
+  approval: ApprovalView
   now: number
   busy: boolean
   onApprove: () => void
   onReject: () => void
+  onOpenConversation?: () => void
 }
 
 /** Shows what the server built for the person to confirm: nothing on this card is made up by the client. */
-export default function ApprovalCard({ approval, now, busy, onApprove, onReject }: ApprovalCardProps) {
+export default function ApprovalCard({ approval, now, busy, onApprove, onReject, onOpenConversation }: ApprovalCardProps) {
   const { confirmation } = approval
+  const requester = requesterText(approval.requester)
   const countdown = formatCountdown(confirmation.expiresAt ?? approval.expiresAt, now)
 
   return (
@@ -59,6 +64,12 @@ export default function ApprovalCard({ approval, now, busy, onApprove, onReject 
         <Tag color={riskColor(confirmation.risk)} className="!mr-0">{riskLabel(confirmation.risk)} risk</Tag>
         <span className={`text-xs ${countdown === 'Expired' ? 'text-red-600' : 'text-slate-500'}`}>{countdown}</span>
       </div>
+      {requester || onOpenConversation ? (
+        <div className="mb-2 flex items-center justify-between gap-2 text-xs text-slate-500">
+          <span>{requester}</span>
+          {onOpenConversation ? <Button type="link" size="small" className="!p-0" onClick={onOpenConversation}>Open conversation</Button> : null}
+        </div>
+      ) : null}
       <ul className="m-0 flex list-none flex-col gap-1 p-0">
         {confirmation.operations.map((operation) => <Operation key={operation.ref} operation={operation} />)}
       </ul>

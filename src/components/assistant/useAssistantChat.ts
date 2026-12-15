@@ -12,16 +12,19 @@ import {
 import { classifySendError, runFailureText, type SendError } from './assistantErrors'
 import { followRun } from './followRun'
 import { RUN_EVENT, type RunEvent } from './runEvents'
-import { applyRunEvent, initialStreamState, liveItems, markPersisted, settleRun, type RunStreamState } from './streamReducer'
-import { buildThread, liveThread, type ThreadEntry } from './thread'
+import { applyRunEvent, decideLocally, initialStreamState, isAwaitingApproval, liveItems, markPersisted, settleRun, type ApprovalOutcome, type RunStreamState } from './streamReducer'
+import { buildThread, liveThread, withApproval, type ThreadEntry } from './thread'
 import type { EndNote } from './ThreadView'
 
 const PAGE_SIZE = 30
+/** Turns completing close together (a reopened run replays all of them) are saved-read once, after the last. */
+const PERSIST_DELAY_MS = 100
 
 type LiveAction =
   | { type: 'reset'; retainCompleted: boolean }
   | { type: 'event'; event: RunEvent }
   | { type: 'persisted'; turn: number }
+  | { type: 'decided'; planId: string; outcome: ApprovalOutcome }
   /** The run is over and the saved conversation holds everything: the live copy goes, a failure stays to be read. */
   | { type: 'settle' }
   | { type: 'clearFailure' }
@@ -34,6 +37,8 @@ function liveReducer(state: RunStreamState, action: LiveAction): RunStreamState 
       return applyRunEvent(state, action.event)
     case 'persisted':
       return markPersisted(state, action.turn)
+    case 'decided':
+      return decideLocally(state, action.planId, action.outcome)
     case 'settle':
       return settleRun(state)
     case 'clearFailure':
@@ -55,6 +60,12 @@ export interface AssistantChat {
   sending: boolean
   stopping: boolean
   notice: SendError | null
+  /** The run is paused for the person to decide on the card in the thread. */
+  awaitingApproval: boolean
+  /** The card in the thread was decided: shown at once, before the stream says so. */
+  markDecided: (planId: string, outcome: ApprovalOutcome) => void
+  /** The conversation a run belongs to, when this screen has seen it. */
+  conversationOfRun: (runId: string) => string | undefined
   /** How the last run ended when it did not simply complete: stopped by the person, or failed. */
   endNote: EndNote | null
   /** The stream kept failing while the run was still going: nothing more will show until the person retries. */
@@ -92,11 +103,19 @@ export function useAssistantChat(spaceId: number): AssistantChat {
   const selectedRef = useRef(selectedId)
   selectedRef.current = selectedId
 
+  const persistTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const cancelPersist = useCallback(() => {
+    if (persistTimer.current) clearTimeout(persistTimer.current)
+    persistTimer.current = null
+  }, [])
+
   const stopFollowing = useCallback(() => {
     abortRef.current?.abort()
     abortRef.current = null
     generation.current += 1
-  }, [])
+    cancelPersist()
+  }, [cancelPersist])
 
   const fetchPage = useCallback(async (skip: number) => {
     setLoadingList(true)
@@ -118,6 +137,7 @@ export function useAssistantChat(spaceId: number): AssistantChat {
   // The newest read of the open conversation and the last event seen when it started: a read that began after the last
   // `turn.completed` already holds every saved turn, so the end of the run does not read the same thing again.
   const lastRead = useRef<{ id: string; seq: number; promise: Promise<AssistantConversationDetail> } | null>(null)
+  const runConversations = useRef(new Map<string, string>())
   const seenSeq = useRef(0)
   const turnSeq = useRef(0)
 
@@ -140,6 +160,9 @@ export function useAssistantChat(spaceId: number): AssistantChat {
   }, [refreshDetail])
 
   const settle = useCallback(async (id: string, gen: number) => {
+    // The read below holds every turn, so a turn read still waiting to start is not needed.
+    cancelPersist()
+
     try {
       await readCovering(id, gen)
     } catch {
@@ -151,7 +174,7 @@ export function useAssistantChat(spaceId: number): AssistantChat {
     setActiveRunId(null)
     setStopping(false)
     void fetchPage(0)
-  }, [fetchPage, readCovering])
+  }, [cancelPersist, fetchPage, readCovering])
 
   const persistTurn = useCallback(async (id: string, gen: number, turn: number) => {
     try {
@@ -161,6 +184,14 @@ export function useAssistantChat(spaceId: number): AssistantChat {
       // The completed turn stays on screen until the run settles.
     }
   }, [refreshDetail])
+
+  const schedulePersist = useCallback((id: string, gen: number, turn: number) => {
+    cancelPersist()
+    persistTimer.current = setTimeout(() => {
+      persistTimer.current = null
+      void persistTurn(id, gen, turn)
+    }, PERSIST_DELAY_MS)
+  }, [cancelPersist, persistTurn])
 
   const afterStreamFailed = useCallback(async (id: string, gen: number) => {
     try {
@@ -174,10 +205,13 @@ export function useAssistantChat(spaceId: number): AssistantChat {
   }, [refreshDetail, settle])
 
   const follow = useCallback((id: string, run: AssistantRun, after: number) => {
+    abortRef.current?.abort()
+
     const controller = new AbortController()
     const gen = generation.current
 
     abortRef.current = controller
+    runConversations.current.set(run.id, id)
     seenSeq.current = after
     turnSeq.current = 0
     lastRead.current = null
@@ -193,7 +227,7 @@ export function useAssistantChat(spaceId: number): AssistantChat {
       if (event.kind !== RUN_EVENT.turnCompleted) return
 
       turnSeq.current = event.seq
-      void persistTurn(id, gen, Number(event.payload.turn))
+      schedulePersist(id, gen, Number(event.payload.turn))
     }
 
     void followRun({ conversationId: id, runId: run.id, after, signal: controller.signal, onEvent }).then((outcome) => {
@@ -201,7 +235,7 @@ export function useAssistantChat(spaceId: number): AssistantChat {
       if (outcome.kind === 'finished') void settle(id, gen)
       else void afterStreamFailed(id, gen)
     })
-  }, [afterStreamFailed, persistTurn, settle])
+  }, [afterStreamFailed, schedulePersist, settle])
 
   const resetLive = (retainCompleted: boolean) => {
     dispatch({ type: 'reset', retainCompleted })
@@ -244,10 +278,17 @@ export function useAssistantChat(spaceId: number): AssistantChat {
   }, [stopFollowing])
 
   // A conversation exists only once the first message is sent, so "New conversation" never leaves an empty one behind.
-  const ensureConversation = async (): Promise<string> => {
+  // Resolves to null when another conversation was opened while it was being created: the new one then only joins the list.
+  const ensureConversation = async (gen: number): Promise<string | null> => {
     if (selectedRef.current) return selectedRef.current
 
     const created = await createAssistantConversation(spaceId)
+
+    if (gen !== generation.current) {
+      setConversations((previous) => [created, ...previous])
+
+      return null
+    }
 
     setSelectedId(created.id)
     setDetail({ ...created, messages: [] })
@@ -261,9 +302,15 @@ export function useAssistantChat(spaceId: number): AssistantChat {
     dispatch({ type: 'clearFailure' })
     setSending(true)
 
+    // Opening another conversation while this is in flight bumps the generation: nothing of the answer belongs on that screen.
+    const gen = generation.current
+
     try {
-      const id = await ensureConversation()
+      const id = await ensureConversation(gen)
+      if (id === null) return false
+
       const sent = await sendAssistantMessage(id, text)
+      if (gen !== generation.current) return true
 
       dispatch({ type: 'reset', retainCompleted: true })
       setDetail((current) => (current ? { ...current, messages: [...current.messages, sent.message] } : current))
@@ -271,6 +318,8 @@ export function useAssistantChat(spaceId: number): AssistantChat {
 
       return true
     } catch (error) {
+      if (gen !== generation.current) return false
+
       const problem = classifySendError(error)
 
       setNotice(problem)
@@ -322,7 +371,7 @@ export function useAssistantChat(spaceId: number): AssistantChat {
 
   useEffect(() => stopFollowing, [stopFollowing])
 
-  const thread = useMemo(() => [...buildThread(detail?.messages ?? []), ...liveThread(liveItems(live))], [detail, live])
+  const thread = useMemo(() => withApproval([...buildThread(detail?.messages ?? [], live.toolOverrides), ...liveThread(liveItems(live), live.toolOverrides)], live.approval, live.finishedStatus != null), [detail, live])
 
   return {
     conversations,
@@ -334,6 +383,9 @@ export function useAssistantChat(spaceId: number): AssistantChat {
     loadingThread,
     thread,
     running: activeRunId != null,
+    awaitingApproval: isAwaitingApproval(live),
+    markDecided: (planId, outcome) => dispatch({ type: 'decided', planId, outcome }),
+    conversationOfRun: (runId) => runConversations.current.get(runId),
     sending,
     stopping,
     notice,

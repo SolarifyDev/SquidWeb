@@ -1,7 +1,8 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { toolLabel, type ThreadEntry, type ToolEntry } from './thread'
+import { toolLabel, type ApprovalEntry, type ThreadEntry, type ToolEntry } from './thread'
+import ApprovalCard from './ApprovalCard'
 import './assistantMarkdown.css'
 
 export interface EndNote {
@@ -22,10 +23,10 @@ export const SAFE_MARKDOWN: Components = {
   },
 }
 
-const STATUS_TEXT: Record<ToolEntry['status'], string> = { running: 'running', ok: 'ok', error: 'error', stopped: 'stopped' }
+const STATUS_TEXT: Record<ToolEntry['status'], string> = { running: 'running', waiting: 'waiting for approval', ok: 'ok', error: 'error', stopped: 'stopped' }
 
 function ToolRow({ entry }: { entry: ToolEntry }) {
-  const color = entry.status === 'error' ? 'text-red-600' : entry.status === 'running' ? 'text-slate-500' : 'text-emerald-700'
+  const color = entry.status === 'error' ? 'text-red-600' : entry.status === 'waiting' ? 'text-amber-700' : entry.status === 'running' || entry.status === 'stopped' ? 'text-slate-500' : 'text-emerald-700'
 
   return (
     <details className="rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-xs" data-testid="tool-row">
@@ -39,7 +40,47 @@ function ToolRow({ entry }: { entry: ToolEntry }) {
   )
 }
 
-function Entry({ entry }: { entry: ThreadEntry }) {
+export interface ApprovalActions {
+  busyId: string | null
+  onApprove: (planId: string) => void
+  onReject: (planId: string) => void
+}
+
+const DEPLOYING_TEXT = 'Approved — deploying…'
+const OUTCOME_TEXT = { approved: 'Approved', rejected: 'Rejected', expired: 'Expired', stopped: 'Not decided: the run was stopped' } as const
+
+function useNow(active: boolean) {
+  const [now, setNow] = useState(() => Date.now())
+
+  useEffect(() => {
+    if (!active) return
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+
+    return () => clearInterval(timer)
+  }, [active])
+
+  return now
+}
+
+function InlineApproval({ entry, actions }: { entry: ApprovalEntry; actions: ApprovalActions }) {
+  const { approval } = entry
+  const now = useNow(approval.outcome == null)
+
+  if (approval.outcome) return <div role="status" data-testid="approval-outcome" className="text-xs text-slate-500">{approval.outcome === 'approved' && !entry.finished ? DEPLOYING_TEXT : OUTCOME_TEXT[approval.outcome]}</div>
+
+  return (
+    <div>
+      <div className="mb-1 text-xs font-medium text-amber-700">Waiting for your approval</div>
+      <ul className="m-0 list-none p-0">
+        <ApprovalCard approval={{ confirmation: approval.confirmation, expiresAt: approval.expiresAt }} now={now} busy={actions.busyId != null} onApprove={() => actions.onApprove(approval.planId)} onReject={() => actions.onReject(approval.planId)} />
+      </ul>
+    </div>
+  )
+}
+
+function Entry({ entry, actions }: { entry: ThreadEntry; actions?: ApprovalActions }) {
+  if (entry.kind === 'approval') return actions ? <InlineApproval entry={entry} actions={actions} /> : null
+
   if (entry.kind === 'user') {
     return <div className="ml-8 self-end whitespace-pre-wrap break-words rounded-lg bg-sky-600 px-3 py-2 text-sm text-white" data-testid="user-message">{entry.text}</div>
   }
@@ -59,7 +100,7 @@ function EndMarker({ note }: { note: EndNote }) {
   return <div role={note.kind === 'failed' ? 'alert' : 'status'} data-testid={`end-${note.kind}`} className={`text-xs ${color}`}>{note.text}</div>
 }
 
-export default function ThreadView({ entries, working, endNote }: { entries: ThreadEntry[]; working: boolean; endNote?: EndNote | null }) {
+export default function ThreadView({ entries, working, endNote, approvalActions }: { entries: ThreadEntry[]; working: boolean; endNote?: EndNote | null; approvalActions?: ApprovalActions }) {
   const end = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -68,7 +109,7 @@ export default function ThreadView({ entries, working, endNote }: { entries: Thr
 
   return (
     <div className="flex flex-col gap-2" aria-live="polite">
-      {entries.map((entry) => <Entry key={entry.key} entry={entry} />)}
+      {entries.map((entry) => <Entry key={entry.key} entry={entry} actions={approvalActions} />)}
       {working ? <div className="text-xs text-slate-500">The assistant is working...</div> : null}
       {endNote ? <EndMarker note={endNote} /> : null}
       <div ref={end} />

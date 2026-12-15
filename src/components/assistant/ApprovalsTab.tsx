@@ -1,17 +1,20 @@
-import { useEffect, useRef, useState } from 'react'
-import { Alert, Modal } from 'antd'
-import { approvePlan, rejectPlan, type PlanApproval } from 'pages/apis/planApproval'
-import { ApiError } from 'utils/request'
+import { useEffect, useState } from 'react'
+import { Alert } from 'antd'
+import type { PlanApproval } from 'pages/apis/planApproval'
+import type { ApprovalAction } from './approvalFormat'
 import ApprovalCard from './ApprovalCard'
-import { approvalFailureText, type ApprovalAction } from './approvalFormat'
+import { useApprovalDecision } from './useApprovalDecision'
 
 interface ApprovalsTabProps {
   items: PlanApproval[]
   error: string | null
   onChanged: () => void
+  /** Called when the server accepted a decision, so a card for the same plan in the thread settles too. */
+  onDecided?: (planId: string, action: ApprovalAction) => void
+  /** Switches to the conversation a plan came from, when it is known which. */
+  onOpenConversation?: (conversationId: string) => void
+  conversationOfRun?: (runId: string) => string | undefined
 }
-
-type Notice = { type: 'success' | 'error'; text: string }
 
 function useNow(active: boolean) {
   const [now, setNow] = useState(() => Date.now())
@@ -27,51 +30,35 @@ function useNow(active: boolean) {
   return now
 }
 
-export default function ApprovalsTab({ items, error, onChanged }: ApprovalsTabProps) {
-  const [notice, setNotice] = useState<Notice | null>(null)
-  const [busyId, setBusyId] = useState<string | null>(null)
-  const inFlight = useRef(false)
+export default function ApprovalsTab({ items, error, onChanged, onDecided, onOpenConversation, conversationOfRun }: ApprovalsTabProps) {
   const now = useNow(items.length > 0)
-  // The hook form keeps the app's theme (the static Modal.confirm cannot read it, so its primary button came out default blue).
-  const [modal, modalHolder] = Modal.useModal()
+  // Whatever the answer, the list is read again: a plan that was decided, expired or removed must not stay on screen.
+  const decision = useApprovalDecision({ onSettled: onChanged, onDecided })
 
-  const decide = async (approval: PlanApproval, action: ApprovalAction) => {
-    if (inFlight.current) return
-    inFlight.current = true
-    setBusyId(approval.planId)
-
-    try {
-      await (action === 'approve' ? approvePlan : rejectPlan)(approval.planId)
-      setNotice({ type: 'success', text: action === 'approve' ? 'Approved. The agent that asked can now apply the plan.' : 'Rejected.' })
-    } catch (failure) {
-      const status = failure instanceof ApiError ? failure.status ?? failure.code : undefined
-      setNotice({ type: 'error', text: approvalFailureText(status, action, status ? '' : (failure as Error)?.message) })
-    } finally {
-      inFlight.current = false
-      setBusyId(null)
-      // Whatever the answer, the list is read again: a plan that was decided, expired or removed must not stay on screen.
-      onChanged()
-    }
-  }
-
-  const confirmApprove = (approval: PlanApproval) =>
-    modal.confirm({
-      title: 'Approve this plan?',
-      content: 'The agent that asked can now apply exactly the operations on this card. You are approving what Squid shows, not what the agent says.',
-      okText: 'Approve',
-      onOk: () => decide(approval, 'approve'),
-    })
+  const conversationOf = (approval: PlanApproval) => approval.conversationId ?? (approval.runId ? conversationOfRun?.(approval.runId) : undefined)
 
   return (
     <div className="flex flex-col gap-2">
-      {modalHolder}
-      {notice ? <Alert type={notice.type} showIcon closable message={notice.text} onClose={() => setNotice(null)} /> : null}
+      {decision.holder}
+      {decision.notice ? <Alert type={decision.notice.type} showIcon closable message={decision.notice.text} onClose={decision.clearNotice} /> : null}
       {error ? <Alert type="error" showIcon message={error} /> : null}
       {items.length === 0 && !error ? <div className="text-sm text-slate-500">Nothing is waiting for your approval.</div> : null}
       <ul className="m-0 flex list-none flex-col gap-2 p-0">
-        {items.map((approval) => (
-          <ApprovalCard key={approval.planId} approval={approval} now={now} busy={busyId != null} onApprove={() => confirmApprove(approval)} onReject={() => void decide(approval, 'reject')} />
-        ))}
+        {items.map((approval) => {
+          const conversationId = conversationOf(approval)
+
+          return (
+            <ApprovalCard
+              key={approval.planId}
+              approval={approval}
+              now={now}
+              busy={decision.busyId != null}
+              onApprove={() => decision.approve(approval.planId)}
+              onReject={() => decision.reject(approval.planId)}
+              onOpenConversation={conversationId && onOpenConversation ? () => onOpenConversation(conversationId) : undefined}
+            />
+          )
+        })}
       </ul>
     </div>
   )

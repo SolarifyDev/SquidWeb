@@ -32,6 +32,13 @@ export interface PlanConfirmation {
   operations: PlanOperationSummary[]
 }
 
+/** Where a plan waiting for approval came from. `label` is an API key's name or "Squid assistant"; null for a person. */
+export interface PlanRequester {
+  /** The server's `CallerOrigin`, sent as a number: 0 a person, 1 an AI agent key, 2 MCP, 3 the Squid assistant. */
+  origin: number | string
+  label?: string | null
+}
+
 export interface PlanApproval {
   planId: string
   spaceId: number
@@ -39,6 +46,11 @@ export interface PlanApproval {
   expiresAt: string
   createdDate: string
   confirmation: PlanConfirmation
+  requester?: PlanRequester | null
+  /** The assistant run that asked for it, when one did. */
+  runId?: string | null
+  /** The conversation of that run. The server does not send it yet; when it does, "Open conversation" uses it. */
+  conversationId?: string | null
 }
 
 export function listPendingPlanApprovals(spaceId: number, take = 50): Promise<PagedResult<PlanApproval>> {

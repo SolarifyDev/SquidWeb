@@ -85,6 +85,9 @@ export async function followRun(request: FollowRequest): Promise<FollowOutcome> 
     if (isPermanent(response.status)) return { kind: 'failed', status: response.status }
     if (!response.ok || !response.body) throw new Error(`The event stream answered ${response.status}`)
 
+    // The server answered: only connections that fail in a row count towards giving up.
+    failures = 0
+
     await readSseStream(response.body, (message) => {
       if (!finished) handle(message.data, message.event)
     })

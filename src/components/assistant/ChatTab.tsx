@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Alert, Button, Spin } from 'antd'
 import { PlusOutlined, UnorderedListOutlined } from '@ant-design/icons'
 import { Link } from 'react-router-dom'
@@ -8,6 +8,7 @@ import ConversationList from './ConversationList'
 import Composer from './Composer'
 import ThreadView from './ThreadView'
 import type { AssistantChat } from './useAssistantChat'
+import { useApprovalDecision } from './useApprovalDecision'
 
 export const SETTINGS_SECTION = 'ai-agent'
 
@@ -30,7 +31,8 @@ function Notice({ chat }: { chat: AssistantChat }) {
   )
 }
 
-function Thread({ chat }: { chat: AssistantChat }) {
+function Thread({ chat, onApprovalsChanged }: { chat: AssistantChat; onApprovalsChanged: () => void }) {
+  const decision = useApprovalDecision({ onSettled: onApprovalsChanged, onDecided: (planId, action) => chat.markDecided(planId, action === 'approve' ? 'approved' : 'rejected') })
   const empty = chat.thread.length === 0 && !chat.running
 
   return (
@@ -38,17 +40,22 @@ function Thread({ chat }: { chat: AssistantChat }) {
       <div className="min-h-0 flex-1 overflow-y-auto">
         {chat.loadingThread ? <Spin /> : null}
         {empty && !chat.loadingThread ? <div className="text-sm text-slate-500">Ask about your projects, deployments or targets. The assistant can read, and a change that needs approval waits for you under Approvals.</div> : null}
-        <ThreadView entries={chat.thread} working={chat.running} endNote={chat.endNote} />
+        <ThreadView entries={chat.thread} working={chat.running && !chat.awaitingApproval} endNote={chat.endNote} approvalActions={{ busyId: decision.busyId, onApprove: decision.approve, onReject: decision.reject }} />
+        {decision.holder}
+        {decision.notice?.type === 'error' ? <Alert className="mt-2" type="error" showIcon closable message={decision.notice.text} onClose={decision.clearNotice} /> : null}
         {chat.streamLost ? <Alert className="mt-2" type="warning" showIcon message="The connection to the assistant was lost." action={<Button size="small" onClick={chat.reconnect}>Reconnect</Button>} /> : null}
       </div>
       <Notice chat={chat} />
-      <Composer disabled={chat.running || chat.sending || chat.loadingThread} running={chat.running} stopping={chat.stopping} onSend={chat.send} onStop={chat.stop} />
+      <Composer disabled={chat.running || chat.sending || chat.loadingThread} running={chat.running} awaiting={chat.awaitingApproval} stopping={chat.stopping} onSend={chat.send} onStop={chat.stop} />
     </div>
   )
 }
 
-export default function ChatTab({ chat }: { chat: AssistantChat }) {
+export default function ChatTab({ chat, onApprovalsChanged = () => {} }: { chat: AssistantChat; onApprovalsChanged?: () => void }) {
   const [view, setView] = useState<'thread' | 'list'>('thread')
+
+  // Whoever opens a conversation (the list, or the Approvals tab) wants to see its thread.
+  useEffect(() => setView('thread'), [chat.selectedId])
 
   const choose = (id: string) => {
     chat.select(id)
@@ -78,7 +85,7 @@ export default function ChatTab({ chat }: { chat: AssistantChat }) {
             onLoadMore={chat.loadMoreConversations}
           />
         </div>
-      ) : <Thread chat={chat} />}
+      ) : <Thread chat={chat} onApprovalsChanged={onApprovalsChanged} />}
     </div>
   )
 }

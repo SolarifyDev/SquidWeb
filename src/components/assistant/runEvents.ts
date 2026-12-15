@@ -6,6 +6,8 @@ export const RUN_EVENT = {
   toolStarted: 'tool.started',
   toolFinished: 'tool.finished',
   turnCompleted: 'turn.completed',
+  approvalRequested: 'approval.requested',
+  approvalDecided: 'approval.decided',
   failed: 'run.failed',
   finished: 'run.finished',
 } as const

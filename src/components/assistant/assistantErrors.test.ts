@@ -22,8 +22,14 @@ describe('classifySendError', () => {
     ['InteractiveSessionRequired', 403, 'notInteractive'],
     ['AssistantConversationNotFound', 404, 'gone'],
     ['AssistantRunNotFound', 404, 'gone'],
+    ['AssistantOperationNotAllowed', 403, 'other'],
+    ['AssistantProtectedEnvironment', 403, 'other'],
   ])('classifiesTheKind%sBySomethingOtherThanItsMessage', (kind, status, problem) => {
     expect(classifySendError(api('words that match nothing', status, { errorKind: kind })).problem).toBe(problem)
+  })
+
+  it.each(['AssistantOperationNotAllowed', 'AssistantProtectedEnvironment'])('givesFriendlyTextForTheKind%s', (kind) => {
+    expect(classifySendError(api('raw server words', 403, { errorKind: kind })).text).toMatch(/Make the change yourself/)
   })
 
   it('ignoresTheMessageText_SoSameWordsWithoutAKindAreNotClassified', () => {
@@ -36,5 +42,15 @@ describe('classifySendError', () => {
     [new Error('Network Error'), 'Network Error'],
   ])('showsTheServersMessageForOtherErrors %#', (error, text) => {
     expect(classifySendError(error)).toEqual({ problem: 'other', text })
+  })
+})
+
+describe('classifySendError on an older server', () => {
+  it('saysTheAssistantIsNotAvailableForARouteTheServerDoesNotKnow', () => {
+    expect(classifySendError(api('Not Found', 404))).toEqual({ problem: 'disabled', text: 'The assistant is not available on this server.' })
+  })
+
+  it('keepsTheSpecificMessageOfAConversationThatIsGone', () => {
+    expect(classifySendError(api('Conversation not found', 404, { errorKind: 'AssistantConversationNotFound' })).problem).toBe('gone')
   })
 })

@@ -35,6 +35,8 @@ export const ERROR_KIND = {
   conversationNotFound: 'AssistantConversationNotFound',
   runNotFound: 'AssistantRunNotFound',
   modelKeyNeedsReentry: 'AssistantModelKeyNeedsReentry',
+  operationNotAllowed: 'AssistantOperationNotAllowed',
+  protectedEnvironment: 'AssistantProtectedEnvironment',
   modelNotTested: 'AssistantModelNotTested',
 } as const
 
@@ -52,6 +54,8 @@ const SEND_PROBLEMS: Record<string, SendError> = {
   [ERROR_KIND.spaceNotAccessible]: { problem: 'notMember', text: 'You are not a member of this space, so you cannot use the assistant here.' },
   [ERROR_KIND.interactiveRequired]: { problem: 'notInteractive', text: 'The assistant is only available when you are signed in to Squid yourself, not through an API key.' },
   [ERROR_KIND.conversationNotFound]: { problem: 'gone', text: 'This conversation no longer exists.' },
+  [ERROR_KIND.operationNotAllowed]: { problem: 'other', text: 'The assistant is not allowed to do that. Make the change yourself in Squid.' },
+  [ERROR_KIND.protectedEnvironment]: { problem: 'other', text: 'That environment is protected, so the assistant cannot change it. Make the change yourself in Squid.' },
   [ERROR_KIND.runNotFound]: { problem: 'gone', text: 'This run no longer exists.' },
 }
 
@@ -61,6 +65,8 @@ export function classifySendError(error: unknown): SendError {
   const known = kind ? SEND_PROBLEMS[kind] : undefined
 
   if (known) return known
+
+  if (error instanceof ApiError && (error.status ?? error.code) === 404) return { problem: 'disabled', text: 'The assistant is not available on this server.' }
 
   return { problem: 'other', text: (error instanceof Error && error.message) || 'The message could not be sent. Try again.' }
 }
