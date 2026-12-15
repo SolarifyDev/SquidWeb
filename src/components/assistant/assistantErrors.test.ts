@@ -1,0 +1,40 @@
+import { describe, expect, it } from 'vitest'
+import { ApiError } from 'utils/request'
+import { classifySendError, GENERIC_RUN_ERROR, runFailureText } from './assistantErrors'
+
+const api = (message: string, status: number, raw: object = {}) => new ApiError(message, status, status, raw)
+
+describe('runFailureText', () => {
+  it('mapsKnownKindsAndFallsBackToAGenericSentence', () => {
+    expect(runFailureText('ModelRateLimited')).toMatch(/limiting requests/)
+    expect(runFailureText('ModelUnauthorized')).toMatch(/administrator/)
+    expect(runFailureText('SomethingNew')).toBe(GENERIC_RUN_ERROR)
+    expect(runFailureText(undefined)).toBe(GENERIC_RUN_ERROR)
+  })
+})
+
+describe('classifySendError', () => {
+  it.each([
+    ['AssistantNotEnabled', 409, 'disabled'],
+    ['AssistantRunActive', 409, 'busy'],
+    ['AssistantSpaceDisabled', 403, 'spaceDisabled'],
+    ['AssistantSpaceNotAccessible', 403, 'notMember'],
+    ['InteractiveSessionRequired', 403, 'notInteractive'],
+    ['AssistantConversationNotFound', 404, 'gone'],
+    ['AssistantRunNotFound', 404, 'gone'],
+  ])('classifiesTheKind%sBySomethingOtherThanItsMessage', (kind, status, problem) => {
+    expect(classifySendError(api('words that match nothing', status, { errorKind: kind })).problem).toBe(problem)
+  })
+
+  it('ignoresTheMessageText_SoSameWordsWithoutAKindAreNotClassified', () => {
+    expect(classifySendError(api('The assistant is not enabled on this Squid instance', 409)).problem).toBe('other')
+  })
+
+  it.each([
+    [api('The message is not valid: empty', 400, { errorKind: 'AssistantMessageInvalid' }), 'The message is not valid: empty'],
+    [api('Something new', 409, { errorKind: 'FutureKind' }), 'Something new'],
+    [new Error('Network Error'), 'Network Error'],
+  ])('showsTheServersMessageForOtherErrors %#', (error, text) => {
+    expect(classifySendError(error)).toEqual({ problem: 'other', text })
+  })
+})
