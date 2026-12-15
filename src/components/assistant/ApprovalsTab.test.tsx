@@ -207,6 +207,39 @@ describe('ApprovalsTab decisions', () => {
     expect(document.querySelectorAll('.ant-modal-confirm')).toHaveLength(1)
   })
 
+  it('showsTheServerFirstDetailsLineInTheConfirmDialogForGenericDeploySummary', async () => {
+    const deployPlan: plans.PlanApproval = {
+      planId: 'p-deploy',
+      spaceId: 1,
+      status: 1,
+      expiresAt: new Date(Date.now() + 5 * 60000).toISOString(),
+      createdDate: new Date().toISOString(),
+      confirmation: {
+        planId: 'p-deploy',
+        risk: 2,
+        expiresAt: new Date(Date.now() + 5 * 60000).toISOString(),
+        operations: [{
+          ref: 'op1',
+          operationId: 'Deployment_CreateDeployment',
+          summary: 'Deploy a release to an environment.',
+          risk: 2,
+          targets: [{ kind: 4, id: 2 }, { kind: 3, id: 2 }],
+          details: [
+            'Deploy release 1.1.0 of project "Web Shop" (#1) to environment "Staging" (#2)',
+            'Runs on the Squid server; no deployment targets',
+          ],
+        }],
+      },
+    }
+    renderTab(vi.fn(), [deployPlan])
+
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }))
+
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('Deploy release 1.1.0 of project "Web Shop" (#1) to environment "Staging" (#2)')).toBeInTheDocument()
+    expect(within(dialog).queryByText('Deploy a release to an environment.')).toBeNull()
+  })
+
   it('tellsTheCallerWhichPlanWasDecided', async () => {
     api.approvePlan.mockResolvedValue(PLAN)
     const onDecided = vi.fn()

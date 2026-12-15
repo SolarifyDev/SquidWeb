@@ -3,7 +3,7 @@ import { Button, Tag } from 'antd'
 import { DownOutlined, LockOutlined, RightOutlined } from '@ant-design/icons'
 import type { PlanApproval, PlanOperationSummary } from 'pages/apis/planApproval'
 import { formatCountdown, requesterText, riskColor, riskLabel } from './approvalFormat'
-import { formatOperationDisplay, useResolvedApprovalTargets, type ResolvedTargetLookups } from './approvalTargets'
+import { formatOperationDisplay, operationHeading, useResolvedApprovalTargets, type ResolvedTargetLookups } from './approvalTargets'
 
 function shown(value: unknown) {
   return typeof value === 'string' ? value : JSON.stringify(value)
@@ -50,7 +50,7 @@ function Operation({ operation, lookups }: { operation: PlanOperationSummary; lo
           <span>{reason.code === 'ProtectedEnvironment' ? `Touches the protected environment ${reason.environmentName ?? ''}`.trim() : reason.code}</span>
         </div>
       ))}
-      {(operation.details ?? []).map((line) => (
+      {display.detailLines.map((line) => (
         <div key={line} className="mt-1 text-xs text-[var(--sq-text-secondary)]">{line}</div>
       ))}
       <Changes operation={operation} />
@@ -66,7 +66,7 @@ interface ApprovalCardProps {
   spaceId?: number
   now: number
   busy: boolean
-  onApprove: () => void
+  onApprove: (heading?: string) => void
   onReject: () => void
   onOpenConversation?: () => void
 }
@@ -76,6 +76,7 @@ export default function ApprovalCard({ approval, spaceId, now, busy, onApprove, 
   const [detailsOpen, setDetailsOpen] = useState(false)
   const { confirmation } = approval
   const lookups = useResolvedApprovalTargets(spaceId, confirmation)
+  const primaryHeading = operationHeading(confirmation.operations[0], lookups)
   const requester = requesterText(approval.requester)
   const expiresAt = confirmation.expiresAt ?? approval.expiresAt
   const countdown = formatCountdown(expiresAt, now)
@@ -134,7 +135,7 @@ export default function ApprovalCard({ approval, spaceId, now, busy, onApprove, 
         </Button>
         <div className="flex items-center gap-2">
           <Button size="small" danger disabled={busy} onClick={onReject}>Reject</Button>
-          <Button size="small" type="primary" disabled={busy} onClick={onApprove}>Approve</Button>
+          <Button size="small" type="primary" disabled={busy} onClick={() => onApprove(primaryHeading)}>Approve</Button>
         </div>
       </div>
     </li>

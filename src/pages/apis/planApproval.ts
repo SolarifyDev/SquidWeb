@@ -20,7 +20,8 @@ export interface PlanTargetPlacement {
 }
 
 export interface PlanTargetSummary {
-  kind: string
+  /** The server's `ResourceKind` enum: sent as a number by REST endpoints (e.g. 3=Environment, 4=Release) or a string in SSE events. */
+  kind: number | string
   id?: number | string | null
   name?: string | null
   path?: string | null
@@ -66,7 +67,7 @@ export interface PlanApproval {
   requester?: PlanRequester | null
   /** The assistant run that asked for it, when one did. */
   runId?: string | null
-  /** The conversation of that run. The server does not send it yet; when it does, "Open conversation" uses it. */
+  /** The conversation of that run, when the approval came from an assistant run. */
   conversationId?: string | null
 }
 

@@ -53,7 +53,6 @@ export default function ApprovalsTab({ items, error, onChanged, onDecided, onOpe
       <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
         {items.map((approval) => {
           const conversationId = conversationOf(approval)
-          const firstSummary = approval.confirmation.operations[0]?.summary
 
           return (
             <ApprovalCard
@@ -62,7 +61,7 @@ export default function ApprovalsTab({ items, error, onChanged, onDecided, onOpe
               spaceId={approval.spaceId}
               now={now}
               busy={decision.busyId != null}
-              onApprove={() => decision.approve(approval.planId, firstSummary)}
+              onApprove={(heading) => decision.approve(approval.planId, heading)}
               onReject={() => decision.reject(approval.planId)}
               onOpenConversation={conversationId && onOpenConversation ? () => onOpenConversation(conversationId) : undefined}
             />
