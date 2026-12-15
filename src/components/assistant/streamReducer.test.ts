@@ -1,0 +1,102 @@
+import { describe, expect, it } from 'vitest'
+import { RUN_EVENT, type RunEvent } from './runEvents'
+import { applyRunEvent, initialStreamState, liveItems, markPersisted, type RunStreamState } from './streamReducer'
+
+let seq = 0
+const ev = (kind: string, payload: Record<string, unknown> = {}, at = ++seq): RunEvent => ({ seq: at, kind, payload })
+const delta = (text: string) => ev(RUN_EVENT.textDelta, { text })
+const run = (state: RunStreamState, ...events: RunEvent[]) => events.reduce(applyRunEvent, state)
+
+describe('applyRunEvent', () => {
+  it('appendsTextDeltasToOneText', () => {
+    const state = run(initialStreamState(true), delta('Hel'), delta('lo'))
+
+    expect(liveItems(state)).toEqual([{ kind: 'text', text: 'Hello' }])
+  })
+
+  it('showsToolRowsRunningThenFinishedInOrderAfterTheText', () => {
+    const started = run(initialStreamState(true), delta('Checking'), ev(RUN_EVENT.toolStarted, { id: 't1', name: 'list_projects' }))
+
+    expect(liveItems(started)[1]).toEqual({ kind: 'tool', id: 't1', name: 'list_projects', status: 'running' })
+
+    const finished = run(started, ev(RUN_EVENT.toolFinished, { id: 't1', name: 'list_projects', isError: false, preview: '3 projects' }))
+
+    expect(liveItems(finished)).toEqual([{ kind: 'text', text: 'Checking' }, { kind: 'tool', id: 't1', name: 'list_projects', status: 'ok', preview: '3 projects' }])
+  })
+
+  it('marksAFailedToolAsAnError', () => {
+    const state = run(initialStreamState(true), ev(RUN_EVENT.toolStarted, { id: 't1', name: 'x' }), ev(RUN_EVENT.toolFinished, { id: 't1', name: 'x', isError: true, preview: 'nope' }))
+
+    expect(liveItems(state)[0]).toMatchObject({ status: 'error', preview: 'nope' })
+  })
+
+  it('keepsCompletedTurnsAndStartsANewPendingTurn', () => {
+    const state = run(initialStreamState(true), delta('one'), ev(RUN_EVENT.turnCompleted, { turn: 1 }), delta('two'))
+
+    expect(state.completed).toEqual([{ turn: 1, items: [{ kind: 'text', text: 'one' }] }])
+    expect(liveItems(state)).toEqual([{ kind: 'text', text: 'one' }, { kind: 'text', text: 'two' }])
+  })
+
+  it('runResumedDiscardsOnlyTheUnfinishedTurn', () => {
+    const state = run(
+      initialStreamState(true),
+      delta('first turn'),
+      ev(RUN_EVENT.turnCompleted, { turn: 1 }),
+      delta('half of the second'),
+      ev(RUN_EVENT.toolStarted, { id: 't9', name: 'partial' }),
+      ev(RUN_EVENT.resumed, { attempt: 2 }),
+      delta('second, again'),
+    )
+
+    expect(liveItems(state)).toEqual([{ kind: 'text', text: 'first turn' }, { kind: 'text', text: 'second, again' }])
+  })
+
+  it('runResumedClearsAFailureShownBefore', () => {
+    const state = run(initialStreamState(true), ev(RUN_EVENT.failed, { kind: 'ModelUnreachable' }), ev(RUN_EVENT.resumed))
+
+    expect(state.failure).toBeNull()
+  })
+
+  it('neverAppliesAnEventTwice_SoAReplayAfterAReconnectDoesNotDuplicate', () => {
+    const events = [delta('a'), delta('b'), ev(RUN_EVENT.toolStarted, { id: 't', name: 'n' })]
+    const once = run(initialStreamState(true), ...events)
+    const replayed = run(once, ...events, delta('c'))
+
+    expect(liveItems(replayed)).toEqual([{ kind: 'text', text: 'ab' }, { kind: 'tool', id: 't', name: 'n', status: 'running' }, { kind: 'text', text: 'c' }])
+    expect(replayed.lastSeq).toBe(events[2].seq + 1)
+  })
+
+  it('ignoresAnOutOfOrderOlderEvent', () => {
+    const state = run(initialStreamState(true), ev(RUN_EVENT.textDelta, { text: 'b' }, 5), ev(RUN_EVENT.textDelta, { text: 'a' }, 4))
+
+    expect(liveItems(state)).toEqual([{ kind: 'text', text: 'b' }])
+  })
+
+  it('startsFromTheLastSeqItWasGiven', () => {
+    const state = run(initialStreamState(true, 10), ev(RUN_EVENT.textDelta, { text: 'old' }, 9), ev(RUN_EVENT.textDelta, { text: 'new' }, 11))
+
+    expect(liveItems(state)).toEqual([{ kind: 'text', text: 'new' }])
+  })
+
+  it('dropsCompletedTurnsWhenTheSavedConversationAlreadyHoldsThem', () => {
+    const state = run(initialStreamState(false), delta('already saved'), ev(RUN_EVENT.turnCompleted, { turn: 1 }), delta('live'))
+
+    expect(liveItems(state)).toEqual([{ kind: 'text', text: 'live' }])
+  })
+
+  it('recordsAFailureAndTheFinalStatus', () => {
+    const state = run(initialStreamState(true), ev(RUN_EVENT.failed, { kind: 'ModelRateLimited', message: 'slow down' }), ev(RUN_EVENT.finished, { status: 'Failed' }))
+
+    expect(state.failure).toEqual({ kind: 'ModelRateLimited', message: 'slow down' })
+    expect(state.finishedStatus).toBe('Failed')
+  })
+})
+
+describe('markPersisted', () => {
+  it('dropsTheLiveCopiesOfTurnsTheSavedConversationNowHolds', () => {
+    const state = run(initialStreamState(true), delta('one'), ev(RUN_EVENT.turnCompleted, { turn: 1 }), delta('two'), ev(RUN_EVENT.turnCompleted, { turn: 2 }))
+
+    expect(markPersisted(state, 1).completed.map((item) => item.turn)).toEqual([2])
+    expect(markPersisted(state, 2).completed).toEqual([])
+  })
+})

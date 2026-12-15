@@ -85,7 +85,7 @@ function persistSpaceId(spaceId: number) {
   }
 }
 
-function getCurrentSpaceId() {
+export function getCurrentSpaceId() {
   try {
     const hash = window.location.hash || ''
     const hashPath = hash.startsWith('#') ? hash.slice(1).split('?')[0] : ''
@@ -156,6 +156,21 @@ function appendSpaceIdToBody(data: unknown, spaceId: number) {
     return { ...nextBody, [SPACE_ID_PARAM]: spaceId }
   }
   return data
+}
+
+/**
+ * The headers every API request carries (bearer token, current space), for callers that cannot go through axios, such as a
+ * streaming `fetch`. Kept next to the request interceptor so the two cannot drift apart.
+ */
+export function buildAuthHeaders(): Record<string, string> {
+  const headers: Record<string, string> = {}
+  const token = isAuthenticated() ? getAuthToken() : null
+  const spaceId = getCurrentSpaceId()
+
+  if (token) headers.Authorization = `Bearer ${token}`
+  if (spaceId != null) headers[SPACE_ID_HEADER] = String(spaceId)
+
+  return headers
 }
 
 // 请求拦截：自动注入 token

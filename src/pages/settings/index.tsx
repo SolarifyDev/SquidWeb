@@ -9,6 +9,7 @@ import { UsersSettings } from './UsersSettings'
 import { UserRolesSettings } from './UserRolesSettings'
 import { PackageStorageSettings } from './PackageStorageSettings'
 import { ApiKeysSettings } from './ApiKeysSettings'
+import { AssistantSettings } from './AssistantSettings'
 
 type SettingsSection = {
   key: string
@@ -24,6 +25,7 @@ const SETTINGS_SECTIONS: SettingsSection[] = [
   { key: 'user-roles', label: 'User Roles', description: 'Manage role definitions and granted permissions.', requiredPermission: 'UserRoleView' },
   { key: 'api-keys', label: 'API Keys', description: 'Review and revoke the API keys of every user.', requiredPermission: 'UserView' },
   { key: 'package-storage', label: 'Built-in feed storage', description: 'Choose where the built-in feed stores pushed packages.', requiredPermission: 'AdministerSystem' },
+  { key: 'ai-agent', label: 'AI Agent', description: "Configure the model behind the in-product assistant.", requiredPermission: 'AdministerSystem' },
 ]
 
 function getSectionKey(pathname: string, spaceId: string) {
@@ -132,6 +134,8 @@ export default function SettingsPage() {
             <ApiKeysSettings spaceId={spaceId} canEdit={hasPermission('UserEdit')} />
           ) : activeSection?.key === 'package-storage' ? (
             <PackageStorageSettings />
+          ) : activeSection?.key === 'ai-agent' ? (
+            <AssistantSettings />
           ) : (
             <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
               <h2 className="m-0 text-xl font-semibold text-slate-900">{activeSection?.label}</h2>
