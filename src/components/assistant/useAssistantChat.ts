@@ -94,6 +94,8 @@ export interface AssistantChat {
   listError: string | null
   loadMoreConversations: () => void
   selectedId: string | null
+  /** Incremented only on explicit user selections (not background auto-reopen) so the list view is never yanked closed. */
+  manualSelectSeq: number
   selectedTitle: string | null
   loadingThread: boolean
   thread: ThreadEntry[]
@@ -136,6 +138,7 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
   const [listError, setListError] = useState<string | null>(null)
   const [listReady, setListReady] = useState(false)
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [manualSelectSeq, setManualSelectSeq] = useState(0)
   const [detail, setDetail] = useState<AssistantConversationDetail | null>(null)
   const [loadingThread, setLoadingThread] = useState(false)
   const [live, dispatch] = useReducer(liveReducer, undefined, () => initialStreamState(true))
@@ -388,6 +391,7 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
   }, [follow, recordApprovalsFor, setConversationStatus, stopFollowing])
 
   const select = useCallback((id: string) => {
+    setManualSelectSeq((value) => value + 1)
     openConversation(id, true)
   }, [openConversation])
 
@@ -615,6 +619,7 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
     listError,
     loadMoreConversations: () => void fetchPage(rawLoaded),
     selectedId,
+    manualSelectSeq,
     selectedTitle,
     loadingThread,
     thread,

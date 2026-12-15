@@ -1,8 +1,23 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { Button } from 'antd'
+import {
+  ArrowDownOutlined,
+  CheckCircleOutlined,
+  CheckOutlined,
+  ClockCircleOutlined,
+  CopyOutlined,
+  MinusCircleOutlined,
+  ReloadOutlined,
+  StopOutlined,
+} from '@ant-design/icons'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { toolLabel, type ApprovalEntry, type ThreadEntry, type ToolEntry } from './thread'
+import { toolLabel, type ApprovalEntry, type AssistantEntry, type ThreadEntry, type ToolEntry } from './thread'
+import { isGenericDeploySummary } from './approvalTargets'
 import ApprovalCard from './ApprovalCard'
+import SuggestionChips from './SuggestionChips'
+import type { SuggestionChip } from './suggestions'
+import { formatDurationMs, ToolStepGroup } from './ToolStepList'
 import './assistantMarkdown.css'
 
 export interface EndNote {
@@ -23,37 +38,26 @@ export const SAFE_MARKDOWN: Components = {
   },
 }
 
-const STATUS_TEXT: Record<ToolEntry['status'], string> = { running: 'running', waiting: 'waiting for approval', ok: 'ok', rejected: 'rejected', expired: 'expired', blocked: 'blocked', error: 'error', stopped: 'stopped' }
-
-function ToolRow({ entry }: { entry: ToolEntry }) {
-  const color = entry.status === 'error' ? 'text-red-600' : entry.status === 'waiting' ? 'text-amber-700' : entry.status === 'running' || entry.status === 'stopped' ? 'text-slate-500' : 'text-emerald-700'
-
-  return (
-    <details className="rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-xs" data-testid="tool-row">
-      <summary className="cursor-pointer select-none" title={entry.name}>
-        <span className="text-slate-800">{toolLabel(entry.name)}</span>
-        <span className={`ml-2 ${color}`}>{STATUS_TEXT[entry.status]}</span>
-      </summary>
-      <div className="mt-1 font-mono text-slate-500">{entry.name}</div>
-      {entry.preview ? <pre className="mt-1 mb-0 max-h-48 overflow-auto whitespace-pre-wrap break-words text-slate-700">{entry.preview}</pre> : <div className="mt-1 text-slate-500">No output yet.</div>}
-    </details>
-  )
-}
-
 export interface ApprovalActions {
   busyId: string | null
-  onApprove: (planId: string) => void
+  onApprove: (planId: string, summary?: string) => void
   onReject: (planId: string) => void
 }
 
 const DEPLOYING_TEXT = 'Approved — deploying…'
-const OUTCOME_TEXT = { approved: 'Approved', rejected: 'Rejected', expired: 'Expired', stopped: 'Not decided: the run was stopped' } as const
+const OUTCOME_TEXT = {
+  approved: 'Approved',
+  rejected: 'Rejected',
+  expired: 'Expired',
+  stopped: 'Not decided: the run was stopped',
+} as const
 
 function useNow(active: boolean) {
   const [now, setNow] = useState(() => Date.now())
 
   useEffect(() => {
     if (!active) return
+    setNow(Date.now())
     const timer = setInterval(() => setNow(Date.now()), 1000)
 
     return () => clearInterval(timer)
@@ -62,56 +66,241 @@ function useNow(active: boolean) {
   return now
 }
 
-function InlineApproval({ entry, actions }: { entry: ApprovalEntry; actions: ApprovalActions }) {
-  const { approval } = entry
-  const now = useNow(approval.outcome == null)
+function OutcomeIcon({ outcome }: { outcome: NonNullable<ApprovalEntry['approval']['outcome']> }) {
+  switch (outcome) {
+    case 'approved':
+      return <CheckCircleOutlined aria-hidden />
+    case 'rejected':
+      return <StopOutlined aria-hidden />
+    case 'expired':
+      return <ClockCircleOutlined aria-hidden />
+    case 'stopped':
+      return <MinusCircleOutlined aria-hidden />
+  }
+}
 
-  if (approval.outcome) return <div role="status" data-testid="approval-outcome" className="text-xs text-slate-500">{approval.outcome === 'approved' && !entry.finished ? DEPLOYING_TEXT : OUTCOME_TEXT[approval.outcome]}</div>
+function InlineApproval({ entry, actions, spaceId, now }: { entry: ApprovalEntry; actions: ApprovalActions; spaceId?: number; now: number }) {
+  const { approval } = entry
+  const firstSummary = approval.confirmation?.operations?.[0]?.summary
+  const readableSummary = firstSummary && !isGenericDeploySummary(firstSummary) ? firstSummary : null
+
+  if (approval.outcome) {
+    const statusText = approval.outcome === 'approved' && !entry.finished ? DEPLOYING_TEXT : OUTCOME_TEXT[approval.outcome]
+
+    return (
+      <div role="status" data-testid="approval-outcome" data-outcome={approval.outcome} className="sq-asst-approval-outcome">
+        <OutcomeIcon outcome={approval.outcome} />
+        <span className="font-medium">{statusText}</span>
+        {readableSummary ? <span className="min-w-0 truncate text-[var(--sq-text-tertiary)]">· {readableSummary}</span> : null}
+      </div>
+    )
+  }
 
   return (
-    <div>
-      <div className="mb-1 text-xs font-medium text-amber-700">Waiting for your approval</div>
+    <div className="my-0.5">
+      <div className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-[var(--sq-warning)]">
+        <ClockCircleOutlined aria-hidden />
+        <span>Waiting for your approval</span>
+      </div>
       <ul className="m-0 list-none p-0">
-        <ApprovalCard approval={{ confirmation: approval.confirmation, expiresAt: approval.expiresAt }} now={now} busy={actions.busyId != null} onApprove={() => actions.onApprove(approval.planId)} onReject={() => actions.onReject(approval.planId)} />
+        <ApprovalCard
+          approval={{ confirmation: approval.confirmation, expiresAt: approval.expiresAt }}
+          spaceId={spaceId}
+          now={now}
+          busy={actions.busyId != null}
+          onApprove={() => actions.onApprove(approval.planId, readableSummary ?? undefined)}
+          onReject={() => actions.onReject(approval.planId)}
+        />
       </ul>
     </div>
   )
 }
 
-function Entry({ entry, actions }: { entry: ThreadEntry; actions?: ApprovalActions }) {
-  if (entry.kind === 'approval') return actions ? <InlineApproval entry={entry} actions={actions} /> : null
+function AssistantMessage({ entry, isStreaming }: { entry: AssistantEntry; isStreaming: boolean }) {
+  const [copied, setCopied] = useState(false)
 
-  if (entry.kind === 'user') {
-    return <div className="ml-8 self-end whitespace-pre-wrap break-words rounded-lg bg-sky-600 px-3 py-2 text-sm text-white" data-testid="user-message">{entry.text}</div>
+  const copy = async () => {
+    try {
+      await navigator.clipboard?.writeText(entry.text)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1500)
+    } catch {
+      // Clipboard API unavailable (non-secure context or denied).
+    }
   }
 
-  if (entry.kind === 'tool') return <ToolRow entry={entry} />
-
   return (
-    <div className="assistant-markdown mr-8 break-words rounded-lg bg-slate-100 px-3 py-2 text-sm text-slate-900" data-testid="assistant-message">
-      <ReactMarkdown remarkPlugins={[remarkGfm]} components={SAFE_MARKDOWN} urlTransform={(url) => url}>{entry.text}</ReactMarkdown>
+    <div className="group sq-asst-reply" data-testid="assistant-message">
+      <div className="assistant-markdown break-words text-[var(--sq-text-primary)]">
+        <ReactMarkdown remarkPlugins={[remarkGfm]} components={SAFE_MARKDOWN} urlTransform={(url) => url}>
+          {entry.text}
+        </ReactMarkdown>
+      </div>
+      {!isStreaming && entry.text.trim() ? (
+        <div className="mt-1 flex justify-start opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+          <button
+            type="button"
+            className="sq-asst-copy-btn"
+            aria-label={copied ? 'Copied response' : 'Copy response'}
+            onClick={() => void copy()}
+          >
+            {copied ? <CheckOutlined aria-hidden /> : <CopyOutlined aria-hidden />}
+            <span>{copied ? 'Copied' : 'Copy'}</span>
+          </button>
+        </div>
+      ) : null}
     </div>
   )
 }
 
-function EndMarker({ note }: { note: EndNote }) {
-  const color = note.kind === 'failed' ? 'text-red-600' : 'text-slate-500'
-
-  return <div role={note.kind === 'failed' ? 'alert' : 'status'} data-testid={`end-${note.kind}`} className={`text-xs ${color}`}>{note.text}</div>
-}
-
-export default function ThreadView({ entries, working, endNote, approvalActions }: { entries: ThreadEntry[]; working: boolean; endNote?: EndNote | null; approvalActions?: ApprovalActions }) {
-  const end = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    end.current?.scrollIntoView?.({ block: 'end' })
-  }, [entries])
+function WorkingBanner({ entries, runStartedAt, now }: { entries: ThreadEntry[]; runStartedAt?: number | null; now: number }) {
+  const runningTool = [...entries].reverse().find((item): item is ToolEntry => item.kind === 'tool' && item.status === 'running')
+  const lastEntry = entries[entries.length - 1]
+  const label = runningTool
+    ? `Running ${toolLabel(runningTool.name)}…`
+    : lastEntry?.kind === 'assistant'
+      ? 'Responding…'
+      : 'Thinking…'
+  const elapsedMs = runStartedAt != null ? Math.max(0, now - runStartedAt) : 0
+  const showElapsed = runStartedAt != null && elapsedMs >= 2000
+  const showSlowHint = runStartedAt != null && elapsedMs >= 20000
 
   return (
-    <div className="flex flex-col gap-2" aria-live="polite">
-      {entries.map((entry) => <Entry key={entry.key} entry={entry} actions={approvalActions} />)}
-      {working ? <div className="text-xs text-slate-500">The assistant is working...</div> : null}
-      {endNote ? <EndMarker note={endNote} /> : null}
+    <div className="sq-asst-working" role="status" data-testid="working-indicator">
+      <span className="sq-breath-dot flex-shrink-0" aria-hidden />
+      <span className="min-w-0 flex-1 truncate">{label}</span>
+      {showElapsed ? <span className="flex-shrink-0 tabular-nums text-[11px] text-[var(--sq-text-tertiary)]">{formatDurationMs(elapsedMs)}</span> : null}
+      {showSlowHint ? <span className="hidden text-[11px] text-[var(--sq-text-tertiary)] sm:inline">· still working</span> : null}
+    </div>
+  )
+}
+
+function EndMarker({ note, onRetry, canRetry }: { note: EndNote; onRetry?: () => void; canRetry: boolean }) {
+  const isFailed = note.kind === 'failed'
+
+  return (
+    <div
+      role={isFailed ? 'alert' : 'status'}
+      data-testid={`end-${note.kind}`}
+      className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-xs ${
+        isFailed
+          ? 'border-[var(--sq-danger-soft)] bg-[var(--sq-danger-soft)] text-[var(--sq-danger)]'
+          : 'border-[var(--sq-border-hairline)] bg-[var(--sq-bg-surface)] text-[var(--sq-text-secondary)]'
+      }`}
+    >
+      <span>{note.text}</span>
+      {onRetry && canRetry ? (
+        <Button size="small" type="text" icon={<ReloadOutlined aria-hidden />} className="!h-6 !px-2 text-xs" onClick={onRetry}>
+          Retry
+        </Button>
+      ) : null}
+    </div>
+  )
+}
+
+type GroupedItem =
+  | { kind: 'single'; entry: Exclude<ThreadEntry, ToolEntry> }
+  | { kind: 'tools'; key: string; entries: ToolEntry[] }
+
+function groupEntries(entries: ThreadEntry[]): GroupedItem[] {
+  const result: GroupedItem[] = []
+
+  for (const entry of entries) {
+    if (entry.kind === 'tool') {
+      const prev = result[result.length - 1]
+      if (prev?.kind === 'tools') prev.entries.push(entry)
+      else result.push({ kind: 'tools', key: `group-${entry.key}`, entries: [entry] })
+    } else {
+      result.push({ kind: 'single', entry })
+    }
+  }
+
+  return result
+}
+
+interface ThreadViewProps {
+  entries: ThreadEntry[]
+  working: boolean
+  runStartedAt?: number | null
+  spaceId?: number
+  endNote?: EndNote | null
+  approvalActions?: ApprovalActions
+  suggestions?: SuggestionChip[]
+  onSelectSuggestion?: (chip: SuggestionChip) => void
+  onRetry?: () => void
+  scrollRef?: RefObject<HTMLDivElement>
+}
+
+export default function ThreadView({
+  entries,
+  working,
+  runStartedAt,
+  spaceId,
+  endNote,
+  approvalActions,
+  suggestions = [],
+  onSelectSuggestion,
+  onRetry,
+  scrollRef,
+}: ThreadViewProps) {
+  const end = useRef<HTMLDivElement>(null)
+  const [pinned, setPinned] = useState(true)
+
+  const needsTicker = working || entries.some((entry) =>
+    (entry.kind === 'approval' && entry.approval.outcome == null) ||
+    (entry.kind === 'tool' && entry.status === 'running'),
+  )
+  const now = useNow(needsTicker)
+
+  useEffect(() => {
+    const container = scrollRef?.current
+
+    if (!container) return
+    const onScroll = () => {
+      const distance = container.scrollHeight - container.scrollTop - container.clientHeight
+      setPinned(distance < 72)
+    }
+
+    container.addEventListener('scroll', onScroll, { passive: true })
+    return () => container.removeEventListener('scroll', onScroll)
+  }, [scrollRef])
+
+  useEffect(() => {
+    if (!pinned) return
+    end.current?.scrollIntoView?.({ block: 'end' })
+  }, [entries, working, endNote, suggestions.length, pinned])
+
+  const grouped = useMemo(() => groupEntries(entries), [entries])
+  const lastEntryKey = entries[entries.length - 1]?.key
+
+  const jumpToLatest = () => {
+    setPinned(true)
+    end.current?.scrollIntoView?.({ behavior: 'smooth', block: 'end' })
+  }
+
+  return (
+    <div className="flex flex-col gap-2.5" aria-live="polite">
+      {grouped.map((item) => {
+        if (item.kind === 'tools') return <ToolStepGroup key={item.key} entries={item.entries} now={now} />
+
+        const { entry } = item
+        if (entry.kind === 'approval') return approvalActions ? <InlineApproval key={entry.key} entry={entry} actions={approvalActions} spaceId={spaceId} now={now} /> : null
+        if (entry.kind === 'user') return <div key={entry.key} className="sq-asst-user-msg" data-testid="user-message">{entry.text}</div>
+
+        return <AssistantMessage key={entry.key} entry={entry} isStreaming={working && entry.key === lastEntryKey} />
+      })}
+
+      {working ? <WorkingBanner entries={entries} runStartedAt={runStartedAt} now={now} /> : null}
+      {endNote ? <EndMarker note={endNote} onRetry={onRetry} canRetry={!working} /> : null}
+      {!working && suggestions.length > 0 && onSelectSuggestion ? (
+        <SuggestionChips items={suggestions} onSelect={onSelectSuggestion} />
+      ) : null}
+      {!pinned && entries.length > 0 ? (
+        <button type="button" className="sq-asst-jump-btn" onClick={jumpToLatest}>
+          <ArrowDownOutlined aria-hidden />
+          <span>Jump to latest</span>
+        </button>
+      ) : null}
       <div ref={end} />
     </div>
   )

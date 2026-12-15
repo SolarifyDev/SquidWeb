@@ -38,22 +38,31 @@ export default function ApprovalsTab({ items, error, onChanged, onDecided, onOpe
   const conversationOf = (approval: PlanApproval) => approval.conversationId ?? (approval.runId ? conversationOfRun?.(approval.runId) : undefined)
 
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex h-full min-h-0 flex-col gap-2 overflow-y-auto pr-0.5">
       {decision.holder}
+      <div className="text-xs text-[var(--sq-text-tertiary)]">
+        Pending plans across this space, including requests from MCP and API-key clients.
+      </div>
       {decision.notice ? <Alert type={decision.notice.type} showIcon closable message={decision.notice.text} onClose={decision.clearNotice} /> : null}
       {error ? <Alert type="error" showIcon message={error} /> : null}
-      {items.length === 0 && !error ? <div className="text-sm text-slate-500">Nothing is waiting for your approval.</div> : null}
-      <ul className="m-0 flex list-none flex-col gap-2 p-0">
+      {items.length === 0 && !error ? (
+        <div className="rounded-xl border border-[var(--sq-border-hairline)] bg-[var(--sq-bg-surface)] px-3.5 py-5 text-center text-sm text-[var(--sq-text-secondary)]">
+          Nothing is waiting for your approval.
+        </div>
+      ) : null}
+      <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
         {items.map((approval) => {
           const conversationId = conversationOf(approval)
+          const firstSummary = approval.confirmation.operations[0]?.summary
 
           return (
             <ApprovalCard
               key={approval.planId}
               approval={approval}
+              spaceId={approval.spaceId}
               now={now}
               busy={decision.busyId != null}
-              onApprove={() => decision.approve(approval.planId)}
+              onApprove={() => decision.approve(approval.planId, firstSummary)}
               onReject={() => decision.reject(approval.planId)}
               onOpenConversation={conversationId && onOpenConversation ? () => onOpenConversation(conversationId) : undefined}
             />

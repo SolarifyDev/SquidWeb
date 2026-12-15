@@ -42,13 +42,22 @@ export function useApprovalDecision({ onSettled, onDecided }: Options) {
   }
 
   // A second click while the confirm dialog is up would open a second dialog.
-  const approve = (planId: string) => {
+  const approve = (planId: string, summary?: string) => {
     if (confirming.current) return
     confirming.current = true
 
     modal.confirm({
       title: 'Approve this plan?',
-      content: 'The agent that asked can now apply exactly the operations on this card. You are approving what Squid shows, not what the agent says.',
+      content: (
+        <div className="flex flex-col gap-2">
+          {summary ? (
+            <div className="rounded-md border border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)] px-2.5 py-1.5 text-xs font-medium text-[var(--sq-text-primary)]">
+              {summary}
+            </div>
+          ) : null}
+          <div>The agent that asked can now apply exactly the operations on this card. You are approving what Squid shows, not what the agent says.</div>
+        </div>
+      ),
       okText: 'Approve',
       onOk: () => decide(planId, 'approve'),
       afterClose: () => { confirming.current = false },
