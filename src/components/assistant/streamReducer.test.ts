@@ -96,10 +96,10 @@ describe('a tool still running when the run ends', () => {
   const running = () => run(initialStreamState(true), ev(RUN_EVENT.toolStarted, { id: 't1', name: 'slow' }), ev(RUN_EVENT.toolStarted, { id: 't2', name: 'done' }), ev(RUN_EVENT.toolFinished, { id: 't2', name: 'done', isError: false, preview: 'ok' }))
 
   it.each([
-    ['Cancelled', ev(RUN_EVENT.finished, { status: 'Cancelled' })],
-    ['a failure', ev(RUN_EVENT.failed, { kind: 'ModelUnreachable' })],
+    ['Cancelled', () => ev(RUN_EVENT.finished, { status: 'Cancelled' })],
+    ['a failure', () => ev(RUN_EVENT.failed, { kind: 'ModelUnreachable' })],
   ])('showsAsStoppedNotRunningAfter%s', (_name, ending) => {
-    const items = liveItems(applyRunEvent(running(), ending))
+    const items = liveItems(applyRunEvent(running(), ending()))
 
     expect(items).toEqual([{ kind: 'tool', id: 't1', name: 'slow', status: 'stopped' }, { kind: 'tool', id: 't2', name: 'done', status: 'ok', preview: 'ok' }])
   })
