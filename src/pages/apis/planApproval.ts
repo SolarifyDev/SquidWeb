@@ -1,4 +1,4 @@
-import { apiV2, getPage, type PagedResult } from 'utils/request'
+import { apiV2, getPage, type PagedResult, type RequestConfig } from 'utils/request'
 
 export interface PlanRiskReason {
   code: string
@@ -13,6 +13,23 @@ export interface PlanFieldChange {
   isSecret: boolean
 }
 
+export interface PlanTargetPlacement {
+  projectId?: number | null
+  projectGroupId?: number | null
+  environmentId?: number | null
+}
+
+export interface PlanTargetSummary {
+  /** The server's `ResourceKind` enum: sent as a number by REST endpoints (e.g. 3=Environment, 4=Release) or a string in SSE events. */
+  kind: number | string
+  id?: number | string | null
+  name?: string | null
+  path?: string | null
+  found?: boolean
+  spaceId?: number | null
+  placements?: PlanTargetPlacement[] | null
+}
+
 export interface PlanOperationSummary {
   ref: string
   operationId: string
@@ -21,6 +38,7 @@ export interface PlanOperationSummary {
   risk?: number | string | null
   riskReasons?: PlanRiskReason[] | null
   details?: string[] | null
+  targets?: PlanTargetSummary[] | null
   diff?: { available: boolean; unavailableReason?: string | null; changes?: PlanFieldChange[] | null } | null
 }
 
@@ -49,12 +67,12 @@ export interface PlanApproval {
   requester?: PlanRequester | null
   /** The assistant run that asked for it, when one did. */
   runId?: string | null
-  /** The conversation of that run. The server does not send it yet; when it does, "Open conversation" uses it. */
+  /** The conversation of that run, when the approval came from an assistant run. */
   conversationId?: string | null
 }
 
-export function listPendingPlanApprovals(spaceId: number, take = 50): Promise<PagedResult<PlanApproval>> {
-  return getPage<PlanApproval>('/v2/plans/approvals/pending', { skip: 0, take }, { spaceId }, { noCache: true })
+export function listPendingPlanApprovals(spaceId: number, take = 50, config?: RequestConfig): Promise<PagedResult<PlanApproval>> {
+  return getPage<PlanApproval>('/v2/plans/approvals/pending', { skip: 0, take }, { spaceId }, { noCache: true, ...config })
 }
 
 export function approvePlan(planId: string) {

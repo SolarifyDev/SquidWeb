@@ -7,24 +7,31 @@ export const APPROVALS_POLL_MS = 15000
 export function usePendingApprovals(spaceId: number, active: boolean) {
   const [items, setItems] = useState<PlanApproval[]>([])
   const [error, setError] = useState<string | null>(null)
+  const [loadedSpaceId, setLoadedSpaceId] = useState<number | null>(null)
   const latest = useRef(0)
 
   const reload = useCallback(async () => {
     const ticket = ++latest.current
 
     try {
-      const page = await listPendingPlanApprovals(spaceId)
+      const page = await listPendingPlanApprovals(spaceId, 50, { silentLoading: true })
 
       if (ticket !== latest.current) return
       setItems(page.items)
       setError(null)
+      setLoadedSpaceId(spaceId)
     } catch (failure) {
-      if (ticket === latest.current) setError((failure as Error)?.message || 'Failed to load pending approvals.')
+      if (ticket === latest.current) {
+        setError((failure as Error)?.message || 'Failed to load pending approvals.')
+        setLoadedSpaceId(spaceId)
+      }
     }
   }, [spaceId])
 
   useEffect(() => {
+    latest.current += 1
     setItems([])
+    setLoadedSpaceId(null)
     if (!active) return
 
     void reload()
@@ -33,5 +40,5 @@ export function usePendingApprovals(spaceId: number, active: boolean) {
     return () => clearInterval(timer)
   }, [active, reload])
 
-  return { items, error, reload }
+  return { items, error, loadedSpaceId, reload }
 }

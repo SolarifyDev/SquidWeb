@@ -203,6 +203,68 @@ describe('approval events', () => {
     const settled = settleRun(run(initialStreamState(true), requested(), decided('approved'), ev(RUN_EVENT.finished, { status: 'Completed' })))
 
     expect(settled.approval?.outcome).toBe('approved')
+    expect(settled.approvals).toHaveLength(1)
     expect(settled.toolOverrides).toEqual({})
+  })
+
+  it('marksTheApplyToolRejectedWhenTheApprovalWasRejectedInsteadOfOk', () => {
+    const waiting = run(
+      initialStreamState(false),
+      ev(RUN_EVENT.toolStarted, { id: 'call-1', name: 'squid_apply_plan' }),
+      ev(RUN_EVENT.turnCompleted, { turn: 1 }),
+      requested(),
+    )
+    const resumed = run(
+      waiting,
+      ev(RUN_EVENT.resumed, { attempt: 2 }),
+      decided('rejected'),
+      ev(RUN_EVENT.toolFinished, { id: 'call-1', name: 'squid_apply_plan', isError: false, preview: 'The person rejected this plan, so nothing was applied.' }),
+    )
+
+    expect(resumed.toolOverrides['call-1']).toEqual({ status: 'rejected', preview: 'The person rejected this plan, so nothing was applied.' })
+  })
+
+  it('marksAnInPendingApplyToolExpiredWhenTheApprovalExpired', () => {
+    const state = run(
+      initialStreamState(true),
+      ev(RUN_EVENT.toolStarted, { id: 'call-1', name: 'squid_apply_plan' }),
+      requested(),
+      decided('expired'),
+      ev(RUN_EVENT.toolFinished, { id: 'call-1', name: 'squid_apply_plan', isError: false, preview: 'The approval expired' }),
+    )
+
+    expect(liveItems(state)[0]).toMatchObject({ id: 'call-1', status: 'expired' })
+  })
+
+  it('keepsEveryApprovalInTheRunRatherThanOverwritingEarlierOnes', () => {
+    const secondConfirmation = { ...confirmation, planId: 'p2' }
+    const state = run(
+      initialStreamState(true),
+      requested(),
+      decided('rejected'),
+      ev(RUN_EVENT.approvalRequested, { planId: 'p2', toolCallId: 'call-2', expiresAt: '2026-12-20T10:15:00Z', confirmation: secondConfirmation }),
+      ev(RUN_EVENT.approvalDecided, { planId: 'p2', outcome: 'approved' }),
+    )
+
+    expect(state.approvals.map((item) => [item.planId, item.outcome])).toEqual([
+      ['p1', 'rejected'],
+      ['p2', 'approved'],
+    ])
+    expect(state.approval?.planId).toBe('p2')
+  })
+
+  it('recordsToolAndRunTimingsFromEventTimestamps', () => {
+    const state = run(
+      initialStreamState(true),
+      { seq: 100, kind: RUN_EVENT.started, payload: {}, createdDate: '2026-12-15T10:00:00.000Z' },
+      { seq: 101, kind: RUN_EVENT.toolStarted, payload: { id: 't1', name: 'squid_list_projects' }, createdDate: '2026-12-15T10:00:01.000Z' },
+      { seq: 102, kind: RUN_EVENT.toolFinished, payload: { id: 't1', name: 'squid_list_projects', isError: false, preview: '[]' }, createdDate: '2026-12-15T10:00:03.500Z' },
+    )
+
+    expect(state.runStartedAt).toBe(Date.parse('2026-12-15T10:00:00.000Z'))
+    expect(state.toolTimings.t1).toEqual({
+      startedAt: Date.parse('2026-12-15T10:00:01.000Z'),
+      finishedAt: Date.parse('2026-12-15T10:00:03.500Z'),
+    })
   })
 })

@@ -1,20 +1,123 @@
-import { useState, type KeyboardEvent } from 'react'
-import { Button, Input } from 'antd'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { Input } from 'antd'
+import type { TextAreaRef } from 'antd/es/input/TextArea'
+import { ArrowUpOutlined, CloseOutlined, CompassOutlined, LoadingOutlined, PlusOutlined } from '@ant-design/icons'
+import { DEFAULT_ASSISTANT_ENGINE, type AssistantEngine } from './assistantEngine'
+import EnginePicker from './EnginePicker'
+import type { PageContext } from './pageContext'
+
+const PENDING_FOCUS_TIMEOUT_MS = 5000
 
 interface ComposerProps {
-  /** A run is active or a message is being sent: typing stays possible, sending does not. */
+  /** A run is active, a message is being sent, or a thread is loading: sending is disabled. */
   disabled: boolean
   running: boolean
   stopping: boolean
+  sending?: boolean
+  loading?: boolean
   /** The run is paused for the person's approval. */
   awaiting?: boolean
+  /** Whether the drawer is currently open (gates admin model name refresh). */
+  active?: boolean
+  /** Incremented by parent when selection / New conversation should move focus into the composer. */
+  focusSeq?: number
+  pageContext?: PageContext | null
+  contextAttached?: boolean
+  onToggleContext?: (attached: boolean) => void
+  engine?: AssistantEngine
+  onEngineChange?: (next: AssistantEngine) => void
+  registerPopoverDismiss?: (dismiss: (() => boolean) | null) => void
   onSend: (text: string) => Promise<boolean>
   onStop: () => void
 }
 
-export default function Composer({ disabled, running, stopping, awaiting, onSend, onStop }: ComposerProps) {
+export default function Composer({
+  disabled,
+  running,
+  stopping,
+  sending = false,
+  loading = false,
+  awaiting = false,
+  active = true,
+  focusSeq = 0,
+  pageContext,
+  contextAttached = true,
+  onToggleContext,
+  engine = DEFAULT_ASSISTANT_ENGINE,
+  onEngineChange,
+  registerPopoverDismiss,
+  onSend,
+  onStop,
+}: ComposerProps) {
   const [text, setText] = useState('')
+  const shellRef = useRef<HTMLDivElement>(null)
+  const textareaRef = useRef<TextAreaRef>(null)
+  const lastHandledFocusSeq = useRef(0)
+  const pendingFocusSeq = useRef(0)
+  const stateRef = useRef({ disabled, running })
+  stateRef.current = { disabled, running }
   const trimmed = text.trim()
+
+  const isInsideDrawer = (target: EventTarget | null): boolean => {
+    if (!(target instanceof Node)) return false
+    const drawer = shellRef.current?.closest('.sq-asst-drawer')
+    if (drawer) return drawer.contains(target)
+    return Boolean(shellRef.current?.contains(target))
+  }
+
+  const isFocusOutsideDrawer = (target: EventTarget | null): boolean => {
+    if (!(target instanceof Node) || target === document.body || target === document.documentElement) return false
+    return !isInsideDrawer(target)
+  }
+
+  useEffect(() => {
+    if (focusSeq <= 0 || focusSeq === lastHandledFocusSeq.current) return
+    lastHandledFocusSeq.current = focusSeq
+
+    // Never defer focus across a running turn; otherwise focus would jump back into the drawer when the run ends.
+    if (stateRef.current.running) {
+      pendingFocusSeq.current = 0
+      return
+    }
+
+    pendingFocusSeq.current = focusSeq
+    if (!stateRef.current.disabled) return
+
+    const drop = () => {
+      if (pendingFocusSeq.current === focusSeq) pendingFocusSeq.current = 0
+    }
+    const onFocusIn = (event: FocusEvent) => {
+      if (isFocusOutsideDrawer(event.target)) drop()
+    }
+    const onPointerDown = (event: PointerEvent) => {
+      if (!isInsideDrawer(event.target)) drop()
+    }
+
+    document.addEventListener('focusin', onFocusIn, true)
+    document.addEventListener('pointerdown', onPointerDown, true)
+    const timer = window.setTimeout(drop, PENDING_FOCUS_TIMEOUT_MS)
+
+    return () => {
+      document.removeEventListener('focusin', onFocusIn, true)
+      document.removeEventListener('pointerdown', onPointerDown, true)
+      window.clearTimeout(timer)
+    }
+  }, [focusSeq])
+
+  useEffect(() => {
+    if (running) {
+      pendingFocusSeq.current = 0
+      return
+    }
+    if (pendingFocusSeq.current <= 0) return
+    if (disabled) {
+      if (!loading) pendingFocusSeq.current = 0
+      return
+    }
+    pendingFocusSeq.current = 0
+    if (isFocusOutsideDrawer(document.activeElement)) return
+    textareaRef.current?.resizableTextArea?.textArea?.focus()
+  }, [disabled, focusSeq, loading, running])
 
   const submit = async () => {
     if (disabled || !trimmed) return
@@ -27,25 +130,122 @@ export default function Composer({ disabled, running, stopping, awaiting, onSend
     void submit()
   }
 
+  const chipLabel = pageContext?.chipLabel ?? null
+  const composerState = awaiting ? 'awaiting' : running ? 'running' : disabled ? 'disabled' : 'idle'
+  const canSend = !disabled && Boolean(trimmed)
+  const composerStatusText = awaiting
+    ? 'Waiting for your approval'
+    : sending
+      ? 'Sending…'
+      : loading
+        ? 'Loading conversation…'
+        : ''
+  const placeholder = awaiting
+    ? 'Waiting for your approval'
+    : running
+      ? 'Answering…'
+      : sending
+        ? 'Sending…'
+        : loading
+          ? 'Loading conversation…'
+          : 'Ask the assistant…'
+
   return (
-    <div>
-    <div className="flex items-end gap-2">
-      <Input.TextArea
-        aria-label="Message to the assistant"
-        autoSize={{ minRows: 1, maxRows: 6 }}
-        value={text}
-        disabled={disabled}
-        placeholder={awaiting ? 'Waiting for your approval' : running ? 'Answering…' : 'Ask the assistant…'}
-        onChange={(event) => setText(event.target.value)}
-        onKeyDown={onKeyDown}
-      />
-      {running ? (
-        <Button danger loading={stopping} onClick={onStop}>Stop</Button>
-      ) : (
-        <Button type="primary" disabled={disabled || !trimmed} onClick={() => void submit()}>Send</Button>
-      )}
-    </div>
-    <div className="mt-1 text-xs text-slate-400">Enter to send · Shift+Enter for a new line</div>
+    <div className="flex flex-col gap-1.5">
+      <span className="sr-only" role="status" aria-live="polite" aria-atomic="true" data-testid="composer-status">
+        {composerStatusText}
+      </span>
+      <div ref={shellRef} className="sq-asst-composer-shell" data-testid="composer-shell" data-state={composerState}>
+        <Input.TextArea
+          ref={textareaRef}
+          aria-label="Message to the assistant"
+          variant="borderless"
+          autoSize={{ minRows: 1, maxRows: 7 }}
+          value={text}
+          disabled={disabled}
+          placeholder={placeholder}
+          className="sq-asst-composer-input"
+          onChange={(event) => setText(event.target.value)}
+          onKeyDown={onKeyDown}
+        />
+
+        <div className="sq-asst-composer-toolbar">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+            {chipLabel ? (
+              contextAttached ? (
+                <span className="sq-asst-context-chip" data-testid="context-chip">
+                  <CompassOutlined className="flex-shrink-0 text-[11px]" aria-hidden />
+                  <span className="sq-asst-context-label">
+                    {pageContext?.chipKindLabel ? <span className="opacity-75">{pageContext.chipKindLabel}: </span> : null}
+                    <span>{chipLabel}</span>
+                  </span>
+                  {onToggleContext ? (
+                    <button
+                      type="button"
+                      className="sq-asst-context-remove"
+                      aria-label="Remove page context"
+                      onClick={() => onToggleContext(false)}
+                    >
+                      <CloseOutlined className="text-[10px]" aria-hidden />
+                    </button>
+                  ) : null}
+                </span>
+              ) : onToggleContext ? (
+                <button
+                  type="button"
+                  data-testid="restore-context"
+                  className="sq-asst-context-restore"
+                  onClick={() => onToggleContext(true)}
+                >
+                  <PlusOutlined className="flex-shrink-0 text-[10px]" aria-hidden />
+                  <span className="sq-asst-context-label">Attach {chipLabel}</span>
+                </button>
+              ) : null
+            ) : null}
+
+            {onEngineChange ? (
+              <EnginePicker
+                value={engine}
+                onChange={onEngineChange}
+                active={active}
+                registerDismiss={registerPopoverDismiss}
+              />
+            ) : null}
+          </div>
+
+          <div className="flex flex-shrink-0 items-center">
+            {running ? (
+              <button
+                type="button"
+                aria-label="Stop"
+                data-action="stop"
+                disabled={stopping}
+                className="sq-asst-send-btn"
+                onClick={onStop}
+              >
+                {stopping ? (
+                  <LoadingOutlined spin className="sq-asst-send-icon" aria-hidden />
+                ) : (
+                  <span className="sq-asst-stop-square" aria-hidden />
+                )}
+              </button>
+            ) : (
+              <button
+                type="button"
+                aria-label="Send"
+                data-action="send"
+                disabled={!canSend}
+                className="sq-asst-send-btn"
+                onClick={() => void submit()}
+              >
+                <ArrowUpOutlined className="sq-asst-send-icon" aria-hidden />
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <div className="sq-asst-composer-hint">Enter to send · Shift+Enter for a new line</div>
     </div>
   )
 }
