@@ -622,14 +622,18 @@ describe('AssistantDrawer chat', () => {
       fireEvent.keyDown(selectCombo, { key: 'Escape', code: 'Escape', keyCode: 27, which: 27 })
       expect(onClose).not.toHaveBeenCalled()
 
-      // 3. Esc while composing with an IME inside the drawer must NOT close the drawer.
+      // 3. Esc while composing with an IME (isComposing or legacy keyCode 229) inside the drawer must NOT close it.
       composer.focus()
       const imeEsc = new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true, cancelable: true, isComposing: true })
       composer.dispatchEvent(imeEsc)
       expect(onClose).not.toHaveBeenCalled()
 
-      // 4. Esc on document.body while focus is outside the drawer must NOT close the drawer.
+      fireEvent.keyDown(composer, { key: 'Escape', code: 'Escape', keyCode: 229, which: 229, isComposing: false })
+      expect(onClose).not.toHaveBeenCalled()
+
+      // 4. Esc on document.body while focus was last outside the drawer must NOT close the drawer.
       pageInput.focus()
+      pageInput.blur()
       fireEvent.keyDown(document.body, { key: 'Escape', code: 'Escape', keyCode: 27, which: 27 })
       expect(onClose).not.toHaveBeenCalled()
 
@@ -637,6 +641,107 @@ describe('AssistantDrawer chat', () => {
       composer.focus()
       fireEvent.keyDown(composer, { key: 'Escape', code: 'Escape', keyCode: 27, which: 27 })
       expect(onClose).toHaveBeenCalledTimes(1)
+    })
+
+    it('closesDrawerOnBodyEscapeWhenLastFocusWasInsideDrawerButNotAfterPageFocus', async () => {
+      const onClose = vi.fn()
+      api.listAssistantConversations.mockResolvedValue({ items: [], totalCount: 0 })
+      render(
+        <MemoryRouter>
+          <input aria-label="External page field" />
+          <AssistantDrawer open onClose={onClose} />
+        </MemoryRouter>,
+      )
+
+      const composer = await screen.findByLabelText('Message to the assistant')
+      const pageInput = screen.getByLabelText('External page field')
+
+      // Focusing a page input and then dropping focus to body: Esc on body must NOT close the drawer.
+      pageInput.focus()
+      pageInput.blur()
+      expect(document.activeElement).toBe(document.body)
+      fireEvent.keyDown(document.body, { key: 'Escape', code: 'Escape', keyCode: 27, which: 27 })
+      expect(onClose).not.toHaveBeenCalled()
+
+      // Focusing inside the drawer and then dropping focus to body (e.g. composer disabled after send): Esc on body MUST close.
+      composer.focus()
+      composer.blur()
+      expect(document.activeElement).toBe(document.body)
+      fireEvent.keyDown(document.body, { key: 'Escape', code: 'Escape', keyCode: 27, which: 27 })
+      expect(onClose).toHaveBeenCalledTimes(1)
+    })
+
+    it('ignoresEscapeWhileAnAntdModalIsVisible', async () => {
+      const onClose = vi.fn()
+      api.listAssistantConversations.mockResolvedValue({ items: [], totalCount: 0 })
+      render(<MemoryRouter><AssistantDrawer open onClose={onClose} /></MemoryRouter>)
+
+      const composer = await screen.findByLabelText('Message to the assistant')
+      composer.focus()
+
+      const modalWrap = document.createElement('div')
+      modalWrap.className = 'ant-modal-wrap'
+      document.body.appendChild(modalWrap)
+
+      fireEvent.keyDown(composer, { key: 'Escape', code: 'Escape', keyCode: 27, which: 27 })
+      expect(onClose).not.toHaveBeenCalled()
+
+      modalWrap.style.display = 'none'
+      fireEvent.keyDown(composer, { key: 'Escape', code: 'Escape', keyCode: 27, which: 27 })
+      expect(onClose).toHaveBeenCalledTimes(1)
+      modalWrap.remove()
+    })
+
+    it('focusesComposerAfterSelectingAConversationThatLoadsIn150ms', async () => {
+      vi.useFakeTimers()
+      const c2: conversations.AssistantConversation = { ...CONVERSATION, id: 'c2', title: 'Slow conversation' }
+      api.listAssistantConversations.mockResolvedValue({ items: [CONVERSATION, c2], totalCount: 2 })
+      api.getAssistantConversation.mockImplementation((id) => new Promise((resolve) => {
+        setTimeout(() => {
+          resolve({ ...(id === 'c2' ? c2 : CONVERSATION), messages: [userMessage(1, 'hi'), assistantMessage(2, 'done')] })
+        }, 150)
+      }))
+
+      renderDrawer()
+      await act(async () => { await vi.advanceTimersByTimeAsync(200) })
+
+      fireEvent.click(screen.getByRole('button', { name: 'Conversations' }))
+      fireEvent.click(within(screen.getByTestId('conversation-sidebar')).getByText('Slow conversation'))
+
+      // Advance past the 150ms response (well past 2 animation frames).
+      await act(async () => { await vi.advanceTimersByTimeAsync(200) })
+      expect(document.activeElement).toBe(box())
+    })
+
+    it('doesNotStealFocusIfPersonFocusedAPageInputWhileConversationWasLoading', async () => {
+      vi.useFakeTimers()
+      const c2: conversations.AssistantConversation = { ...CONVERSATION, id: 'c2', title: 'Slow conversation' }
+      api.listAssistantConversations.mockResolvedValue({ items: [CONVERSATION, c2], totalCount: 2 })
+      api.getAssistantConversation.mockImplementation((id) => new Promise((resolve) => {
+        setTimeout(() => {
+          resolve({ ...(id === 'c2' ? c2 : CONVERSATION), messages: [userMessage(1, 'hi'), assistantMessage(2, 'done')] })
+        }, 150)
+      }))
+
+      render(
+        <MemoryRouter>
+          <input aria-label="External filter" />
+          <AssistantDrawer open onClose={() => {}} />
+        </MemoryRouter>,
+      )
+      await act(async () => { await vi.advanceTimersByTimeAsync(200) })
+
+      fireEvent.click(screen.getByRole('button', { name: 'Conversations' }))
+      fireEvent.click(within(screen.getByTestId('conversation-sidebar')).getByText('Slow conversation'))
+
+      // User clicks into a page input while the conversation is still loading.
+      await act(async () => { await vi.advanceTimersByTimeAsync(50) })
+      const pageInput = screen.getByLabelText('External filter')
+      pageInput.focus()
+      expect(document.activeElement).toBe(pageInput)
+
+      await act(async () => { await vi.advanceTimersByTimeAsync(200) })
+      expect(document.activeElement).toBe(pageInput)
     })
 
     it('focusesComposerAfterSelectingAConversationFromOverlaySidebar', async () => {
@@ -675,25 +780,36 @@ describe('AssistantDrawer chat', () => {
       expect(screen.queryByText('Hide conversations')).toBeNull()
     })
 
-    it('showsLoadingConversationTooltipOnSendWhileThreadIsLoading', async () => {
+    it('showsNoTooltipOrTitleAroundComposerControlsEvenWhileLoading', async () => {
       vi.useFakeTimers()
       let resolveDetail!: (value: conversations.AssistantConversationDetail) => void
       api.listAssistantConversations.mockResolvedValue({ items: [CONVERSATION], totalCount: 1 })
       api.getAssistantConversation.mockImplementation(() => new Promise((resolve) => { resolveDetail = resolve }))
 
-      renderDrawer()
+      renderDrawer(['/Spaces-1/projects/web-shop/deployments'])
       await act(async () => { await vi.advanceTimersByTimeAsync(0) })
 
       const sendBtn = screen.getByRole('button', { name: 'Send' })
       expect(sendBtn).toBeDisabled()
-      const sendWrap = sendBtn.closest('.sq-asst-send-wrap') as HTMLElement
-      expect(sendWrap).not.toBeNull()
+      expect(box()).toHaveAttribute('placeholder', 'Loading conversation…')
 
-      fireEvent.mouseEnter(sendWrap)
-      fireEvent.mouseOver(sendWrap)
+      const dock = document.querySelector('.sq-asst-composer-dock') as HTMLElement
+      expect(dock).not.toBeNull()
+      expect(dock.querySelectorAll('[title]')).toHaveLength(0)
+
+      for (const target of [
+        sendBtn,
+        screen.getByTestId('engine-picker'),
+        box(),
+        ...dock.querySelectorAll('button'),
+      ]) {
+        fireEvent.mouseEnter(target)
+        fireEvent.mouseOver(target)
+      }
       await act(async () => { await vi.advanceTimersByTimeAsync(500) })
 
-      expect(screen.getByText('Loading conversation…')).toBeInTheDocument()
+      expect(document.querySelector('.ant-tooltip')).toBeNull()
+      expect(document.querySelector('[role="tooltip"]')).toBeNull()
 
       await act(async () => {
         resolveDetail({ ...CONVERSATION, messages: [userMessage(1, 'hi'), assistantMessage(2, 'ok')] })

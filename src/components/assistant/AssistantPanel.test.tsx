@@ -178,6 +178,26 @@ describe('AssistantPanel', () => {
     expect(screen.queryByTestId('agent-header-dot')).toBeNull()
   })
 
+  it('keepsLastGoodWaitingDotAcrossATransientPollFailureForTheSameSpace', async () => {
+    vi.useFakeTimers()
+    api.getAssistantAvailability.mockResolvedValue(true)
+    planApi.listPendingPlanApprovals
+      .mockResolvedValueOnce({ items: [], totalCount: 2 })
+      .mockRejectedValueOnce(new Error('transient timeout'))
+
+    render(<AssistantPanel />)
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+
+    expect(screen.getByTestId('agent-header-dot')).toHaveAttribute('data-tone', 'waiting')
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(HEADER_APPROVALS_POLL_MS)
+      await Promise.resolve()
+    })
+    expect(planApi.listPendingPlanApprovals).toHaveBeenCalledTimes(2)
+    expect(screen.getByTestId('agent-header-dot')).toHaveAttribute('data-tone', 'waiting')
+  })
+
   it('asksOnlyOnce', async () => {
     api.getAssistantAvailability.mockResolvedValue(true)
     const { rerender } = render(<AssistantPanel />)

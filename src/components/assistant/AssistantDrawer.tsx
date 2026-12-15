@@ -40,6 +40,7 @@ export default function AssistantDrawer({ open, onClose, onActivityChange }: Ass
 
   const dismissPopoverRef = useRef<(() => boolean) | null>(null)
   const dismissOverlayRef = useRef<(() => boolean) | null>(null)
+  const lastFocusInDrawerRef = useRef(false)
 
   const registerPopoverDismiss = useCallback((fn: (() => boolean) | null) => {
     dismissPopoverRef.current = fn
@@ -51,26 +52,42 @@ export default function AssistantDrawer({ open, onClose, onActivityChange }: Ass
 
   // Deterministic layered Escape handling scoped to the drawer:
   // confirm modal -> inner popover -> overlay sidebar -> drawer.
-  // Runs in bubble phase and ignores events outside the drawer or during IME composition.
+  // Tracks whether the last `focusin` was inside the drawer so Esc still works when focus falls to `<body>`
+  // (e.g. after sending disables the textarea or a clicked chip unmounts), while ignoring page controls and IME.
   useEffect(() => {
     if (!open) return
+
+    const getDrawerRoot = () =>
+      document.querySelector('.sq-asst-drawer.ant-drawer-open') ?? document.querySelector('.sq-asst-drawer')
+
+    const initialRoot = getDrawerRoot()
+    lastFocusInDrawerRef.current = Boolean(
+      initialRoot
+      && document.activeElement instanceof Node
+      && initialRoot.contains(document.activeElement),
+    )
+
+    const onFocusIn = (event: FocusEvent) => {
+      const drawerRoot = getDrawerRoot()
+      const target = event.target instanceof Node ? event.target : null
+      lastFocusInDrawerRef.current = Boolean(drawerRoot && target && drawerRoot.contains(target))
+    }
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.keyCode === 229) return
       // Let open AntD confirm modals handle Escape on their own.
       if (hasVisibleModal()) return
 
-      const drawerRoot = document.querySelector('.sq-asst-drawer.ant-drawer-open') ?? document.querySelector('.sq-asst-drawer')
+      const drawerRoot = getDrawerRoot()
       if (!drawerRoot) return
 
       const target = event.target instanceof Node ? event.target : null
       const targetInDrawer = target != null && drawerRoot.contains(target)
-      const bodyWithDrawerFocus =
-        target === document.body
-        && document.activeElement instanceof Node
-        && drawerRoot.contains(document.activeElement)
+      const bodyAfterDrawerFocus =
+        (target === document.body || target === document.documentElement)
+        && lastFocusInDrawerRef.current
 
-      if (!targetInDrawer && !bodyWithDrawerFocus) return
+      if (!targetInDrawer && !bodyAfterDrawerFocus) return
 
       if (dismissPopoverRef.current?.()) {
         event.preventDefault()
@@ -88,8 +105,12 @@ export default function AssistantDrawer({ open, onClose, onActivityChange }: Ass
       onClose()
     }
 
+    document.addEventListener('focusin', onFocusIn, true)
     window.addEventListener('keydown', onKeyDown, false)
-    return () => window.removeEventListener('keydown', onKeyDown, false)
+    return () => {
+      document.removeEventListener('focusin', onFocusIn, true)
+      window.removeEventListener('keydown', onKeyDown, false)
+    }
   }, [onClose, open])
 
   const externalApprovals = useMemo(

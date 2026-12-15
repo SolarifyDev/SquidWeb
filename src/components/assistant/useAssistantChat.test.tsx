@@ -568,7 +568,8 @@ describe('useAssistantChat', () => {
           ...conv('A'),
           activeRun: null,
           lastRun: { id: 'r-done', status: 'Completed', finishedDate: at },
-          messages: [...toolOnlyMessages, message(4, 'assistant', 'Here are your targets.')],
+          // Even with no assistant text reply, an authoritative Completed lastRun must show no incomplete marker.
+          messages: toolOnlyMessages,
         })
 
       const { result } = renderHook(() => useAssistantChat(1))
@@ -668,8 +669,10 @@ describe('useAssistantChat', () => {
       act(() => { requests[0].onEvent({ seq: 1, kind: 'run.finished', payload: { status: 'Completed' } }) })
       await act(async () => { finish({ kind: 'finished' }) })
       await waitFor(() => expect(api.listAssistantConversations).toHaveBeenCalledTimes(3))
+      expect(result.current.loadingList).toBe(true)
 
-      // Resolve refresh first, then append: BOTH results must be applied without dropping either.
+      // Resolve refresh first, then append: BOTH results must be applied without dropping either,
+      // and loadingList must stay true while append is still in flight.
       await act(async () => {
         refreshDeferred.resolve({
           items: [
@@ -681,6 +684,7 @@ describe('useAssistantChat', () => {
         await Promise.resolve()
       })
       await waitFor(() => expect(result.current.conversations[0].title).toBe('Fourth refreshed'))
+      expect(result.current.loadingList).toBe(true)
 
       await act(async () => {
         appendDeferred.resolve({

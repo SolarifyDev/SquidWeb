@@ -37,8 +37,8 @@ export function useHeaderApprovalCount(spaceId: number, active: boolean, liveCou
         if (disposed || ticket !== latest.current) return
         setState({ spaceId, count: Math.max(page.totalCount ?? 0, page.items?.length ?? 0) })
       } catch {
-        if (disposed || ticket !== latest.current) return
-        setState({ spaceId, count: 0 })
+        // Keep the last known good count for the same space across transient poll errors;
+        // space changes already reset state synchronously to 0.
       }
     }
 
