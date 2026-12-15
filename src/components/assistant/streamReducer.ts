@@ -1,5 +1,6 @@
 import type { PlanConfirmation } from 'pages/apis/planApproval'
 import { RUN_EVENT, type RunEvent } from './runEvents'
+import { inferToolStatus, type ToolStatus } from './toolStatus'
 
 export interface LiveText {
   kind: 'text'
@@ -10,7 +11,7 @@ export interface LiveTool {
   kind: 'tool'
   id: string
   name: string
-  status: 'running' | 'ok' | 'error' | 'stopped'
+  status: Exclude<ToolStatus, 'waiting'>
   preview?: string
 }
 
@@ -40,8 +41,13 @@ export interface RunApproval {
 /** The result of a tool call saved in an earlier turn, which arrives after its turn was saved (the apply that waited for an approval). */
 export interface ToolOverride {
   /** `waiting`: the call is paused for a person's approval. */
-  status: 'running' | 'waiting' | 'ok' | 'error'
+  status: Exclude<ToolStatus, 'stopped'>
   preview?: string
+}
+
+export interface ToolTiming {
+  startedAt: number
+  finishedAt?: number
 }
 
 /**
@@ -59,15 +65,43 @@ export interface RunStreamState {
   failure: RunFailure | null
   /** The final status once `run.finished` came, such as `Completed`, `Failed` or `Cancelled`. */
   finishedStatus: string | null
+  /** Most recent approval in this run (kept in sync with `approvals`). */
   approval: RunApproval | null
+  /** Every approval requested during this run, in chronological order. */
+  approvals: RunApproval[]
   toolOverrides: Record<string, ToolOverride>
+  /** Wall-clock timings for live tools so the UI can show durations during and after slow runs. */
+  toolTimings: Record<string, ToolTiming>
+  runStartedAt: number | null
 }
 
 export function initialStreamState(retainCompleted: boolean, lastSeq = 0): RunStreamState {
-  return { lastSeq, pending: [], completed: [], retainCompleted, failure: null, finishedStatus: null, approval: null, toolOverrides: {} }
+  return {
+    lastSeq,
+    pending: [],
+    completed: [],
+    retainCompleted,
+    failure: null,
+    finishedStatus: null,
+    approval: null,
+    approvals: [],
+    toolOverrides: {},
+    toolTimings: {},
+    runStartedAt: null,
+  }
 }
 
 const text = (value: unknown) => (typeof value === 'string' ? value : '')
+
+function eventTimestamp(event: RunEvent): number {
+  if (event.createdDate) {
+    const parsed = Date.parse(event.createdDate)
+
+    if (Number.isFinite(parsed)) return parsed
+  }
+
+  return Date.now()
+}
 
 function appendText(items: LiveItem[], delta: string): LiveItem[] {
   const last = items[items.length - 1]
@@ -89,18 +123,51 @@ function isKnown(state: RunStreamState, id: string) {
   return state.pending.some((item) => item.kind === 'tool' && item.id === id)
 }
 
+function approvalOutcomeForTool(state: RunStreamState, toolCallId: string) {
+  for (let index = state.approvals.length - 1; index >= 0; index -= 1) {
+    if (state.approvals[index].toolCallId === toolCallId) return state.approvals[index].outcome
+  }
+
+  return null
+}
+
 function applyToPending(state: RunStreamState, event: RunEvent): RunStreamState {
   const { payload } = event
 
   switch (event.kind) {
+    case RUN_EVENT.started:
+      return { ...state, runStartedAt: state.runStartedAt ?? eventTimestamp(event) }
     case RUN_EVENT.textDelta:
-      return { ...state, pending: appendText(state.pending, text(payload.text)) }
-    case RUN_EVENT.toolStarted:
-      return { ...state, pending: upsertTool(state.pending, text(payload.id), { name: text(payload.name), status: 'running' }) }
-    case RUN_EVENT.toolFinished:
-      if (!isKnown(state, text(payload.id))) return { ...state, toolOverrides: { ...state.toolOverrides, [text(payload.id)]: { status: payload.isError ? 'error' : 'ok', preview: text(payload.preview) } } }
+      return { ...state, runStartedAt: state.runStartedAt ?? eventTimestamp(event), pending: appendText(state.pending, text(payload.text)) }
+    case RUN_EVENT.toolStarted: {
+      const id = text(payload.id)
+      const startedAt = eventTimestamp(event)
+      const existing = state.toolTimings[id]
 
-      return { ...state, pending: upsertTool(state.pending, text(payload.id), { name: text(payload.name), status: payload.isError ? 'error' : 'ok', preview: text(payload.preview) }) }
+      return {
+        ...state,
+        runStartedAt: state.runStartedAt ?? startedAt,
+        pending: upsertTool(state.pending, id, { name: text(payload.name), status: 'running' }),
+        toolTimings: existing ? state.toolTimings : { ...state.toolTimings, [id]: { startedAt } },
+      }
+    }
+    case RUN_EVENT.toolFinished: {
+      const id = text(payload.id)
+      const name = text(payload.name)
+      const preview = text(payload.preview)
+      const status = inferToolStatus(name, Boolean(payload.isError), preview, approvalOutcomeForTool(state, id))
+      const finishedAt = eventTimestamp(event)
+      const existing = state.toolTimings[id]
+      const toolTimings = existing
+        ? { ...state.toolTimings, [id]: { ...existing, finishedAt } }
+        : state.toolTimings
+
+      if (!isKnown(state, id)) {
+        return { ...state, toolTimings, toolOverrides: { ...state.toolOverrides, [id]: { status, preview } } }
+      }
+
+      return { ...state, toolTimings, pending: upsertTool(state.pending, id, { name, status, preview }) }
+    }
     default:
       return state
   }
@@ -118,24 +185,51 @@ function completeTurn(state: RunStreamState, event: RunEvent): RunStreamState {
   return { ...state, pending: [], completed }
 }
 
+function withSyncedApprovals(state: RunStreamState, approvals: RunApproval[]): RunStreamState {
+  return { ...state, approvals, approval: approvals[approvals.length - 1] ?? null }
+}
+
 function requestApproval(state: RunStreamState, event: RunEvent): RunStreamState {
   const { payload } = event
   const planId = text(payload.planId)
 
-  if (state.approval?.planId === planId) return state
+  if (state.approvals.some((item) => item.planId === planId)) return state
 
   const toolCallId = text(payload.toolCallId)
   const approval: RunApproval = { planId, toolCallId, expiresAt: text(payload.expiresAt), confirmation: payload.confirmation as PlanConfirmation, outcome: null }
 
-  return { ...state, approval, toolOverrides: { ...state.toolOverrides, [toolCallId]: { status: 'waiting' } } }
+  return {
+    ...withSyncedApprovals(state, [...state.approvals, approval]),
+    toolOverrides: { ...state.toolOverrides, [toolCallId]: { status: 'waiting' } },
+  }
 }
 
 /** Idempotent: the server may send the same decision twice after a retry, and a decision already shown is never changed. */
 function decideApproval(state: RunStreamState, outcome: unknown, planId: string): RunStreamState {
-  if (!state.approval || state.approval.planId !== planId || state.approval.outcome) return state
   if (outcome !== 'approved' && outcome !== 'rejected' && outcome !== 'expired') return state
 
-  return { ...state, approval: { ...state.approval, outcome } }
+  const decidedOutcome: ApprovalOutcome = outcome
+  const target = state.approvals.find((item) => item.planId === planId)
+
+  if (!target || target.outcome) return state
+
+  const approvals = state.approvals.map((item) => (item.planId === planId ? { ...item, outcome: decidedOutcome } : item))
+  const next = withSyncedApprovals(state, approvals)
+
+  // If the user rejected or the plan expired, update the tool row status right away too.
+  if (decidedOutcome === 'rejected' || decidedOutcome === 'expired') {
+    const toolStatus = decidedOutcome
+    const toolId = target.toolCallId
+    const override = next.toolOverrides[toolId]
+
+    return {
+      ...next,
+      pending: next.pending.map((item) => (item.kind === 'tool' && item.id === toolId ? { ...item, status: toolStatus } : item)),
+      toolOverrides: override ? { ...next.toolOverrides, [toolId]: { ...override, status: toolStatus } } : next.toolOverrides,
+    }
+  }
+
+  return next
 }
 
 /** The person decided on the card itself: shown at once, and the stream's own decision that follows changes nothing. */
@@ -145,7 +239,11 @@ export function decideLocally(state: RunStreamState, planId: string, outcome: Ap
 
 /** Waiting for a decision when the run ended means the run was stopped, and with it the approval. */
 function endApproval(state: RunStreamState): RunStreamState {
-  return state.approval && !state.approval.outcome ? { ...state, approval: { ...state.approval, outcome: 'stopped' } } : state
+  if (!state.approvals.some((item) => item.outcome == null)) return state
+
+  const approvals = state.approvals.map((item) => (item.outcome == null ? { ...item, outcome: 'stopped' as const } : item))
+
+  return withSyncedApprovals(state, approvals)
 }
 
 /**
@@ -194,5 +292,5 @@ export function settleRun(state: RunStreamState): RunStreamState {
 
 /** A decision is awaited: the run is paused until the person decides on the card. */
 export function isAwaitingApproval(state: RunStreamState): boolean {
-  return state.approval != null && state.approval.outcome == null
+  return state.approvals.some((item) => item.outcome == null)
 }

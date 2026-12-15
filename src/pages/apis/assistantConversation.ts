@@ -6,6 +6,8 @@ export interface AssistantConversation {
   title: string
   createdDate: string
   updatedDate: string
+  /** Present when the server includes the status of an active run on list items. */
+  activeRunStatus?: AssistantRunStatus | null
 }
 
 export interface AssistantToolCall {

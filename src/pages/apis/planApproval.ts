@@ -13,6 +13,22 @@ export interface PlanFieldChange {
   isSecret: boolean
 }
 
+export interface PlanTargetPlacement {
+  projectId?: number | null
+  projectGroupId?: number | null
+  environmentId?: number | null
+}
+
+export interface PlanTargetSummary {
+  kind: string
+  id?: number | string | null
+  name?: string | null
+  path?: string | null
+  found?: boolean
+  spaceId?: number | null
+  placements?: PlanTargetPlacement[] | null
+}
+
 export interface PlanOperationSummary {
   ref: string
   operationId: string
@@ -21,6 +37,7 @@ export interface PlanOperationSummary {
   risk?: number | string | null
   riskReasons?: PlanRiskReason[] | null
   details?: string[] | null
+  targets?: PlanTargetSummary[] | null
   diff?: { available: boolean; unavailableReason?: string | null; changes?: PlanFieldChange[] | null } | null
 }
 
