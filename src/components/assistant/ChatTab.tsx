@@ -74,7 +74,6 @@ function EmptyThread({ context, disabled, onPick }: { context: PageContext; disa
             type="button"
             className="sq-asst-starter-btn"
             disabled={disabled}
-            title={chip.prompt}
             onClick={() => onPick(chip)}
           >
             <span className="min-w-0 flex-1">{chip.label}</span>

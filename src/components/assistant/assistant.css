@@ -902,15 +902,6 @@
 
 /* Pixel-aligned circular Send / Stop action button */
 
-.sq-asst-send-wrap {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  flex-shrink: 0;
-}
-
 .sq-asst-send-btn {
   display: inline-flex;
   align-items: center;

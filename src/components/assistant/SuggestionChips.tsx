@@ -19,7 +19,6 @@ export default function SuggestionChips({ items, disabled = false, onSelect, lab
           type="button"
           className="sq-asst-chip"
           disabled={disabled}
-          title={chip.prompt}
           onClick={() => onSelect(chip)}
         >
           <span>{chip.label}</span>

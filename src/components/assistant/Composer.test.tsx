@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_ASSISTANT_ENGINE } from './assistantEngine'
-import Composer, { getSendTooltipText } from './Composer'
+import Composer from './Composer'
 import { parsePageContext } from './pageContext'
 
 vi.mock('contexts/PermissionContext', () => ({ usePermissions: () => ({ hasPermission: () => false }) }))
@@ -9,18 +9,9 @@ vi.mock('contexts/PermissionContext', () => ({ usePermissions: () => ({ hasPermi
 const SPACE = { id: 1, slug: 'Spaces-1', name: 'Default' }
 const PROJECT_CTX = parsePageContext('/Spaces-1/projects/web-shop/deployments', '', SPACE)
 
-describe('getSendTooltipText', () => {
-  it('matchesTheExactReasonSendIsEnabledOrDisabled', () => {
-    expect(getSendTooltipText({ awaiting: true, loading: false, sending: false, disabled: true, hasText: false })).toBe('Waiting for your approval')
-    expect(getSendTooltipText({ awaiting: false, loading: true, sending: false, disabled: true, hasText: false })).toBe('Loading conversation…')
-    expect(getSendTooltipText({ awaiting: false, loading: false, sending: true, disabled: true, hasText: true })).toBe('Sending…')
-    expect(getSendTooltipText({ awaiting: false, loading: false, sending: false, disabled: false, hasText: false })).toBe('Type a message to send')
-    expect(getSendTooltipText({ awaiting: false, loading: false, sending: false, disabled: false, hasText: true })).toBe('Send (Enter)')
-  })
-})
-
 describe('Composer', () => {
   afterEach(() => {
+    vi.useRealTimers()
     vi.resetAllMocks()
     document.body.innerHTML = ''
   })
@@ -98,7 +89,77 @@ describe('Composer', () => {
     expect(screen.getByLabelText('Message to the assistant')).toHaveAttribute('placeholder', 'Waiting for your approval')
   })
 
-  it('doesNotStealFocusLaterWhenARunningConversationFinishesOrFocusMovesToThePage', () => {
+  it('rendersNoHoverTooltipsOrNativeTitleAttributesInOrAroundComposer', async () => {
+    vi.useFakeTimers()
+    const baseProps = {
+      stopping: false,
+      pageContext: PROJECT_CTX,
+      contextAttached: true,
+      onToggleContext: vi.fn(),
+      engine: DEFAULT_ASSISTANT_ENGINE,
+      onEngineChange: vi.fn(),
+      onSend: vi.fn().mockResolvedValue(false),
+      onStop: vi.fn(),
+    }
+
+    const { container, rerender } = render(
+      <Composer {...baseProps} disabled={false} running={false} loading={false} />,
+    )
+
+    expect(container.querySelectorAll('[title]')).toHaveLength(0)
+
+    const idleTargets = [
+      screen.getByRole('button', { name: 'Send' }),
+      screen.getByTestId('context-chip'),
+      screen.getByRole('button', { name: 'Remove page context' }),
+      screen.getByRole('button', { name: /Engine: Built-in/i }),
+      screen.getByLabelText('Message to the assistant'),
+      screen.getByText(/Enter to send/),
+    ]
+    for (const el of idleTargets) {
+      fireEvent.mouseEnter(el)
+      fireEvent.mouseOver(el)
+    }
+    await act(async () => { await vi.advanceTimersByTimeAsync(500) })
+
+    expect(document.querySelector('.ant-tooltip')).toBeNull()
+    expect(document.querySelector('[role="tooltip"]')).toBeNull()
+
+    // Restore-context pill also has no tooltip or native title.
+    rerender(<Composer {...baseProps} contextAttached={false} disabled={false} running={false} loading={false} />)
+    expect(container.querySelectorAll('[title]')).toHaveLength(0)
+    const restoreBtn = screen.getByTestId('restore-context')
+    fireEvent.mouseEnter(restoreBtn)
+    fireEvent.mouseOver(restoreBtn)
+    await act(async () => { await vi.advanceTimersByTimeAsync(500) })
+    expect(document.querySelector('.ant-tooltip')).toBeNull()
+    expect(document.querySelector('[role="tooltip"]')).toBeNull()
+
+    // Loading state communicates via placeholder with no tooltip or title.
+    rerender(<Composer {...baseProps} disabled running={false} loading />)
+    expect(screen.getByLabelText('Message to the assistant')).toHaveAttribute('placeholder', 'Loading conversation…')
+    expect(container.querySelectorAll('[title]')).toHaveLength(0)
+
+    const disabledSend = screen.getByRole('button', { name: 'Send' })
+    fireEvent.mouseEnter(disabledSend)
+    fireEvent.mouseOver(disabledSend)
+    await act(async () => { await vi.advanceTimersByTimeAsync(500) })
+    expect(document.querySelector('.ant-tooltip')).toBeNull()
+
+    // Running state (Stop button) also renders no tooltip or title.
+    rerender(<Composer {...baseProps} disabled running loading={false} />)
+    expect(container.querySelectorAll('[title]')).toHaveLength(0)
+
+    const stopBtn = screen.getByRole('button', { name: 'Stop' })
+    fireEvent.mouseEnter(stopBtn)
+    fireEvent.mouseOver(stopBtn)
+    await act(async () => { await vi.advanceTimersByTimeAsync(500) })
+    expect(document.querySelector('.ant-tooltip')).toBeNull()
+    expect(document.querySelector('[role="tooltip"]')).toBeNull()
+  })
+
+  it('focusesAfterSlowLoadingButNeverStealsFocusAfterRunningOrOutsideFocus', () => {
+    vi.useFakeTimers()
     const rafQueue: FrameRequestCallback[] = []
     vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
       rafQueue.push(cb)
@@ -152,6 +213,11 @@ describe('Composer', () => {
     fireEvent.focusIn(pageInput)
     pageInput.focus()
 
+    act(() => {
+      while (rafQueue.length > 0) rafQueue.shift()?.(16)
+      vi.advanceTimersByTime(150)
+    })
+
     rerender(
       <div>
         <input aria-label="External page input" />
@@ -162,9 +228,8 @@ describe('Composer', () => {
     )
     expect(document.activeElement).toBe(pageInput)
 
-    // 3. Pending focus drops after two animation frames if still disabled, even if activeElement is body.
+    // 3. Loading a conversation for ~150ms (well past two animation frames) while user did not leave drawer -> composer MUST get focus.
     pageInput.blur()
-    rafQueue.length = 0
     rerender(
       <div>
         <input aria-label="External page input" />
@@ -176,6 +241,7 @@ describe('Composer', () => {
 
     act(() => {
       while (rafQueue.length > 0) rafQueue.shift()?.(16)
+      vi.advanceTimersByTime(150)
     })
 
     rerender(
@@ -186,6 +252,6 @@ describe('Composer', () => {
         </div>
       </div>,
     )
-    expect(document.activeElement).not.toBe(screen.getByLabelText('Message to the assistant'))
+    expect(document.activeElement).toBe(screen.getByLabelText('Message to the assistant'))
   })
 })
