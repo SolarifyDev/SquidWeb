@@ -171,7 +171,7 @@ describe('ConversationSidebar', () => {
 
     fireEvent.change(screen.getByPlaceholderText(/Search conversations/i), { target: { value: 'chat' } })
 
-    expect(screen.getByText(/Searching 9 of 25 loaded conversations/i)).toBeInTheDocument()
+    expect(screen.getByText(/Searching the 9 loaded of 25 conversations/i)).toBeInTheDocument()
     expect(screen.getByText(/load more to search older ones/i)).toBeInTheDocument()
   })
 

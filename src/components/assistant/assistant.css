@@ -1085,22 +1085,20 @@
   z-index: 40;
   width: 244px;
   max-width: calc(100vw - 32px);
+  max-height: min(320px, calc(100vh - 180px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   gap: 2px;
   padding: 6px;
   border-radius: 12px;
-  border: 1px solid rgba(15, 23, 42, 0.12);
-  background-color: #ffffff;
+  border: 1px solid var(--sq-border-subtle);
+  background-color: var(--sq-bg-elevated);
   color: var(--sq-text-primary);
   box-shadow: var(--sq-shadow-popover);
   opacity: 1;
   isolation: isolate;
-}
-
-[data-theme='dark'] .sq-asst-engine-menu {
-  background-color: #1b2736;
-  border-color: rgba(148, 163, 184, 0.22);
 }
 
 .sq-asst-engine-group-label {

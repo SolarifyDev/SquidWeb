@@ -219,7 +219,7 @@ export default function ConversationSidebar({
             />
             {normalizedQuery && hasMore ? (
               <div className="px-0.5 text-[11px] leading-snug text-[var(--sq-text-tertiary)]" role="status">
-                Searching {conversations.length} of {displayTotal} loaded conversations — load more to search older ones.
+                Searching the {conversations.length} loaded of {displayTotal} conversations — load more to search older ones.
               </div>
             ) : null}
           </>
