@@ -31,8 +31,8 @@ let request: FollowRequest
 let seq = 0
 const emit = (kind: string, payload: Record<string, unknown> = {}) => act(() => { request.onEvent({ seq: ++seq, kind, payload } as RunEvent) })
 
-function renderDrawer() {
-  return render(<MemoryRouter><AssistantDrawer open onClose={() => {}} /></MemoryRouter>)
+function renderDrawer(initialEntries: string[] = ['/']) {
+  return render(<MemoryRouter initialEntries={initialEntries}><AssistantDrawer open onClose={() => {}} /></MemoryRouter>)
 }
 
 const box = () => screen.getByLabelText('Message to the assistant') as HTMLTextAreaElement
@@ -362,6 +362,138 @@ describe('AssistantDrawer chat', () => {
 
       expect(await screen.findByTestId('approval-card')).toBeInTheDocument()
       expect(box().placeholder).toBe('Waiting for your approval')
+    })
+
+    it('togglesPlanDetailsInlineAndNeverSwitchesToApprovalsTabWhenDeciding', async () => {
+      planApi.approvePlan.mockResolvedValue({} as never)
+      await startAwaiting()
+
+      const card = within(await screen.findByTestId('approval-card'))
+      expect(screen.queryByTestId('approval-plan-details')).toBeNull()
+
+      fireEvent.click(card.getByRole('button', { name: /Show plan details/ }))
+      expect(await screen.findByTestId('approval-plan-details')).toHaveTextContent('p1')
+      expect(screen.getByTestId('approval-plan-details')).toHaveTextContent('CreateDeployment')
+
+      fireEvent.click(card.getByRole('button', { name: 'Approve' }))
+      fireEvent.click(within(document.querySelector('.ant-modal-confirm') as HTMLElement).getByRole('button', { name: 'Approve' }))
+
+      await waitFor(() => expect(planApi.approvePlan).toHaveBeenCalledWith('p1'))
+      expect(screen.getByRole('tab', { name: 'Chat' })).toHaveAttribute('aria-selected', 'true')
+    })
+
+    it('marksApplyToolRejectedInsteadOfOkWhenRejected', async () => {
+      planApi.rejectPlan.mockResolvedValue({} as never)
+      await startAwaiting()
+
+      fireEvent.click(within(await screen.findByTestId('approval-card')).getByRole('button', { name: 'Reject' }))
+      await screen.findByText('Rejected')
+      await emit('tool.finished', { id: 'call-1', name: 'squid_apply_plan', isError: false, preview: 'The person rejected this plan' })
+
+      const row = screen.getAllByTestId('tool-row')[0]
+      expect(within(row).getByText('rejected')).toBeInTheDocument()
+      expect(within(row).queryByText('ok')).toBeNull()
+    })
+  })
+
+  describe('smart chat UX: context, suggestions, badges, retry and auto-reopen', () => {
+    it('showsProjectContextChip_IncludesItVisiblyWhenSent_AndAllowsRemovingIt', async () => {
+      renderDrawer(['/Spaces-1/projects/web-shop/deployments'])
+
+      const chip = await screen.findByTestId('context-chip')
+      expect(chip).toHaveTextContent('Web Shop')
+
+      await sendMessage('What is failing?')
+      await waitFor(() => expect(api.sendAssistantMessage).toHaveBeenCalledWith('c1', '[Context: Project "Web Shop"] What is failing?'))
+    })
+
+    it('skipsContextPrefixOnceTheUserRemovesTheContextChip', async () => {
+      renderDrawer(['/Spaces-1/projects/web-shop/deployments'])
+
+      await screen.findByTestId('context-chip')
+      fireEvent.click(screen.getByRole('button', { name: 'Remove page context' }))
+      expect(screen.queryByTestId('context-chip')).toBeNull()
+      expect(screen.getByTestId('restore-context')).toHaveTextContent('Attach Web Shop')
+
+      await sendMessage('What is failing?')
+      await waitFor(() => expect(api.sendAssistantMessage).toHaveBeenCalledWith('c1', 'What is failing?'))
+    })
+
+    it('showsPageSpecificStarterPromptsAndSendsOnClick', async () => {
+      renderDrawer(['/Spaces-1/projects/web-shop/deployments'])
+
+      const starters = within(await screen.findByTestId('starter-prompts'))
+      fireEvent.click(starters.getByRole('button', { name: /What's deployed where for Web Shop/i }))
+
+      await waitFor(() => expect(api.sendAssistantMessage).toHaveBeenCalledWith('c1', "What's deployed where for Web Shop?"))
+    })
+
+    it('showsContextualFollowUpChipsAfterAnAnswerAndSendsOnClick', async () => {
+      let finish!: (outcome: follow.FollowOutcome) => void
+      followRun
+        .mockImplementationOnce((req) => { request = req; return new Promise((resolve) => { finish = resolve }) })
+        .mockImplementationOnce((req) => { request = req; return new Promise(() => {}) })
+      api.sendAssistantMessage
+        .mockResolvedValueOnce({ message: userMessage(1, 'list envs'), run: RUN })
+        .mockResolvedValueOnce({ message: userMessage(5, 'Show recent deployments'), run: { ...RUN, id: 'r2' } })
+      api.getAssistantConversation.mockResolvedValue({
+        ...CONVERSATION,
+        messages: [
+          userMessage(1, 'list envs'),
+          { seq: 2, role: 'assistant', text: '', toolCalls: [{ id: 't1', name: 'squid_list_environments' }], isError: false, createdDate: '' },
+          { seq: 3, role: 'tool', toolCallId: 't1', text: '{"items":[{"name":"Development"}]}', isError: false, createdDate: '' },
+          assistantMessage(4, 'There is 1 environment.'),
+        ],
+      })
+      renderDrawer()
+      await sendMessage('list envs')
+      await waitFor(() => expect(followRun).toHaveBeenCalledTimes(1))
+      await emit('run.finished', { status: 'Completed' })
+      await act(async () => { finish({ kind: 'finished' }) })
+
+      const chips = within(await screen.findByTestId('suggestion-chips'))
+      fireEvent.click(chips.getByRole('button', { name: 'Show recent deployments' }))
+
+      await waitFor(() => expect(api.sendAssistantMessage).toHaveBeenLastCalledWith('c1', 'Show recent deployments'))
+    })
+
+    it('showsStatusBadgesInTheConversationListForRunningAndAwaitingApproval', async () => {
+      const convRunning = { ...CONVERSATION, id: 'c-run', title: 'Running chat', activeRunStatus: 'Running' as const }
+      const convWaiting = { ...CONVERSATION, id: 'c-wait', title: 'Approval chat', activeRunStatus: 'AwaitingApproval' as const }
+      api.listAssistantConversations.mockResolvedValue({ items: [convRunning, convWaiting], totalCount: 2 })
+      api.getAssistantConversation.mockImplementation(async (id) => ({
+        ...(id === 'c-wait' ? convWaiting : convRunning),
+        messages: [userMessage(1, 'hi')],
+      }))
+      renderDrawer()
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Conversations' }))
+
+      expect(await screen.findByTestId('conv-status-awaiting')).toHaveTextContent('Needs approval')
+      expect(await screen.findByTestId('conv-status-running')).toHaveTextContent('Running')
+    })
+
+    it('offersRetryAfterAFailedRun', async () => {
+      let finish!: (outcome: follow.FollowOutcome) => void
+      followRun
+        .mockImplementationOnce((req) => { request = req; return new Promise((resolve) => { finish = resolve }) })
+        .mockImplementationOnce((req) => { request = req; return new Promise(() => {}) })
+      api.sendAssistantMessage
+        .mockResolvedValueOnce({ message: userMessage(1, 'check status'), run: RUN })
+        .mockResolvedValueOnce({ message: userMessage(2, 'check status'), run: { ...RUN, id: 'r2' } })
+      api.getAssistantConversation.mockResolvedValue({ ...CONVERSATION, messages: [userMessage(1, 'check status')] })
+      renderDrawer()
+      await sendMessage('check status')
+      await waitFor(() => expect(followRun).toHaveBeenCalledTimes(1))
+
+      await emit('run.failed', { kind: 'ModelUnreachable' })
+      await emit('run.finished', { status: 'Failed' })
+      await act(async () => { finish({ kind: 'finished' }) })
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Retry' }))
+
+      await waitFor(() => expect(api.sendAssistantMessage).toHaveBeenCalledTimes(2))
+      expect(api.sendAssistantMessage).toHaveBeenLastCalledWith('c1', 'check status')
     })
   })
 })
