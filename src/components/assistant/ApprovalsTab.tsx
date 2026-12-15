@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Alert } from 'antd'
 import type { PlanApproval } from 'pages/apis/planApproval'
+import type { ApprovalAction } from './approvalFormat'
 import ApprovalCard from './ApprovalCard'
 import { useApprovalDecision } from './useApprovalDecision'
 
@@ -8,6 +9,8 @@ interface ApprovalsTabProps {
   items: PlanApproval[]
   error: string | null
   onChanged: () => void
+  /** Called when the server accepted a decision, so a card for the same plan in the thread settles too. */
+  onDecided?: (planId: string, action: ApprovalAction) => void
   /** Switches to the conversation a plan came from, when it is known which. */
   onOpenConversation?: (conversationId: string) => void
   conversationOfRun?: (runId: string) => string | undefined
@@ -27,10 +30,10 @@ function useNow(active: boolean) {
   return now
 }
 
-export default function ApprovalsTab({ items, error, onChanged, onOpenConversation, conversationOfRun }: ApprovalsTabProps) {
+export default function ApprovalsTab({ items, error, onChanged, onDecided, onOpenConversation, conversationOfRun }: ApprovalsTabProps) {
   const now = useNow(items.length > 0)
   // Whatever the answer, the list is read again: a plan that was decided, expired or removed must not stay on screen.
-  const decision = useApprovalDecision({ onSettled: onChanged })
+  const decision = useApprovalDecision({ onSettled: onChanged, onDecided })
 
   const conversationOf = (approval: PlanApproval) => approval.conversationId ?? (approval.runId ? conversationOfRun?.(approval.runId) : undefined)
 

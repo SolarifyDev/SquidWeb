@@ -189,3 +189,32 @@ describe('AssistantDrawer approvals badge', () => {
     expect(api.listPendingPlanApprovals).toHaveBeenCalledWith(1)
   })
 })
+
+describe('ApprovalsTab decisions', () => {
+  afterEach(() => {
+    vi.resetAllMocks()
+    document.body.innerHTML = ''
+  })
+
+  it('opensOneConfirmDialogForADoubleClickOnApprove', async () => {
+    renderTab()
+    const approve = screen.getByRole('button', { name: 'Approve' })
+
+    fireEvent.click(approve)
+    fireEvent.click(approve)
+
+    await screen.findByRole('dialog')
+    expect(document.querySelectorAll('.ant-modal-confirm')).toHaveLength(1)
+  })
+
+  it('tellsTheCallerWhichPlanWasDecided', async () => {
+    api.approvePlan.mockResolvedValue(PLAN)
+    const onDecided = vi.fn()
+    render(<ApprovalsTab items={[PLAN]} error={null} onChanged={vi.fn()} onDecided={onDecided} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }))
+    await confirmOk()
+
+    await waitFor(() => expect(onDecided).toHaveBeenCalledWith('p1', 'approve'))
+  })
+})

@@ -25,7 +25,7 @@ export default function AssistantDrawer({ open, onClose }: { open: boolean; onCl
         className="flex min-h-0 flex-1 flex-col [&_.ant-tabs-content-holder]:min-h-0 [&_.ant-tabs-content-holder]:flex-1 [&_.ant-tabs-content]:h-full [&_.ant-tabs-tabpane]:h-full"
         items={[
           { key: 'chat', label: 'Chat', children: <ChatTab chat={chat} onApprovalsChanged={() => void approvals.reload()} /> },
-          { key: 'approvals', label: <span>Approvals <Badge count={approvals.items.length} size="small" showZero={false} /></span>, children: <ApprovalsTab items={approvals.items} error={approvals.error} onChanged={() => void approvals.reload()} onOpenConversation={openConversation} conversationOfRun={chat.conversationOfRun} /> },
+          { key: 'approvals', label: <span>Approvals <Badge count={approvals.items.length} size="small" showZero={false} /></span>, children: <ApprovalsTab items={approvals.items} error={approvals.error} onChanged={() => void approvals.reload()} onDecided={(planId, action) => chat.markDecided(planId, action === 'approve' ? 'approved' : 'rejected')} onOpenConversation={openConversation} conversationOfRun={chat.conversationOfRun} /> },
         ]}
       />
     </Drawer>

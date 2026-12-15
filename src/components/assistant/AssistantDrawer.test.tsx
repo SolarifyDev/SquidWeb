@@ -272,6 +272,23 @@ describe('AssistantDrawer chat', () => {
       expect(screen.queryByText('The assistant is working...')).toBeNull()
     })
 
+    it('decidingInTheApprovalsTabSettlesTheCardInTheThread', async () => {
+      planApi.approvePlan.mockResolvedValue({} as never)
+      planApi.listPendingPlanApprovals.mockResolvedValue({ items: [{ planId: 'p1', spaceId: 1, status: 1, expiresAt: confirmation.expiresAt, createdDate: new Date().toISOString(), confirmation } as never], totalCount: 1 })
+      await startAwaiting()
+      await screen.findByTestId('approval-card')
+
+      fireEvent.click(screen.getByRole('tab', { name: /Approvals/ }))
+      const tab = within(document.querySelector('.ant-tabs-tabpane-active') as HTMLElement)
+      fireEvent.click(await tab.findByRole('button', { name: 'Approve' }))
+      fireEvent.click(within(document.querySelector('.ant-modal-confirm') as HTMLElement).getByRole('button', { name: 'Approve' }))
+      await waitFor(() => expect(planApi.approvePlan).toHaveBeenCalledWith('p1'))
+
+      fireEvent.click(screen.getByRole('tab', { name: 'Chat' }))
+      expect(await screen.findByText('Approved — deploying…')).toBeInTheDocument()
+      expect(within(document.querySelector('.ant-tabs-tabpane-active') as HTMLElement).queryByTestId('approval-card')).toBeNull()
+    })
+
     it('approvingAfterConfirmCollapsesTheCardToAnOutcomeLine_ThenTheResumedTurnContinues', async () => {
       planApi.approvePlan.mockResolvedValue({} as never)
       await startAwaiting()
