@@ -333,7 +333,7 @@ export function useAssistantChat(spaceId: number): AssistantChat {
 
   useEffect(() => stopFollowing, [stopFollowing])
 
-  const thread = useMemo(() => withApproval([...buildThread(detail?.messages ?? [], live.toolOverrides), ...liveThread(liveItems(live))], live.approval), [detail, live])
+  const thread = useMemo(() => withApproval([...buildThread(detail?.messages ?? [], live.toolOverrides), ...liveThread(liveItems(live), live.toolOverrides)], live.approval, live.finishedStatus != null), [detail, live])
 
   return {
     conversations,

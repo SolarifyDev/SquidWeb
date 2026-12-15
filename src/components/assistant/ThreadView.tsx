@@ -23,10 +23,10 @@ export const SAFE_MARKDOWN: Components = {
   },
 }
 
-const STATUS_TEXT: Record<ToolEntry['status'], string> = { running: 'running', ok: 'ok', error: 'error', stopped: 'stopped' }
+const STATUS_TEXT: Record<ToolEntry['status'], string> = { running: 'running', waiting: 'waiting for approval', ok: 'ok', error: 'error', stopped: 'stopped' }
 
 function ToolRow({ entry }: { entry: ToolEntry }) {
-  const color = entry.status === 'error' ? 'text-red-600' : entry.status === 'running' ? 'text-slate-500' : 'text-emerald-700'
+  const color = entry.status === 'error' ? 'text-red-600' : entry.status === 'waiting' ? 'text-amber-700' : entry.status === 'running' || entry.status === 'stopped' ? 'text-slate-500' : 'text-emerald-700'
 
   return (
     <details className="rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-xs" data-testid="tool-row">
@@ -46,7 +46,8 @@ export interface ApprovalActions {
   onReject: (planId: string) => void
 }
 
-const OUTCOME_TEXT = { approved: 'Approved — deploying…', rejected: 'Rejected', expired: 'Expired', stopped: 'Not decided: the run was stopped' } as const
+const DEPLOYING_TEXT = 'Approved — deploying…'
+const OUTCOME_TEXT = { approved: 'Approved', rejected: 'Rejected', expired: 'Expired', stopped: 'Not decided: the run was stopped' } as const
 
 function useNow(active: boolean) {
   const [now, setNow] = useState(() => Date.now())
@@ -65,7 +66,7 @@ function InlineApproval({ entry, actions }: { entry: ApprovalEntry; actions: App
   const { approval } = entry
   const now = useNow(approval.outcome == null)
 
-  if (approval.outcome) return <div role="status" data-testid="approval-outcome" className="text-xs text-slate-500">{OUTCOME_TEXT[approval.outcome]}</div>
+  if (approval.outcome) return <div role="status" data-testid="approval-outcome" className="text-xs text-slate-500">{approval.outcome === 'approved' && !entry.finished ? DEPLOYING_TEXT : OUTCOME_TEXT[approval.outcome]}</div>
 
   return (
     <div>

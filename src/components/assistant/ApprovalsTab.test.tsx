@@ -114,6 +114,15 @@ describe('ApprovalsTab', () => {
     expect(onOpen).toHaveBeenCalledWith('c9')
   })
 
+  it('opensTheConversationTheServerNamesEvenIfItWasNeverOpenedInThisSession', () => {
+    const onOpen = vi.fn()
+    render(<ApprovalsTab items={[{ ...PLAN, runId: 'r7', conversationId: 'c7' }]} error={null} onChanged={vi.fn()} onOpenConversation={onOpen} conversationOfRun={() => undefined} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open conversation' }))
+
+    expect(onOpen).toHaveBeenCalledWith('c7')
+  })
+
   it('hidesOpenConversationWhenThereIsNoRunOrItsConversationIsUnknown', () => {
     render(<ApprovalsTab items={[{ ...PLAN, runId: 'r9' }, { ...approval('p3', 'No run') }]} error={null} onChanged={vi.fn()} onOpenConversation={vi.fn()} conversationOfRun={() => undefined} />)
 

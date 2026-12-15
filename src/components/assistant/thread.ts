@@ -18,7 +18,7 @@ export interface ToolEntry {
   callId?: string
   kind: 'tool'
   name: string
-  status: 'running' | 'ok' | 'error' | 'stopped'
+  status: 'running' | 'waiting' | 'ok' | 'error' | 'stopped'
   preview?: string
   argumentsJson?: string
 }
@@ -28,6 +28,8 @@ export interface ApprovalEntry {
   key: string
   kind: 'approval'
   approval: RunApproval
+  /** The run has ended: an approved plan is no longer "deploying". */
+  finished: boolean
 }
 
 export type ThreadEntry = UserEntry | AssistantEntry | ToolEntry | ApprovalEntry
@@ -63,11 +65,11 @@ export function buildThread(messages: AssistantMessage[], overrides: Record<stri
   return entries.map((entry) => (entry.kind === 'tool' && entry.callId && overrides[entry.callId] ? { ...entry, ...overrides[entry.callId] } : entry))
 }
 
-export function liveThread(items: LiveItem[]): ThreadEntry[] {
+export function liveThread(items: LiveItem[], overrides: Record<string, ToolOverride> = {}): ThreadEntry[] {
   return items.map((item, index) => (
     item.kind === 'text'
       ? { key: `live-${index}`, kind: 'assistant', text: item.text } as AssistantEntry
-      : { key: `live-${index}-${item.id}`, callId: item.id, kind: 'tool', name: item.name, status: item.status, preview: item.preview } as ToolEntry
+      : { key: `live-${index}-${item.id}`, callId: item.id, kind: 'tool', name: item.name, status: item.status, preview: item.preview, ...overrides[item.id] } as ToolEntry
   ))
 }
 
@@ -79,10 +81,10 @@ export function toolLabel(name: string): string {
 }
 
 /** Puts the approval right after the call that waited for it, so the card sits where the conversation stopped; at the end when that call is not shown. */
-export function withApproval(entries: ThreadEntry[], approval: RunApproval | null): ThreadEntry[] {
+export function withApproval(entries: ThreadEntry[], approval: RunApproval | null, finished = false): ThreadEntry[] {
   if (!approval) return entries
 
-  const entry: ApprovalEntry = { key: `approval-${approval.planId}`, kind: 'approval', approval }
+  const entry: ApprovalEntry = { key: `approval-${approval.planId}`, kind: 'approval', approval, finished }
   const at = entries.findIndex((item) => item.kind === 'tool' && item.callId === approval.toolCallId)
 
   return at === -1 ? [...entries, entry] : [...entries.slice(0, at + 1), entry, ...entries.slice(at + 1)]

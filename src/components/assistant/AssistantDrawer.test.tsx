@@ -251,6 +251,8 @@ describe('AssistantDrawer chat', () => {
     const request = () => emit('approval.requested', { planId: 'p1', toolCallId: 'call-1', expiresAt: confirmation.expiresAt, confirmation })
 
     async function startAwaiting() {
+      // The turn that asked to apply is saved with a placeholder result for its call.
+      api.getAssistantConversation.mockResolvedValue({ ...CONVERSATION, messages: [userMessage(1, 'deploy 1.2'), { seq: 2, role: 'assistant', text: '', toolCalls: [{ id: 'call-1', name: 'squid_apply_plan' }], isError: false, createdDate: '' }, { seq: 3, role: 'tool', toolCallId: 'call-1', text: 'Waiting for the person to approve', isError: false, createdDate: '' }] })
       renderDrawer()
       await sendMessage('deploy 1.2')
       await waitFor(() => expect(followRun).toHaveBeenCalled())
@@ -264,6 +266,7 @@ describe('AssistantDrawer chat', () => {
       const card = within(await screen.findByTestId('approval-card'))
       expect(card.getByText('Deploy release 1.2 to Production')).toBeInTheDocument()
       expect(screen.getByText('Waiting for your approval')).toBeInTheDocument()
+      expect(within(screen.getAllByTestId('tool-row')[0]).getByText('waiting for approval')).toBeInTheDocument()
       expect(box().placeholder).toBe('Waiting for your approval')
       expect(box()).toBeDisabled()
       expect(screen.queryByText('The assistant is working...')).toBeNull()
@@ -290,6 +293,11 @@ describe('AssistantDrawer chat', () => {
 
       expect(screen.getAllByText('Approved — deploying…')).toHaveLength(1)
       expect(screen.getByText('Deployment started.')).toBeInTheDocument()
+
+      await emit('run.finished', { status: 'Completed' })
+
+      expect(await screen.findByText('Approved')).toBeInTheDocument()
+      expect(screen.queryByText('Approved — deploying…')).toBeNull()
     })
 
     it('rejectingShowsRejected', async () => {

@@ -144,7 +144,7 @@ describe('approval events', () => {
 
     expect(isAwaitingApproval(state)).toBe(true)
     expect(state.approval).toMatchObject({ planId: 'p1', toolCallId: 'call-1', outcome: null, confirmation })
-    expect(state.toolOverrides['call-1']).toEqual({ status: 'running' })
+    expect(state.toolOverrides['call-1']).toEqual({ status: 'waiting' })
   })
 
   it('collapsesToTheOutcomeWhenDecided', () => {

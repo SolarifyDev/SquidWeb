@@ -39,7 +39,8 @@ export interface RunApproval {
 
 /** The result of a tool call saved in an earlier turn, which arrives after its turn was saved (the apply that waited for an approval). */
 export interface ToolOverride {
-  status: 'running' | 'ok' | 'error'
+  /** `waiting`: the call is paused for a person's approval. */
+  status: 'running' | 'waiting' | 'ok' | 'error'
   preview?: string
 }
 
@@ -126,7 +127,7 @@ function requestApproval(state: RunStreamState, event: RunEvent): RunStreamState
   const toolCallId = text(payload.toolCallId)
   const approval: RunApproval = { planId, toolCallId, expiresAt: text(payload.expiresAt), confirmation: payload.confirmation as PlanConfirmation, outcome: null }
 
-  return { ...state, approval, toolOverrides: { ...state.toolOverrides, [toolCallId]: { status: 'running' } } }
+  return { ...state, approval, toolOverrides: { ...state.toolOverrides, [toolCallId]: { status: 'waiting' } } }
 }
 
 /** Idempotent: the server may send the same decision twice after a retry, and a decision already shown is never changed. */
