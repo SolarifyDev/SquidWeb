@@ -13,7 +13,7 @@ const button = () => screen.queryByRole('button', { name: 'Assistant' })
 
 describe('AssistantPanel', () => {
   beforeEach(() => { drawer.loaded = 0 })
-  afterEach(() => vi.resetAllMocks())
+  afterEach(() => { vi.resetAllMocks() })
 
   it('isHiddenWhenTheServerDoesNotKnowTheRoute', async () => {
     api.getAssistantAvailability.mockRejectedValue(new ApiError('Not Found', 404, 404))
