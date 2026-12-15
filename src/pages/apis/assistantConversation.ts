@@ -49,6 +49,13 @@ export interface AssistantMessageSent {
 
 const BASE = '/v2/assistant-conversations'
 
+/** Whether this server has the assistant on at all. Older servers do not know the route and answer 404. */
+export async function getAssistantAvailability() {
+  const result = await apiV2.get<{ available: boolean }>(`${BASE}/availability`, { noCache: true })
+
+  return result?.available === true
+}
+
 export function listAssistantConversations(skip: number, take: number): Promise<PagedResult<AssistantConversation>> {
   return getPage<AssistantConversation>(BASE, { skip, take }, {}, { noCache: true })
 }

@@ -66,5 +66,7 @@ export function classifySendError(error: unknown): SendError {
 
   if (known) return known
 
+  if (error instanceof ApiError && (error.status ?? error.code) === 404) return { problem: 'disabled', text: 'The assistant is not available on this server.' }
+
   return { problem: 'other', text: (error instanceof Error && error.message) || 'The message could not be sent. Try again.' }
 }

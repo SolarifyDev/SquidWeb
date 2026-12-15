@@ -44,3 +44,13 @@ describe('classifySendError', () => {
     expect(classifySendError(error)).toEqual({ problem: 'other', text })
   })
 })
+
+describe('classifySendError on an older server', () => {
+  it('saysTheAssistantIsNotAvailableForARouteTheServerDoesNotKnow', () => {
+    expect(classifySendError(api('Not Found', 404))).toEqual({ problem: 'disabled', text: 'The assistant is not available on this server.' })
+  })
+
+  it('keepsTheSpecificMessageOfAConversationThatIsGone', () => {
+    expect(classifySendError(api('Conversation not found', 404, { errorKind: 'AssistantConversationNotFound' })).problem).toBe('gone')
+  })
+})
