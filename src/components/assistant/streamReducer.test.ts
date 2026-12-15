@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { RUN_EVENT, type RunEvent } from './runEvents'
-import { applyRunEvent, initialStreamState, liveItems, markPersisted, type RunStreamState } from './streamReducer'
+import { applyRunEvent, initialStreamState, liveItems, markPersisted, settleRun, type RunStreamState } from './streamReducer'
 
 let seq = 0
 const ev = (kind: string, payload: Record<string, unknown> = {}, at = ++seq): RunEvent => ({ seq: at, kind, payload })
@@ -98,5 +98,21 @@ describe('markPersisted', () => {
 
     expect(markPersisted(state, 1).completed.map((item) => item.turn)).toEqual([2])
     expect(markPersisted(state, 2).completed).toEqual([])
+  })
+})
+
+describe('settleRun', () => {
+  it('keepsWhatAStoppedRunHadShownBecauseItWasNeverSaved', () => {
+    const state = run(initialStreamState(true), delta('saved'), ev(RUN_EVENT.turnCompleted, { turn: 1 }), delta('partial'), ev(RUN_EVENT.finished, { status: 'Cancelled' }))
+
+    expect(liveItems(settleRun(state))).toEqual([{ kind: 'text', text: 'partial' }])
+  })
+
+  it.each(['Completed', 'Failed'])('dropsEverythingLiveWhenTheRunEnded%s_ButKeepsTheFailure', (status) => {
+    const state = run(initialStreamState(true), delta('x'), ev(RUN_EVENT.failed, { kind: 'Internal' }), ev(RUN_EVENT.finished, { status }))
+    const settled = settleRun(state)
+
+    expect(liveItems(settled)).toEqual([])
+    expect(settled.failure).toEqual({ kind: 'Internal', message: undefined })
   })
 })

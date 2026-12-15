@@ -62,3 +62,10 @@ export function liveThread(items: LiveItem[]): ThreadEntry[] {
       : { key: `live-${index}-${item.id}`, kind: 'tool', name: item.name, status: item.status, preview: item.preview } as ToolEntry
   ))
 }
+
+/** A readable label for a tool's wire name: `squid_list_environments` becomes `List environments`. */
+export function toolLabel(name: string): string {
+  const words = name.replace(/^squid_/, '').replace(/[_-]+/g, ' ').trim()
+
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : 'Tool'
+}

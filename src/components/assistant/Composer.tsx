@@ -26,13 +26,14 @@ export default function Composer({ disabled, running, stopping, onSend, onStop }
   }
 
   return (
+    <div>
     <div className="flex items-end gap-2">
       <Input.TextArea
         aria-label="Message to the assistant"
         autoSize={{ minRows: 1, maxRows: 6 }}
         value={text}
         disabled={disabled}
-        placeholder={running ? 'The assistant is answering...' : 'Ask the assistant (Enter to send, Shift+Enter for a new line)'}
+        placeholder={running ? 'Answering…' : 'Ask the assistant…'}
         onChange={(event) => setText(event.target.value)}
         onKeyDown={onKeyDown}
       />
@@ -41,6 +42,8 @@ export default function Composer({ disabled, running, stopping, onSend, onStop }
       ) : (
         <Button type="primary" disabled={disabled || !trimmed} onClick={() => void submit()}>Send</Button>
       )}
+    </div>
+    <div className="mt-1 text-xs text-slate-400">Enter to send · Shift+Enter for a new line</div>
     </div>
   )
 }

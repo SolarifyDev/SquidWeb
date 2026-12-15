@@ -145,6 +145,67 @@ describe('AssistantDrawer chat', () => {
     expect(await screen.findByText('there')).toBeInTheDocument()
   })
 
+  it('readsTheConversationOnceWhenTheLastTurnCompletesAndTheRunFinishes', async () => {
+    let finish: (outcome: follow.FollowOutcome) => void = () => {}
+    followRun.mockImplementation((req) => { request = req; return new Promise((resolve) => { finish = resolve }) })
+    renderDrawer()
+    await sendMessage('hi')
+    await waitFor(() => expect(followRun).toHaveBeenCalled())
+
+    await emit('text.delta', { text: 'done' })
+    await emit('turn.completed', { turn: 1 })
+    await emit('run.finished', { status: 'Completed' })
+    await act(async () => { finish({ kind: 'finished' }) })
+
+    await waitFor(() => expect(box()).not.toBeDisabled())
+    expect(api.getAssistantConversation).toHaveBeenCalledTimes(1)
+  })
+
+  it('keepsAStoppedAnswerOnScreenWithAStoppedMarker', async () => {
+    let finish: (outcome: follow.FollowOutcome) => void = () => {}
+    followRun.mockImplementation((req) => { request = req; return new Promise((resolve) => { finish = resolve }) })
+    api.getAssistantConversation.mockResolvedValue({ ...CONVERSATION, messages: [userMessage(1, 'hi')] })
+    renderDrawer()
+    await sendMessage('hi')
+    await waitFor(() => expect(followRun).toHaveBeenCalled())
+
+    await emit('text.delta', { text: 'a partial answer' })
+    await emit('run.finished', { status: 'Cancelled' })
+    await act(async () => { finish({ kind: 'finished' }) })
+
+    expect(await screen.findByTestId('end-stopped')).toHaveTextContent('Stopped')
+    expect(screen.getByText('a partial answer')).toBeInTheDocument()
+  })
+
+  it('marksAFailedRunInTheSameWay', async () => {
+    renderDrawer()
+    await sendMessage('hi')
+    await waitFor(() => expect(followRun).toHaveBeenCalled())
+
+    await emit('run.failed', { kind: 'ModelUnreachable' })
+
+    expect(await screen.findByTestId('end-failed')).toHaveTextContent(/could not be reached/)
+  })
+
+  it('labelsToolsReadablyWithTheRawNameOnExpand', async () => {
+    renderDrawer()
+    await sendMessage('hi')
+    await waitFor(() => expect(followRun).toHaveBeenCalled())
+
+    await emit('tool.started', { id: 't1', name: 'squid_list_environments' })
+
+    const row = screen.getByTestId('tool-row')
+    expect(within(row).getByText('List environments')).toBeInTheDocument()
+    expect(within(row).getByText('squid_list_environments')).toBeInTheDocument()
+  })
+
+  it('usesAShortPlaceholderWithTheKeyHintBelow', async () => {
+    renderDrawer()
+
+    expect((await screen.findByLabelText('Message to the assistant')).getAttribute('placeholder')).toBe('Ask the assistant…')
+    expect(screen.getByText('Enter to send · Shift+Enter for a new line')).toBeInTheDocument()
+  })
+
   it('tellsAnAdminWhereToTurnTheAssistantOnWhenItIsOff', async () => {
     permissions.admin = true
     api.sendAssistantMessage.mockRejectedValue(new ApiError('server words', 409, 409, { errorKind: 'AssistantNotEnabled' }))

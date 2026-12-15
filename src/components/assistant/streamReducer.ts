@@ -117,3 +117,11 @@ export function markPersisted(state: RunStreamState, turn: number): RunStreamSta
 export function liveItems(state: RunStreamState): LiveItem[] {
   return [...state.completed.flatMap((item) => item.items), ...state.pending]
 }
+
+/**
+ * The run is over and the saved conversation holds everything saved: the live copies of saved turns go and a failure stays to be read.
+ * A stopped run's unfinished turn was never saved, so what it had shown stays, or the person would see their stopped answer vanish.
+ */
+export function settleRun(state: RunStreamState): RunStreamState {
+  return { ...state, pending: state.finishedStatus === 'Cancelled' ? state.pending : [], completed: [] }
+}

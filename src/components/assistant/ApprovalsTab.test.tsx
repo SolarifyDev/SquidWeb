@@ -56,10 +56,12 @@ describe('ApprovalsTab', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Approve' }))
     expect(api.approvePlan).not.toHaveBeenCalled()
+    expect(await screen.findByText(/The agent that asked can now apply exactly the operations on this card/)).toBeInTheDocument()
 
     await confirmOk()
 
     await waitFor(() => expect(api.approvePlan).toHaveBeenCalledWith('p1'))
+    expect(screen.queryByText(/assistant/i)).toBeNull()
     await waitFor(() => expect(onChanged).toHaveBeenCalled())
     expect(await screen.findByText(/Approved\./)).toBeInTheDocument()
   })

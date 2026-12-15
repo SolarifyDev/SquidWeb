@@ -12,8 +12,9 @@ import {
 import { classifySendError, runFailureText, type SendError } from './assistantErrors'
 import { followRun } from './followRun'
 import { RUN_EVENT, type RunEvent } from './runEvents'
-import { applyRunEvent, initialStreamState, liveItems, markPersisted, type RunStreamState } from './streamReducer'
+import { applyRunEvent, initialStreamState, liveItems, markPersisted, settleRun, type RunStreamState } from './streamReducer'
 import { buildThread, liveThread, type ThreadEntry } from './thread'
+import type { EndNote } from './ThreadView'
 
 const PAGE_SIZE = 30
 
@@ -34,7 +35,7 @@ function liveReducer(state: RunStreamState, action: LiveAction): RunStreamState 
     case 'persisted':
       return markPersisted(state, action.turn)
     case 'settle':
-      return { ...state, pending: [], completed: [] }
+      return settleRun(state)
     case 'clearFailure':
       return { ...state, failure: null }
   }
@@ -54,7 +55,8 @@ export interface AssistantChat {
   sending: boolean
   stopping: boolean
   notice: SendError | null
-  failureText: string | null
+  /** How the last run ended when it did not simply complete: stopped by the person, or failed. */
+  endNote: EndNote | null
   /** The stream kept failing while the run was still going: nothing more will show until the person retries. */
   streamLost: boolean
   select: (id: string) => void
@@ -113,17 +115,33 @@ export function useAssistantChat(spaceId: number): AssistantChat {
     }
   }, [])
 
-  const refreshDetail = useCallback(async (id: string, gen: number) => {
-    const next = await getAssistantConversation(id)
+  // The newest read of the open conversation and the last event seen when it started: a read that began after the last
+  // `turn.completed` already holds every saved turn, so the end of the run does not read the same thing again.
+  const lastRead = useRef<{ id: string; seq: number; promise: Promise<AssistantConversationDetail> } | null>(null)
+  const seenSeq = useRef(0)
+  const turnSeq = useRef(0)
 
-    if (gen === generation.current) setDetail(next)
+  const refreshDetail = useCallback((id: string, gen: number) => {
+    const promise = getAssistantConversation(id).then((next) => {
+      if (gen === generation.current) setDetail(next)
 
-    return next
+      return next
+    })
+
+    lastRead.current = { id, seq: seenSeq.current, promise }
+
+    return promise
   }, [])
+
+  const readCovering = useCallback((id: string, gen: number) => {
+    const last = lastRead.current
+
+    return last && last.id === id && last.seq >= turnSeq.current ? last.promise : refreshDetail(id, gen)
+  }, [refreshDetail])
 
   const settle = useCallback(async (id: string, gen: number) => {
     try {
-      await refreshDetail(id, gen)
+      await readCovering(id, gen)
     } catch {
       // The thread keeps what it had; the next open reads it again.
     }
@@ -133,7 +151,7 @@ export function useAssistantChat(spaceId: number): AssistantChat {
     setActiveRunId(null)
     setStopping(false)
     void fetchPage(0)
-  }, [fetchPage, refreshDetail])
+  }, [fetchPage, readCovering])
 
   const persistTurn = useCallback(async (id: string, gen: number, turn: number) => {
     try {
@@ -160,13 +178,22 @@ export function useAssistantChat(spaceId: number): AssistantChat {
     const gen = generation.current
 
     abortRef.current = controller
+    seenSeq.current = after
+    turnSeq.current = 0
+    lastRead.current = null
     setActiveRunId(run.id)
     setStreamLost(false)
 
     const onEvent = (event: RunEvent) => {
       if (gen !== generation.current) return
+
+      seenSeq.current = event.seq
       dispatch({ type: 'event', event })
-      if (event.kind === RUN_EVENT.turnCompleted) void persistTurn(id, gen, Number(event.payload.turn))
+
+      if (event.kind !== RUN_EVENT.turnCompleted) return
+
+      turnSeq.current = event.seq
+      void persistTurn(id, gen, Number(event.payload.turn))
     }
 
     void followRun({ conversationId: id, runId: run.id, after, signal: controller.signal, onEvent }).then((outcome) => {
@@ -310,7 +337,7 @@ export function useAssistantChat(spaceId: number): AssistantChat {
     sending,
     stopping,
     notice,
-    failureText: live.failure ? runFailureText(live.failure.kind) : null,
+    endNote: live.failure ? { kind: 'failed', text: runFailureText(live.failure.kind) } : live.finishedStatus === 'Cancelled' ? { kind: 'stopped', text: 'Stopped' } : null,
     streamLost,
     select,
     startNew,

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Alert, Button, InputNumber, Select, Spin, Switch } from 'antd'
+import { Alert, Button, InputNumber, Select, Spin, Switch, message } from 'antd'
 import { CheckCircleFilled, CloseCircleFilled } from '@ant-design/icons'
 import ProviderForm from 'components/providerForm/ProviderForm'
 import { buildInitialValue, validateProviderForm, type ProviderFormErrors, type ProviderFormValue } from 'components/providerForm/providerFormValues'
@@ -61,7 +61,6 @@ export function AssistantSettings() {
   const [testedThisSession, setTestedThisSession] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
   const [pointAtTest, setPointAtTest] = useState(false)
-  const [saved, setSaved] = useState(false)
 
   const format = useMemo(() => formats.find((item) => item.kind === formatKind), [formats, formatKind])
   const fields = useMemo(() => formatFields(format), [format])
@@ -94,7 +93,6 @@ export function AssistantSettings() {
     setTestResult(null)
     setFailure(null)
     setPointAtTest(false)
-    setSaved(false)
   }
 
   const changeValue = (next: ProviderFormValue) => {
@@ -146,7 +144,7 @@ export function AssistantSettings() {
     try {
       const next = await saveAssistantModelSettings(buildSaveCommand(enabled, buildConnection(formatKind, fields, value), limits))
       apply(next, formats)
-      setSaved(true)
+      message.success('Settings saved.')
     } catch (error) {
       const refused = saveFailure(error)
 
@@ -190,14 +188,16 @@ export function AssistantSettings() {
         ))}
       </div>
 
-      {testResult ? <CheckList result={testResult} /> : null}
-      {failure ? <Alert className="mb-4" type="error" showIcon message={failure} /> : null}
-      {saved ? <Alert className="mb-4" type="success" showIcon message="Settings saved." /> : null}
-      {needsTest ? <div className="mb-3 text-xs text-amber-700">Run Test connection before saving with the assistant enabled.</div> : null}
-
       <div className="flex gap-2">
         <Button type={pointAtTest ? 'primary' : 'default'} data-highlight={pointAtTest ? 'true' : undefined} className={pointAtTest ? 'ring-2 ring-amber-400' : undefined} onClick={runTest} loading={busy === 'test'} disabled={busy === 'save'}>Test connection</Button>
         <Button type={pointAtTest ? 'default' : 'primary'} onClick={save} loading={busy === 'save'} disabled={busy === 'test'}>Save</Button>
+      </div>
+
+      {/* Messages sit below the buttons, so they never move when they appear. */}
+      <div className="mt-4">
+        {testResult ? <CheckList result={testResult} /> : null}
+        {failure ? <Alert className="mb-3" type="error" showIcon message={failure} /> : null}
+        {needsTest ? <div className="mb-3 text-xs text-amber-700">Run Test connection before saving with the assistant enabled.</div> : null}
       </div>
     </div>
   )

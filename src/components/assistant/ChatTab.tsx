@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Alert, Button, Spin } from 'antd'
+import { PlusOutlined, UnorderedListOutlined } from '@ant-design/icons'
 import { Link } from 'react-router-dom'
 import { useSpace } from 'contexts/SpaceContext'
 import { usePermissions } from 'contexts/PermissionContext'
@@ -37,8 +38,7 @@ function Thread({ chat }: { chat: AssistantChat }) {
       <div className="min-h-0 flex-1 overflow-y-auto">
         {chat.loadingThread ? <Spin /> : null}
         {empty && !chat.loadingThread ? <div className="text-sm text-slate-500">Ask about your projects, deployments or targets. The assistant can read, and a change that needs approval waits for you under Approvals.</div> : null}
-        <ThreadView entries={chat.thread} working={chat.running} />
-        {chat.failureText ? <Alert className="mt-2" type="error" showIcon message={chat.failureText} /> : null}
+        <ThreadView entries={chat.thread} working={chat.running} endNote={chat.endNote} />
         {chat.streamLost ? <Alert className="mt-2" type="warning" showIcon message="The connection to the assistant was lost." action={<Button size="small" onClick={chat.reconnect}>Reconnect</Button>} /> : null}
       </div>
       <Notice chat={chat} />
@@ -62,9 +62,9 @@ export default function ChatTab({ chat }: { chat: AssistantChat }) {
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-2">
-      <div className="flex justify-between">
-        <Button size="small" type={view === 'list' ? 'primary' : 'default'} onClick={() => setView(view === 'list' ? 'thread' : 'list')}>Conversations</Button>
-        {view === 'thread' ? <Button size="small" onClick={startNew}>New conversation</Button> : null}
+      <div className="flex items-center justify-between">
+        <Button size="small" type={view === 'list' ? 'default' : 'text'} icon={<UnorderedListOutlined />} aria-label="Conversations" aria-pressed={view === 'list'} title="Conversations" onClick={() => setView(view === 'list' ? 'thread' : 'list')} />
+        <Button size="small" icon={<PlusOutlined />} onClick={startNew}>New conversation</Button>
       </div>
       {view === 'list' ? (
         <div className="min-h-0 flex-1 overflow-y-auto">
@@ -75,7 +75,6 @@ export default function ChatTab({ chat }: { chat: AssistantChat }) {
             error={chat.listError}
             hasMore={chat.hasMoreConversations}
             onSelect={choose}
-            onNew={startNew}
             onLoadMore={chat.loadMoreConversations}
           />
         </div>

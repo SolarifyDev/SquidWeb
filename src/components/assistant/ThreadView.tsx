@@ -1,7 +1,13 @@
 import { useEffect, useRef } from 'react'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import type { ThreadEntry, ToolEntry } from './thread'
+import { toolLabel, type ThreadEntry, type ToolEntry } from './thread'
+import './assistantMarkdown.css'
+
+export interface EndNote {
+  kind: 'stopped' | 'failed'
+  text: string
+}
 
 const SAFE_LINK = /^(https?:|mailto:)/i
 
@@ -23,10 +29,11 @@ function ToolRow({ entry }: { entry: ToolEntry }) {
 
   return (
     <details className="rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-xs" data-testid="tool-row">
-      <summary className="cursor-pointer select-none">
-        <span className="font-mono text-slate-800">{entry.name || 'tool'}</span>
+      <summary className="cursor-pointer select-none" title={entry.name}>
+        <span className="text-slate-800">{toolLabel(entry.name)}</span>
         <span className={`ml-2 ${color}`}>{STATUS_TEXT[entry.status]}</span>
       </summary>
+      <div className="mt-1 font-mono text-slate-500">{entry.name}</div>
       {entry.preview ? <pre className="mt-1 mb-0 max-h-48 overflow-auto whitespace-pre-wrap break-words text-slate-700">{entry.preview}</pre> : <div className="mt-1 text-slate-500">No output yet.</div>}
     </details>
   )
@@ -40,13 +47,19 @@ function Entry({ entry }: { entry: ThreadEntry }) {
   if (entry.kind === 'tool') return <ToolRow entry={entry} />
 
   return (
-    <div className="mr-8 break-words rounded-lg bg-slate-100 px-3 py-2 text-sm text-slate-900 [&_pre]:overflow-auto [&_table]:text-xs [&_p]:my-1" data-testid="assistant-message">
+    <div className="assistant-markdown mr-8 break-words rounded-lg bg-slate-100 px-3 py-2 text-sm text-slate-900" data-testid="assistant-message">
       <ReactMarkdown remarkPlugins={[remarkGfm]} components={SAFE_MARKDOWN} urlTransform={(url) => url}>{entry.text}</ReactMarkdown>
     </div>
   )
 }
 
-export default function ThreadView({ entries, working }: { entries: ThreadEntry[]; working: boolean }) {
+function EndMarker({ note }: { note: EndNote }) {
+  const color = note.kind === 'failed' ? 'text-red-600' : 'text-slate-500'
+
+  return <div role={note.kind === 'failed' ? 'alert' : 'status'} data-testid={`end-${note.kind}`} className={`text-xs ${color}`}>{note.text}</div>
+}
+
+export default function ThreadView({ entries, working, endNote }: { entries: ThreadEntry[]; working: boolean; endNote?: EndNote | null }) {
   const end = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -57,6 +70,7 @@ export default function ThreadView({ entries, working }: { entries: ThreadEntry[
     <div className="flex flex-col gap-2" aria-live="polite">
       {entries.map((entry) => <Entry key={entry.key} entry={entry} />)}
       {working ? <div className="text-xs text-slate-500">The assistant is working...</div> : null}
+      {endNote ? <EndMarker note={endNote} /> : null}
       <div ref={end} />
     </div>
   )

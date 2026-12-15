@@ -8,14 +8,12 @@ interface ConversationListProps {
   error: string | null
   hasMore: boolean
   onSelect: (id: string) => void
-  onNew: () => void
   onLoadMore: () => void
 }
 
-export default function ConversationList({ conversations, selectedId, loading, error, hasMore, onSelect, onNew, onLoadMore }: ConversationListProps) {
+export default function ConversationList({ conversations, selectedId, loading, error, hasMore, onSelect, onLoadMore }: ConversationListProps) {
   return (
     <div className="flex flex-col gap-2">
-      <Button type="primary" onClick={onNew}>New conversation</Button>
       {error ? <div role="alert" className="text-xs text-red-600">{error}</div> : null}
       <ul className="m-0 flex list-none flex-col gap-1 p-0" aria-label="Conversations">
         {conversations.map((conversation) => (

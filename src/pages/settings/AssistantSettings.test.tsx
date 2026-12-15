@@ -1,7 +1,8 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 import * as api from 'pages/apis/assistantModel'
 import { ApiError } from 'utils/request'
+import { message } from 'antd'
 import { AssistantSettings } from './AssistantSettings'
 
 vi.mock('pages/apis/assistantModel', () => ({
@@ -34,12 +35,17 @@ async function renderPage(settings = SAVED) {
 
 const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+let successToast: MockInstance<any[], any>
+
 describe('AssistantSettings', () => {
   beforeEach(() => {
+    successToast = vi.spyOn(message, 'success').mockImplementation((() => {}) as never)
     mocked.saveAssistantModelSettings.mockImplementation(async (command) => ({ ...SAVED, ...command, apiKeyConfigured: true, testedSuccessfully: true }))
   })
 
   afterEach(() => {
+    successToast.mockRestore()
     vi.resetAllMocks()
     document.body.innerHTML = ''
   })
@@ -108,7 +114,7 @@ describe('AssistantSettings', () => {
 
     expect(await screen.findByText(/run Test connection for exactly these settings first/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Test connection' })).toHaveAttribute('data-highlight', 'true')
-    expect(screen.queryByText('Settings saved.')).toBeNull()
+    expect(successToast).not.toHaveBeenCalled()
   })
 
   it('highlightsTheKeyFieldWhenTheKeyMustBeEnteredAgain', async () => {
@@ -143,7 +149,7 @@ describe('AssistantSettings', () => {
     click('Save')
 
     await waitFor(() => expect(mocked.saveAssistantModelSettings.mock.calls[0][0]).toMatchObject({ enabled: true }))
-    expect(await screen.findByText('Settings saved.')).toBeInTheDocument()
+    await waitFor(() => expect(successToast).toHaveBeenCalledWith('Settings saved.'))
   })
 
   it('requiresAKeyWhenNoneIsStored', async () => {
@@ -153,6 +159,17 @@ describe('AssistantSettings', () => {
 
     expect(await screen.findByText('API key is required')).toBeInTheDocument()
     expect(mocked.saveAssistantModelSettings).not.toHaveBeenCalled()
+  })
+
+  it('keepsTheActionRowAboveEveryMessageSoTheButtonsNeverMove', async () => {
+    mocked.testAssistantModelConnection.mockResolvedValue({ passed: true, checks: [{ name: 'Reach', passed: true, reason: 'ok' }] })
+    await renderPage()
+    const test = screen.getByRole('button', { name: 'Test connection' })
+
+    click('Test connection')
+    const result = await screen.findByTestId('test-result')
+
+    expect(test.compareDocumentPosition(result) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it('showsALoadFailure', async () => {
