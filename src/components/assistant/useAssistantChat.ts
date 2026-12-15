@@ -184,6 +184,8 @@ export function useAssistantChat(spaceId: number): AssistantChat {
   }, [refreshDetail, settle])
 
   const follow = useCallback((id: string, run: AssistantRun, after: number) => {
+    abortRef.current?.abort()
+
     const controller = new AbortController()
     const gen = generation.current
 
@@ -255,10 +257,17 @@ export function useAssistantChat(spaceId: number): AssistantChat {
   }, [stopFollowing])
 
   // A conversation exists only once the first message is sent, so "New conversation" never leaves an empty one behind.
-  const ensureConversation = async (): Promise<string> => {
+  // Resolves to null when another conversation was opened while it was being created: the new one then only joins the list.
+  const ensureConversation = async (gen: number): Promise<string | null> => {
     if (selectedRef.current) return selectedRef.current
 
     const created = await createAssistantConversation(spaceId)
+
+    if (gen !== generation.current) {
+      setConversations((previous) => [created, ...previous])
+
+      return null
+    }
 
     setSelectedId(created.id)
     setDetail({ ...created, messages: [] })
@@ -272,9 +281,15 @@ export function useAssistantChat(spaceId: number): AssistantChat {
     dispatch({ type: 'clearFailure' })
     setSending(true)
 
+    // Opening another conversation while this is in flight bumps the generation: nothing of the answer belongs on that screen.
+    const gen = generation.current
+
     try {
-      const id = await ensureConversation()
+      const id = await ensureConversation(gen)
+      if (id === null) return false
+
       const sent = await sendAssistantMessage(id, text)
+      if (gen !== generation.current) return true
 
       dispatch({ type: 'reset', retainCompleted: true })
       setDetail((current) => (current ? { ...current, messages: [...current.messages, sent.message] } : current))
@@ -282,6 +297,8 @@ export function useAssistantChat(spaceId: number): AssistantChat {
 
       return true
     } catch (error) {
+      if (gen !== generation.current) return false
+
       const problem = classifySendError(error)
 
       setNotice(problem)
