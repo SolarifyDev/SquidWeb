@@ -153,7 +153,7 @@ export interface FollowUpInput {
 export function getFollowUpSuggestions({ entries, pageContext, running, awaitingApproval, endNote }: FollowUpInput): SuggestionChip[] {
   if (running || awaitingApproval) return []
   if (entries.length === 0) return []
-  if (endNote?.kind === 'stopped') return []
+  if (endNote?.kind === 'stopped' || endNote?.kind === 'incomplete') return []
 
   const lastTurnEntries = extractLastTurnEntries(entries)
   const hasAssistantReply = lastTurnEntries.some((entry) => entry.kind === 'assistant')

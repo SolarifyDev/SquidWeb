@@ -67,6 +67,27 @@ function endNoteFromRunStatus(status: AssistantRunStatus | null | undefined, err
   return null
 }
 
+/** True when the conversation has at least one user turn and the last user turn has no assistant text answer. */
+function endsWithoutAssistantReply(messages: AssistantMessage[] | undefined): boolean {
+  if (!messages || messages.length === 0) return false
+
+  let lastUserIndex = -1
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    if (messages[i].role === 'user') {
+      lastUserIndex = i
+      break
+    }
+  }
+  if (lastUserIndex < 0) return false
+
+  for (let i = lastUserIndex + 1; i < messages.length; i += 1) {
+    const msg = messages[i]
+    if (msg.role === 'assistant' && Boolean(msg.text?.trim())) return false
+  }
+
+  return true
+}
+
 function timestampOf(iso: string): number {
   const parsed = Date.parse(iso)
   return Number.isFinite(parsed) ? parsed : 0
@@ -74,9 +95,10 @@ function timestampOf(iso: string): number {
 
 /**
  * Merges a fetched conversation page into the currently loaded list without duplicates or shrinking:
- * - `refresh` (page 0 after a run settles): updates existing entries, inserts new ones, preserves
- *   already-loaded older pages, and re-sorts newest first by `updatedDate`.
- * - `append` (Load more): updates any overlapping entry shifted across a page boundary and appends unseen IDs.
+ * - `refresh` (page 0 after a run settles): applies fresh page-1 updates, inserts new items, preserves
+ *   already-loaded older pages, and sorts newest first by `updatedDate`.
+ * - `append` (Load more): deduplicates overlapping rows across shifted page boundaries without
+ *   downgrading a fresher existing copy, appends unseen rows, and re-sorts newest first by `updatedDate`.
  */
 export function mergeConversationPages(
   existing: AssistantConversation[],
@@ -85,29 +107,23 @@ export function mergeConversationPages(
 ): AssistantConversation[] {
   const byId = new Map<string, AssistantConversation>()
 
-  if (mode === 'append') {
-    const order: string[] = []
-    for (const item of existing) {
-      if (!byId.has(item.id)) order.push(item.id)
+  for (const item of existing) byId.set(item.id, item)
+  for (const item of incoming) {
+    const prev = byId.get(item.id)
+    if (!prev || mode === 'refresh' || timestampOf(item.updatedDate) >= timestampOf(prev.updatedDate)) {
       byId.set(item.id, item)
     }
-    for (const item of incoming) {
-      if (!byId.has(item.id)) order.push(item.id)
-      byId.set(item.id, item)
-    }
-    return order.map((id) => byId.get(id)!)
   }
 
-  for (const item of existing) byId.set(item.id, item)
-  for (const item of incoming) byId.set(item.id, item)
-
-  // Preserve server ordering for ties while sorting newest updatedDate first.
+  // Preserve server/existing ordering for equal timestamps while always sorting newest updatedDate first.
   const orderHint = new Map<string, number>()
   let idx = 0
-  for (const item of incoming) {
+  const primary = mode === 'refresh' ? incoming : existing
+  const secondary = mode === 'refresh' ? existing : incoming
+  for (const item of primary) {
     if (!orderHint.has(item.id)) orderHint.set(item.id, idx++)
   }
-  for (const item of existing) {
+  for (const item of secondary) {
     if (!orderHint.has(item.id)) orderHint.set(item.id, idx++)
   }
 
@@ -246,7 +262,12 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
   const abortRef = useRef<AbortController | null>(null)
   // Bumped whenever the open conversation changes, so an answer for the one left behind is ignored.
   const generation = useRef(0)
-  const listTicketRef = useRef(0)
+  // Separate generations/tickets so concurrent refresh (page 1) and load-more (append) never cancel each other,
+  // while space switches / replace invalidate both cleanly.
+  const listResetGenRef = useRef(0)
+  const refreshTicketRef = useRef(0)
+  const appendTicketRef = useRef(0)
+  const inFlightListCountRef = useRef(0)
   const liveRef = useRef(live)
   liveRef.current = live
   const selectedRef = useRef(selectedId)
@@ -316,13 +337,36 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
   }, [cancelPersist])
 
   const fetchPage = useCallback(async (skip: number, mode: 'replace' | 'refresh' | 'append', targetSpaceId = spaceRef.current) => {
-    const ticket = ++listTicketRef.current
+    let resetGen: number
+    let ticket = 0
+
+    if (mode === 'replace') {
+      resetGen = ++listResetGenRef.current
+      refreshTicketRef.current += 1
+      appendTicketRef.current += 1
+      inFlightListCountRef.current = 0
+    } else if (mode === 'refresh') {
+      resetGen = listResetGenRef.current
+      ticket = ++refreshTicketRef.current
+    } else {
+      resetGen = listResetGenRef.current
+      ticket = ++appendTicketRef.current
+    }
+
+    const isCurrent = () => {
+      if (spaceRef.current !== targetSpaceId || resetGen !== listResetGenRef.current) return false
+      if (mode === 'refresh') return ticket === refreshTicketRef.current
+      if (mode === 'append') return ticket === appendTicketRef.current
+      return true
+    }
+
+    inFlightListCountRef.current += 1
     setLoadingList(true)
     try {
       // The server lists the conversations of the space in the X-Space-Id header, newest first.
       const page = await listAssistantConversations(skip, PAGE_SIZE)
 
-      if (spaceRef.current !== targetSpaceId || ticket !== listTicketRef.current) return
+      if (!isCurrent()) return
       setConversations((previous) => {
         if (mode === 'replace') return mergeConversationPages([], page.items, 'append')
         return mergeConversationPages(previous, page.items, mode)
@@ -332,12 +376,13 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
       else if (mode === 'replace') setPagingExhausted(false)
       setListError(null)
     } catch (error) {
-      if (spaceRef.current !== targetSpaceId || ticket !== listTicketRef.current) return
+      if (!isCurrent()) return
       setListError((error as Error)?.message || 'Failed to load conversations.')
     } finally {
-      if (spaceRef.current === targetSpaceId && ticket === listTicketRef.current) {
-        setLoadingList(false)
-        if (skip === 0) setListReadySpaceId(targetSpaceId)
+      if (spaceRef.current === targetSpaceId && resetGen === listResetGenRef.current) {
+        inFlightListCountRef.current = Math.max(0, inFlightListCountRef.current - 1)
+        if (inFlightListCountRef.current === 0) setLoadingList(false)
+        if (skip === 0 && isCurrent()) setListReadySpaceId(targetSpaceId)
       }
     }
   }, [])
@@ -707,7 +752,10 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
   }, [conversations, setConversationStatus, spaceId])
 
   useEffect(() => {
-    listTicketRef.current += 1
+    listResetGenRef.current += 1
+    refreshTicketRef.current += 1
+    appendTicketRef.current += 1
+    inFlightListCountRef.current = 0
     autoOpenedRef.current = false
     userInteractedRef.current = false
     probedKeyRef.current = null
@@ -784,12 +832,20 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
     return withApprovals(base, combinedApprovals, live.finishedStatus != null, { activePlanIds })
   }, [detail, live, pendingApprovalsSpaceId, savedApprovalsByConv, selectedId, spaceId, spacePendingApprovals])
 
-  // Base Stopped / Failed strictly on real run status (live stream, terminal activeRun, or real recorded session status).
-  // Never guess "Stopped" from saved messages alone, which could mislabel a failed run.
+  // Prefer real terminal status (live stream, server `lastRun`, terminal `activeRun`, or same-session record).
+  // On a cold reopen where the server has no `lastRun` and the last turn has no assistant answer, show a neutral
+  // marker with Retry rather than guessing Stopped or Failed.
   const endNote = useMemo<EndNote | null>(() => {
     if (live.failure) return { kind: 'failed', text: runFailureText(live.failure.kind) }
     if (live.finishedStatus === 'Cancelled') return { kind: 'stopped', text: 'Stopped' }
     if (activeRunId != null || live.finishedStatus != null || loadingThread || !detail) return null
+    if (detail.activeRun && isActiveStatus(detail.activeRun.status)) return null
+
+    if (detail.lastRun) {
+      const lastRunNote = endNoteFromRunStatus(detail.lastRun.status, detail.lastRun.errorKind)
+      if (lastRunNote) return lastRunNote
+      if (detail.lastRun.status === 'Completed') return null
+    }
 
     const serverRunNote = endNoteFromRunStatus(detail.activeRun?.status, detail.activeRun?.errorKind)
     if (serverRunNote) return serverRunNote
@@ -799,6 +855,10 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
       return stored.kind === 'stopped'
         ? { kind: 'stopped', text: 'Stopped' }
         : { kind: 'failed', text: runFailureText(stored.errorKind) }
+    }
+
+    if (endsWithoutAssistantReply(detail.messages)) {
+      return { kind: 'incomplete', text: 'This turn ended without a reply' }
     }
 
     return null

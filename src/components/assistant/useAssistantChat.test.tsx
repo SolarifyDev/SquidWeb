@@ -6,7 +6,7 @@ import { saveApprovalHistory } from './approvalHistory'
 import * as follow from './followRun'
 import type { FollowRequest } from './followRun'
 import type { RunEvent } from './runEvents'
-import { useAssistantChat } from './useAssistantChat'
+import { mergeConversationPages, useAssistantChat } from './useAssistantChat'
 
 function createMemoryStorage(): Storage {
   const store = new Map<string, string>()
@@ -298,6 +298,55 @@ describe('useAssistantChat', () => {
       expect(window.localStorage.getItem('squid:assistant:lastConversation:v1:2')).toBe('s2-c1')
     })
 
+    it('B2: waitsForSpaceApprovalsBeforeAutoReopenWhenListResolvesFirst', async () => {
+      const space1Conv: conversations.AssistantConversation = { id: 's1-c1', spaceId: 1, title: 'Space 1 chat', createdDate: at, updatedDate: at }
+      const space2Idle: conversations.AssistantConversation = { id: 's2-c1', spaceId: 2, title: 'Space 2 newest idle', createdDate: at, updatedDate: '2026-12-15T10:05:00Z' }
+      const space2Waiting: conversations.AssistantConversation = { id: 's2-c2', spaceId: 2, title: 'Space 2 waiting', createdDate: at, updatedDate: '2026-12-15T10:04:00Z' }
+      const space2Approval: PlanApproval = {
+        planId: 'p-s2',
+        spaceId: 2,
+        status: 1,
+        expiresAt: '2026-12-20T10:00:00Z',
+        createdDate: at,
+        conversationId: 's2-c2',
+        runId: 'r-s2',
+        confirmation: { planId: 'p-s2', risk: 2, expiresAt: '2026-12-20T10:00:00Z', operations: [] },
+      }
+      const space2List = deferred<{ items: conversations.AssistantConversation[]; totalCount: number }>()
+
+      api.listAssistantConversations
+        .mockResolvedValueOnce({ items: [space1Conv], totalCount: 1 })
+        .mockReturnValueOnce(space2List.promise)
+      api.getAssistantConversation.mockImplementation(async (id) => ({
+        ...(id === 's1-c1' ? space1Conv : id === 's2-c2' ? space2Waiting : space2Idle),
+        messages: [message(1, 'user', id), message(2, 'assistant', 'ok')],
+      }))
+
+      const { result, rerender } = renderHook(
+        ({ spaceId, pendingApprovals, pendingApprovalsSpaceId }) =>
+          useAssistantChat(spaceId, { autoReopen: true, pendingApprovals, pendingApprovalsSpaceId }),
+        { initialProps: { spaceId: 1, pendingApprovals: [] as PlanApproval[], pendingApprovalsSpaceId: 1 as number | null } },
+      )
+
+      await waitFor(() => expect(result.current.selectedId).toBe('s1-c1'))
+
+      // Switch to space 2 while approvals are still from space 1 (pendingApprovalsSpaceId: 1).
+      rerender({ spaceId: 2, pendingApprovals: [], pendingApprovalsSpaceId: 1 })
+
+      // Space 2's conversation list resolves BEFORE space 2's approvals:
+      // removing the `approvalsReady` guard would prematurely select `s2-c1` here!
+      await act(async () => {
+        space2List.resolve({ items: [space2Idle, space2Waiting], totalCount: 2 })
+        await Promise.resolve()
+      })
+      await waitFor(() => expect(result.current.conversations.map((c) => c.id)).toEqual(['s2-c1', 's2-c2']))
+      expect(result.current.selectedId).toBeNull()
+
+      // Once space 2's approvals arrive, auto-reopen prioritizes the waiting conversation s2-c2.
+      rerender({ spaceId: 2, pendingApprovals: [space2Approval], pendingApprovalsSpaceId: 2 })
+      await waitFor(() => expect(result.current.selectedId).toBe('s2-c2'))
+    })
+
     it('B2: switchingSpaceWithNothingSelectedAfterStartNewDoesNotOpenPreviousSpaceConversation', async () => {
       const space1Conv: conversations.AssistantConversation = { id: 's1-c1', spaceId: 1, title: 'Space 1 chat', createdDate: at, updatedDate: at }
       const space2Conv: conversations.AssistantConversation = { id: 's2-c1', spaceId: 2, title: 'Space 2 chat', createdDate: at, updatedDate: at }
@@ -474,7 +523,7 @@ describe('useAssistantChat', () => {
       expect(result.current.endNote?.text).toMatch(/could not be reached/)
     })
 
-    it('I6: doesNotGuessStoppedForAColdConversationWithoutRunStatus', async () => {
+    it('I6: showsNeutralIncompleteMarkerInsteadOfGuessingStoppedOrFailedOnColdReopen', async () => {
       api.getAssistantConversation.mockResolvedValue({
         ...conv('A'),
         activeRun: null,
@@ -492,6 +541,50 @@ describe('useAssistantChat', () => {
       await waitFor(() => expect(result.current.loadingThread).toBe(false))
 
       expect(result.current.running).toBe(false)
+      expect(result.current.endNote).toEqual({ kind: 'incomplete', text: 'This turn ended without a reply' })
+    })
+
+    it('I6: mapsServerLastRunStatusForCancelledFailedAndCompletedOnColdReopen', async () => {
+      const toolOnlyMessages: conversations.AssistantMessage[] = [
+        message(1, 'user', 'list targets'),
+        { seq: 2, role: 'assistant', text: '', toolCalls: [{ id: 't1', name: 'squid_list_targets' }], isError: false, createdDate: at },
+        { seq: 3, role: 'tool', toolCallId: 't1', text: '{"items":[]}', isError: false, createdDate: at },
+      ]
+
+      api.getAssistantConversation
+        .mockResolvedValueOnce({
+          ...conv('A'),
+          activeRun: null,
+          lastRun: { id: 'r-cancel', status: 'Cancelled', finishedDate: at },
+          messages: toolOnlyMessages,
+        })
+        .mockResolvedValueOnce({
+          ...conv('B'),
+          activeRun: null,
+          lastRun: { id: 'r-fail', status: 'Failed', errorKind: 'ModelRateLimited', finishedDate: at },
+          messages: toolOnlyMessages,
+        })
+        .mockResolvedValueOnce({
+          ...conv('A'),
+          activeRun: null,
+          lastRun: { id: 'r-done', status: 'Completed', finishedDate: at },
+          messages: [...toolOnlyMessages, message(4, 'assistant', 'Here are your targets.')],
+        })
+
+      const { result } = renderHook(() => useAssistantChat(1))
+      await waitFor(() => expect(result.current.conversations).toHaveLength(2))
+
+      act(() => result.current.select('A'))
+      await waitFor(() => expect(result.current.loadingThread).toBe(false))
+      expect(result.current.endNote).toEqual({ kind: 'stopped', text: 'Stopped' })
+
+      act(() => result.current.select('B'))
+      await waitFor(() => expect(result.current.loadingThread).toBe(false))
+      expect(result.current.endNote?.kind).toBe('failed')
+      expect(result.current.endNote?.text).toMatch(/limiting requests/)
+
+      act(() => result.current.select('A'))
+      await waitFor(() => expect(result.current.loadingThread).toBe(false))
       expect(result.current.endNote).toBeNull()
     })
 
@@ -545,5 +638,142 @@ describe('useAssistantChat', () => {
 
       expect(result.current.conversations.map((c) => c.id)).toEqual(['c4', 'c3', 'c2', 'c1'])
     })
+
+    it('paging: concurrentRefreshAndLoadMoreDoNotDropEachOthersResults', async () => {
+      const page1: conversations.AssistantConversation[] = [
+        { id: 'c4', spaceId: 1, title: 'Fourth', createdDate: '2026-12-15T10:04:00Z', updatedDate: '2026-12-15T10:04:00Z' },
+        { id: 'c3', spaceId: 1, title: 'Third', createdDate: '2026-12-15T10:03:00Z', updatedDate: '2026-12-15T10:03:00Z' },
+      ]
+      const appendDeferred = deferred<{ items: conversations.AssistantConversation[]; totalCount: number }>()
+      const refreshDeferred = deferred<{ items: conversations.AssistantConversation[]; totalCount: number }>()
+
+      let finish!: (outcome: follow.FollowOutcome) => void
+      followRun.mockImplementationOnce((req) => { requests.push(req); return new Promise((resolve) => { finish = resolve }) })
+      api.listAssistantConversations
+        .mockResolvedValueOnce({ items: page1, totalCount: 4 })
+        .mockReturnValueOnce(appendDeferred.promise)
+        .mockReturnValueOnce(refreshDeferred.promise)
+      api.sendAssistantMessage.mockResolvedValueOnce({ message: message(1, 'user', 'hi'), run: run('r4', 'c4') })
+      api.getAssistantConversation.mockResolvedValue({ ...page1[0], messages: [message(1, 'user', 'hi'), message(2, 'assistant', 'ok')] })
+
+      const { result } = renderHook(() => useAssistantChat(1))
+      await waitFor(() => expect(result.current.conversations.map((c) => c.id)).toEqual(['c4', 'c3']))
+
+      act(() => result.current.select('c4'))
+      await waitFor(() => expect(result.current.loadingThread).toBe(false))
+      await act(async () => { await result.current.send('hi') })
+
+      // Start Load more (append) AND settle run (refresh) concurrently!
+      act(() => { result.current.loadMoreConversations() })
+      act(() => { requests[0].onEvent({ seq: 1, kind: 'run.finished', payload: { status: 'Completed' } }) })
+      await act(async () => { finish({ kind: 'finished' }) })
+      await waitFor(() => expect(api.listAssistantConversations).toHaveBeenCalledTimes(3))
+
+      // Resolve refresh first, then append: BOTH results must be applied without dropping either.
+      await act(async () => {
+        refreshDeferred.resolve({
+          items: [
+            { id: 'c4', spaceId: 1, title: 'Fourth refreshed', createdDate: '2026-12-15T10:04:00Z', updatedDate: '2026-12-15T10:06:00Z' },
+            { id: 'c3', spaceId: 1, title: 'Third', createdDate: '2026-12-15T10:03:00Z', updatedDate: '2026-12-15T10:03:00Z' },
+          ],
+          totalCount: 4,
+        })
+        await Promise.resolve()
+      })
+      await waitFor(() => expect(result.current.conversations[0].title).toBe('Fourth refreshed'))
+
+      await act(async () => {
+        appendDeferred.resolve({
+          items: [
+            { id: 'c2', spaceId: 1, title: 'Second', createdDate: '2026-12-15T10:02:00Z', updatedDate: '2026-12-15T10:02:00Z' },
+            { id: 'c1', spaceId: 1, title: 'First', createdDate: '2026-12-15T10:01:00Z', updatedDate: '2026-12-15T10:01:00Z' },
+          ],
+          totalCount: 4,
+        })
+        await Promise.resolve()
+      })
+
+      await waitFor(() => expect(result.current.conversations.map((c) => c.id)).toEqual(['c4', 'c3', 'c2', 'c1']))
+      expect(result.current.conversations[0].title).toBe('Fourth refreshed')
+      expect(result.current.totalConversations).toBe(4)
+      expect(result.current.loadingList).toBe(false)
+    })
+  })
+})
+
+describe('mergeConversationPages', () => {
+  const item = (id: string, updatedDate: string, title = id): conversations.AssistantConversation => ({
+    id,
+    spaceId: 1,
+    title,
+    createdDate: '2026-12-15T09:00:00Z',
+    updatedDate,
+  })
+
+  it('ordersNewestUpdatedDateFirstAcrossBothRefreshAndAppend', () => {
+    const existing = [
+      item('c3', '2026-12-15T10:03:00Z'),
+      item('c2', '2026-12-15T10:02:00Z'),
+    ]
+    const page2 = [
+      item('c1', '2026-12-15T10:01:00Z'),
+      item('c0', '2026-12-15T10:00:00Z'),
+    ]
+
+    expect(mergeConversationPages(existing, page2, 'append').map((c) => c.id)).toEqual(['c3', 'c2', 'c1', 'c0'])
+    expect(mergeConversationPages(page2, existing, 'refresh').map((c) => c.id)).toEqual(['c3', 'c2', 'c1', 'c0'])
+  })
+
+  it('deduplicatesOverlapAndReSortsWhenAnAppendedRowMovedToANewerTimestamp', () => {
+    const existing = [
+      item('c4', '2026-12-15T10:04:00Z', 'Four'),
+      item('c3', '2026-12-15T10:03:00Z', 'Three'),
+      item('c2', '2026-12-15T10:02:00Z', 'Two old'),
+    ]
+    // Server overlap returns c2 with a newer updatedDate (e.g. updated elsewhere) plus older c1.
+    const appendedOverlap = [
+      item('c2', '2026-12-15T10:05:00Z', 'Two updated'),
+      item('c1', '2026-12-15T10:01:00Z', 'One'),
+    ]
+
+    const merged = mergeConversationPages(existing, appendedOverlap, 'append')
+
+    expect(merged.map((c) => c.id)).toEqual(['c2', 'c4', 'c3', 'c1'])
+    expect(merged[0].title).toBe('Two updated')
+  })
+
+  it('handlesAnItemMovingBetweenPagesWithoutDuplicationOrDowngradingFresherData', () => {
+    // c4 was already refreshed locally to 10:06; a concurrent append overlaps with an older 10:04 snapshot of c4.
+    const existing = [
+      item('c4', '2026-12-15T10:06:00Z', 'Four fresh'),
+      item('c3', '2026-12-15T10:03:00Z', 'Three'),
+    ]
+    const staleOverlap = [
+      item('c4', '2026-12-15T10:04:00Z', 'Four stale'),
+      item('c2', '2026-12-15T10:02:00Z', 'Two'),
+    ]
+
+    const merged = mergeConversationPages(existing, staleOverlap, 'append')
+    expect(merged.map((c) => c.id)).toEqual(['c4', 'c3', 'c2'])
+    expect(merged[0].title).toBe('Four fresh')
+    expect(merged[0].updatedDate).toBe('2026-12-15T10:06:00Z')
+  })
+
+  it('preservesNewlyCreatedLocalItemsAlongsideOlderPagesAndTotalNeverDropsBelowLoadedLength', () => {
+    const olderPages = [
+      item('c3', '2026-12-15T10:03:00Z'),
+      item('c2', '2026-12-15T10:02:00Z'),
+      item('c1', '2026-12-15T10:01:00Z'),
+    ]
+    const localNew = item('c-local', '2026-12-15T10:05:00Z', 'New local chat')
+
+    const withLocal = mergeConversationPages(olderPages, [localNew], 'refresh')
+    expect(withLocal.map((c) => c.id)).toEqual(['c-local', 'c3', 'c2', 'c1'])
+
+    // Server refresh returns page 1 without c-local yet (e.g. slightly lagging) -> local item & older pages stay intact.
+    const afterRefresh = mergeConversationPages(withLocal, [item('c3', '2026-12-15T10:04:00Z', 'Three edited')], 'refresh')
+    expect(afterRefresh.map((c) => c.id)).toEqual(['c-local', 'c3', 'c2', 'c1'])
+    expect(afterRefresh[1].title).toBe('Three edited')
+    expect(Math.max(3, afterRefresh.length)).toBe(4)
   })
 })

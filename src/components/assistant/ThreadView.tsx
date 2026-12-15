@@ -21,7 +21,7 @@ import { formatDurationMs, ToolStepGroup } from './ToolStepList'
 import './assistantMarkdown.css'
 
 export interface EndNote {
-  kind: 'stopped' | 'failed'
+  kind: 'stopped' | 'failed' | 'incomplete'
   text: string
 }
 

@@ -149,20 +149,26 @@ describe('getFollowUpSuggestions', () => {
     }
   })
 
-  it('returnsNothingWhenTheRunWasStoppedSoRetryStandsAlone', () => {
+  it('returnsNothingWhenTheRunWasStoppedOrEndedIncompleteSoRetryStandsAlone', () => {
     const entries: ThreadEntry[] = [
       { key: 'u1', kind: 'user', text: 'List targets' },
       { key: 't1', kind: 'tool', name: 'squid_list_targets', status: 'ok', preview: '{"items":[]}' },
     ]
 
-    const items = getFollowUpSuggestions({
+    expect(getFollowUpSuggestions({
       entries,
       pageContext: spaceCtx,
       running: false,
       awaitingApproval: false,
       endNote: { kind: 'stopped', text: 'Stopped' },
-    })
+    })).toEqual([])
 
-    expect(items).toEqual([])
+    expect(getFollowUpSuggestions({
+      entries,
+      pageContext: spaceCtx,
+      running: false,
+      awaitingApproval: false,
+      endNote: { kind: 'incomplete', text: 'This turn ended without a reply' },
+    })).toEqual([])
   })
 })

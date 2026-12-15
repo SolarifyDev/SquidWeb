@@ -38,10 +38,19 @@ export interface AssistantRun {
   createdDate: string
 }
 
+export interface AssistantLastRun {
+  id: string
+  status: AssistantRunStatus
+  errorKind?: string | null
+  finishedDate?: string | null
+}
+
 export interface AssistantConversationDetail extends AssistantConversation {
   messages: AssistantMessage[]
   /** The run that is active in the conversation now, if any. */
   activeRun?: AssistantRun | null
+  /** The most recent run in the conversation, when provided by the server (including terminal Failed or Cancelled status). */
+  lastRun?: AssistantLastRun | null
 }
 
 export interface AssistantMessageSent {
