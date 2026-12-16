@@ -14,6 +14,7 @@ import {
   type AssistantModelTestResult,
 } from 'pages/apis/assistantModel'
 import AdvancedOptions from './assistant/AdvancedOptions'
+import { LocalEnginesSwitch } from './assistant/LocalEnginesSwitch'
 import { buildOptions, draftOf, insecureEndpointWarning, optionErrorsFromMessage, validateOption, validateOptions, type OptionDraft } from './assistant/assistantOptions'
 import { buildConnection, buildSaveCommand, formatFields, saveFailure } from './assistant/assistantSettingsForm'
 
@@ -72,7 +73,7 @@ function initialValue(format: AssistantModelFormat | undefined, settings: Assist
   return buildInitialValue(formatFields(format), stored)
 }
 
-export function AssistantSettings() {
+function ModelSettings() {
   const [settings, setSettings] = useState<AssistantModelSettings | null>(null)
   const [formats, setFormats] = useState<AssistantModelFormat[]>([])
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -293,5 +294,15 @@ export function AssistantSettings() {
         {needsTest ? <div className="mb-3 text-xs text-amber-700">Run Test connection before saving with the assistant enabled.</div> : null}
       </div>
     </div>
+  )
+}
+
+/** The assistant's settings: the switch for people's own computers, and the model behind the built-in assistant. */
+export function AssistantSettings() {
+  return (
+    <>
+      <LocalEnginesSwitch />
+      <ModelSettings />
+    </>
   )
 }
