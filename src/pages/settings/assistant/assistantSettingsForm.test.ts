@@ -5,6 +5,7 @@ import { buildConnection, buildSaveCommand, formatFields, saveFailure } from './
 const FORMAT = {
   kind: 'openai-chat',
   displayName: 'OpenAI chat',
+  options: [],
   fields: [
     { key: 'endpoint', label: 'Endpoint', kind: 'Text', required: true, default: 'https://api.openai.com/v1' },
     { key: 'apiKey', label: 'API key', kind: 'Secret', required: true },
@@ -31,8 +32,23 @@ describe('assistantSettingsForm', () => {
     expect(buildConnection('openai-chat', fields, { properties: { endpoint: 'e', model: 'm' }, secrets: { apiKey: 'sk-1' } }).apiKey).toBe('sk-1')
   })
 
-  it('buildsTheSaveCommand', () => {
+  it('sendsTheOptionsOnTheConnection_SoATestAndASaveCarryTheSameOnes', () => {
+    const options = { maxSteps: null, maxRunMinutes: 30 }
+    const connection = buildConnection('openai-chat', fields, { properties: { endpoint: 'e', model: 'm' }, secrets: {} }, options)
+
+    expect(connection.options).toEqual(options)
+    expect(buildSaveCommand(true, connection)).toEqual({ format: 'openai-chat', endpoint: 'e', model: 'm', options, enabled: true })
+  })
+
+  it('leavesTheOptionsOutForAServerThatDoesNotKnowThem', () => {
+    const connection = buildConnection('openai-chat', fields, { properties: { endpoint: 'e', model: 'm' }, secrets: {} })
+
+    expect('options' in connection).toBe(false)
+  })
+
+  it('sendsTheLimitsBackOnlyWhenTheServerSentThem', () => {
     expect(buildSaveCommand(true, { format: 'f', endpoint: 'e', model: 'm' }, LIMITS)).toEqual({ format: 'f', endpoint: 'e', model: 'm', enabled: true, limits: LIMITS })
+    expect('limits' in buildSaveCommand(true, { format: 'f', endpoint: 'e', model: 'm' })).toBe(false)
   })
 
   it('pointsAtTheKeyFieldWhenTheKeyMustBeEnteredAgain', () => {
