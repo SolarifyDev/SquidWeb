@@ -291,6 +291,19 @@ export default function ChatTab({
     setFocusComposerSeq((seq) => seq + 1)
   }
 
+  // The server removes the approvals a conversation's runs left, so what the panel shows of them is read again.
+  const deleteConversation = async (id: string) => {
+    const outcome = await chat.deleteConversation(id)
+
+    if (outcome.ok) onApprovalsChanged()
+    if (outcome.ok && id === chat.selectedId && sidebarMode === 'overlay') {
+      setSidebarOpen(false)
+      setFocusComposerSeq((seq) => seq + 1)
+    }
+
+    return outcome
+  }
+
   const startNewConversation = () => {
     chat.startNew()
     if (sidebarMode === 'overlay') setSidebarOpen(false)
@@ -367,6 +380,7 @@ export default function ChatTab({
             onApprovalsChanged={onApprovalsChanged}
             onApprovalDecided={onApprovalDecided}
             onClose={closeOverlayReturningFocus}
+            onDelete={deleteConversation}
           />
         ) : null}
 

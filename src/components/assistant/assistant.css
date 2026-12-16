@@ -423,6 +423,63 @@
   outline-offset: -1px;
 }
 
+.sq-asst-conv-row {
+  position: relative;
+}
+
+.sq-asst-conv-row[data-deletable='true'] .sq-asst-sidebar-row {
+  padding-right: 34px;
+}
+
+/* Hidden until the row is hovered or something in it has the focus; touch screens have no hover, so it is always there. */
+.sq-asst-conv-delete {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--sq-text-tertiary);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 120ms ease, background-color 120ms ease, color 120ms ease;
+}
+
+.sq-asst-conv-row:hover .sq-asst-conv-delete,
+.sq-asst-conv-row:focus-within .sq-asst-conv-delete,
+.sq-asst-conv-delete:focus-visible {
+  opacity: 1;
+}
+
+.sq-asst-conv-delete:hover {
+  background: var(--sq-danger-soft);
+  color: var(--sq-danger);
+}
+
+.sq-asst-conv-delete:focus-visible {
+  outline: 2px solid var(--sq-accent);
+  outline-offset: 1px;
+}
+
+@media (hover: none) {
+  .sq-asst-conv-delete {
+    opacity: 1;
+    width: 32px;
+    height: 32px;
+    top: 4px;
+    right: 4px;
+  }
+
+  .sq-asst-conv-row[data-deletable='true'] .sq-asst-sidebar-row {
+    padding-right: 42px;
+  }
+}
+
 .sq-asst-conv-marker {
   display: inline-flex;
   align-items: center;

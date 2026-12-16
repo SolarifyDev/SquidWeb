@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { readFileSync } from 'node:fs'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AssistantConversation } from 'pages/apis/assistantConversation'
 import type { PlanApproval } from 'pages/apis/planApproval'
@@ -210,5 +211,146 @@ describe('ConversationSidebar', () => {
     first.focus()
     fireEvent.keyDown(sidebar, { key: 'Tab', shiftKey: true })
     expect(document.activeElement).toBe(last)
+  })
+
+  describe('deleting a conversation', () => {
+    const items = [makeConv('c1', 'Deploy Web Shop', 0), makeConv('c2', 'Inspect Staging targets', 1)]
+
+    function renderSidebar(onDelete: (id: string) => Promise<{ ok: true } | { ok: false; text: string }>, mode: 'split' | 'overlay' = 'split') {
+      render(
+        <ConversationSidebar
+          mode={mode}
+          conversations={items}
+          totalCount={2}
+          selectedId="c1"
+          statuses={{}}
+          loading={false}
+          error={null}
+          hasMore={false}
+          externalApprovals={[]}
+          approvalsError={null}
+          onSelect={vi.fn()}
+          onStartNew={vi.fn()}
+          onLoadMore={vi.fn()}
+          onApprovalsChanged={vi.fn()}
+          onClose={vi.fn()}
+          onDelete={onDelete}
+        />,
+      )
+    }
+
+    const deleteButton = (title: string) => screen.getByRole('button', { name: `Delete conversation ${title}` })
+    // A closed confirmation can linger while it animates out, so the newest one is the one that is asked.
+    const confirmDialog = async () => (await screen.findAllByRole('dialog', { name: /Delete this conversation/ })).slice(-1)[0]
+
+    it('givesEveryRowItsOwnRealButton_ReachableByKeyboardAndNotInsideTheRowButton', () => {
+      renderSidebar(vi.fn())
+
+      const row = screen.getByRole('button', { name: /^Deploy Web Shop/ })
+      const remove = deleteButton('Deploy Web Shop')
+
+      expect(row.contains(remove)).toBe(false)
+      expect(remove.tagName).toBe('BUTTON')
+      expect(remove).not.toHaveAttribute('tabindex', '-1')
+      expect(deleteButton('Inspect Staging targets')).toBeInTheDocument()
+    })
+
+    it('hasNoHoverTooltip', () => {
+      renderSidebar(vi.fn())
+
+      expect(deleteButton('Deploy Web Shop')).not.toHaveAttribute('title')
+    })
+
+    it('showsNoDeleteButtonsWhenTheHostDoesNotSupportDeleting', () => {
+      render(<ConversationSidebar mode="split" conversations={items} totalCount={2} selectedId={null} statuses={{}} loading={false} error={null} hasMore={false} externalApprovals={[]} approvalsError={null} onSelect={vi.fn()} onStartNew={vi.fn()} onLoadMore={vi.fn()} onApprovalsChanged={vi.fn()} onClose={vi.fn()} />)
+
+      expect(screen.queryByRole('button', { name: /Delete conversation/ })).toBeNull()
+    })
+
+    it('asksForConfirmationInAThemedModalNamingTheConversation_AndDeletesOnlyAfterTheyConfirm', async () => {
+      const onDelete = vi.fn().mockResolvedValue({ ok: true })
+      renderSidebar(onDelete)
+
+      fireEvent.click(deleteButton('Deploy Web Shop'))
+      const dialog = within(await confirmDialog())
+
+      expect(dialog.getByText(/Deploy Web Shop/)).toBeInTheDocument()
+      expect(dialog.getByText(/cannot be undone/)).toBeInTheDocument()
+      expect(onDelete).not.toHaveBeenCalled()
+
+      fireEvent.click(dialog.getByRole('button', { name: 'Delete' }))
+
+      await waitFor(() => expect(onDelete).toHaveBeenCalledWith('c1'))
+      expect(onDelete).toHaveBeenCalledTimes(1)
+    })
+
+    it('deletesNothingWhenTheyCancel', async () => {
+      const onDelete = vi.fn().mockResolvedValue({ ok: true })
+      renderSidebar(onDelete)
+
+      fireEvent.click(deleteButton('Deploy Web Shop'))
+      fireEvent.click(within(await confirmDialog()).getByRole('button', { name: 'Cancel' }))
+
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(onDelete).not.toHaveBeenCalled()
+    })
+
+    it('doesNotSelectTheRowWhenItsDeleteButtonIsClicked', async () => {
+      const onSelect = vi.fn()
+      render(<ConversationSidebar mode="split" conversations={items} totalCount={2} selectedId={null} statuses={{}} loading={false} error={null} hasMore={false} externalApprovals={[]} approvalsError={null} onSelect={onSelect} onStartNew={vi.fn()} onLoadMore={vi.fn()} onApprovalsChanged={vi.fn()} onClose={vi.fn()} onDelete={vi.fn()} />)
+
+      fireEvent.click(deleteButton('Deploy Web Shop'))
+      await confirmDialog()
+
+      expect(onSelect).not.toHaveBeenCalled()
+    })
+
+    it('showsWhyItFailedAndKeepsTheRow', async () => {
+      const onDelete = vi.fn().mockResolvedValue({ ok: false, text: 'A run is still active in this conversation. Stop it first, then delete the conversation.' })
+      renderSidebar(onDelete)
+
+      fireEvent.click(deleteButton('Deploy Web Shop'))
+      fireEvent.click(within(await confirmDialog()).getByRole('button', { name: 'Delete' }))
+
+      expect(await screen.findByText(/Stop it first, then delete/)).toBeInTheDocument()
+      expect(screen.getByRole('alert')).toHaveTextContent(/Stop it first/)
+      expect(screen.getByRole('button', { name: /^Deploy Web Shop/ })).toBeInTheDocument()
+    })
+
+    it('clearsThePreviousFailureWhenTheyTryAgain', async () => {
+      const onDelete = vi.fn().mockResolvedValueOnce({ ok: false, text: 'Network down' }).mockResolvedValueOnce({ ok: true })
+      renderSidebar(onDelete)
+
+      fireEvent.click(deleteButton('Deploy Web Shop'))
+      fireEvent.click(within(await confirmDialog()).getByRole('button', { name: 'Delete' }))
+      await screen.findByText('Network down')
+
+      fireEvent.click(deleteButton('Deploy Web Shop'))
+      fireEvent.click(within(await confirmDialog()).getByRole('button', { name: 'Delete' }))
+
+      await waitFor(() => expect(screen.queryByText('Network down')).toBeNull())
+    })
+
+    it('letsTabMoveInsideTheConfirmationInsteadOfBeingTrappedBackInTheSidebar', async () => {
+      renderSidebar(vi.fn(), 'overlay')
+      fireEvent.click(deleteButton('Deploy Web Shop'))
+      const dialog = await confirmDialog()
+      const cancel = within(dialog).getByRole('button', { name: 'Cancel' })
+      cancel.focus()
+
+      const notPrevented = fireEvent.keyDown(cancel, { key: 'Tab' })
+
+      expect(notPrevented).toBe(true)
+      expect(document.activeElement).toBe(cancel)
+    })
+
+    it('showsTheDeleteButtonOnHoverAndOnKeyboardFocus_AndAlwaysOnTouch', () => {
+      const css = readFileSync('src/components/assistant/assistant.css', 'utf8')
+
+      expect(css).toMatch(/\.sq-asst-conv-row:hover \.sq-asst-conv-delete/)
+      expect(css).toMatch(/\.sq-asst-conv-row:focus-within \.sq-asst-conv-delete/)
+      expect(css).toMatch(/\.sq-asst-conv-delete:focus-visible/)
+      expect(css).toMatch(/@media \(hover: none\)[^{]*\{[^}]*\.sq-asst-conv-delete[^}]*opacity: 1/)
+    })
   })
 })

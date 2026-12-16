@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'r
 import {
   cancelAssistantRun,
   createAssistantConversation,
+  deleteAssistantConversation,
   getAssistantConversation,
   listAssistantConversations,
   sendAssistantMessage,
@@ -12,6 +13,7 @@ import {
   type AssistantRunStatus,
 } from 'pages/apis/assistantConversation'
 import type { PlanApproval } from 'pages/apis/planApproval'
+import { isNotFound } from 'utils/request'
 import {
   clearRunEndStatus,
   loadApprovalHistory,
@@ -21,7 +23,7 @@ import {
   saveRunEndStatus,
   type StoredRunEndStatus,
 } from './approvalHistory'
-import { classifySendError, runFailureText, type SendError } from './assistantErrors'
+import { classifySendError, deleteFailureText, runFailureText, type SendError } from './assistantErrors'
 import { followRun } from './followRun'
 import { RUN_EVENT, type RunEvent } from './runEvents'
 import {
@@ -53,6 +55,15 @@ function isAssistantOriginApproval(approval: PlanApproval): boolean {
   const origin = String(approval.requester?.origin ?? '').toLowerCase()
 
   return origin === '3' || origin === 'assistant' || Boolean(approval.runId)
+}
+
+function withoutKey<T>(record: Record<string, T>, key: string): Record<string, T> {
+  if (!(key in record)) return record
+
+  const next = { ...record }
+  delete next[key]
+
+  return next
 }
 
 function lastMessageSeqOf(messages: AssistantMessage[] | undefined): number {
@@ -179,6 +190,9 @@ function liveReducer(state: RunStreamState, action: LiveAction): RunStreamState 
   }
 }
 
+/** Whether a conversation is gone; when it is not, why, in words for the person. */
+export type DeleteOutcome = { ok: true } | { ok: false; text: string }
+
 export interface UseAssistantChatOptions {
   /** Reopen a waiting or recent conversation automatically when the space loads (e.g. after a page reload). */
   autoReopen?: boolean
@@ -224,6 +238,8 @@ export interface AssistantChat {
   streamLost: boolean
   select: (id: string) => void
   startNew: () => void
+  /** Deletes a conversation for good. An already deleted one (404) counts as deleted. */
+  deleteConversation: (id: string) => Promise<DeleteOutcome>
   /** True when the message was accepted. */
   send: (text: string) => Promise<boolean>
   stop: () => void
@@ -276,6 +292,10 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
   spaceRef.current = spaceId
   const conversationsRef = useRef(conversations)
   conversationsRef.current = conversations
+  // Conversations deleted here: a page that was already on its way, or a later read from a replica that lags, must not bring them back.
+  const deletedIds = useRef(new Set<string>())
+  const deleteSeq = useRef(0)
+  const rereadList = useRef<(spaceId: number) => void>(() => {})
   const autoOpenedRef = useRef(false)
   const userInteractedRef = useRef(false)
   const probedKeyRef = useRef<string | null>(null)
@@ -362,16 +382,21 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
 
     inFlightListCountRef.current += 1
     setLoadingList(true)
+    const deletesAtStart = deleteSeq.current
     try {
       // The server lists the conversations of the space in the X-Space-Id header, newest first.
       const page = await listAssistantConversations(skip, PAGE_SIZE)
 
       if (!isCurrent()) return
+      const items = page.items.filter((item) => !deletedIds.current.has(item.id))
+
       setConversations((previous) => {
-        if (mode === 'replace') return mergeConversationPages([], page.items, 'append')
-        return mergeConversationPages(previous, page.items, mode)
+        if (mode === 'replace') return mergeConversationPages([], items, 'append')
+        return mergeConversationPages(previous, items, mode)
       })
-      setRawTotal(page.totalCount)
+      setRawTotal(Math.max(0, page.totalCount - (page.items.length - items.length)))
+      // A delete happened while this page was on its way: it may count a conversation that is gone, so read the total again.
+      if (deleteSeq.current !== deletesAtStart) rereadList.current(targetSpaceId)
       if (mode === 'append' && page.items.length === 0) setPagingExhausted(true)
       else if (mode === 'replace') setPagingExhausted(false)
       setListError(null)
@@ -386,6 +411,8 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
       }
     }
   }, [])
+
+  rereadList.current = (targetSpaceId) => void fetchPage(0, 'refresh', targetSpaceId)
 
   // The newest read of the open conversation and the last event seen when it started: a read that began after the last
   // `turn.completed` already holds every saved turn, so the end of the run does not read the same thing again.
@@ -598,6 +625,40 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
     setDetail(null)
     setLoadingThread(false)
   }, [stopFollowing])
+
+  const forgetConversation = useCallback((id: string, confirmed: boolean) => {
+    const wasListed = conversationsRef.current.some((item) => item.id === id)
+
+    deletedIds.current.add(id)
+    deleteSeq.current += 1
+    setConversations((previous) => previous.filter((item) => item.id !== id))
+    if (confirmed || wasListed) setRawTotal((previous) => Math.max(0, previous - 1))
+
+    saveApprovalHistory(spaceRef.current, id, [])
+    clearRunEndStatus(spaceRef.current, id)
+    setSavedApprovalsByConv((previous) => withoutKey(previous, id))
+    setSavedEndStatusByConv((previous) => withoutKey(previous, id))
+    setRuntimeStatuses((previous) => withoutKey(previous, id))
+    for (const [runId, conversationId] of runConversations.current) if (conversationId === id) runConversations.current.delete(runId)
+
+    if (readLastConversation(spaceRef.current) === id) writeLastConversation(spaceRef.current, null)
+    if (selectedRef.current === id) startNew(true)
+  }, [startNew])
+
+  const deleteConversation = useCallback(async (id: string): Promise<DeleteOutcome> => {
+    let confirmed = true
+
+    try {
+      await deleteAssistantConversation(id)
+    } catch (error) {
+      if (!isNotFound(error)) return { ok: false, text: deleteFailureText(error) }
+      confirmed = false
+    }
+
+    forgetConversation(id, confirmed)
+
+    return { ok: true }
+  }, [forgetConversation])
 
   // A conversation exists only once the first message is sent, so "New conversation" never leaves an empty one behind.
   // Resolves to null when another conversation was opened while it was being created: the new one then only joins the list.
@@ -899,6 +960,7 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
     streamLost,
     select,
     startNew: () => startNew(true),
+    deleteConversation,
     send,
     stop,
     reconnect,

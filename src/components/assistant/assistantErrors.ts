@@ -70,3 +70,10 @@ export function classifySendError(error: unknown): SendError {
 
   return { problem: 'other', text: (error instanceof Error && error.message) || 'The message could not be sent. Try again.' }
 }
+
+/** Why a conversation could not be deleted, in words that say what to do. */
+export function deleteFailureText(error: unknown): string {
+  if (errorKindOf(error) === ERROR_KIND.runActive) return 'A run is still active in this conversation. Stop it first, then delete the conversation.'
+
+  return (error instanceof Error && error.message) || 'The conversation could not be deleted. Try again.'
+}

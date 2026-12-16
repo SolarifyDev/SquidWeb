@@ -5,7 +5,7 @@ import { getAssistantModelFormats, testAssistantModelConnection, TEST_TIMEOUT_MS
 vi.mock('utils/request', () => ({ apiV2: { get: vi.fn(), put: vi.fn(), post: vi.fn() }, getPage: vi.fn() }))
 
 describe('assistantModel api', () => {
-  beforeEach(() => vi.resetAllMocks())
+  beforeEach(() => { vi.resetAllMocks() })
 
   it('waitsLongerThanTheFiveMinutesTheServerAllowsAConnectionTest', () => {
     expect(TEST_TIMEOUT_MS).toBeGreaterThan(5 * 60 * 1000)

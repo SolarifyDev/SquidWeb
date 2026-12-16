@@ -12,7 +12,7 @@ import type { RunEvent } from './runEvents'
 
 vi.mock('pages/apis/assistantConversation', async (importOriginal) => {
   const actual = await importOriginal<typeof import('pages/apis/assistantConversation')>()
-  return { ...actual, listAssistantConversations: vi.fn(), createAssistantConversation: vi.fn(), getAssistantConversation: vi.fn(), sendAssistantMessage: vi.fn(), cancelAssistantRun: vi.fn() }
+  return { ...actual, listAssistantConversations: vi.fn(), createAssistantConversation: vi.fn(), getAssistantConversation: vi.fn(), sendAssistantMessage: vi.fn(), cancelAssistantRun: vi.fn(), deleteAssistantConversation: vi.fn() }
 })
 vi.mock('pages/apis/planApproval', () => ({ listPendingPlanApprovals: vi.fn(), approvePlan: vi.fn(), rejectPlan: vi.fn() }))
 vi.mock('./followRun', () => ({ followRun: vi.fn() }))
@@ -853,6 +853,71 @@ describe('AssistantDrawer chat', () => {
       expect(handle).toHaveAttribute('aria-valuemin', '380')
 
       expect(screen.getByTestId('engine-picker')).toHaveTextContent('Built-in')
+    })
+
+    describe('deleting a conversation', () => {
+      async function openSidebar() {
+        fireEvent.click(await screen.findByRole('button', { name: 'Conversations' }))
+        return within(await screen.findByTestId('conversation-sidebar'))
+      }
+
+      // The test build gives every antd dialog the same id, so the dialog cannot be found by its name here.
+      const confirmDelete = async () => {
+        await waitFor(() => expect(document.querySelector('.ant-modal-confirm')).not.toBeNull())
+        const dialogs = [...document.querySelectorAll<HTMLElement>('.ant-modal-confirm')]
+
+        expect(within(dialogs[dialogs.length - 1]).getByText(/cannot be undone/)).toBeInTheDocument()
+        fireEvent.click(within(dialogs[dialogs.length - 1]).getByRole('button', { name: 'Delete' }))
+      }
+
+      it('removesTheRowAndShowsANewEmptyConversationWhenTheOpenOneIsDeleted', async () => {
+        api.listAssistantConversations.mockResolvedValue({ items: [CONVERSATION], totalCount: 1 })
+        api.deleteAssistantConversation.mockResolvedValue(undefined)
+        renderDrawer()
+        await screen.findByText('there')
+        const sidebar = await openSidebar()
+
+        fireEvent.click(sidebar.getByRole('button', { name: 'Delete conversation Hello' }))
+        await confirmDelete()
+
+        await waitFor(() => expect(api.deleteAssistantConversation).toHaveBeenCalledWith('c1'))
+        await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete conversation Hello' })).toBeNull())
+        expect(await screen.findByTestId('assistant-empty-state')).toBeInTheDocument()
+        expect(screen.queryByText('there')).toBeNull()
+        expect(screen.getByTestId('conversations-count')).toHaveTextContent('0')
+
+        // The server's list still names it (a lagging read): it stays out.
+        const again = screen.queryByTestId('conversation-sidebar') ? within(screen.getByTestId('conversation-sidebar')) : await openSidebar()
+        expect(again.queryByText('Hello')).toBeNull()
+      })
+
+      it('keepsTheConversationAndSaysWhyWhileARunIsActive', async () => {
+        api.listAssistantConversations.mockResolvedValue({ items: [CONVERSATION], totalCount: 1 })
+        api.deleteAssistantConversation.mockRejectedValue(new ApiError('active', 409, 409, { errorKind: 'AssistantRunActive' }))
+        renderDrawer()
+        const sidebar = await openSidebar()
+
+        fireEvent.click(sidebar.getByRole('button', { name: 'Delete conversation Hello' }))
+        await confirmDelete()
+
+        expect(await sidebar.findByText(/Stop it first, then delete/)).toBeInTheDocument()
+        expect(sidebar.getByRole('button', { name: 'Delete conversation Hello' })).toBeInTheDocument()
+        expect(screen.queryByTestId('assistant-empty-state')).toBeNull()
+      })
+
+      it('refreshesTheApprovalsOnceAConversationIsDeleted_BecauseTheServerRemovesItsApprovals', async () => {
+        api.listAssistantConversations.mockResolvedValue({ items: [CONVERSATION], totalCount: 1 })
+        api.deleteAssistantConversation.mockResolvedValue(undefined)
+        renderDrawer()
+        const sidebar = await openSidebar()
+        await waitFor(() => expect(planApi.listPendingPlanApprovals).toHaveBeenCalled())
+        const before = planApi.listPendingPlanApprovals.mock.calls.length
+
+        fireEvent.click(sidebar.getByRole('button', { name: 'Delete conversation Hello' }))
+        await confirmDelete()
+
+        await waitFor(() => expect(planApi.listPendingPlanApprovals.mock.calls.length).toBeGreaterThan(before))
+      })
     })
   })
 })

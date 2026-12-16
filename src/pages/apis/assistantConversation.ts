@@ -81,6 +81,11 @@ export async function getAssistantConversation(id: string) {
   return { ...detail, messages: detail.messages ?? [] }
 }
 
+/** Deletes a conversation with its messages and runs. 404 means it is already gone; 409 `AssistantRunActive` means a run is still active. */
+export function deleteAssistantConversation(id: string) {
+  return apiV2.delete<void>(`${BASE}/${id}`)
+}
+
 export function sendAssistantMessage(conversationId: string, text: string) {
   return apiV2.post<AssistantMessageSent, { conversationId: string; text: string }>(`${BASE}/${conversationId}/messages`, { conversationId, text })
 }
