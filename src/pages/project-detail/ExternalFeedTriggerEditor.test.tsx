@@ -273,6 +273,72 @@ it('clears checked sources when the channel changes', async () => {
   })))
 })
 
+it('keeps sources cleared when the channel changes back to the original channel', async () => {
+  renderEditor({ trigger })
+  await chooseChannel('Staging')
+  await toggleSource(/Deploy Chart/)
+  await chooseChannel('Production')
+
+  const apiRow = await screen.findByRole('row', { name: /Deploy API/ })
+  expect(within(apiRow).getByRole('checkbox')).not.toBeChecked()
+  const chartRow = await screen.findByRole('row', { name: /Deploy Chart/ })
+  expect(within(chartRow).getByRole('checkbox')).not.toBeChecked()
+})
+
+it('blocks saving sources that belong to a disabled step', async () => {
+  vi.mocked(getPackageReferences).mockResolvedValue({
+    packageReferences: [
+      ...packageReferences,
+      { actionName: 'Deploy Legacy', packageReferenceName: 'legacy', packageId: 'legacy', feedId: 1, feedName: 'Docker Hub', stepIsDisabled: true },
+    ],
+  })
+  renderEditor({
+    trigger: {
+      ...trigger,
+      configuration: { schemaVersion: 1, channelId: 7, actionName: 'Deploy Legacy', packageReferenceName: 'legacy' },
+    },
+  })
+
+  expect(await screen.findByText('This step is disabled.')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: /^(Save changes|Create Trigger)$/ }))
+
+  expect(await screen.findByText(/These steps are disabled:/)).toBeInTheDocument()
+  expect(updateProjectTrigger).not.toHaveBeenCalled()
+})
+
+it('lets a stored source from a disabled step be unchecked and removed before saving', async () => {
+  vi.mocked(getPackageReferences).mockResolvedValue({
+    packageReferences: [
+      ...packageReferences,
+      { actionName: 'Deploy Legacy', packageReferenceName: 'legacy', packageId: 'legacy', feedId: 1, feedName: 'Docker Hub', stepIsDisabled: true },
+    ],
+  })
+  renderEditor({
+    trigger: {
+      ...trigger,
+      configuration: { schemaVersion: 1, channelId: 7, actionName: 'Deploy Legacy', packageReferenceName: 'legacy' },
+    },
+  })
+
+  const legacyRow = await screen.findByRole('row', { name: /Deploy Legacy/ })
+  const legacyCheckbox = within(legacyRow).getByRole('checkbox')
+  expect(legacyCheckbox).toBeChecked()
+  // Unselectable rows stay removable, otherwise the stored source would be impossible to clear.
+  expect(legacyCheckbox).not.toBeDisabled()
+  fireEvent.click(legacyCheckbox)
+  await toggleSource(/Deploy API/)
+
+  fireEvent.click(screen.getByRole('button', { name: /^(Save changes|Create Trigger)$/ }))
+
+  await waitFor(() => expect(updateProjectTrigger).toHaveBeenCalledWith(expect.objectContaining({
+    configuration: {
+      schemaVersion: 1,
+      channelId: 7,
+      sources: [{ actionName: 'Deploy API', packageReferenceName: 'api' }],
+    },
+  })))
+})
+
 it('reloads the revision and keeps the draft after a revision conflict', async () => {
   const latest = { ...trigger, revision: 5, description: 'Changed on server' }
   vi.mocked(getProjectTrigger).mockResolvedValue(latest)

@@ -193,6 +193,7 @@ export interface PackageReferenceItem {
   lastReleaseVersion?: string | null
   published?: string | null
   platform?: string | null
+  stepIsDisabled?: boolean
 }
 
 export interface GetPackageReferencesResponseData {

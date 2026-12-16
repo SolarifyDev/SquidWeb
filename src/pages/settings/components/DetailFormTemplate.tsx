@@ -8,7 +8,6 @@ interface SettingsDetailPanelProps {
   isOpen: boolean
   onToggle: () => void
   hasBorder?: boolean
-  chevronClassName?: string
   children?: ReactNode
 }
 
@@ -20,7 +19,6 @@ export function SettingsDetailPanel({
   isOpen,
   onToggle,
   hasBorder = true,
-  chevronClassName = 'text-[#8a8a93]',
   children,
 }: SettingsDetailPanelProps) {
   return (
@@ -36,7 +34,7 @@ export function SettingsDetailPanel({
         <span className={`text-[13.5px] leading-5 pt-0.5 ${subtitlePlaceholder ? 'text-[#9ca3af]' : 'text-[#52525b]'}`}>
           {subtitle}
         </span>
-        <span className={`hidden md:inline-flex items-center justify-center h-6 w-6 ${chevronClassName}`}>
+        <span className="hidden md:inline-flex items-center justify-center h-6 w-6 text-[#8a8a93]">
           <DownOutlined
             className={`transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`}
             style={{ fontSize: 11 }}
@@ -48,7 +46,7 @@ export function SettingsDetailPanel({
         className="grid transition-[grid-template-rows] duration-200 ease-[cubic-bezier(0.2,0.8,0.2,1)]"
         style={{ gridTemplateRows: isOpen ? '1fr' : '0fr' }}
       >
-        <div className="min-h-0 overflow-hidden">
+        <div className="min-h-0 overflow-hidden" ref={(node) => { if (node) node.inert = !isOpen }}>
           <div className="grid grid-cols-1 md:grid-cols-[240px_1fr] gap-2 md:gap-4 px-6 pb-5 pt-1">
             <div className="hidden md:block" />
             <div className="min-w-0">{children}</div>

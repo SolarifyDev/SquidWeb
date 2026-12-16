@@ -1,0 +1,25 @@
+import { describe, expect, it } from 'vitest'
+import { missingTriggerActionPermissions, triggerActionPermissions } from './projectTriggerUi'
+
+describe('trigger action permissions', () => {
+  it('requires ReleaseCreate and FeedView to create a release from an external feed', () => {
+    expect(triggerActionPermissions('CreateRelease')).toEqual(['ReleaseCreate', 'FeedView'])
+  })
+
+  it('requires DeploymentCreate for deployment actions', () => {
+    for (const action of ['AutoDeploy', 'DeployNewRelease', 'DeployLatestRelease', 'DeployLatestReleaseToEnvironment']) {
+      expect(triggerActionPermissions(action)).toEqual(['DeploymentCreate'])
+    }
+  })
+
+  it('reports only the permissions the user is missing', () => {
+    const granted = new Set(['ProjectEdit', 'ReleaseCreate'])
+
+    expect(missingTriggerActionPermissions((permission) => granted.has(permission), 'CreateRelease')).toEqual(['FeedView'])
+  })
+
+  it('needs nothing extra for an unknown action type', () => {
+    expect(triggerActionPermissions('SomethingElse')).toEqual([])
+    expect(missingTriggerActionPermissions(() => false, 'SomethingElse')).toEqual([])
+  })
+})

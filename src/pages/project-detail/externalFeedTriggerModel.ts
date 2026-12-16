@@ -31,6 +31,7 @@ export interface ExternalFeedConfigurationRead {
 
 export interface ExternalFeedPackageCandidate extends ExternalFeedSource {
   packageId: string
+  stepDisabled: boolean
   feedId: number
   feedName: string | null
   kind: ExternalFeedKind
@@ -180,6 +181,7 @@ export function buildExternalFeedCandidates(
     candidates.push({
       ...source,
       packageId: reference.packageId,
+      stepDisabled: reference.stepIsDisabled === true,
       feedId: reference.feedId,
       feedName: reference.feedName ?? null,
       kind,
@@ -218,7 +220,21 @@ function candidateProblem(candidate: ExternalFeedPackageCandidate): string | nul
   if (!candidate.packageId || candidate.packageId.includes('#{')) {
     return 'The package ID is not a concrete value.'
   }
+  if (candidate.stepDisabled) {
+    return 'This step is disabled.'
+  }
   return null
+}
+
+/** Selected sources whose step is disabled; the server rejects binding them. */
+export function disabledExternalFeedSources(
+  sources: ExternalFeedSource[],
+  candidates: ExternalFeedPackageCandidate[],
+): ExternalFeedSource[] {
+  const disabled = new Set(
+    candidates.filter((candidate) => candidate.stepDisabled).map(externalFeedSourceKey),
+  )
+  return sources.filter((source) => disabled.has(externalFeedSourceKey(source)))
 }
 
 /** Rows for the Octopus-style "Trigger sources" table, including stored sources that no longer exist. */

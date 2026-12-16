@@ -49,9 +49,9 @@ it('reads the v2 trigger routes and returns the server pagination total', async 
   const requests = adapter.mock.calls.map(([config]) => config)
   expect(requests[0].signal).toBe(signal)
   expect(requests.map((config) => [config.method, axiosInstance.getUri(config)])).toEqual([
-    ['get', `${base}?projectId=17&spaceId=1&pageIndex=2&pageSize=20`],
+    ['get', `${base}?projectId=17&spaceId=1&skip=20&take=20`],
     ['get', `${base}/31?projectId=17&spaceId=1`],
-    ['get', `${base}/31/history?projectId=17&spaceId=1&pageIndex=2&pageSize=20`],
+    ['get', `${base}/31/history?projectId=17&spaceId=1&skip=20&take=20`],
   ])
 })
 
@@ -90,14 +90,14 @@ it('creates, updates and toggles triggers with the v2 methods and JSON bodies', 
   ])
 })
 
-it('accepts a 201 create envelope and a 204 update answer', async () => {
+it('accepts a 200 create envelope and a 200 update answer', async () => {
   const change = { id: 31, revision: 1, executionUserId: 8, isDisabled: false, isDeleted: false }
   adapter
     .mockImplementationOnce(async (config) => ({
-      config, data: { code: 201, msg: 'Success', data: change }, headers: {}, status: 201, statusText: 'Created',
+      config, data: { code: 200, msg: null, data: change }, headers: {}, status: 200, statusText: 'OK',
     }))
     .mockImplementationOnce(async (config) => ({
-      config, data: '', headers: {}, status: 204, statusText: 'No Content',
+      config, data: { code: 200, msg: null, data: change }, headers: {}, status: 200, statusText: 'OK',
     }))
   const write = {
     ...scope,
@@ -109,7 +109,7 @@ it('accepts a 201 create envelope and a 204 update answer', async () => {
   }
 
   await expect(createProjectTrigger({ ...write, isDisabled: false })).resolves.toEqual(change)
-  await expect(updateProjectTrigger({ ...write, ...revision })).resolves.toBeUndefined()
+  await expect(updateProjectTrigger({ ...write, ...revision })).resolves.toEqual(change)
 })
 
 it('deletes a trigger by sending its expected revision in the query', async () => {

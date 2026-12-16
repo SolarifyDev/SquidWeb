@@ -43,3 +43,28 @@ export function triggerErrorMessage(error: unknown, fallback: string) {
 export function formatTriggerDate(value: string | null | undefined) {
   return value ? new Date(value).toLocaleString() : '—'
 }
+
+/**
+ * Extra permissions the backend checks when a trigger action is created, updated or enabled, on top of ProjectEdit.
+ * CreateRelease also reads the bound feed, so it needs FeedView; deployment actions need DeploymentCreate.
+ */
+export function triggerActionPermissions(actionType: string): string[] {
+  switch (actionType) {
+    case 'CreateRelease':
+      return ['ReleaseCreate', 'FeedView']
+    case 'AutoDeploy':
+    case 'DeployLatestRelease':
+    case 'DeployLatestReleaseToEnvironment':
+    case 'DeployNewRelease':
+      return ['DeploymentCreate']
+    default:
+      return []
+  }
+}
+
+export function missingTriggerActionPermissions(
+  hasPermission: (permission: string) => boolean,
+  actionType: string,
+): string[] {
+  return triggerActionPermissions(actionType).filter((permission) => !hasPermission(permission))
+}

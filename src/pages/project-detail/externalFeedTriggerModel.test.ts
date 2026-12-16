@@ -7,6 +7,7 @@ import {
   buildExternalFeedSourceRows,
   countExternalFeedSourceKinds,
   describeExternalFeedSourceKinds,
+  disabledExternalFeedSources,
   externalFeedKind,
   externalFeedSourceKey,
   filterExternalFeedSourceRows,
@@ -179,6 +180,23 @@ it('builds Octopus-style source rows, disabling packages with unresolved ids and
     selectable: true,
     note: 'No longer in the deployment process',
   }))
+})
+
+it('marks sources from disabled steps as unselectable', () => {
+  const candidates = buildExternalFeedCandidates(
+    [reference({ actionName: 'Deploy Legacy', packageReferenceName: 'legacy', stepIsDisabled: true })],
+    [feed({ id: 1 })],
+  )
+
+  expect(buildExternalFeedSourceRows(candidates)[0]).toEqual(expect.objectContaining({
+    actionName: 'Deploy Legacy',
+    selectable: false,
+    note: 'This step is disabled.',
+  }))
+  expect(disabledExternalFeedSources([{ actionName: 'Deploy Legacy', packageReferenceName: 'legacy' }], candidates))
+    .toHaveLength(1)
+  expect(disabledExternalFeedSources([{ actionName: 'Deploy API', packageReferenceName: 'api' }], candidates))
+    .toHaveLength(0)
 })
 
 it('filters source rows by step, package name or feed name', () => {

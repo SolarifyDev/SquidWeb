@@ -26,7 +26,7 @@ import ProjectTriggerHistory from './ProjectTriggerHistory'
 import ExternalFeedTriggerDetail, { type ExternalFeedTriggerDetailHandle } from './ExternalFeedTriggerDetail'
 import { externalFeedCreateRelease } from './externalFeedTriggerModel'
 import { findProjectTriggerType, projectTriggerTypeLabel, projectTriggerTypes } from './projectTriggerTypes'
-import { formatTriggerDate, formatTriggerLabel, triggerErrorCode, triggerErrorMessage, TRIGGER_PAGE_SIZE } from './projectTriggerUi'
+import { formatTriggerDate, formatTriggerLabel, missingTriggerActionPermissions, triggerActionPermissions, triggerErrorCode, triggerErrorMessage, TRIGGER_PAGE_SIZE } from './projectTriggerUi'
 import './triggerTypePicker.css'
 
 interface TriggerPageProps {
@@ -56,26 +56,30 @@ function TriggerStatus({ trigger }: { trigger: ProjectTriggerSummary }) {
 }
 
 function TriggerActions({
-  scope, trigger, onChanged, onLatest, compact = false,
+  scope, trigger, onChanged, onLatest, compact = false, confirmDiscard, canEnable = true,
 }: {
   scope: ProjectTriggerScope
   trigger: ProjectTriggerSummary
   onChanged: (change: ProjectTriggerChange) => void
   onLatest: (latest: ProjectTriggerDetail | null) => void
   compact?: boolean
+  confirmDiscard?: () => Promise<boolean>
+  /** Enabling re-validates the trigger action and needs ReleaseCreate/FeedView or DeploymentCreate on top of ProjectEdit. */
+  canEnable?: boolean
 }) {
   const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [deleteError, setDeleteError] = useState('')
   const toggle: ProjectTriggerAction = trigger.isDisabled ? 'enable' : 'disable'
-  const canToggle = !trigger.isDisabled || trigger.isAvailable
+  const canToggle = !trigger.isDisabled || (trigger.isAvailable && canEnable)
   // Deleting is intentionally limited to the detail page; the list only offers enable/disable.
   const canDelete = !compact
   const key = { ...scope, triggerId: trigger.id }
 
   const run = async () => {
     if (saving) return
+    if (confirmDiscard && !(await confirmDiscard())) return
     setSaving(true)
     try {
       const change = await changeProjectTrigger(toggle, { ...key, expectedRevision: trigger.revision })
@@ -346,7 +350,9 @@ function TriggerList({ scope, basePath }: TriggerPageProps) {
       ) : visibleItems.length === 0 ? (
         <div className="sq-data-enter flex flex-col items-center px-6 py-16 text-center">
           <div className="text-[14.5px] font-semibold text-[var(--sq-text-primary)]">
-            {isFiltering ? 'No triggers match this name.' : 'No triggers configured.'}
+            {isFiltering
+              ? 'No triggers match this name.'
+              : 'No triggers configured. Create a trigger to deploy a release or watch an external feed.'}
           </div>
           <p className="m-0 mt-1 max-w-[440px] text-[13px] text-[var(--sq-text-tertiary)]">
             {isFiltering
@@ -387,6 +393,7 @@ function TriggerList({ scope, basePath }: TriggerPageProps) {
               <tbody className="text-[13px] text-[var(--sq-text-secondary)] [&_td]:py-3.5 [&_td]:align-top">
                 {visibleItems.map((trigger) => {
                   const ActionSummary = findProjectTriggerType(trigger)?.ActionSummary
+                  const canEnable = missingTriggerActionPermissions(hasPermission, trigger.actionType).length === 0
                   return (
                     <tr key={trigger.id} className="border-b border-[var(--sq-border-hairline)] last:border-b-0 transition-colors hover:bg-[var(--sq-bg-hover)]">
                       <td className="break-words pl-6 pr-2">
@@ -400,7 +407,7 @@ function TriggerList({ scope, basePath }: TriggerPageProps) {
                       <td className="px-3"><TriggerStatus trigger={trigger} /></td>
                       {canEdit && (
                         <td className="pl-2 pr-6 text-right">
-                          <TriggerActions compact scope={scope} trigger={trigger} onChanged={(change) => onChanged(trigger, change)} onLatest={onLatest} />
+                          <TriggerActions compact scope={scope} trigger={trigger} canEnable={canEnable} onChanged={(change) => onChanged(trigger, change)} onLatest={onLatest} />
                         </td>
                       )}
                     </tr>
@@ -427,12 +434,12 @@ function TriggerList({ scope, basePath }: TriggerPageProps) {
 }
 
 function NewTrigger({ scope, basePath, projectLifecycleId }: TriggerPageProps) {
-  const { typeId, variantId } = useParams()
+  const { typeId } = useParams()
   const navigate = useNavigate()
   const { hasPermission, loading: loadingPermissions } = usePermissions()
   const canEdit = hasPermission('ProjectEdit')
   const [types, setTypes] = useState<ProjectTriggerType[] | null>(null)
-  const [previewId, setPreviewId] = useState(variantId ? `${typeId}/${variantId}` : typeId)
+  const [previewId, setPreviewId] = useState(typeId)
   const [error, setError] = useState('')
   const [reload, setReload] = useState(0)
 
@@ -452,23 +459,22 @@ function NewTrigger({ scope, basePath, projectLifecycleId }: TriggerPageProps) {
 
   const supported = new Set(types?.map(findProjectTriggerType))
   const available = projectTriggerTypes.filter((type) => supported.has(type))
-  const choices = available.flatMap((type) => {
-    const entries = type.variants?.length ? type.variants : [undefined]
-    return entries.map((variant) => ({
-      id: variant ? `${type.id}/${variant.id}` : type.id,
-      label: variant?.label ?? type.label,
-      description: variant?.description ?? type.description,
-      example: type.example,
-      triggerType: type.triggerType,
-      Icon: type.Icon,
-      registration: type,
-      variant,
-    }))
-  })
-  const requestedId = variantId ? `${typeId}/${variantId}` : typeId
+  const choices = available.map((type) => ({
+    id: type.id,
+    label: type.label,
+    description: type.description,
+    example: type.example,
+    triggerType: type.triggerType,
+    Icon: type.Icon,
+    registration: type,
+  }))
   const preview = choices.find((choice) => choice.id === previewId) ?? choices[0]
-  const selected = choices.find((choice) => choice.id === requestedId)
-  if (selected && canEdit) {
+  const selected = choices.find((choice) => choice.id === typeId)
+  const selectedRequirements = selected
+    ? Array.from(new Set(selected.registration.actionTypes.flatMap(triggerActionPermissions)))
+    : []
+  const selectedMissing = selectedRequirements.filter((permission) => !hasPermission(permission))
+  if (selected && canEdit && selectedMissing.length === 0) {
     return (
       <selected.registration.Editor
         key={selected.id}
@@ -476,7 +482,6 @@ function NewTrigger({ scope, basePath, projectLifecycleId }: TriggerPageProps) {
         projectLifecycleId={projectLifecycleId}
         scope={scope}
         cancelPath={`${basePath}/new`}
-        variant={selected.variant}
         onNotFound={() => {
           message.warning('The trigger or project is no longer available.')
           navigate(basePath, { replace: true })
@@ -505,6 +510,14 @@ function NewTrigger({ scope, basePath, projectLifecycleId }: TriggerPageProps) {
     )
   } else if (types == null) {
     notice = <CalmLoadingPlaceholder rows={3} minHeight={176} label="Loading trigger types" variant="detail" />
+  } else if (selected && canEdit && selectedMissing.length > 0) {
+    notice = (
+      <Alert
+        type="warning"
+        showIcon
+        message={`Creating this trigger needs ${selectedMissing.join(' and ')} in addition to ProjectEdit.`}
+      />
+    )
   } else if (typeId) {
     notice = <Alert type="warning" showIcon message="This trigger type is unavailable." action={<Link to={`${basePath}/new`} className="text-[var(--sq-accent-text)] hover:underline">Choose a type</Link>} />
   } else if (choices.length === 0) {
@@ -525,7 +538,7 @@ function NewTrigger({ scope, basePath, projectLifecycleId }: TriggerPageProps) {
         <div className="trigger-picker">
           <div role="radiogroup" aria-labelledby="trigger-type-label" className="trigger-picker-types">
             <h2 id="trigger-type-label" className="m-0 text-[13px] font-semibold text-[var(--sq-text-secondary)]">Trigger type</h2>
-            {choices.map(({ id, Icon, label, triggerType, variant }) => (
+            {choices.map(({ id, Icon, triggerType }) => (
               <label key={id} className="relative cursor-pointer">
                 <input
                   type="radio"
@@ -537,7 +550,7 @@ function NewTrigger({ scope, basePath, projectLifecycleId }: TriggerPageProps) {
                 />
                 <span className="flex items-center gap-2 rounded-md px-3 py-2 text-[13.5px] font-medium text-[var(--sq-text-secondary)] hover:bg-[var(--sq-bg-hover)] peer-checked:bg-[var(--sq-accent-soft)] peer-checked:text-[var(--sq-accent-text)] peer-focus-visible:ring-2 peer-focus-visible:ring-squid-blue">
                   <Icon aria-hidden />
-                  {variant ? label : formatTriggerLabel(triggerType)}
+                  {formatTriggerLabel(triggerType)}
                 </span>
               </label>
             ))}
@@ -632,7 +645,10 @@ function TriggerDetail({ scope, basePath, projectLifecycleId, triggerId, edit }:
     : undefined
   const isExternalFeed = trigger?.triggerType === externalFeedCreateRelease.triggerType
     && trigger.actionType === externalFeedCreateRelease.actionType
-  if (edit && trigger && registration && canEdit) {
+  // Enabling/editing re-validates the action on the server; show missing extra permissions instead of letting a click answer 403.
+  const missingActionPermissions = trigger ? missingTriggerActionPermissions(hasPermission, trigger.actionType) : []
+  const canEnable = missingActionPermissions.length === 0
+  if (edit && trigger && registration && canEdit && canEnable) {
     return (
       <registration.Editor
         projectLifecycleId={projectLifecycleId}
@@ -706,7 +722,7 @@ function TriggerDetail({ scope, basePath, projectLifecycleId, triggerId, edit }:
                   <button
                     type="button"
                     className="sq-btn sq-btn-primary min-w-[76px]"
-                    disabled={!detailDirty || detailSaving}
+                    disabled={!detailDirty || detailSaving || !canEnable}
                     aria-busy={detailSaving}
                     onClick={() => { void detailRef.current?.save() }}
                   >
@@ -714,12 +730,24 @@ function TriggerDetail({ scope, basePath, projectLifecycleId, triggerId, edit }:
                   </button>
                 </>
               ) : null
-            ) : !edit && registration && (
+            ) : !edit && registration && canEnable && (
               <button type="button" className="sq-btn sq-btn-primary" onClick={() => navigate(`${detailPath}/edit`)}>Edit</button>
             )}
             <TriggerActions
               scope={scope}
               trigger={trigger}
+              canEnable={canEnable}
+              confirmDiscard={detailDirty ? () => new Promise<boolean>((resolve) => {
+                Modal.confirm({
+                  title: 'Discard unsaved changes?',
+                  content: 'Enabling or disabling this trigger reloads it and discards your edits.',
+                  okText: 'Discard changes',
+                  okButtonProps: { danger: true },
+                  cancelText: 'Keep editing',
+                  onOk: () => resolve(true),
+                  onCancel: () => resolve(false),
+                })
+              }) : undefined}
               onChanged={(change) => {
                 if (change.isDeleted) {
                   navigate(basePath, { replace: true })
@@ -736,6 +764,22 @@ function TriggerDetail({ scope, basePath, projectLifecycleId, triggerId, edit }:
           </>
         )}
       />
+
+      {trigger && !trigger.isAvailable && trigger.unavailableReason && (
+        <div className="px-6 pt-4">
+          <Alert type="warning" showIcon message={trigger.unavailableReason} />
+        </div>
+      )}
+
+      {trigger?.isAvailable && missingActionPermissions.length > 0 && (
+        <div className="px-6 pt-4">
+          <Alert
+            type="warning"
+            showIcon
+            message={`This trigger needs ${missingActionPermissions.join(' and ')} to create or enable it.`}
+          />
+        </div>
+      )}
 
       {busy ? (
         <div className="px-6 py-4"><CalmLoadingPlaceholder label="Loading trigger" variant="detail" /></div>
@@ -758,7 +802,7 @@ function TriggerDetail({ scope, basePath, projectLifecycleId, triggerId, edit }:
           trigger={trigger}
           scope={scope}
           projectLifecycleId={projectLifecycleId}
-          canEdit={canEdit && trigger.isAvailable}
+          canEdit={canEdit && trigger.isAvailable && canEnable}
           configurationWarning={configurationWarning}
           onDirtyChange={setDetailDirty}
           onSavingChange={setDetailSaving}
@@ -790,7 +834,7 @@ function TriggerDetail({ scope, basePath, projectLifecycleId, triggerId, edit }:
           )}
         </>
       )}
-      {!isExternalFeed && <ProjectTriggerHistory {...scope} triggerId={triggerId} />}
+      {!busy && !isExternalFeed && <ProjectTriggerHistory {...scope} triggerId={triggerId} />}
     </article>
   )
 }
@@ -852,7 +896,6 @@ function ProjectTriggerRoutes({ spaceId, projectName, basePath }: { spaceId: num
     <Routes>
       <Route index element={<TriggerList scope={scope} basePath={basePath} />} />
       <Route path="new/:typeId" element={<NewTrigger projectLifecycleId={projectLifecycleId} scope={scope} basePath={basePath} />} />
-      <Route path="new/:typeId/:variantId" element={<NewTrigger projectLifecycleId={projectLifecycleId} scope={scope} basePath={basePath} />} />
       <Route path="new" element={<NewTrigger projectLifecycleId={projectLifecycleId} scope={scope} basePath={basePath} />} />
       <Route path=":triggerId" element={<TriggerDetailRoute projectLifecycleId={projectLifecycleId} scope={scope} basePath={basePath} />} />
       <Route path=":triggerId/edit" element={<TriggerDetailRoute projectLifecycleId={projectLifecycleId} scope={scope} basePath={basePath} edit />} />

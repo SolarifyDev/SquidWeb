@@ -5,7 +5,6 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { getChannels } from 'pages/apis/channel'
 import { getPackageReferences } from 'pages/apis/deploymentProcess'
 import { getExternalFeeds } from 'pages/apis/externalFeed'
-import { getRelease } from 'pages/apis/release'
 import {
   changeProjectTrigger,
   getProjectTrigger,
@@ -20,7 +19,7 @@ import ProjectTriggers from './ProjectTriggers'
 import { loadTriggerChannels, loadTriggerFeeds, loadTriggerPackageReferences } from './useExternalFeedTriggerOptions'
 
 vi.mock('contexts/PermissionContext', () => ({
-  usePermissions: () => ({ hasPermission: (permission: string) => permission === 'ProjectEdit', loading: false }),
+  usePermissions: () => ({ hasPermission: (permission: string) => ['ProjectEdit', 'ReleaseCreate', 'FeedView', 'DeploymentCreate'].includes(permission), loading: false }),
 }))
 vi.mock('pages/apis/project', () => ({
   getProjects: vi.fn().mockResolvedValue({ projects: [{ id: 17, spaceId: 1, slug: 'web' }] }),
@@ -33,7 +32,6 @@ vi.mock('pages/apis/machine', () => ({
   getMachines: vi.fn().mockResolvedValue({ count: 0, machines: [] }),
 }))
 vi.mock('pages/apis/externalFeed', () => ({ getExternalFeeds: vi.fn() }))
-vi.mock('pages/apis/release', () => ({ getRelease: vi.fn() }))
 vi.mock('pages/apis/deploymentProcess', () => ({ getPackageReferences: vi.fn() }))
 vi.mock('pages/apis/projectTrigger', () => ({
   changeProjectTrigger: vi.fn(),
@@ -145,12 +143,24 @@ it('offers a single External Feed creation entry', async () => {
 })
 
 it('summarizes the trigger action in the list', async () => {
+  vi.mocked(getProjectTriggers).mockResolvedValue({
+    totalCount: 1,
+    items: [{
+      ...summary,
+      sources: [
+        { actionName: 'Deploy API', packageReferenceName: 'api' },
+        { actionName: 'Deploy Chart', packageReferenceName: 'platform-chart' },
+      ],
+    }],
+  })
+
   renderAt('')
   expect(await screen.findByText(
     'Create a release when a newer version of any of the 2 selected packages is pushed to the external feed connected to',
   )).toBeInTheDocument()
   expect(screen.getByText('Deploy API')).toBeInTheDocument()
   expect(screen.getByText('Deploy Chart')).toBeInTheDocument()
+  expect(getProjectTrigger).not.toHaveBeenCalled()
 })
 
 it('edits an External Feed trigger inline and enables Save only after changes', async () => {
@@ -185,6 +195,38 @@ it('keeps unavailable triggers read-only', async () => {
   expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull()
   expect(screen.queryByRole('button', { name: 'Enable' })).toBeNull()
   expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
+})
+
+it('preserves the inline draft and takes untouched fields from the latest revision after a 409', async () => {
+  const latest = {
+    ...detail,
+    revision: 5,
+    description: 'Changed on the server',
+    configuration: { schemaVersion: 1, channelId: 7, actionName: 'Deploy Chart', packageReferenceName: 'platform-chart' },
+  }
+  vi.mocked(getProjectTrigger).mockResolvedValueOnce(detail).mockResolvedValue(latest)
+  vi.mocked(updateProjectTrigger).mockRejectedValueOnce(new AxiosError('Revision conflict', undefined, undefined, undefined, {
+    config: { headers: new AxiosHeaders() }, data: { code: 409 }, headers: {}, status: 409, statusText: 'Conflict',
+  }))
+  renderAt('31')
+  const name = await screen.findByLabelText('Release trigger name')
+  fireEvent.change(name, { target: { value: 'Draft name' } })
+  const save = screen.getByRole('button', { name: 'Save' })
+  fireEvent.click(save)
+
+  expect(await screen.findByText(/Latest revision is 5/)).toBeInTheDocument()
+  expect(name).toHaveValue('Draft name')
+  expect(screen.getByLabelText('Trigger description')).toHaveValue(latest.description)
+  expect(within(screen.getByRole('row', { name: /Deploy API/ })).getByRole('checkbox')).not.toBeChecked()
+  expect(within(screen.getByRole('row', { name: /Deploy Chart/ })).getByRole('checkbox')).toBeChecked()
+  fireEvent.click(save)
+
+  await waitFor(() => expect(updateProjectTrigger).toHaveBeenLastCalledWith(expect.objectContaining({
+    expectedRevision: 5,
+    name: 'Draft name',
+    description: latest.description,
+    configuration: latest.configuration,
+  })))
 })
 
 it('explains a detail 404 and provides a link back to the list', async () => {
@@ -234,8 +276,23 @@ it('deletes the trigger from the detail actions menu after confirmation', async 
   }))
 })
 
+it('keeps the inline draft if the user cancels disabling the trigger', async () => {
+  renderAt('31')
+  const name = await screen.findByLabelText('Release trigger name')
+  fireEvent.change(name, { target: { value: 'Draft name' } })
+
+  fireEvent.click(screen.getByRole('button', { name: /Actions/ }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Disable' }))
+  const dialog = await screen.findByRole('dialog')
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Keep editing' }))
+
+  expect(name).toHaveValue('Draft name')
+  expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
+  expect(changeProjectTrigger).not.toHaveBeenCalled()
+})
+
 it('renders discovered packages and the last release from history', async () => {
-  vi.mocked(getProjectTriggerHistory).mockResolvedValue({
+  const history: Awaited<ReturnType<typeof getProjectTriggerHistory>> = {
     totalCount: 1,
     items: [{
       id: 1001,
@@ -260,15 +317,13 @@ it('renders discovered packages and the last release from history', async () => 
         { actionName: null, packageReferenceName: null, packageId: null, feedId: null, version: '9.9.9' },
       ],
     }],
-  })
-  vi.mocked(getRelease).mockResolvedValue({
-    id: 301,
-    version: '1.0.3',
-    channelId: 7,
-    projectId: 17,
-    spaceId: 1,
-    assembled: '2026-12-07T02:00:02Z',
-    lastModified: '2026-12-07T02:00:02Z',
+  }
+  vi.mocked(getProjectTriggerHistory).mockResolvedValueOnce(history)
+  vi.mocked(getProjectTrigger).mockResolvedValue({
+    ...detail,
+    lastReleaseId: 301,
+    lastReleaseVersion: '1.0.3',
+    lastReleaseCreatedAt: '2026-12-07T02:00:02Z',
   })
 
   renderAt('31')
@@ -277,6 +332,15 @@ it('renders discovered packages and the last release from history', async () => 
   expect(screen.getByText('package: 9.9.9')).toBeInTheDocument()
   expect(await screen.findByRole('link', { name: 'Release 1.0.3' }))
     .toHaveAttribute('href', '/Spaces-1/projects/web/releases/by-id/301')
+  expect(getProjectTriggerHistory).toHaveBeenCalledTimes(1)
+
+  vi.mocked(getProjectTriggerHistory).mockResolvedValueOnce({
+    totalCount: 1,
+    items: [{ ...history.items[0], id: 1002, releaseId: 302, observedAt: '2026-12-07T02:01:00Z' }],
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh history' }))
+  await waitFor(() => expect(screen.getAllByRole('link', { name: 'Release #302' })).toHaveLength(2))
+  expect(getProjectTriggerHistory).toHaveBeenCalledTimes(2)
 })
 
 it('shows the stored package references on the trigger detail page', async () => {
@@ -330,4 +394,49 @@ it('expands and collapses every detail section independently', async () => {
   fireEvent.click(channelPanel)
   expect(channelPanel).toHaveAttribute('aria-expanded', 'true')
   expect(screen.getByText('Select the channel to use when selecting packages for the release')).toBeInTheDocument()
+})
+
+it('renders the list action summary from the trigger summary without fetching details', async () => {
+  vi.mocked(getProjectTriggers).mockResolvedValue({
+    totalCount: 1,
+    items: [{ ...summary, sources: [{ actionName: 'Deploy API', packageReferenceName: 'api' }] }],
+  })
+
+  renderAt('')
+
+  const row = await screen.findByRole('row', { name: /Release monitor/ })
+  expect(within(row).getByText(/Create a release when the package api is pushed/)).toBeInTheDocument()
+  expect(getProjectTrigger).not.toHaveBeenCalled()
+})
+
+it('warns before closing the tab while the detail page has unsaved edits', async () => {
+  renderAt('31')
+
+  fireEvent.change(await screen.findByLabelText('Release trigger name'), { target: { value: 'Renamed monitor' } })
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled())
+
+  const event = new Event('beforeunload', { cancelable: true })
+  window.dispatchEvent(event)
+
+  expect(event.defaultPrevented).toBe(true)
+})
+
+it('keeps stored package references that the deployment process no longer offers', async () => {
+  vi.mocked(getProjectTrigger).mockResolvedValue({
+    ...detail,
+    configuration: {
+      schemaVersion: 1,
+      channelId: 7,
+      sources: [
+        { actionName: 'Deploy API', packageReferenceName: 'api' },
+        { actionName: 'Deploy Legacy', packageReferenceName: 'legacy' },
+      ],
+    },
+  })
+
+  renderAt('31')
+
+  expect(await screen.findByText('Deploy Legacy')).toBeInTheDocument()
+  expect(screen.getByText('No longer in the deployment process')).toBeInTheDocument()
+  expect(screen.queryByText('Unsaved')).toBeNull()
 })

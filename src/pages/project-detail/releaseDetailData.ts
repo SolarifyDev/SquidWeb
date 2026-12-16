@@ -68,7 +68,7 @@ async function findRelease(projectId: number, version: string, channels: Channel
   return findReleaseInScope(projectId, targetVersion)
 }
 
-async function loadProjectContext(project: ProjectDto, releaseIdFromQuery: number | null) {
+async function loadProjectContext(project: ProjectDto, releaseIdFromQuery: number | null, signal?: AbortSignal) {
   const [channelRes, lifecycleRes, environmentRes, machineRes, tagRes, stepRes, releaseFromId] = await Promise.all([
     getChannels({ projectId: project.id, pageSize: 1000 }).catch(() => null),
     getLifecycles({ pageSize: 100 }).catch(() => null),
@@ -76,7 +76,7 @@ async function loadProjectContext(project: ProjectDto, releaseIdFromQuery: numbe
     getMachines({ pageIndex: 1, pageSize: 1000, spaceId: project.spaceId }).catch(() => null),
     getTargetTags().catch(() => null),
     getDeploymentSteps({ processId: project.deploymentProcessId, pageIndex: 1, pageSize: 1000 }).catch(() => null),
-    releaseIdFromQuery ? getRelease(releaseIdFromQuery).catch(() => null) : Promise.resolve(null),
+    releaseIdFromQuery ? getRelease(releaseIdFromQuery, { signal }).catch(() => null) : Promise.resolve(null),
   ])
 
   return {
@@ -107,12 +107,13 @@ async function loadReleasePage(
   releaseIdFromQuery: number | null,
   contextProject: ProjectDto | null,
   silent = false,
+  signal?: AbortSignal,
 ): Promise<ReleasePageData> {
   const project = await resolveActiveProject(projectName, contextProject, { silentLoading: silent })
 
   if (!project) return EMPTY_PAGE
 
-  const context = await loadProjectContext(project, releaseIdFromQuery)
+  const context = await loadProjectContext(project, releaseIdFromQuery, signal)
   const release = context.releaseFromId ?? await findRelease(project.id, decodeURIComponent(version), context.channels)
   const [references, lifecycle] = await Promise.all([getPackageReferences(project.id, release ? { channelId: release.channelId } : undefined).catch(() => null), loadReleaseLifecycle(release, project, context.channels, context.lifecycles)])
 
@@ -138,17 +139,21 @@ export function useReleasePage(projectName: string | undefined, version: string 
     }
 
     let cancelled = false
+    const controller = new AbortController()
 
-    loadReleasePage(projectName, version, releaseIdFromQuery, contextProject, Boolean(warm))
+    loadReleasePage(projectName, version, releaseIdFromQuery, contextProject, Boolean(warm), controller.signal)
       .then((page) => {
         if (cancelled) return
         if (cacheKey && page.release) writeViewCache(cacheKey, page)
         setData(page)
       })
-      .catch(() => { if (!warm) message.error('Failed to load release details.') })
+      .catch(() => { if (!warm && !cancelled) message.error('Failed to load release details.') })
       .finally(() => { if (!cancelled) setLoading(false) })
 
-    return () => { cancelled = true }
+    return () => {
+      cancelled = true
+      controller.abort()
+    }
   }, [projectName, releaseIdFromQuery, version, cacheKey, contextProject?.id])
 
   return { loading, data }

@@ -8,10 +8,7 @@ import DeploymentTargetTriggerEditor, {
   DeploymentTargetTriggerActionSummary,
   DeploymentTargetTriggerSummary,
 } from './DeploymentTargetTriggerEditor'
-import ExternalFeedTriggerEditor, {
-  ExternalFeedTriggerActionSummary,
-  ExternalFeedTriggerSummary,
-} from './ExternalFeedTriggerEditor'
+import ExternalFeedTriggerEditor, { ExternalFeedTriggerActionSummary } from './ExternalFeedTriggerEditor'
 import { externalFeedCreateRelease, externalFeedTriggerLabel } from './externalFeedTriggerModel'
 import type {
   ProjectTriggerChange,
@@ -21,14 +18,6 @@ import type {
   ProjectTriggerType,
 } from 'pages/apis/projectTrigger'
 
-export interface ProjectTriggerVariant {
-  id: string
-  label: string
-  description: string
-  /** Guides the editor's presentation; both variants submit the same ExternalFeed/CreateRelease capability. */
-  feedKind?: 'container' | 'helm'
-}
-
 export interface ProjectTriggerEditorProps {
   scope: ProjectTriggerScope
   trigger?: ProjectTriggerDetail
@@ -37,7 +26,6 @@ export interface ProjectTriggerEditorProps {
   cancelPath: string
   onNotFound: () => void
   onSaved: (change: ProjectTriggerChange) => void
-  variant?: ProjectTriggerVariant
 }
 
 export interface ProjectTriggerSummaryProps {
@@ -57,8 +45,6 @@ interface ProjectTriggerRegistration {
   Editor: ComponentType<ProjectTriggerEditorProps>
   Summary?: ComponentType<ProjectTriggerSummaryProps>
   ActionSummary?: ComponentType<{ trigger: ProjectTriggerSummary }>
-  /** Optional creation entries that share one server capability pair. */
-  variants?: ProjectTriggerVariant[]
 }
 
 export const projectTriggerTypes: ProjectTriggerRegistration[] = [
@@ -83,7 +69,6 @@ export const projectTriggerTypes: ProjectTriggerRegistration[] = [
     example: { when: 'A monitored container image or Helm chart is pushed with a newer version.', then: 'Create a release that uses the new package version.' },
     Icon: ContainerOutlined,
     Editor: ExternalFeedTriggerEditor,
-    Summary: ExternalFeedTriggerSummary,
     ActionSummary: ExternalFeedTriggerActionSummary,
   },
   {
