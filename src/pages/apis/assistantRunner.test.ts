@@ -32,6 +32,16 @@ describe('assistant computers api', () => {
     expect(runners[2].harnesses).toEqual([])
   })
 
+  it('passesAToolsActionThroughAndToleratesItsAbsence', async () => {
+    const tools = [{ id: 'a', displayName: 'A', ready: false, problem: null, action: 'check' }, { id: 'b', displayName: 'B', ready: true, problem: null }]
+    vi.mocked(getPage).mockResolvedValue({ items: [{ ...examples.RUNNERS_LIST.items[0], harnesses: tools }], totalCount: 1 })
+
+    const [runner] = await listAssistantRunners()
+
+    expect(runner.harnesses[0].action).toBe('check')
+    expect(runner.harnesses[1].action).toBeUndefined()
+  })
+
   it('removesAComputerByItsId', async () => {
     vi.mocked(apiV2.delete).mockResolvedValue(undefined)
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { connectCommand, NOT_SIGNED_IN_TEXT, onlineText, platformText, signInCommand, toolState } from './myComputer'
+import { actionCommand, connectCommand, NOT_SIGNED_IN_TEXT, onlineText, platformText, signInCommand, toolState } from './myComputer'
 
 describe('myComputer', () => {
   it('buildsTheConnectCommandWithTheServerAddressAndCode_WithoutADoubleSlash', () => {
@@ -13,12 +13,28 @@ describe('myComputer', () => {
 
   it.each([
     [{ id: 'antigravity', displayName: 'Antigravity', ready: true, problem: null }, { kind: 'ready' }],
-    [{ id: 'antigravity', displayName: 'Antigravity', ready: false, problem: 'Not signed in for Squid yet' }, { kind: 'notSignedIn', text: NOT_SIGNED_IN_TEXT, command: 'npx github:SolarifyDev/squid-agent-plugins sign-in antigravity' }],
-    [{ id: 'antigravity', displayName: 'Antigravity', ready: false, problem: 'not signed in' }, { kind: 'notSignedIn', text: NOT_SIGNED_IN_TEXT, command: 'npx github:SolarifyDev/squid-agent-plugins sign-in antigravity' }],
-    [{ id: 'antigravity', displayName: 'Antigravity', ready: false, problem: null }, { kind: 'notSignedIn', text: NOT_SIGNED_IN_TEXT, command: 'npx github:SolarifyDev/squid-agent-plugins sign-in antigravity' }],
+    [{ id: 'antigravity', displayName: 'Antigravity', ready: false, problem: 'Not signed in for Squid yet' }, { kind: 'action', action: 'sign-in', text: NOT_SIGNED_IN_TEXT, intro: 'Run this on that computer to sign in:', command: 'npx github:SolarifyDev/squid-agent-plugins sign-in antigravity' }],
+    [{ id: 'antigravity', displayName: 'Antigravity', ready: false, problem: 'not signed in' }, { kind: 'action', action: 'sign-in', text: NOT_SIGNED_IN_TEXT, intro: 'Run this on that computer to sign in:', command: 'npx github:SolarifyDev/squid-agent-plugins sign-in antigravity' }],
+    [{ id: 'antigravity', displayName: 'Antigravity', ready: false, problem: null }, { kind: 'action', action: 'sign-in', text: NOT_SIGNED_IN_TEXT, intro: 'Run this on that computer to sign in:', command: 'npx github:SolarifyDev/squid-agent-plugins sign-in antigravity' }],
     [{ id: 'antigravity', displayName: 'Antigravity', ready: false, problem: 'Antigravity is not installed (no "agy" command found)' }, { kind: 'problem', text: 'Antigravity is not installed (no "agy" command found)' }],
   ])('readsAToolsState_%#', (tool, expected) => {
     expect(toolState(tool)).toEqual(expected)
+  })
+
+  it.each([
+    ['sign-in', 'Not signed in for Squid yet', 'Run this on that computer to sign in:', 'npx github:SolarifyDev/squid-agent-plugins sign-in claude-code'],
+    ['check', 'Needs a quick safety check', 'Run a quick safety check once, on that computer:', 'npx github:SolarifyDev/squid-agent-plugins check claude-code'],
+    ['install-adapter', 'Needs a small add-on', 'Install the small add-on for this tool on that computer:', 'npx github:SolarifyDev/squid-agent-plugins install claude-code'],
+  ])('readsTheActionAToolNames_%s', (action, text, intro, command) => {
+    expect(toolState({ id: 'claude-code', displayName: 'Claude Code', ready: false, problem: 'whatever the computer says', action })).toEqual({ kind: 'action', action, text, intro, command })
+    expect(actionCommand(action as never, 'claude-code')).toBe(command)
+  })
+
+  it('letsTheActionWinOverAProblemTextAndIgnoresItOnAReadyTool_AndAnUnknownActionIsNone', () => {
+    expect(toolState({ id: 'x', displayName: 'X', ready: false, problem: 'not signed in', action: 'check' })).toMatchObject({ action: 'check' })
+    expect(toolState({ id: 'x', displayName: 'X', ready: true, action: 'check' })).toEqual({ kind: 'ready' })
+    expect(toolState({ id: 'x', displayName: 'X', ready: false, problem: 'Could not start', action: 'dance' })).toEqual({ kind: 'problem', text: 'Could not start' })
+    expect(toolState({ id: 'x', displayName: 'X', ready: false, problem: 'Could not start', action: null })).toEqual({ kind: 'problem', text: 'Could not start' })
   })
 
   it('saysOnlineOrWhenLastSeen', () => {

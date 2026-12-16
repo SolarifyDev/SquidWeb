@@ -31,6 +31,8 @@ export interface EndNote {
   text: string
   /** A command the person can run to fix it, shown below the sentence with a copy button. */
   command?: string
+  /** What the command does, said above it. */
+  commandLabel?: string
   /** The next steps that fit this failure; without it the note offers a plain Retry. */
   actions?: RunFailureAction[]
 }
@@ -253,7 +255,12 @@ function EndMarker(props: EndMarkerProps) {
         className="flex flex-col gap-2 rounded-lg border border-[var(--sq-danger-soft)] bg-[var(--sq-danger-soft)] px-2.5 py-2 text-xs text-[var(--sq-danger)]"
       >
         <span>{note.text}</span>
-        {note.command ? <CommandBlock command={note.command} copyLabel="Copy the sign-in command" testId="end-command" /> : null}
+        {note.command ? (
+          <div>
+            {note.commandLabel ? <div className="mb-1 text-[11.5px]">{note.commandLabel}</div> : null}
+            <CommandBlock command={note.command} copyLabel="Copy the command" testId="end-command" />
+          </div>
+        ) : null}
         <EndMarkerActions {...props} />
       </div>
     )

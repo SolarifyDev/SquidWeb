@@ -1,6 +1,9 @@
 import { apiV2, getPage } from 'utils/request'
 
-/** One AI tool (Antigravity ...) a paired computer found, as the computer reports it. */
+/** What the person has to do on the computer to make a tool ready. A value this version does not know is treated as none. */
+export type AssistantRunnerAction = 'sign-in' | 'check' | 'install-adapter'
+
+/** One AI tool (Claude Code, Codex, Antigravity ...) a paired computer found, as the computer reports it. */
 export interface AssistantRunnerHarness {
   id: string
   displayName: string
@@ -9,6 +12,8 @@ export interface AssistantRunnerHarness {
   ready: boolean
   /** Why it is not ready, in a few words; null when it is. */
   problem?: string | null
+  /** The one thing to do to make it ready; absent on a computer from before tools said so. */
+  action?: AssistantRunnerAction | string | null
 }
 
 /** A paired computer as its owner sees it. */

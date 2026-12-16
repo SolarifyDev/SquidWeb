@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as modelApi from 'pages/apis/assistantModel'
 import type { AssistantRunner } from 'pages/apis/assistantRunner'
@@ -102,31 +102,122 @@ describe('EnginePicker', () => {
     })
     const open = () => fireEvent.click(screen.getByRole('button', { name: /Engine:/i }))
 
-    it('listsEachToolOfEachComputerWithItsOnlineState_AndChoosesOne', async () => {
+    const tool = (id: string, ready = true, over: object = {}) => ({ id, displayName: id.toUpperCase(), ready, problem: null, ...over })
+
+    it('groupsToolsByComputerWithItsOnlineState_AndChoosesOne', async () => {
       const onChange = vi.fn()
       render(<EnginePicker value={BUILTIN} onChange={onChange} computers={computers([runner()])} />)
       open()
 
-      const item = await screen.findByRole('menuitemradio', { name: /Antigravity · Mars's MacBook/ })
-      expect(item).toHaveTextContent('Online')
-      fireEvent.click(item)
+      const group = await screen.findByRole('group', { name: "Mars's MacBook" })
+      expect(group).toHaveTextContent('Online')
+      fireEvent.click(within(group).getByRole('menuitemradio', { name: /Antigravity · Mars's MacBook/ }))
 
       expect(onChange).toHaveBeenCalledWith(MAC)
     })
 
-    it('showsUnusableToolsDisabledWithTheReason', async () => {
+    it('showsUnusableToolsDisabledWithTheReason_AnOfflineComputerSaysSoOnceInItsHeading', async () => {
       const offline = runner({ id: 'r2', name: 'Office desktop', online: false, lastSeenDate: '2026-12-15T10:00:00Z' })
       const signedOut = runner({ id: 'r3', name: 'Laptop', harnesses: [{ id: 'antigravity', displayName: 'Antigravity', ready: false, problem: 'Not signed in for Squid yet' }] })
       render(<EnginePicker value={BUILTIN} onChange={vi.fn()} computers={computers([offline, signedOut])} />)
       open()
 
-      const offlineItem = await screen.findByRole('menuitemradio', { name: /Office desktop/ })
+      const offlineGroup = await screen.findByRole('group', { name: 'Office desktop' })
+      expect(offlineGroup).toHaveTextContent(/Offline · last seen/)
+      const offlineItem = within(offlineGroup).getByRole('menuitemradio')
       expect(offlineItem).toBeDisabled()
-      expect(offlineItem).toHaveTextContent(/Offline · last seen/)
+      expect(offlineItem).toHaveAccessibleName(/Office desktop, Offline · last seen/)
 
-      const signedOutItem = screen.getByRole('menuitemradio', { name: /Laptop/ })
+      const signedOutItem = within(screen.getByRole('group', { name: 'Laptop' })).getByRole('menuitemradio')
       expect(signedOutItem).toBeDisabled()
       expect(signedOutItem).toHaveTextContent('Not signed in for Squid yet')
+      expect(signedOutItem).toHaveTextContent('npx github:SolarifyDev/squid-agent-plugins sign-in antigravity')
+    })
+
+    it.each([
+      ['sign-in', 'Not signed in for Squid yet', 'sign-in t1'],
+      ['check', 'Needs a quick safety check', 'check t1'],
+      ['install-adapter', 'Needs a small add-on', 'install t1'],
+    ])('showsTheStatusAndTheExactCommandForTheAction_%s', async (action, text, command) => {
+      render(<EnginePicker value={BUILTIN} onChange={vi.fn()} computers={computers([runner({ harnesses: [tool('t1', false, { action })] })])} />)
+      open()
+
+      const item = await screen.findByRole('menuitemradio', { name: /T1/ })
+      expect(item).toBeDisabled()
+      expect(item).toHaveTextContent(text)
+      expect(item).toHaveTextContent(`npx github:SolarifyDev/squid-agent-plugins ${command}`)
+    })
+
+    it('putsToolsThatCanBeChosenFirst_AndGivesEachAMonogram_NeutralForAnUnknownId', async () => {
+      const harnesses = [tool('zeta', false, { problem: 'Not installed properly' }), tool('claude-code'), tool('mystery-tool')]
+      render(<EnginePicker value={BUILTIN} onChange={vi.fn()} computers={computers([runner({ harnesses })])} />)
+      open()
+
+      const group = await screen.findByRole('group', { name: "Mars's MacBook" })
+      expect(within(group).getAllByRole('menuitemradio').map((item) => item.getAttribute('aria-label'))).toEqual([
+        "CLAUDE-CODE · Mars's MacBook", "MYSTERY-TOOL · Mars's MacBook", "ZETA · Mars's MacBook, Not installed properly",
+      ])
+      expect(within(group).getByTestId('tool-mark-claude-code')).toHaveAttribute('data-known', 'true')
+      expect(within(group).getByTestId('tool-mark-mystery-tool')).toHaveAttribute('data-known', 'false')
+      expect(within(group).getByTestId('tool-mark-mystery-tool')).toHaveTextContent('M')
+    })
+
+    describe('a computer with ten tools', () => {
+      const ten = () => runner({ harnesses: [...[1, 2, 3].map((n) => tool(`ok${n}`)), ...[4, 5, 6, 7, 8, 9, 10].map((n) => tool(`bad${n}`, false, { problem: 'Broken' }))] })
+
+      it('listsTheOnesThatCanBeChosenAndFoldsTheRestBehindMoreTools', async () => {
+        render(<EnginePicker value={BUILTIN} onChange={vi.fn()} computers={computers([ten()])} />)
+        open()
+
+        const group = await screen.findByRole('group', { name: "Mars's MacBook" })
+        expect(within(group).getAllByRole('menuitemradio')).toHaveLength(3)
+        const more = within(group).getByRole('menuitem', { name: 'More tools (7)' })
+        expect(more).toHaveAttribute('aria-expanded', 'false')
+
+        fireEvent.click(more)
+
+        expect(within(group).getAllByRole('menuitemradio')).toHaveLength(10)
+        expect(within(group).getByRole('menuitem', { name: 'Fewer tools' })).toHaveAttribute('aria-expanded', 'true')
+        expect(within(group).getByRole('menuitemradio', { name: /BAD10/ })).toBeDisabled()
+      })
+
+      it('canBeUsedByKeyboardAlone_ArrowsReachMoreToolsAndEnterOpensIt', async () => {
+        render(<EnginePicker value={BUILTIN} onChange={vi.fn()} computers={computers([ten()])} />)
+        open()
+        const menu = await screen.findByRole('menu', { name: 'Agent engine' })
+
+        for (let i = 0; i < 4; i += 1) fireEvent.keyDown(menu, { key: 'ArrowDown' })
+        expect(document.activeElement).toHaveAccessibleName('More tools (7)')
+
+        fireEvent.click(document.activeElement as HTMLElement)
+        expect(document.activeElement).toHaveAccessibleName('Fewer tools')
+        fireEvent.keyDown(menu, { key: 'ArrowDown' })
+        expect(document.activeElement).toHaveAccessibleName('Manage my computers')
+      })
+
+      it('keepsTheMenuScrollableAndWithinTheViewport', async () => {
+        render(<EnginePicker value={BUILTIN} onChange={vi.fn()} computers={computers([ten()])} />)
+        open()
+
+        expect((await screen.findByRole('menu', { name: 'Agent engine' })).className).toContain('sq-asst-engine-menu')
+      })
+    })
+
+    it('doesNotFoldAComputerWithFewTools', async () => {
+      render(<EnginePicker value={BUILTIN} onChange={vi.fn()} computers={computers([runner({ harnesses: [tool('a'), tool('b', false), tool('c', false), tool('d', false)] })])} />)
+      open()
+
+      await screen.findByRole('group', { name: "Mars's MacBook" })
+      expect(screen.getAllByRole('menuitemradio')).toHaveLength(5)
+      expect(screen.queryByRole('menuitem', { name: /More tools/ })).toBeNull()
+    })
+
+    it('listsOnlineComputersBeforeOfflineOnes', async () => {
+      render(<EnginePicker value={BUILTIN} onChange={vi.fn()} computers={computers([runner({ id: 'r2', name: 'Asleep', online: false }), runner()])} />)
+      open()
+
+      await screen.findByRole('group', { name: 'Asleep' })
+      expect(screen.getAllByRole('group').map((group) => group.getAttribute('aria-label'))).toEqual(["Mars's MacBook", 'Asleep'])
     })
 
     it('showsTheEngineInUseOnTheTriggerWithTheTotalLabel', () => {

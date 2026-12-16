@@ -50,7 +50,7 @@ export function LocalEnginesSwitch() {
   return (
     <div className="mb-4 rounded-xl border border-slate-200 bg-white p-6 shadow-sm" data-testid="local-engines-card">
       <h2 className="m-0 text-xl font-semibold text-slate-900">My computer</h2>
-      <p className="mt-1 mb-4 text-sm text-slate-600">Let people connect their own computer, so the AI tool on it (such as Antigravity) answers their assistant conversations with their own subscription. It needs no model connection here.</p>
+      <p className="mt-1 mb-4 text-sm text-slate-600">Let people connect their own computer, so the AI tool on it (Claude Code, Codex, Gemini CLI, Antigravity, Copilot and others) answers their assistant conversations with their own subscription. It needs no model connection here.</p>
 
       {allowed == null && !loadError ? <Spin size="small" /> : null}
       {loadError ? <Alert type="error" showIcon message={loadError} /> : null}

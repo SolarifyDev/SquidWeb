@@ -5,7 +5,8 @@ import { formatCountdown } from 'components/assistant/approvalFormat'
 import { connectCommand } from 'components/assistant/myComputer'
 import type { AssistantRunner } from 'pages/apis/assistantRunner'
 import { resolveAuthBaseUrl } from 'utils/apiBase'
-import { ToolStatus } from './ComputerList'
+import SupportedTools from 'components/assistant/SupportedTools'
+import { readyFirst, ToolStatus } from './ComputerList'
 import { useComputerPairing } from './useComputerPairing'
 
 interface ConnectComputerDialogProps {
@@ -33,7 +34,7 @@ function Connected({ runner, toolsMissing }: { runner: AssistantRunner; toolsMis
         <div>
           <div className="mb-1.5 text-[13px] font-medium text-[var(--sq-text-primary)]">AI tools found</div>
           <ul className="m-0 list-none space-y-2 p-0">
-            {runner.harnesses.map((tool) => (
+            {readyFirst(runner.harnesses).map((tool) => (
               <li key={tool.id}><ToolStatus tool={tool} /></li>
             ))}
           </ul>
@@ -80,6 +81,7 @@ export function ConnectComputerDialog({ open, knownIds, onConnected, onClose }: 
         {(phase === 'waiting' || phase === 'expired') && pairing ? (
           <>
             <p className="m-0 text-[13.5px] text-[var(--sq-text-secondary)]">The code below pairs one computer with your Squid account. It works once.</p>
+            <SupportedTools className="!justify-start" />
             <ol className="m-0 list-decimal space-y-3 pl-5 text-[13.5px] text-[var(--sq-text-primary)]">
               {STEPS.map((step, index) => (
                 <li key={step}>

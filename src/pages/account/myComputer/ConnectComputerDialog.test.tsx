@@ -64,6 +64,13 @@ describe('ConnectComputerDialog', () => {
     expect(steps[2]).toMatch(/^Keep that window open/)
   })
 
+  it('listsTheSupportedToolsCompactly', async () => {
+    renderDialog()
+    await flush()
+
+    expect(screen.getByTestId('supported-tools')).toHaveTextContent(/Works with.*Claude Code.*Codex.*Gemini CLI.*Antigravity.*GitHub Copilot.*and other tools/)
+  })
+
   it('copiesTheCommand', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined)
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })

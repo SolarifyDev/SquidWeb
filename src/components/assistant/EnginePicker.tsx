@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { CheckOutlined, CloudServerOutlined, DownOutlined, LaptopOutlined } from '@ant-design/icons'
+import { CheckOutlined, CloudServerOutlined, DownOutlined, LaptopOutlined, UpOutlined } from '@ant-design/icons'
 import type { AssistantAvailability } from 'pages/apis/assistantConversation'
 import {
   formatEngineLabel,
@@ -7,6 +7,7 @@ import {
   type AssistantEngine,
   type LocalEngineOption,
 } from './assistantEngine'
+import ToolMark from './ToolMark'
 import { useBuiltinModelName } from './useBuiltinModelName'
 
 /** What a server that cannot pair computers yet showed: nothing to choose, only a promise. */
@@ -278,8 +279,43 @@ interface ComputerItemsProps {
   onOpenMyComputer: () => void
 }
 
+/** A computer with this many tools or fewer lists them all; with more, the ones that cannot be chosen fold behind "More tools". */
+const FOLD_AFTER = 4
+
+interface ComputerGroup {
+  runnerId: string
+  name: string
+  status: string
+  online: boolean
+  usable: LocalEngineOption[]
+  rest: LocalEngineOption[]
+}
+
+/** The tools by computer: online computers first, and within a computer the ones that can be chosen first. */
+function groupByComputer(options: readonly LocalEngineOption[]): ComputerGroup[] {
+  const groups = new Map<string, ComputerGroup>()
+
+  for (const option of options) {
+    const group = groups.get(option.runnerId) ?? { runnerId: option.runnerId, name: option.computerName, status: option.computerStatus, online: option.online, usable: [], rest: [] }
+
+    ;(option.usable ? group.usable : group.rest).push(option)
+    groups.set(option.runnerId, group)
+  }
+
+  return [...groups.values()].sort((a, b) => Number(b.online) - Number(a.online))
+}
+
 function ComputerItems({ computers, value, onChoose, onOpenMyComputer }: ComputerItemsProps) {
   const { availability, options, loaded } = computers
+  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set())
+
+  const toggle = (runnerId: string) => setUnfolded((previous) => {
+    const next = new Set(previous)
+
+    if (!next.delete(runnerId)) next.add(runnerId)
+
+    return next
+  })
 
   return (
     <>
@@ -300,7 +336,27 @@ function ComputerItems({ computers, value, onChoose, onOpenMyComputer }: Compute
         </>
       ) : (
         <>
-          {options.map((option) => <ComputerItem key={option.key} option={option} selected={sameEngine(option.engine, value)} onChoose={onChoose} />)}
+          {groupByComputer(options).map((group) => {
+            const folds = group.usable.length + group.rest.length > FOLD_AFTER
+            const open = !folds || unfolded.has(group.runnerId)
+            const shown = open ? [...group.usable, ...group.rest] : group.usable
+
+            return (
+              <div key={group.runnerId} role="group" aria-label={group.name} data-testid={`engine-computer-${group.runnerId}`}>
+                <div className="flex items-baseline justify-between gap-2 px-2 pb-0.5 pt-1.5">
+                  <span className="min-w-0 break-words text-[11.5px] font-semibold text-[var(--sq-text-secondary)]">{group.name}</span>
+                  <span className="flex-shrink-0 text-[10.5px] text-[var(--sq-text-tertiary)]">{group.status}</span>
+                </div>
+                {shown.map((option) => <ComputerItem key={option.key} option={option} selected={sameEngine(option.engine, value)} onChoose={onChoose} />)}
+                {folds && group.rest.length > 0 ? (
+                  <button type="button" role="menuitem" aria-expanded={open} className="sq-asst-engine-item" onClick={() => toggle(group.runnerId)}>
+                    <span className="sq-asst-engine-item-icon">{open ? <UpOutlined aria-hidden /> : <DownOutlined aria-hidden />}</span>
+                    <span className="min-w-0 flex-1 text-xs font-medium text-[var(--sq-accent-text)]">{open ? 'Fewer tools' : `More tools (${group.rest.length})`}</span>
+                  </button>
+                ) : null}
+              </div>
+            )
+          })}
           <ConnectItem label="Manage my computers" onClick={onOpenMyComputer} />
         </>
       )}
@@ -309,7 +365,9 @@ function ComputerItems({ computers, value, onChoose, onOpenMyComputer }: Compute
 }
 
 function ComputerItem({ option, selected, onChoose }: { option: LocalEngineOption; selected: boolean; onChoose: (engine: AssistantEngine) => void }) {
-  const { engine } = option
+  const { engine, tool } = option
+  // An offline computer says so once, in its heading.
+  const why = option.online ? option.reason : null
 
   return (
     <button
@@ -317,17 +375,19 @@ function ComputerItem({ option, selected, onChoose }: { option: LocalEngineOptio
       role="menuitemradio"
       aria-checked={selected}
       aria-disabled={!option.usable}
+      aria-label={option.reason ? `${option.label}, ${option.reason}` : option.label}
       disabled={!option.usable}
       data-active={selected ? 'true' : undefined}
       className="sq-asst-engine-item"
       onClick={() => engine && onChoose(engine)}
     >
-      <span className="sq-asst-engine-item-icon">
-        <LaptopOutlined aria-hidden />
-      </span>
+      {tool ? <ToolMark id={tool.id} name={tool.name} /> : (
+        <span className="sq-asst-engine-item-icon"><LaptopOutlined aria-hidden /></span>
+      )}
       <span className="min-w-0 flex-1">
-        <span className="block break-words text-xs font-medium">{option.label}</span>
-        <span className="block break-words text-[11px] text-[var(--sq-text-tertiary)]">{option.reason ?? 'Online'}</span>
+        <span className="block break-words text-xs font-medium">{tool ? tool.name : 'No AI tool found'}</span>
+        {why ? <span className="block break-words text-[11px] text-[var(--sq-text-tertiary)]">{why}</span> : null}
+        {option.command ? <code className="mt-0.5 block break-all font-mono text-[10.5px] leading-snug text-[var(--sq-text-tertiary)]">{option.command}</code> : null}
       </span>
       {selected ? <CheckOutlined className="flex-shrink-0 text-[11px] text-[var(--sq-accent-text)]" aria-hidden /> : null}
     </button>

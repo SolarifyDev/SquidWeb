@@ -146,9 +146,9 @@ describe('AssistantDrawer with the person\'s own computers', () => {
 
       fireEvent.click(trigger())
 
-      const office = await screen.findByRole('menuitemradio', { name: /Office desktop/ })
-      expect(office).toBeDisabled()
-      expect(office).toHaveTextContent(/Offline · last seen/)
+      const group = await screen.findByRole('group', { name: 'Office desktop' })
+      expect(group).toHaveTextContent(/Offline · last seen/)
+      expect(within(group).getByRole('menuitemradio')).toBeDisabled()
     })
 
     it('readsTheComputersAgainWhenTheMenuOpens', async () => {
@@ -335,8 +335,27 @@ describe('AssistantDrawer with the person\'s own computers', () => {
       const note = await failWith('HarnessNotSignedIn')
 
       expect(within(note).getByTestId('end-command')).toHaveTextContent('npx github:SolarifyDev/squid-agent-plugins sign-in antigravity')
-      fireEvent.click(within(note).getByRole('button', { name: 'Copy the sign-in command' }))
+      fireEvent.click(within(note).getByRole('button', { name: 'Copy the command' }))
       await waitFor(() => expect(writeText).toHaveBeenCalledWith('npx github:SolarifyDev/squid-agent-plugins sign-in antigravity'))
+    })
+
+    it.each([
+      ['check', 'Run a quick safety check once, on that computer:', 'check antigravity'],
+      ['install-adapter', 'Install the small add-on for this tool on that computer:', 'install antigravity'],
+      ['sign-in', 'Run this on that computer to sign in:', 'sign-in antigravity'],
+    ])('showsTheCommandForWhatTheToolNeedsNow_%s', async (action, intro, command) => {
+      runners.listAssistantRunners.mockResolvedValue([{ ...MAC, harnesses: [{ id: 'antigravity', displayName: 'Antigravity', ready: false, problem: null, action }] }])
+      const note = await failWith('HarnessFailed')
+
+      await waitFor(() => expect(within(note).getByTestId('end-command')).toHaveTextContent(`npx github:SolarifyDev/squid-agent-plugins ${command}`))
+      expect(note).toHaveTextContent(intro)
+      expect(within(note).getByRole('button', { name: 'Open My computer' })).toBeInTheDocument()
+    })
+
+    it('showsNoCommandForAFailureWhenTheToolHasNothingToDo', async () => {
+      const note = await failWith('HarnessFailed')
+
+      expect(within(note).queryByTestId('end-command')).toBeNull()
     })
 
     it('triesAgainWithTheSameQuestion', async () => {

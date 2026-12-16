@@ -33,7 +33,8 @@ describe('MyComputerSection', () => {
     render(<MyComputerSection />)
 
     const empty = await screen.findByTestId('my-computer-empty')
-    expect(empty).toHaveTextContent('Pair your own computer, and the AI tool on it (Antigravity) answers your assistant conversations, using your own subscription.')
+    expect(empty).toHaveTextContent('Pair your own computer, and the AI tool on it (Claude Code, Codex, Gemini CLI, Antigravity, Copilot and others) answers your assistant conversations, using your own subscription.')
+    expect(within(empty).getByTestId('supported-tools')).toHaveTextContent(/Works with.*Claude Code.*Codex.*Gemini CLI.*Antigravity.*GitHub Copilot.*and other tools/)
     expect(within(empty).getByRole('button', { name: 'Connect a computer' })).toBeEnabled()
   })
 
@@ -73,7 +74,7 @@ describe('MyComputerSection', () => {
     list.mockResolvedValue([{ ...MAC, harnesses: [] }])
     render(<MyComputerSection />)
 
-    expect(await screen.findByText('No AI tool found on this computer yet.')).toBeInTheDocument()
+    expect(await screen.findByText(/No AI tool found on this computer yet/)).toBeInTheDocument()
   })
 
   it('asksBeforeRemoving_SaysAnswersStop_AndRemovesOnConfirm', async () => {
@@ -175,5 +176,48 @@ describe('MyComputerSection', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
 
     expect(await screen.findByTestId(`computer-${MAC.id}`)).toBeInTheDocument()
+  })
+  describe('many tools', () => {
+    const t = (id: string, ready: boolean, over: object = {}) => ({ id, displayName: `Tool ${id}`, version: '1.0', ready, problem: null, ...over })
+
+    it('listsReadyToolsFirstAndEachProblemWithItsOneNextStep', async () => {
+      const harnesses = [
+        t('a', false, { action: 'check' }), t('b', true), t('c', false, { action: 'install-adapter' }), t('d', true),
+        t('e', false, { action: 'sign-in' }), t('f', false, { problem: 'Tool f is not installed' }), t('g', true),
+      ]
+      list.mockResolvedValue([{ ...MAC, harnesses }])
+      render(<MyComputerSection />)
+
+      const card = await screen.findByTestId(`computer-${MAC.id}`)
+      const order = within(card).getAllByTestId(/^tool-[a-g]$/).map((row) => row.getAttribute('data-testid'))
+      expect(order).toEqual(['tool-b', 'tool-d', 'tool-g', 'tool-a', 'tool-c', 'tool-e', 'tool-f'])
+
+      expect(within(card).getByTestId('tool-a')).toHaveTextContent('Needs a quick safety check')
+      expect(within(card).getByTestId('tool-a')).toHaveTextContent('Run a quick safety check once, on that computer:')
+      expect(within(card).getByTestId('tool-a')).toHaveTextContent('npx github:SolarifyDev/squid-agent-plugins check a')
+      expect(within(card).getByTestId('tool-c')).toHaveTextContent('Needs a small add-on')
+      expect(within(card).getByTestId('tool-c')).toHaveTextContent('npx github:SolarifyDev/squid-agent-plugins install c')
+      expect(within(card).getByTestId('tool-e')).toHaveTextContent('npx github:SolarifyDev/squid-agent-plugins sign-in e')
+      expect(within(card).getByTestId('tool-f')).toHaveTextContent('Tool f is not installed')
+      expect(within(card).getByTestId('tool-f')).not.toHaveTextContent('npx github')
+      expect(within(card).getByTestId('tool-mark-a')).toHaveAttribute('data-known', 'false')
+    })
+
+    it('listsOnlineComputersFirst', async () => {
+      list.mockResolvedValue([{ ...OFFICE, online: false }, { ...MAC }])
+      render(<MyComputerSection />)
+
+      const rows = (await screen.findByRole('list', { name: 'Your computers' })).children
+      expect(rows[0]).toHaveTextContent("Mars's MacBook")
+      expect(rows[1]).toHaveTextContent('Office desktop')
+    })
+
+    it('namesNoSingleToolAsTheOnlyOne', async () => {
+      list.mockResolvedValue([])
+      render(<MyComputerSection />)
+
+      const empty = await screen.findByTestId('my-computer-empty')
+      for (const name of ['Claude Code', 'Codex', 'Gemini CLI', 'Antigravity', 'Copilot']) expect(empty).toHaveTextContent(name)
+    })
   })
 })
