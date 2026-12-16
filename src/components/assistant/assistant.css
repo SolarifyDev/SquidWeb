@@ -1147,7 +1147,7 @@
   bottom: calc(100% + 6px);
   left: 0;
   z-index: 40;
-  width: 244px;
+  width: 264px;
   max-width: calc(100vw - 32px);
   max-height: min(320px, calc(100vh - 180px));
   overflow-y: auto;
@@ -1223,6 +1223,44 @@
   color: var(--sq-text-secondary);
   font-size: 12px;
   flex-shrink: 0;
+}
+
+/* The engine of a conversation that already exists: a label, not a menu. */
+.sq-asst-engine-fixed-root {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.sq-asst-engine-fixed {
+  cursor: default;
+}
+
+.sq-asst-engine-change {
+  padding: 2px 4px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--sq-accent-text);
+  font-size: 11.5px;
+  line-height: 1.2;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.sq-asst-engine-change:hover:not(:disabled) {
+  background: var(--sq-bg-hover);
+}
+
+.sq-asst-engine-change:focus-visible {
+  outline: 2px solid var(--sq-accent);
+  outline-offset: 1px;
+}
+
+.sq-asst-engine-change:disabled {
+  color: var(--sq-text-tertiary);
+  cursor: not-allowed;
 }
 
 /* ── Jump to latest pill ── */

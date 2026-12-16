@@ -5,7 +5,9 @@ import {
   CheckCircleOutlined,
   CheckOutlined,
   ClockCircleOutlined,
+  CloudServerOutlined,
   CopyOutlined,
+  LaptopOutlined,
   MinusCircleOutlined,
   ReloadOutlined,
   StopOutlined,
@@ -13,6 +15,8 @@ import {
 import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { toolLabel, type ApprovalEntry, type AssistantEntry, type ThreadEntry, type ToolEntry } from './thread'
+import type { RunFailureAction } from './assistantErrors'
+import CommandBlock from './CommandBlock'
 import { operationHeading } from './approvalTargets'
 import ApprovalCard from './ApprovalCard'
 import SuggestionChips from './SuggestionChips'
@@ -25,6 +29,10 @@ import './assistantMarkdown.css'
 export interface EndNote {
   kind: 'stopped' | 'failed' | 'incomplete'
   text: string
+  /** A command the person can run to fix it, shown below the sentence with a copy button. */
+  command?: string
+  /** The next steps that fit this failure; without it the note offers a plain Retry. */
+  actions?: RunFailureAction[]
 }
 
 const SAFE_LINK = /^(https?:|mailto:)/i
@@ -175,10 +183,12 @@ function AssistantMessage({ entry, isStreaming }: { entry: AssistantEntry; isStr
   )
 }
 
-function WorkingBanner({ entries, runStartedAt, lastActivityAt, modelRetry, now }: { entries: ThreadEntry[]; runStartedAt?: number | null; lastActivityAt?: number | null; modelRetry?: ModelRetry | null; now: number }) {
+function WorkingBanner({ entries, runStartedAt, lastActivityAt, modelRetry, waiting = false, now }: { entries: ThreadEntry[]; runStartedAt?: number | null; lastActivityAt?: number | null; modelRetry?: ModelRetry | null; waiting?: boolean; now: number }) {
   const runningTool = [...entries].reverse().find((item): item is ToolEntry => item.kind === 'tool' && item.status === 'running')
   const lastEntry = entries[entries.length - 1]
-  const label = runningTool
+  const label = waiting
+    ? 'Waiting for your computer…'
+    : runningTool
     ? `Running ${toolLabel(runningTool.name)}…`
     : lastEntry?.kind === 'assistant'
       ? 'Responding…'
@@ -186,7 +196,8 @@ function WorkingBanner({ entries, runStartedAt, lastActivityAt, modelRetry, now 
   const elapsedMs = runStartedAt != null ? Math.max(0, now - runStartedAt) : 0
   const showElapsed = runStartedAt != null && elapsedMs >= 2000
   const showSlowHint = runStartedAt != null && elapsedMs >= 20000
-  const silence = silenceNotice(now, lastActivityAt ?? null)
+  // While the computer has not taken the run, nothing can come: that is not the model being quiet.
+  const silence = waiting ? null : silenceNotice(now, lastActivityAt ?? null)
   const retrying = retryNotice(modelRetry ?? null, now)
 
   return (
@@ -197,14 +208,56 @@ function WorkingBanner({ entries, runStartedAt, lastActivityAt, modelRetry, now 
         {showElapsed ? <span className="flex-shrink-0 tabular-nums text-[11px] text-[var(--sq-text-tertiary)]">{formatDurationMs(elapsedMs)}</span> : null}
         {showSlowHint && !silence ? <span className="hidden text-[11px] text-[var(--sq-text-tertiary)] sm:inline">· still working</span> : null}
       </div>
+      {waiting ? <div className="text-[11.5px] leading-snug text-[var(--sq-text-tertiary)]" data-testid="waiting-notice">It starts as soon as your computer picks it up. If it stays offline for about 2 minutes, the answer stops.</div> : null}
       {retrying ? <div className="text-[11.5px] leading-snug text-[var(--sq-warning)]" data-testid="retry-notice">{retrying}</div> : null}
       {silence ? <div className="text-[11.5px] leading-snug text-[var(--sq-warning)]" data-testid="silence-notice">{silence}</div> : null}
     </div>
   )
 }
 
-function EndMarker({ note, onRetry, canRetry }: { note: EndNote; onRetry?: () => void; canRetry: boolean }) {
+interface EndMarkerProps {
+  note: EndNote
+  onRetry?: () => void
+  canRetry: boolean
+  onOpenMyComputer?: () => void
+  onContinueWithBuiltin?: () => void
+}
+
+function EndMarkerActions({ note, onRetry, canRetry, onOpenMyComputer, onContinueWithBuiltin }: EndMarkerProps) {
+  const actions = note.actions ?? []
+
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      {actions.includes('retry') && onRetry && canRetry ? (
+        <Button size="small" icon={<ReloadOutlined aria-hidden />} className="!h-6 !px-2 text-xs" onClick={onRetry}>Try again</Button>
+      ) : null}
+      {actions.includes('myComputer') && onOpenMyComputer ? (
+        <Button size="small" icon={<LaptopOutlined aria-hidden />} className="!h-6 !px-2 text-xs" onClick={onOpenMyComputer}>Open My computer</Button>
+      ) : null}
+      {actions.includes('builtin') && onContinueWithBuiltin && canRetry ? (
+        <Button size="small" icon={<CloudServerOutlined aria-hidden />} className="!h-6 !px-2 text-xs" onClick={onContinueWithBuiltin}>Continue with Built-in</Button>
+      ) : null}
+    </div>
+  )
+}
+
+function EndMarker(props: EndMarkerProps) {
+  const { note, onRetry, canRetry } = props
   const isFailed = note.kind === 'failed'
+
+  if (note.actions) {
+    return (
+      <div
+        role="alert"
+        data-testid="end-failed"
+        className="flex flex-col gap-2 rounded-lg border border-[var(--sq-danger-soft)] bg-[var(--sq-danger-soft)] px-2.5 py-2 text-xs text-[var(--sq-danger)]"
+      >
+        <span>{note.text}</span>
+        {note.command ? <CommandBlock command={note.command} copyLabel="Copy the sign-in command" testId="end-command" /> : null}
+        <EndMarkerActions {...props} />
+      </div>
+    )
+  }
 
   return (
     <div
@@ -261,6 +314,11 @@ interface ThreadViewProps {
   onSelectSuggestion?: (chip: SuggestionChip) => void
   onRetry?: () => void
   scrollRef?: RefObject<HTMLDivElement>
+  /** A run for the person's computer is queued and the computer has not taken it yet. */
+  waitingForComputer?: boolean
+  onOpenMyComputer?: () => void
+  /** Starts a new built-in conversation with the last question typed in, not sent. Left out when the built-in assistant is not available. */
+  onContinueWithBuiltin?: () => void
 }
 
 function ThreadView({
@@ -276,6 +334,9 @@ function ThreadView({
   onSelectSuggestion,
   onRetry,
   scrollRef,
+  waitingForComputer = false,
+  onOpenMyComputer,
+  onContinueWithBuiltin,
 }: ThreadViewProps) {
   const end = useRef<HTMLDivElement>(null)
   const [pinned, setPinned] = useState(true)
@@ -324,8 +385,8 @@ function ThreadView({
         return <AssistantMessage key={entry.key} entry={entry} isStreaming={working && entry.key === lastEntryKey} />
       })}
 
-      {working ? <WorkingBanner entries={entries} runStartedAt={runStartedAt} lastActivityAt={lastActivityAt} modelRetry={modelRetry} now={now} /> : null}
-      {endNote ? <EndMarker note={endNote} onRetry={onRetry} canRetry={!working} /> : null}
+      {working ? <WorkingBanner entries={entries} runStartedAt={runStartedAt} lastActivityAt={lastActivityAt} modelRetry={modelRetry} waiting={waitingForComputer} now={now} /> : null}
+      {endNote ? <EndMarker note={endNote} onRetry={onRetry} canRetry={!working} onOpenMyComputer={onOpenMyComputer} onContinueWithBuiltin={onContinueWithBuiltin} /> : null}
       {!working && suggestions.length > 0 && onSelectSuggestion ? (
         <SuggestionChips items={suggestions} onSelect={onSelectSuggestion} />
       ) : null}

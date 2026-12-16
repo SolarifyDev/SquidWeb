@@ -6,8 +6,11 @@ import { useSpace } from 'contexts/SpaceContext'
 import { usePermissions } from 'contexts/PermissionContext'
 import type { PlanApproval } from 'pages/apis/planApproval'
 import AgentIcon from './AgentIcon'
-import { DEFAULT_ASSISTANT_ENGINE, type AssistantEngine } from './assistantEngine'
+import type { AssistantAvailability } from 'pages/apis/assistantConversation'
+import { conversationEngineLabel, DEFAULT_ASSISTANT_ENGINE, type AssistantEngine } from './assistantEngine'
 import Composer from './Composer'
+import ConversationEngine from './ConversationEngine'
+import EnginePicker from './EnginePicker'
 import { displayTitle } from './conversationTitle'
 import ConversationSidebar from './ConversationSidebar'
 import { applyContextToMessage, type PageContext } from './pageContext'
@@ -16,6 +19,8 @@ import ThreadView from './ThreadView'
 import { useApprovalDecision } from './useApprovalDecision'
 import type { AssistantChat } from './useAssistantChat'
 import { SIDEBAR_SPLIT_MIN_WIDTH } from './useDrawerWidth'
+import { useBuiltinModelName } from './useBuiltinModelName'
+import { BUILTIN_ONLY, useEngineChoice, type EngineChoice } from './useEngineChoice'
 import { usePageContext } from './usePageContext'
 import './assistant.css'
 
@@ -40,6 +45,46 @@ function Notice({ chat }: { chat: AssistantChat }) {
   )
 }
 
+/** What the person is told about the engine of the open conversation or the one about to start, when it needs saying. */
+function EngineNotice({ chat, choice, availability, onOpenMyComputer }: { chat: AssistantChat; choice: EngineChoice; availability: AssistantAvailability; onOpenMyComputer: () => void }) {
+  const engine = chat.selectedEngine
+
+  if (!availability.supportsLocal) return null
+
+  const openMyComputer = <Button type="link" size="small" className="!h-auto !p-0" onClick={onOpenMyComputer}>Open My computer</Button>
+
+  if (engine?.kind === 'local') {
+    if (!availability.localEngines) {
+      return <Alert type="warning" showIcon data-testid="engine-notice" message="An administrator switched off answering with your own computer, so this conversation cannot continue. Start a new one." />
+    }
+
+    const runner = choice.computers.runners.find((item) => item.id === engine.runnerId)
+    const gone = choice.computers.loaded && !runner
+    const offline = runner ? !runner.online : engine.online === false
+    const name = runner?.name ?? engine.runnerName ?? 'Your computer'
+
+    if (gone) return <Alert type="warning" showIcon data-testid="engine-notice" message={`${name} was removed, so it cannot answer here. Start a new conversation to use another engine.`} />
+    if (offline) {
+      return <Alert type="info" showIcon data-testid="engine-notice" message={<>{`${name} is offline. Turn it on and keep its window open: a message waits for it for about 2 minutes.`} {openMyComputer}</>} />
+    }
+
+    return null
+  }
+
+  if (chat.selectedId) return null
+  if (choice.engine != null || choice.pending) return null
+  if (!availability.localEngines || !choice.computers.loaded || choice.options.length === 0) return null
+
+  return <Alert type="info" showIcon data-testid="engine-notice" message={<>None of your computers can answer right now. Turn one on, or sign in to its AI tool. {openMyComputer}</>} />
+}
+
+/** The computer of an open conversation is offline: by the list of computers when it has been read, else as the conversation said. */
+function localOffline(runnerId: string | null | undefined, online: boolean | null | undefined, choice: EngineChoice): boolean {
+  const runner = choice.computers.runners.find((item) => item.id === runnerId)
+
+  return runner ? !runner.online : online === false
+}
+
 function emptyHeading(context: PageContext): string {
   if (context.kind === 'deployment' && context.projectName && context.deploymentId) return `${context.projectName} · Deployment #${context.deploymentId}`
   if (context.kind === 'release' && context.projectName && context.releaseVersion) return `${context.projectName} ${context.releaseVersion}`
@@ -49,6 +94,53 @@ function emptyHeading(context: PageContext): string {
   if (context.kind === 'tasks') return 'Tasks'
 
   return 'Squid Agent'
+}
+
+interface NoEngineState {
+  /** The computers are still being read. */
+  loading: boolean
+  /** The person has computers, but none can answer now. */
+  hasComputers: boolean
+  onOpenMyComputer: () => void
+}
+
+/** Nothing can answer a new conversation yet (the built-in assistant is not set up): both ways to get one going. */
+function NoEngineThread({ state }: { state: NoEngineState }) {
+  const { space } = useSpace()
+  const { hasPermission } = usePermissions()
+
+  return (
+    <div className="sq-asst-empty" data-testid="assistant-no-engine">
+      <div className="flex items-start gap-3">
+        <span className="sq-asst-empty-badge flex-shrink-0" aria-hidden>
+          <AgentIcon className="h-[18px] w-[18px]" />
+        </span>
+        <div className="min-w-0">
+          <div className="text-sm font-semibold text-[var(--sq-text-primary)]">Choose how the assistant answers</div>
+          <p className="m-0 mt-1 text-xs leading-relaxed text-[var(--sq-text-secondary)]">The built-in assistant is not set up on this Squid yet.</p>
+        </div>
+      </div>
+
+      {state.loading ? (
+        <p className="m-0 text-xs text-[var(--sq-text-secondary)]">Looking for your computers…</p>
+      ) : (
+        <ul className="m-0 flex list-none flex-col gap-3 p-0 text-xs leading-relaxed text-[var(--sq-text-secondary)]">
+          <li className="flex flex-col items-start gap-1.5">
+            <span>
+              {state.hasComputers
+                ? 'None of your computers can answer right now. Turn one on, or sign in to its AI tool.'
+                : 'Use your own computer: the AI tool you already use there answers, with your own subscription.'}
+            </span>
+            <Button size="small" type="primary" onClick={state.onOpenMyComputer}>{state.hasComputers ? 'Open My computer' : 'Connect your computer'}</Button>
+          </li>
+          <li className="flex flex-col items-start gap-1.5">
+            <span>Or ask an administrator to set up the built-in assistant.</span>
+            {hasPermission('AdministerSystem') ? <Link to={`/${space.slug}/settings/${SETTINGS_SECTION}`}>Open AI Agent settings</Link> : null}
+          </li>
+        </ul>
+      )}
+    </div>
+  )
 }
 
 function EmptyThread({ context, disabled, onPick }: { context: PageContext; disabled: boolean; onPick: (chip: SuggestionChip) => void }) {
@@ -89,9 +181,15 @@ function EmptyThread({ context, disabled, onPick }: { context: PageContext; disa
 interface ThreadProps {
   chat: AssistantChat
   open: boolean
-  engine: AssistantEngine
+  availability: AssistantAvailability
+  choice: EngineChoice
   focusComposerSeq: number
-  onEngineChange: (next: AssistantEngine) => void
+  draft: { seq: number; text: string } | null
+  pickerOpenRequested: boolean
+  onPickerOpenHandled: () => void
+  onChangeEngine: () => void
+  onContinueWithBuiltin: (question: string) => void
+  onOpenMyComputer: () => void
   registerPopoverDismiss?: (dismiss: (() => boolean) | null) => void
   onApprovalsChanged: () => void
 }
@@ -99,9 +197,15 @@ interface ThreadProps {
 function Thread({
   chat,
   open,
-  engine,
+  availability,
+  choice,
   focusComposerSeq,
-  onEngineChange,
+  draft,
+  pickerOpenRequested,
+  onPickerOpenHandled,
+  onChangeEngine,
+  onContinueWithBuiltin,
+  onOpenMyComputer,
   registerPopoverDismiss,
   onApprovalsChanged,
 }: ThreadProps) {
@@ -116,12 +220,16 @@ function Thread({
 
   const contextAttached = Boolean(pageContext.chipLabel) && dismissedContextKey !== pageContext.key
   const empty = chat.thread.length === 0 && !chat.running
-  const composerDisabled = chat.running || chat.sending || chat.loadingThread
+  // A new conversation needs an engine that can answer; an open one has its own.
+  const noEngine = chat.selectedId == null && choice.engine == null
+  const waitingForChoice = chat.selectedId == null && choice.pending
+  const composerDisabled = chat.running || chat.sending || chat.loadingThread || noEngine || waitingForChoice
+  const modelName = useBuiltinModelName(open)
 
   const sendWithContext = useCallback((rawText: string) => {
     const outgoing = contextAttached ? applyContextToMessage(rawText, pageContext) : rawText
-    return chat.send(outgoing)
-  }, [chat, contextAttached, pageContext])
+    return chat.send(outgoing, choice.engine)
+  }, [chat, choice.engine, contextAttached, pageContext])
 
   const sendChip = useCallback((chip: SuggestionChip) => {
     if (composerDisabled) return
@@ -156,6 +264,37 @@ function Thread({
     () => (lastUserMessage && !composerDisabled ? () => { void chat.send(lastUserMessage) } : undefined),
     [chat, composerDisabled, lastUserMessage],
   )
+  const continueWithBuiltin = useMemo(
+    () => (lastUserMessage && availability.builtin ? () => onContinueWithBuiltin(lastUserMessage) : undefined),
+    [availability.builtin, lastUserMessage, onContinueWithBuiltin],
+  )
+
+  const engineSlot = !availability.supportsLocal ? undefined : chat.selectedId != null ? (
+    chat.selectedEngine ? (
+      <ConversationEngine
+        label={conversationEngineLabel(chat.selectedEngine, modelName)}
+        local={chat.selectedEngine.kind === 'local'}
+        offline={chat.selectedEngine.kind === 'local' && localOffline(chat.selectedEngine.runnerId, chat.selectedEngine.online, choice)}
+        onChange={onChangeEngine}
+      />
+    ) : null
+  ) : (
+    <EnginePicker
+      value={choice.engine}
+      onChange={choice.choose}
+      active={open}
+      registerDismiss={registerPopoverDismiss}
+      openRequested={pickerOpenRequested}
+      onOpenHandled={onPickerOpenHandled}
+      computers={{
+        availability,
+        options: choice.options,
+        loaded: choice.computers.loaded,
+        onOpen: () => { if (availability.localEngines) void choice.computers.reload() },
+        onOpenMyComputer,
+      }}
+    />
+  )
 
   return (
     <div className="sq-asst-thread-pane">
@@ -163,7 +302,10 @@ function Thread({
         {chat.loadingThread ? (
           <div className="flex items-center justify-center py-8"><Spin /></div>
         ) : null}
-        {empty && !chat.loadingThread ? (
+        {empty && !chat.loadingThread && noEngine ? (
+          <NoEngineThread state={{ loading: !choice.computers.loaded && availability.localEngines, hasComputers: choice.options.length > 0, onOpenMyComputer }} />
+        ) : null}
+        {empty && !chat.loadingThread && !noEngine ? (
           <EmptyThread context={pageContext} disabled={composerDisabled} onPick={sendChip} />
         ) : null}
         <ThreadView
@@ -180,6 +322,9 @@ function Thread({
           onSelectSuggestion={sendChip}
           onRetry={onRetry}
           scrollRef={scrollRef}
+          waitingForComputer={chat.waitingForComputer}
+          onOpenMyComputer={availability.supportsLocal ? onOpenMyComputer : undefined}
+          onContinueWithBuiltin={continueWithBuiltin}
         />
         {decision.holder}
         {decision.notice?.type === 'error' ? <Alert className="mt-2" type="error" showIcon closable message={decision.notice.text} onClose={decision.clearNotice} /> : null}
@@ -196,6 +341,7 @@ function Thread({
 
       <div className="sq-asst-composer-dock">
         <Notice chat={chat} />
+        <EngineNotice chat={chat} choice={choice} availability={availability} onOpenMyComputer={onOpenMyComputer} />
         <Composer
           disabled={composerDisabled}
           running={chat.running}
@@ -208,8 +354,11 @@ function Thread({
           pageContext={pageContext}
           contextAttached={contextAttached}
           onToggleContext={(attached) => setDismissedContextKey(attached ? null : pageContext.key)}
-          engine={engine}
-          onEngineChange={onEngineChange}
+          engine={choice.engine ?? DEFAULT_ASSISTANT_ENGINE}
+          onEngineChange={choice.choose}
+          engineSlot={engineSlot}
+          draft={draft}
+          unavailableText={noEngine ? 'Connect your computer to start' : waitingForChoice ? 'Looking for your computers…' : undefined}
           registerPopoverDismiss={registerPopoverDismiss}
           onSend={sendWithContext}
           onStop={chat.stop}
@@ -229,6 +378,10 @@ interface ChatTabProps {
   registerOverlayDismiss?: (dismiss: (() => boolean) | null) => void
   onApprovalsChanged?: () => void
   onApprovalDecided?: (planId: string, action: 'approve' | 'reject') => void
+  /** What can answer on this server. Left out, only the built-in assistant, as on a server from before computers could be paired. */
+  availability?: AssistantAvailability
+  /** Opens the person's own computers page. */
+  onOpenMyComputer?: () => void
 }
 
 export default function ChatTab({
@@ -241,10 +394,14 @@ export default function ChatTab({
   registerOverlayDismiss,
   onApprovalsChanged = () => {},
   onApprovalDecided,
+  availability = BUILTIN_ONLY,
+  onOpenMyComputer = () => {},
 }: ChatTabProps) {
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [focusComposerSeq, setFocusComposerSeq] = useState(0)
-  const [engine, setEngine] = useState<AssistantEngine>(DEFAULT_ASSISTANT_ENGINE)
+  const choice = useEngineChoice(availability, open)
+  const [draft, setDraft] = useState<{ seq: number; text: string } | null>(null)
+  const [pickerOpenRequested, setPickerOpenRequested] = useState(false)
   const sidebarMode: 'split' | 'overlay' = drawerWidth >= SIDEBAR_SPLIT_MIN_WIDTH ? 'split' : 'overlay'
   const prevSidebarMode = useRef(sidebarMode)
   const toggleBtnRef = useRef<HTMLButtonElement>(null)
@@ -290,6 +447,7 @@ export default function ChatTab({
   }
 
   const selectConversation = (id: string) => {
+    choice.forgetOnce()
     chat.select(id)
     if (sidebarMode === 'overlay') setSidebarOpen(false)
     setFocusComposerSeq((seq) => seq + 1)
@@ -309,9 +467,23 @@ export default function ChatTab({
   }
 
   const startNewConversation = () => {
+    choice.forgetOnce()
     chat.startNew()
     if (sidebarMode === 'overlay') setSidebarOpen(false)
     setFocusComposerSeq((seq) => seq + 1)
+  }
+
+  // An engine never changes after a conversation starts: another one is a new conversation, with the choice open.
+  const changeEngine = () => {
+    startNewConversation()
+    setPickerOpenRequested(true)
+  }
+
+  // The same question, asked of the built-in assistant in a new conversation. It is put in the box, not sent.
+  const continueWithBuiltin = (question: string) => {
+    startNewConversation()
+    choice.useOnce(DEFAULT_ASSISTANT_ENGINE)
+    setDraft((current) => ({ seq: (current?.seq ?? 0) + 1, text: question }))
   }
 
   const otherAwaitingCount = Object.entries(chat.conversationStatuses)
@@ -391,9 +563,15 @@ export default function ChatTab({
         <Thread
           chat={chat}
           open={open}
-          engine={engine}
+          availability={availability}
+          choice={choice}
           focusComposerSeq={focusComposerSeq}
-          onEngineChange={setEngine}
+          draft={draft}
+          pickerOpenRequested={pickerOpenRequested}
+          onPickerOpenHandled={() => setPickerOpenRequested(false)}
+          onChangeEngine={changeEngine}
+          onContinueWithBuiltin={continueWithBuiltin}
+          onOpenMyComputer={onOpenMyComputer}
           registerPopoverDismiss={registerPopoverDismiss}
           onApprovalsChanged={onApprovalsChanged}
         />
