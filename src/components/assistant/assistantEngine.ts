@@ -32,8 +32,8 @@ export interface LocalEngineOption {
   online: boolean
   /** Why it cannot be chosen, in words for the person; null when it can. */
   reason: string | null
-  /** The command that makes the tool ready, when the tool has one thing to do. */
-  command: string | null
+  /** The tool is on an online computer and has one thing to do to be ready: choosing it opens My Computer, where the command is. */
+  needsSetUp: boolean
 }
 
 /** A tool can be chosen when its computer is online and the tool itself is ready. */
@@ -43,7 +43,7 @@ export function localEngineOptions(runners: readonly AssistantRunner[], now: num
     const common = { runnerId: runner.id, computerName: runner.name, computerStatus, online: runner.online }
 
     if (runner.harnesses.length === 0) {
-      return [{ ...common, key: `${runner.id}:none`, engine: null, label: runner.name, tool: null, usable: false, reason: 'No AI tool found on this computer', command: null }]
+      return [{ ...common, key: `${runner.id}:none`, engine: null, label: runner.name, tool: null, usable: false, reason: 'No AI tool found on this computer', needsSetUp: false }]
     }
 
     return runner.harnesses.map((harness): LocalEngineOption => {
@@ -58,7 +58,7 @@ export function localEngineOptions(runners: readonly AssistantRunner[], now: num
         tool: { id: harness.id, name: harness.displayName },
         usable: reason == null,
         reason,
-        command: runner.online && state.kind === 'action' ? state.command : null,
+        needsSetUp: runner.online && state.kind === 'action',
       }
     })
   })

@@ -347,7 +347,7 @@ function ComputerItems({ computers, value, onChoose, onOpenMyComputer }: Compute
                   <span className="min-w-0 break-words text-[11.5px] font-semibold text-[var(--sq-text-secondary)]">{group.name}</span>
                   <span className="flex-shrink-0 text-[10.5px] text-[var(--sq-text-tertiary)]">{group.status}</span>
                 </div>
-                {shown.map((option) => <ComputerItem key={option.key} option={option} selected={sameEngine(option.engine, value)} onChoose={onChoose} />)}
+                {shown.map((option) => <ComputerItem key={option.key} option={option} selected={sameEngine(option.engine, value)} onChoose={onChoose} onSetUp={onOpenMyComputer} />)}
                 {folds && group.rest.length > 0 ? (
                   <button type="button" role="menuitem" aria-expanded={open} className="sq-asst-engine-item" onClick={() => toggle(group.runnerId)}>
                     <span className="sq-asst-engine-item-icon">{open ? <UpOutlined aria-hidden /> : <DownOutlined aria-hidden />}</span>
@@ -364,7 +364,7 @@ function ComputerItems({ computers, value, onChoose, onOpenMyComputer }: Compute
   )
 }
 
-function ComputerItem({ option, selected, onChoose }: { option: LocalEngineOption; selected: boolean; onChoose: (engine: AssistantEngine) => void }) {
+function ComputerItem({ option, selected, onChoose, onSetUp }: { option: LocalEngineOption; selected: boolean; onChoose: (engine: AssistantEngine) => void; onSetUp: () => void }) {
   const { engine, tool } = option
   // An offline computer says so once, in its heading.
   const why = option.online ? option.reason : null
@@ -372,14 +372,14 @@ function ComputerItem({ option, selected, onChoose }: { option: LocalEngineOptio
   return (
     <button
       type="button"
-      role="menuitemradio"
-      aria-checked={selected}
-      aria-disabled={!option.usable}
-      aria-label={option.reason ? `${option.label}, ${option.reason}` : option.label}
-      disabled={!option.usable}
+      role={option.needsSetUp ? 'menuitem' : 'menuitemradio'}
+      aria-checked={option.needsSetUp ? undefined : selected}
+      aria-disabled={option.needsSetUp ? undefined : !option.usable}
+      aria-label={option.needsSetUp ? `${option.label}, ${option.reason}, set up` : option.reason ? `${option.label}, ${option.reason}` : option.label}
+      disabled={!option.usable && !option.needsSetUp}
       data-active={selected ? 'true' : undefined}
       className="sq-asst-engine-item"
-      onClick={() => engine && onChoose(engine)}
+      onClick={() => (option.needsSetUp ? onSetUp() : engine && onChoose(engine))}
     >
       {tool ? <ToolMark id={tool.id} name={tool.name} /> : (
         <span className="sq-asst-engine-item-icon"><LaptopOutlined aria-hidden /></span>
@@ -387,8 +387,8 @@ function ComputerItem({ option, selected, onChoose }: { option: LocalEngineOptio
       <span className="min-w-0 flex-1">
         <span className="block break-words text-xs font-medium">{tool ? tool.name : 'No AI tool found'}</span>
         {why ? <span className="block break-words text-[11px] text-[var(--sq-text-tertiary)]">{why}</span> : null}
-        {option.command ? <code className="mt-0.5 block break-all font-mono text-[10.5px] leading-snug text-[var(--sq-text-tertiary)]">{option.command}</code> : null}
       </span>
+      {option.needsSetUp ? <span className="flex-shrink-0 text-[11px] font-medium text-[var(--sq-accent-text)]">Set up</span> : null}
       {selected ? <CheckOutlined className="flex-shrink-0 text-[11px] text-[var(--sq-accent-text)]" aria-hidden /> : null}
     </button>
   )

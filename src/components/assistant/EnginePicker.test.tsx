@@ -128,24 +128,45 @@ describe('EnginePicker', () => {
       expect(offlineItem).toBeDisabled()
       expect(offlineItem).toHaveAccessibleName(/Office desktop, Offline · last seen/)
 
-      const signedOutItem = within(screen.getByRole('group', { name: 'Laptop' })).getByRole('menuitemradio')
-      expect(signedOutItem).toBeDisabled()
+      const signedOutItem = within(screen.getByRole('group', { name: 'Laptop' })).getByRole('menuitem')
+      expect(signedOutItem).toBeEnabled()
       expect(signedOutItem).toHaveTextContent('Not signed in for Squid yet')
-      expect(signedOutItem).toHaveTextContent('npx github:SolarifyDev/squid-agent-plugins sign-in antigravity')
+      expect(signedOutItem).toHaveTextContent('Set up')
     })
 
     it.each([
       ['sign-in', 'Not signed in for Squid yet', 'sign-in t1'],
       ['check', 'Needs a quick safety check', 'check t1'],
       ['install-adapter', 'Needs a small add-on', 'install t1'],
-    ])('showsTheStatusAndTheExactCommandForTheAction_%s', async (action, text, command) => {
-      render(<EnginePicker value={BUILTIN} onChange={vi.fn()} computers={computers([runner({ harnesses: [tool('t1', false, { action })] })])} />)
+    ])('showsOnlyTheStatusWithSetUp_AndChoosingTheRowOpensMyComputer_%s', async (action, text) => {
+      const set = computers([runner({ harnesses: [tool('t1', false, { action })] })])
+      const onChange = vi.fn()
+      render(<EnginePicker value={BUILTIN} onChange={onChange} computers={set} />)
       open()
 
-      const item = await screen.findByRole('menuitemradio', { name: /T1/ })
-      expect(item).toBeDisabled()
+      const item = await screen.findByRole('menuitem', { name: /T1/ })
+      expect(item).toBeEnabled()
       expect(item).toHaveTextContent(text)
-      expect(item).toHaveTextContent(`npx github:SolarifyDev/squid-agent-plugins ${command}`)
+      expect(item).toHaveTextContent('Set up')
+      expect(item.textContent).not.toContain('npx')
+      expect(item).toHaveAccessibleName(`T1 · Mars's MacBook, ${text}, set up`)
+
+      fireEvent.click(item)
+
+      expect(set.onOpenMyComputer).toHaveBeenCalledTimes(1)
+      expect(onChange).not.toHaveBeenCalled()
+      expect(screen.queryByRole('menu')).toBeNull()
+    })
+
+    it('doesNotOfferSetUpForAnOfflineComputerOrAToolWithAnotherProblem', async () => {
+      const harnesses = [tool('t1', false, { action: 'check' }), tool('t2', false, { problem: 'Broken' })]
+      render(<EnginePicker value={BUILTIN} onChange={vi.fn()} computers={computers([runner({ harnesses }), runner({ id: 'r2', name: 'Asleep', online: false, harnesses: [tool('t3', false, { action: 'check' })] })])} />)
+      open()
+
+      await screen.findByRole('group', { name: "Mars's MacBook" })
+      expect(screen.getAllByRole('menuitem').filter((item) => item.textContent?.includes('Set up'))).toHaveLength(1)
+      expect(screen.getByRole('menuitemradio', { name: /T2/ })).toBeDisabled()
+      expect(screen.getByRole('menuitemradio', { name: /T3/ })).toBeDisabled()
     })
 
     it('putsToolsThatCanBeChosenFirst_AndGivesEachAMonogram_NeutralForAnUnknownId', async () => {
@@ -204,7 +225,7 @@ describe('EnginePicker', () => {
     })
 
     it('doesNotFoldAComputerWithFewTools', async () => {
-      render(<EnginePicker value={BUILTIN} onChange={vi.fn()} computers={computers([runner({ harnesses: [tool('a'), tool('b', false), tool('c', false), tool('d', false)] })])} />)
+      render(<EnginePicker value={BUILTIN} onChange={vi.fn()} computers={computers([runner({ harnesses: [tool('a'), tool('b', false, { problem: 'Broken' }), tool('c', false, { problem: 'Broken' }), tool('d', false, { problem: 'Broken' })] })])} />)
       open()
 
       await screen.findByRole('group', { name: "Mars's MacBook" })

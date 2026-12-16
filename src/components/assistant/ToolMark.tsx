@@ -1,3 +1,6 @@
+import type { CSSProperties } from 'react'
+import './toolMark.css'
+
 /** The tools Squid knows by name, for the empty state and the connect dialog. Others work too: the computer reports whatever it finds. */
 export const SUPPORTED_TOOLS: ReadonlyArray<{ id: string; name: string }> = [
   { id: 'claude-code', name: 'Claude Code' },
@@ -37,13 +40,8 @@ export default function ToolMark({ id, name, size = 20 }: { id: string; name: st
       aria-hidden
       data-testid={`tool-mark-${id}`}
       data-known={hue == null ? 'false' : 'true'}
-      className="inline-flex flex-shrink-0 select-none items-center justify-center rounded-md font-semibold leading-none text-[var(--sq-text-secondary)]"
-      style={{
-        width: size,
-        height: size,
-        fontSize: Math.round(size * 0.42),
-        ...(hue == null ? { background: 'var(--sq-bg-subtle)' } : { background: `hsl(${hue} 70% 50% / 0.16)`, color: `hsl(${hue} 65% 46%)` }),
-      }}
+      className="sq-tool-mark inline-flex flex-shrink-0 select-none items-center justify-center rounded-md font-semibold leading-none"
+      style={{ width: size, height: size, fontSize: Math.round(size * 0.42), ...(hue == null ? {} : { '--h': hue }) } as CSSProperties}
     >
       {letters}
     </span>
