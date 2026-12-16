@@ -17,6 +17,7 @@ import { operationHeading } from './approvalTargets'
 import ApprovalCard from './ApprovalCard'
 import SuggestionChips from './SuggestionChips'
 import type { SuggestionChip } from './suggestions'
+import { silenceNotice } from './silence'
 import { formatDurationMs, ToolStepGroup } from './ToolStepList'
 import './assistantMarkdown.css'
 
@@ -173,7 +174,7 @@ function AssistantMessage({ entry, isStreaming }: { entry: AssistantEntry; isStr
   )
 }
 
-function WorkingBanner({ entries, runStartedAt, now }: { entries: ThreadEntry[]; runStartedAt?: number | null; now: number }) {
+function WorkingBanner({ entries, runStartedAt, lastActivityAt, now }: { entries: ThreadEntry[]; runStartedAt?: number | null; lastActivityAt?: number | null; now: number }) {
   const runningTool = [...entries].reverse().find((item): item is ToolEntry => item.kind === 'tool' && item.status === 'running')
   const lastEntry = entries[entries.length - 1]
   const label = runningTool
@@ -184,13 +185,17 @@ function WorkingBanner({ entries, runStartedAt, now }: { entries: ThreadEntry[];
   const elapsedMs = runStartedAt != null ? Math.max(0, now - runStartedAt) : 0
   const showElapsed = runStartedAt != null && elapsedMs >= 2000
   const showSlowHint = runStartedAt != null && elapsedMs >= 20000
+  const silence = silenceNotice(now, lastActivityAt ?? null)
 
   return (
-    <div className="sq-asst-working" role="status" data-testid="working-indicator">
-      <span className="sq-breath-dot flex-shrink-0" aria-hidden />
-      <span className="min-w-0 flex-1 truncate">{label}</span>
-      {showElapsed ? <span className="flex-shrink-0 tabular-nums text-[11px] text-[var(--sq-text-tertiary)]">{formatDurationMs(elapsedMs)}</span> : null}
-      {showSlowHint ? <span className="hidden text-[11px] text-[var(--sq-text-tertiary)] sm:inline">· still working</span> : null}
+    <div className="sq-asst-working" role="status" data-testid="working-indicator" data-silent={silence ? 'true' : undefined}>
+      <div className="flex min-w-0 items-center gap-2">
+        <span className="sq-breath-dot flex-shrink-0" aria-hidden />
+        <span className="min-w-0 flex-1 truncate">{label}</span>
+        {showElapsed ? <span className="flex-shrink-0 tabular-nums text-[11px] text-[var(--sq-text-tertiary)]">{formatDurationMs(elapsedMs)}</span> : null}
+        {showSlowHint && !silence ? <span className="hidden text-[11px] text-[var(--sq-text-tertiary)] sm:inline">· still working</span> : null}
+      </div>
+      {silence ? <div className="text-[11.5px] leading-snug text-[var(--sq-warning)]" data-testid="silence-notice">{silence}</div> : null}
     </div>
   )
 }
@@ -242,6 +247,8 @@ interface ThreadViewProps {
   entries: ThreadEntry[]
   working: boolean
   runStartedAt?: number | null
+  /** When the run last sent anything; with `working`, it decides whether to say the model has been silent. */
+  lastActivityAt?: number | null
   spaceId?: number
   endNote?: EndNote | null
   approvalActions?: ApprovalActions
@@ -255,6 +262,7 @@ function ThreadView({
   entries,
   working,
   runStartedAt,
+  lastActivityAt,
   spaceId,
   endNote,
   approvalActions,
@@ -310,7 +318,7 @@ function ThreadView({
         return <AssistantMessage key={entry.key} entry={entry} isStreaming={working && entry.key === lastEntryKey} />
       })}
 
-      {working ? <WorkingBanner entries={entries} runStartedAt={runStartedAt} now={now} /> : null}
+      {working ? <WorkingBanner entries={entries} runStartedAt={runStartedAt} lastActivityAt={lastActivityAt} now={now} /> : null}
       {endNote ? <EndMarker note={endNote} onRetry={onRetry} canRetry={!working} /> : null}
       {!working && suggestions.length > 0 && onSelectSuggestion ? (
         <SuggestionChips items={suggestions} onSelect={onSelectSuggestion} />

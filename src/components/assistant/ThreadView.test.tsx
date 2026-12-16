@@ -1,5 +1,5 @@
-import { fireEvent, render, screen } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { act, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import ThreadView from './ThreadView'
 import { ToolStepRow } from './ToolStepList'
 
@@ -108,5 +108,74 @@ describe('ThreadView markdown safety', () => {
     expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Reject' })).toBeNull()
     expect(screen.getByTestId('approval-outcome')).toHaveTextContent('Not decided: the run was stopped')
+  })
+})
+
+
+describe('ThreadView silence notice', () => {
+  afterEach(() => { vi.useRealTimers() })
+
+  const NOTICE = /No response from the model for/
+
+  function renderRunning(overrides: { working?: boolean; lastActivityAt?: number | null } = {}) {
+    const start = Date.now()
+    const props = { entries: [], working: true, runStartedAt: start, lastActivityAt: start, ...overrides }
+    const view = render(<ThreadView {...props} />)
+
+    return { start, rerender: (next: Partial<typeof props>) => view.rerender(<ThreadView {...props} {...next} />) }
+  }
+
+  it('saysNothingBeforeSixtySecondsOfSilence', async () => {
+    vi.useFakeTimers()
+    renderRunning()
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(59_000) })
+
+    expect(screen.queryByText(NOTICE)).toBeNull()
+  })
+
+  it('saysSoNextToTheElapsedTimeAfterSixtySeconds_AndKeepsCountingInMinutes', async () => {
+    vi.useFakeTimers()
+    renderRunning()
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(61_000) })
+    expect(screen.getByTestId('silence-notice')).toHaveTextContent('No response from the model for 1 min. It may still be working; you can keep waiting or stop.')
+    expect(screen.getByTestId('working-indicator')).toHaveTextContent('1m 01s')
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(120_000) })
+    expect(screen.getByTestId('silence-notice')).toHaveTextContent('No response from the model for 3 min.')
+  })
+
+  it('goesAwayAsSoonAsSomethingArrives_AndComesBackAfterAnotherSixtySeconds', async () => {
+    vi.useFakeTimers()
+    const { rerender } = renderRunning()
+    await act(async () => { await vi.advanceTimersByTimeAsync(130_000) })
+    expect(screen.getByTestId('silence-notice')).toBeInTheDocument()
+
+    rerender({ lastActivityAt: Date.now() })
+    expect(screen.queryByTestId('silence-notice')).toBeNull()
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(59_000) })
+    expect(screen.queryByTestId('silence-notice')).toBeNull()
+    await act(async () => { await vi.advanceTimersByTimeAsync(2_000) })
+    expect(screen.getByTestId('silence-notice')).toHaveTextContent('for 1 min')
+  })
+
+  it('isNotShownWhenTheRunIsNotWorking_ForExampleWhileWaitingForAnApproval', async () => {
+    vi.useFakeTimers()
+    renderRunning({ working: false })
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(300_000) })
+
+    expect(screen.queryByText(NOTICE)).toBeNull()
+  })
+
+  it('isNotShownWithoutAClockStart', async () => {
+    vi.useFakeTimers()
+    renderRunning({ lastActivityAt: null })
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(300_000) })
+
+    expect(screen.queryByText(NOTICE)).toBeNull()
   })
 })

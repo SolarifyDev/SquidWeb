@@ -219,6 +219,8 @@ export interface AssistantChat {
   running: boolean
   /** Timestamp (ms) when the active run started, for live elapsed progress. */
   runStartedAt: number | null
+  /** When something (text, a tool event, any event, a decision on an approval) last came from the active run, by this screen's clock; null when none is active. */
+  lastActivityAt: number | null
   sending: boolean
   stopping: boolean
   notice: SendError | null
@@ -262,6 +264,7 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
   const [live, dispatch] = useReducer(liveReducer, undefined, () => initialStreamState(true))
   const [activeRunId, setActiveRunId] = useState<string | null>(null)
   const [runStartFallback, setRunStartFallback] = useState<number | null>(null)
+  const [lastActivityAt, setLastActivityAt] = useState<number | null>(null)
   const [sending, setSending] = useState(false)
   const [stopping, setStopping] = useState(false)
   const [notice, setNotice] = useState<SendError | null>(null)
@@ -521,6 +524,7 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
     runOutcomeRef.current = { status: null }
     setActiveRunId(run.id)
     setRunStartFallback(Date.parse(run.createdDate) || Date.now())
+    setLastActivityAt(Date.now())
     setConversationStatus(id, run.status === 'Queued' ? 'Running' : run.status)
     setStreamLost(false)
 
@@ -528,6 +532,7 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
       if (gen !== generation.current) return
 
       seenSeq.current = event.seq
+      setLastActivityAt(Date.now())
       dispatch({ type: 'event', event })
 
       if (event.kind === RUN_EVENT.approvalRequested) setConversationStatus(id, 'AwaitingApproval')
@@ -753,6 +758,7 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
 
   const markDecided = useCallback((planId: string, outcome: ApprovalOutcome) => {
     dispatch({ type: 'decided', planId, outcome })
+    setLastActivityAt(Date.now())
     const targetConvId = selectedRef.current
 
     if (targetConvId) {
@@ -948,6 +954,7 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
     thread,
     running: activeRunId != null,
     runStartedAt: activeRunId != null ? (live.runStartedAt ?? runStartFallback) : null,
+    lastActivityAt: activeRunId != null ? lastActivityAt : null,
     awaitingApproval: isAwaitingApproval(live),
     conversationStatuses,
     refreshConversationStatuses,

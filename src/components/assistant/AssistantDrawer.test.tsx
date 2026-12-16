@@ -919,5 +919,89 @@ describe('AssistantDrawer chat', () => {
         await waitFor(() => expect(planApi.listPendingPlanApprovals.mock.calls.length).toBeGreaterThan(before))
       })
     })
+
+    describe('a model that stays silent', () => {
+      const NOTICE = /No response from the model for/
+
+      async function runWithFakeTimers() {
+        vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+        renderDrawer()
+        await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+        fireEvent.change(screen.getByLabelText('Message to the assistant'), { target: { value: 'hi' } })
+        fireEvent.keyDown(box(), { key: 'Enter' })
+        await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+      }
+
+      const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+
+      it('saysSoAfterSixtySecondsNextToTheElapsedTime_AndNeverStopsTheRun', async () => {
+        await runWithFakeTimers()
+
+        await advance(59_000)
+        expect(screen.queryByText(NOTICE)).toBeNull()
+        await advance(2_000)
+        expect(screen.getByTestId('silence-notice')).toHaveTextContent('No response from the model for 1 min. It may still be working; you can keep waiting or stop.')
+        await advance(120_000)
+
+        expect(screen.getByTestId('silence-notice')).toHaveTextContent('for 3 min')
+        expect(api.cancelAssistantRun).not.toHaveBeenCalled()
+        expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument()
+      })
+
+      it.each([
+        ['text', 'text.delta', { text: 'Working' }],
+        ['a tool event', 'tool.started', { id: 't1', name: 'list_projects' }],
+        ['any other event', 'turn.completed', { turn: 1 }],
+      ])('isResetBy %s', async (_name, kind, payload) => {
+        await runWithFakeTimers()
+        await advance(130_000)
+        expect(screen.getByTestId('silence-notice')).toBeInTheDocument()
+
+        await emit(kind, payload)
+
+        expect(screen.queryByText(NOTICE)).toBeNull()
+        await advance(59_000)
+        expect(screen.queryByText(NOTICE)).toBeNull()
+        await advance(2_000)
+        expect(screen.getByTestId('silence-notice')).toHaveTextContent('for 1 min')
+      })
+
+      it('doesNotCountTheTimeSpentWaitingForAnApproval', async () => {
+        await runWithFakeTimers()
+        await emit('approval.requested', { planId: 'p1', toolCallId: 't1', confirmation: { planId: 'p1', risk: 1, expiresAt: '2026-12-20T10:00:00Z', operations: [{ ref: 'op', operationId: 'Deployment_CreateDeployment', summary: 'Deploy' }] } })
+
+        await advance(10 * 60_000)
+        expect(screen.queryByText(NOTICE)).toBeNull()
+
+        await emit('approval.decided', { planId: 'p1', outcome: 'approved' })
+        await advance(30_000)
+        expect(screen.queryByText(NOTICE)).toBeNull()
+        await advance(31_000)
+        expect(screen.getByTestId('silence-notice')).toHaveTextContent('for 1 min')
+      })
+
+      it('isNotShownOnceTheRunHasFinished', async () => {
+        await runWithFakeTimers()
+        await advance(70_000)
+        expect(screen.getByTestId('silence-notice')).toBeInTheDocument()
+
+        await emit('run.finished', { status: 'Completed' })
+        await advance(1_000)
+
+        expect(screen.queryByText(NOTICE)).toBeNull()
+      })
+
+      it('isNotShownWhileTheConnectionIsLost_BecauseThenItIsTheConnectionNotTheModel', async () => {
+        followRun.mockImplementation((req) => { request = req; return Promise.resolve({ kind: 'failed' } as follow.FollowOutcome) })
+        api.getAssistantConversation.mockResolvedValue({ ...CONVERSATION, messages: [userMessage(1, 'hi')], activeRun: { ...RUN, status: 'Running' } })
+        await runWithFakeTimers()
+        await advance(1_000)
+        expect(screen.getByText('The connection to the assistant was lost.')).toBeInTheDocument()
+
+        await advance(120_000)
+
+        expect(screen.queryByText(NOTICE)).toBeNull()
+      })
+    })
   })
 })

@@ -169,6 +169,8 @@ function Thread({
           entries={chat.thread}
           working={chat.running && !chat.awaitingApproval}
           runStartedAt={chat.runStartedAt}
+          // While the connection is lost nothing can arrive, so it is the connection and not the model that is quiet.
+          lastActivityAt={chat.streamLost ? null : chat.lastActivityAt}
           spaceId={space.id}
           endNote={chat.endNote}
           approvalActions={approvalActions}

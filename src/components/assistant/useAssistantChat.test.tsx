@@ -704,6 +704,81 @@ describe('useAssistantChat', () => {
       expect(result.current.loadingList).toBe(false)
     })
   })
+  describe('lastActivityAt', () => {
+    const START = Date.parse('2026-12-16T09:00:00Z')
+
+    async function startedRun() {
+      vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+      vi.setSystemTime(START)
+      api.createAssistantConversation.mockResolvedValue(conv('N'))
+      api.sendAssistantMessage.mockResolvedValue({ message: message(1, 'user', 'hi'), run: run('r1', 'N') })
+      const hook = renderHook(() => useAssistantChat(1))
+      await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+      await act(async () => { await hook.result.current.send('hi') })
+      return hook
+    }
+
+    const emitAt = (offsetMs: number, kind: string, payload: Record<string, unknown> = {}) => act(() => {
+      vi.setSystemTime(START + offsetMs)
+      requests[0].onEvent({ seq: Math.floor(offsetMs / 1000) + 1, kind, payload } as RunEvent)
+    })
+
+    it('startsWhenTheRunIsFollowed_AndIsNullWhenNothingRuns', async () => {
+      vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+      const idle = renderHook(() => useAssistantChat(1))
+      await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+      expect(idle.result.current.lastActivityAt).toBeNull()
+      idle.unmount()
+
+      const { result } = await startedRun()
+
+      expect(result.current.running).toBe(true)
+      expect(result.current.lastActivityAt).toBe(START)
+    })
+
+    it.each([
+      ['text', 'text.delta', { text: 'x' }],
+      ['a tool event', 'tool.started', { id: 't', name: 'list_projects' }],
+      ['a finished tool', 'tool.finished', { id: 't', name: 'list_projects', isError: false }],
+      ['a completed turn', 'turn.completed', { turn: 1 }],
+      ['an event of a kind this version does not know', 'future.thing', {}],
+    ])('isResetBy %s', async (_name, kind, payload) => {
+      const { result } = await startedRun()
+
+      await emitAt(90_000, kind, payload)
+
+      expect(result.current.lastActivityAt).toBe(START + 90_000)
+    })
+
+    it('isResetWhenAnApprovalIsDecided_SoTheTimeSpentWaitingForAPersonDoesNotCount', async () => {
+      const { result } = await startedRun()
+      await emitAt(1_000, 'approval.requested', { planId: 'p1', toolCallId: 't1', confirmation: { planId: 'p1', risk: 1, expiresAt: '2026-12-20T10:00:00Z', operations: [] } })
+
+      vi.setSystemTime(START + 600_000)
+      act(() => result.current.markDecided('p1', 'approved'))
+
+      expect(result.current.lastActivityAt).toBe(START + 600_000)
+    })
+
+    it('isResetByAnApprovalDecidedEventFromTheStream', async () => {
+      const { result } = await startedRun()
+      await emitAt(1_000, 'approval.requested', { planId: 'p1', toolCallId: 't1', confirmation: { planId: 'p1', risk: 1, expiresAt: '2026-12-20T10:00:00Z', operations: [] } })
+
+      await emitAt(500_000, 'approval.decided', { planId: 'p1', outcome: 'approved' })
+
+      expect(result.current.lastActivityAt).toBe(START + 500_000)
+    })
+
+    it('isNeverStoppedOrCancelledByTheSilenceItself', async () => {
+      const { result } = await startedRun()
+
+      await act(async () => { await vi.advanceTimersByTimeAsync(30 * 60_000) })
+
+      expect(result.current.running).toBe(true)
+      expect(api.cancelAssistantRun).not.toHaveBeenCalled()
+    })
+  })
+
   describe('deleteConversation', () => {
     const LAST_KEY = 'squid:assistant:lastConversation:v1:1'
     const approval = { planId: 'p1', toolCallId: 't1', outcome: 'approved' } as never
