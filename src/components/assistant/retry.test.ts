@@ -17,6 +17,10 @@ describe('retryNotice', () => {
     expect(retryNotice(retry(reason), AT)).toBe(`${words} Retrying in 4 s (attempt 2)`)
   })
 
+  it('saysHowManyTriesThereAreWhenTheServerSaysSo', () => {
+    expect(retryNotice({ ...retry('server_error'), maxAttempts: 5 }, AT)).toBe('The model is busy. Retrying in 4 s (attempt 2 of 5)')
+  })
+
   it('usesAGenericTextForAReasonItDoesNotKnow', () => {
     expect(retryNotice(retry('something_new'), AT)).toBe('The model did not answer. Retrying in 4 s (attempt 2)')
   })

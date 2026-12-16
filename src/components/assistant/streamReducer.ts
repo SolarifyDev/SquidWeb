@@ -267,7 +267,9 @@ export function applyRunEvent(state: RunStreamState, event: RunEvent): RunStream
 function retryOf(event: RunEvent): ModelRetry {
   const { payload } = event
 
-  return { attempt: Number(payload.attempt) || 1, waitSeconds: Number(payload.waitSeconds) || 0, reason: text(payload.reason), at: Date.now() }
+  const maxAttempts = Number(payload.maxAttempts)
+
+  return { attempt: Number(payload.attempt) || 1, ...(maxAttempts > 0 ? { maxAttempts } : {}), waitSeconds: Number(payload.waitSeconds) || 0, reason: text(payload.reason), at: Date.now() }
 }
 
 function applyKnownEvent(state: RunStreamState, event: RunEvent): RunStreamState {

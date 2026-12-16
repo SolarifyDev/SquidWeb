@@ -1,6 +1,8 @@
 /** The model call failed in a way worth another try and will be tried again after a wait (`model.retrying`); `at` is when this screen saw it. */
 export interface ModelRetry {
   attempt: number
+  /** Present when the server says how many tries there are. */
+  maxAttempts?: number
   waitSeconds: number
   reason: string
   at: number
@@ -26,5 +28,5 @@ export function retryNotice(retry: ModelRetry | null, now: number): string | nul
   const remaining = Math.ceil((retry.at + retry.waitSeconds * 1000 - now) / 1000)
   const wait = remaining > 0 ? `in ${remaining} s` : 'now'
 
-  return `${reason} Retrying ${wait} (attempt ${retry.attempt})`
+  return `${reason} Retrying ${wait} (attempt ${retry.attempt}${retry.maxAttempts ? ` of ${retry.maxAttempts}` : ''})`
 }

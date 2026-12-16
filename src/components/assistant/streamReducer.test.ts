@@ -300,6 +300,14 @@ describe('model.retrying', () => {
     expect(liveItems(state)).toEqual([])
   })
 
+  it('keepsTheMaximumOfAttemptsWhenTheEventHasOneAndNoneWhenItDoesNot', () => {
+    const withMax = run(initialStreamState(true), ev(RUN_EVENT.modelRetrying, { attempt: 2, maxAttempts: 5, waitSeconds: 4, reason: 'server_error' }))
+    const without = run(initialStreamState(true), retrying())
+
+    expect(withMax.retry?.maxAttempts).toBe(5)
+    expect(without.retry && 'maxAttempts' in without.retry).toBe(false)
+  })
+
   it('startsNull', () => {
     expect(initialStreamState(true).retry).toBeNull()
   })
