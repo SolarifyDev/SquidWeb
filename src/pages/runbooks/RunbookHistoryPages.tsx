@@ -147,6 +147,7 @@ function RunbookTaskDetails({ id, kind }: { id: number; kind: 'run' | 'task' }) 
     const load = async () => {
       setLoading(true)
       let nextPoll: number | undefined
+      let loadedRun = false
       try {
         const runId = kind === 'run' ? id : resolvedRunId.current ?? await resolveRunId(id, runbookId, projectId, spaceId, signal)
         if (signal.aborted) return
@@ -156,6 +157,7 @@ function RunbookTaskDetails({ id, kind }: { id: number; kind: 'run' | 'task' }) 
           || next.runbookId !== runbookId || (kind === 'task' && next.taskId !== id)) throw new RunbookRunUnavailable()
         resolvedRunId.current = runId
         setResult(next)
+        loadedRun = true
 
         await drainLogs(runId, signal)
         if (signal.aborted) return
@@ -167,7 +169,7 @@ function RunbookTaskDetails({ id, kind }: { id: number; kind: 'run' | 'task' }) 
         const details = getRunbookApiErrorDetails(caught)
         const status = details.status
         setError(details.message)
-        if (caught instanceof RunbookRunUnavailable || status === 401 || status === 403 || status === 404) {
+        if (caught instanceof RunbookRunUnavailable || status === 401 || (!loadedRun && (status === 403 || status === 404))) {
           setResult(null)
           logsRef.current = []
           setLogs([])
@@ -282,13 +284,24 @@ function RunbookTaskDetails({ id, kind }: { id: number; kind: 'run' | 'task' }) 
           <TaskLogPanel viewer={viewer} active={activeTask} hasLogs={logEntries.length > 0} issueCount={issueCount}
             taskId={result.taskId} emptyMessage={emptyLogMessage}
             getLogText={async () => {
+              const exportSignal = unmountControllerRef.current?.signal
               if (logDrainPromise.current) {
                 await logDrainPromise.current
               }
+              if (exportSignal?.aborted || !mounted.current) {
+                throw new DOMException('Aborted', 'AbortError')
+              }
               const runId = resolvedRunId.current ?? result.id
               if (hasMoreLogsRef.current && runId != null) {
-                await drainLogs(runId, unmountControllerRef.current?.signal)
+                await drainLogs(runId, exportSignal)
               }
+              if (exportSignal?.aborted || !mounted.current) {
+                throw new DOMException('Aborted', 'AbortError')
+              }
+              if (hasMoreLogsRef.current) {
+                throw new Error('Unable to load all logs before exporting.')
+              }
+              setError(null)
               return formatRunbookLogs(logsRef.current)
             }}
             pageActions={hasMoreLogs && (

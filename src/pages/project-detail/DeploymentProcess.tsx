@@ -2061,6 +2061,17 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
       setReorderDialogOpen(false)
       message.success('Step order updated')
     } catch (caught) {
+      setSteps(normalizeSteps(currentSorted))
+      setEditingTemplate((prev) => {
+        if (!prev?.step) return prev
+        const previous = stepById.get(prev.step.id)
+        if (!previous) return prev
+        return {
+          ...prev,
+          step: previous,
+          actionType: previous.actions[0]?.actionType ?? prev.actionType,
+        }
+      })
       reportStepError(caught, 'Failed to reorder steps')
     } finally {
       setReorderSaving(false)

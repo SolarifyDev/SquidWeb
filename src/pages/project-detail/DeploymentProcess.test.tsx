@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Modal } from 'antd'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -168,7 +169,9 @@ const makeStep = (id: number, name: string, stepOrder: number, processId = 100):
 })
 
 afterEach(() => {
+  Modal.destroyAll()
   cleanup()
+  document.querySelectorAll('.ant-modal-root').forEach((node) => node.parentElement?.remove())
   clearAllReadCaches()
   vi.clearAllMocks()
 })
@@ -317,5 +320,63 @@ describe('DeploymentProcess', () => {
       runbookId: 5,
     }))
     expect(onProcessChanged).toHaveBeenCalledTimes(2)
+  })
+
+  it('rolls back optimistic step reordering when reorderDeploymentSteps fails', async () => {
+    const first = makeStep(11, 'First step', 1, 200)
+    const second = makeStep(12, 'Second step', 2, 200)
+    vi.mocked(getDeploymentSteps).mockResolvedValue({
+      count: 2,
+      steps: [first, second],
+    })
+    vi.mocked(reorderDeploymentSteps).mockRejectedValueOnce(new Error('Server error'))
+
+    render(
+      <MemoryRouter
+        initialEntries={['/Spaces-1/projects/checkout/operations/runbooks/5/process']}
+        future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+      >
+        <Routes>
+          <Route
+            path="/:spaceId/projects/:projectName/operations/runbooks/:runbookId/process/*"
+            element={(
+              <DeploymentProcess
+                runbookContext={{
+                  runbookId: 5,
+                  projectId: 7,
+                  processId: 200,
+                  spaceId: 1,
+                  runbookName: 'Backup',
+                  project: PROJECT,
+                  canEdit: true,
+                  onProcessChanged: vi.fn(),
+                  onEditDenied: vi.fn(),
+                }}
+              />
+            )}
+          />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    fireEvent.click(await screen.findByText('First step'))
+    expect(await screen.findByText('RunScriptEditor stub')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reorder steps' }))
+    const reorderDialog = within(await screen.findByRole('dialog'))
+    const items = reorderDialog.getAllByRole('listitem')
+    const dataTransfer = { effectAllowed: '', setData: vi.fn() }
+    fireEvent.dragStart(items[0], { dataTransfer })
+    fireEvent.dragOver(items[1], { dataTransfer })
+    fireEvent.drop(items[1], { dataTransfer })
+    fireEvent.click(reorderDialog.getByRole('button', { name: 'Done' }))
+
+    await waitFor(() => expect(reorderDeploymentSteps).toHaveBeenCalledTimes(1))
+    await waitFor(() => {
+      const stepLabels = screen.getAllByText(/First step|Second step/)
+        .filter((el) => el.tagName === 'SPAN' && el.className.includes('leading-snug'))
+        .map((el) => el.textContent)
+      expect(stepLabels).toEqual(['First step', 'Second step'])
+    })
   })
 })

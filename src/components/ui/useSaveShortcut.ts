@@ -54,8 +54,8 @@ export function useUnsavedLeaveWarning(dirty: boolean) {
       if (anchor.target && anchor.target !== '_self') return
       if (anchor.hasAttribute('download')) return
 
-      const rawHref = anchor.getAttribute('href')
-      if (!rawHref || rawHref === '#' || rawHref.startsWith('javascript:')) return
+      const rawHref = anchor.getAttribute('href')?.trim()
+      if (!rawHref || rawHref === '#' || rawHref.toLowerCase().startsWith('javascript:')) return
 
       let nextUrl: URL
       try {

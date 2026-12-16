@@ -855,6 +855,47 @@ describe('Run Now', () => {
     expect(writeText.mock.calls[0][0]).toContain('Line 2')
     expect(writeText.mock.calls[0][0]).toContain('Final error line')
     expect(screen.getByText('Final error line')).toBeInTheDocument()
+    expect(screen.queryByText('Temporary glitch')).not.toBeInTheDocument()
+  })
+
+  it('keeps the failed run summary visible when log loading returns 404', async () => {
+    openPage('runs/by-id/21', published, {
+      readRun: () => runStatus('Failed', 'Worker dispatch failed'),
+      readLogs: () => { throw { response: { status: 404, data: { msg: 'Task logs not found.' } } } },
+    })
+
+    expect(await screen.findByText('Failed')).toBeInTheDocument()
+    expect(screen.getByText('Worker dispatch failed')).toBeInTheDocument()
+    expect(screen.getByText('Task logs not found.')).toBeInTheDocument()
+  })
+
+  it('aborts log export without copying truncated logs if unmounted while draining pages', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    })
+    let calls = 0
+    let resolvePage2!: (value: ReturnType<typeof logPage>) => void
+    const readLogs = vi.fn(() => {
+      calls += 1
+      if (calls === 1) return logPage('Line 1', 1, true)
+      if (calls === 2) throw { response: { status: 502, data: { msg: 'Temporary glitch' } } }
+      return new Promise<ReturnType<typeof logPage>>((resolve) => { resolvePage2 = resolve })
+    })
+    const view = openPage('runs/by-id/21', published, {
+      readRun: () => runStatus('Failed', 'Script exited with code 1'),
+      readLogs: readLogs as unknown as (after?: number) => ReturnType<typeof logPage>,
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Live Output' }))
+    expect(await screen.findByText('Line 1')).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Load more logs' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }))
+    await waitFor(() => expect(resolvePage2).toBeTypeOf('function'))
+    view.unmount()
+    await act(async () => resolvePage2(logPage('Line 2', 2, false)))
+    expect(writeText).not.toHaveBeenCalled()
   })
 
   it('does not read logs if the run belongs to a different Runbook', async () => {

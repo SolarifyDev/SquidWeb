@@ -78,6 +78,14 @@ export function TaskLogPanel({ viewer, active, hasLogs, issueCount, getLogText, 
   const { query, setQuery, issuesOnly, setIssuesOnly, verbose, setVerbose, autoFollow, setAutoFollow, endRef } = viewer
   const [copied, setCopied] = useState(false)
   const [exporting, setExporting] = useState<'copy' | 'download' | null>(null)
+  const mountedRef = useRef(true)
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
 
   useEffect(() => {
     if (!copied) return
@@ -85,17 +93,22 @@ export function TaskLogPanel({ viewer, active, hasLogs, issueCount, getLogText, 
     return () => window.clearTimeout(timer)
   }, [copied])
 
+  const isAbortError = (caught: unknown) => caught instanceof Error && caught.name === 'AbortError'
+
   const copyLogs = async () => {
     if (exporting) return
     setExporting('copy')
     try {
-      await navigator.clipboard.writeText(await getLogText())
+      const text = await getLogText()
+      if (!mountedRef.current) return
+      await navigator.clipboard.writeText(text)
+      if (!mountedRef.current) return
       setCopied(true)
       message.success('Logs copied to clipboard')
-    } catch {
-      message.error('Failed to copy logs')
+    } catch (caught) {
+      if (!isAbortError(caught) && mountedRef.current) message.error('Failed to copy logs')
     } finally {
-      setExporting(null)
+      if (mountedRef.current) setExporting(null)
     }
   }
 
@@ -104,6 +117,7 @@ export function TaskLogPanel({ viewer, active, hasLogs, issueCount, getLogText, 
     setExporting('download')
     try {
       const text = await getLogText()
+      if (!mountedRef.current) return
       const blob = new Blob([text], { type: 'text/plain;charset=utf-8' })
       const url = URL.createObjectURL(blob)
       const link = document.createElement('a')
@@ -113,10 +127,10 @@ export function TaskLogPanel({ viewer, active, hasLogs, issueCount, getLogText, 
       link.click()
       link.remove()
       URL.revokeObjectURL(url)
-    } catch {
-      message.error('Failed to download logs')
+    } catch (caught) {
+      if (!isAbortError(caught) && mountedRef.current) message.error('Failed to download logs')
     } finally {
-      setExporting(null)
+      if (mountedRef.current) setExporting(null)
     }
   }
 
