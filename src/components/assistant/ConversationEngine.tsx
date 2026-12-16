@@ -14,7 +14,7 @@ interface ConversationEngineProps {
 export default function ConversationEngine({ label, local, offline = false, onChange }: ConversationEngineProps) {
   return (
     <div className="sq-asst-engine-fixed-root" data-testid="conversation-engine">
-      <span className="sq-asst-engine-trigger sq-asst-engine-fixed" title={`${label} answers this conversation`}>
+      <span className="sq-asst-engine-trigger sq-asst-engine-fixed">
         {local ? (
           <LaptopOutlined className="flex-shrink-0 text-[11px] opacity-80" aria-hidden />
         ) : (

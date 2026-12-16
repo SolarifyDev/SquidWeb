@@ -175,7 +175,6 @@ export default function EnginePicker({
         type="button"
         disabled={disabled}
         aria-label={`Engine: ${label}`}
-        title={label}
         aria-haspopup="menu"
         aria-expanded={open}
         className="sq-asst-engine-trigger"
