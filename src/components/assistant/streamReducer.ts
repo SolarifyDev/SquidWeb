@@ -1,4 +1,5 @@
 import type { PlanConfirmation } from 'pages/apis/planApproval'
+import type { ModelRetry } from './retry'
 import { RUN_EVENT, type RunEvent } from './runEvents'
 import { inferToolStatus, type ToolStatus } from './toolStatus'
 
@@ -73,6 +74,8 @@ export interface RunStreamState {
   /** Wall-clock timings for live tools so the UI can show durations during and after slow runs. */
   toolTimings: Record<string, ToolTiming>
   runStartedAt: number | null
+  /** The model call failed and is waited on to be tried again; gone with the next event. */
+  retry: ModelRetry | null
 }
 
 export function initialStreamState(retainCompleted: boolean, lastSeq = 0): RunStreamState {
@@ -88,6 +91,7 @@ export function initialStreamState(retainCompleted: boolean, lastSeq = 0): RunSt
     toolOverrides: {},
     toolTimings: {},
     runStartedAt: null,
+    retry: null,
   }
 }
 
@@ -252,7 +256,21 @@ function endApproval(state: RunStreamState): RunStreamState {
  */
 export function applyRunEvent(state: RunStreamState, event: RunEvent): RunStreamState {
   if (event.seq <= state.lastSeq) return state
+  if (event.kind === RUN_EVENT.modelRetrying) return { ...state, lastSeq: event.seq, retry: retryOf(event) }
 
+  const applied = applyKnownEvent(state, event)
+
+  // `run.resumed` comes at once with a retry, while the wait is still going: it does not end the wait.
+  return applied.retry && event.kind !== RUN_EVENT.resumed ? { ...applied, retry: null } : applied
+}
+
+function retryOf(event: RunEvent): ModelRetry {
+  const { payload } = event
+
+  return { attempt: Number(payload.attempt) || 1, waitSeconds: Number(payload.waitSeconds) || 0, reason: text(payload.reason), at: Date.now() }
+}
+
+function applyKnownEvent(state: RunStreamState, event: RunEvent): RunStreamState {
   const next = { ...state, lastSeq: event.seq }
 
   switch (event.kind) {

@@ -268,3 +268,39 @@ describe('approval events', () => {
     })
   })
 })
+
+describe('model.retrying', () => {
+  const retrying = () => ev(RUN_EVENT.modelRetrying, { attempt: 1, waitSeconds: 1, reason: 'server_error' })
+
+  it('isKeptWhileItWaits_AndAnUnknownReasonIsKeptAsItCame', () => {
+    const state = run(initialStreamState(true), ev(RUN_EVENT.started), ev(RUN_EVENT.modelRetrying, { attempt: 3, waitSeconds: 7, reason: 'brand_new' }))
+
+    expect(state.retry).toMatchObject({ attempt: 3, waitSeconds: 7, reason: 'brand_new' })
+    expect(typeof state.retry?.at).toBe('number')
+  })
+
+  it.each([
+    ['text', () => delta('x')],
+    ['a tool event', () => ev(RUN_EVENT.toolStarted, { id: 't', name: 'n' })],
+    ['a completed turn', () => ev(RUN_EVENT.turnCompleted, { turn: 1 })],
+    ['another retry with new numbers', () => ev(RUN_EVENT.modelRetrying, { attempt: 2, waitSeconds: 2, reason: 'server_error' })],
+    ['the end of the run', () => ev(RUN_EVENT.finished, { status: 'Completed' })],
+    ['an event of a kind this version does not know', () => ev('future.thing')],
+  ])('goesAwayWith %s', (_name, next) => {
+    const state = run(initialStreamState(true), retrying(), next())
+
+    if (_name === 'another retry with new numbers') expect(state.retry?.attempt).toBe(2)
+    else expect(state.retry).toBeNull()
+  })
+
+  it('staysWhenTheResumeThatComesAtOnceArrives_AndTheTextAlreadyShownIsDropped', () => {
+    const state = run(initialStreamState(true), delta('half'), retrying(), ev(RUN_EVENT.resumed))
+
+    expect(state.retry).not.toBeNull()
+    expect(liveItems(state)).toEqual([])
+  })
+
+  it('startsNull', () => {
+    expect(initialStreamState(true).retry).toBeNull()
+  })
+})

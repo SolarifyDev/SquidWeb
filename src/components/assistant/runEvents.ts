@@ -8,6 +8,7 @@ export const RUN_EVENT = {
   turnCompleted: 'turn.completed',
   approvalRequested: 'approval.requested',
   approvalDecided: 'approval.decided',
+  modelRetrying: 'model.retrying',
   failed: 'run.failed',
   finished: 'run.finished',
 } as const

@@ -25,6 +25,7 @@ import {
 } from './approvalHistory'
 import { classifySendError, deleteFailureText, runFailureText, type SendError } from './assistantErrors'
 import { followRun } from './followRun'
+import type { ModelRetry } from './retry'
 import { RUN_EVENT, type RunEvent } from './runEvents'
 import {
   applyRunEvent,
@@ -221,6 +222,8 @@ export interface AssistantChat {
   runStartedAt: number | null
   /** When something (text, a tool event, any event, a decision on an approval) last came from the active run, by this screen's clock; null when none is active. */
   lastActivityAt: number | null
+  /** The model call failed and the run waits to try again; null otherwise. */
+  modelRetry: ModelRetry | null
   sending: boolean
   stopping: boolean
   notice: SendError | null
@@ -298,6 +301,8 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
   // Conversations deleted here: a page that was already on its way, or a later read from a replica that lags, must not bring them back.
   const deletedIds = useRef(new Set<string>())
   const deleteSeq = useRef(0)
+  // The conversation this screen just created, which has no title until its first message is sent.
+  const untitledCreated = useRef<string | null>(null)
   const rereadList = useRef<(spaceId: number) => void>(() => {})
   const autoOpenedRef = useRef(false)
   const userInteractedRef = useRef(false)
@@ -677,11 +682,33 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
 
     if (gen !== generation.current) return null
 
+    untitledCreated.current = created.title?.trim() ? null : created.id
     setSelectedId(created.id)
     writeLastConversation(spaceId, created.id)
     setDetail({ ...created, messages: [] })
 
     return created.id
+  }
+
+  const isUntitled = (id: string) => {
+    if (untitledCreated.current === id) return true
+
+    const known = conversationsRef.current.find((item) => item.id === id)
+
+    return known != null && !known.title?.trim()
+  }
+
+  // The server titles a conversation from its first message when it is sent, and a run can take minutes: read the title once now instead of at the end.
+  const readTitle = async (id: string, gen: number) => {
+    try {
+      const { title } = await getAssistantConversation(id)
+
+      if (!title?.trim()) return
+      setConversations((previous) => previous.map((item) => (item.id === id ? { ...item, title } : item)))
+      if (gen === generation.current) setDetail((current) => (current && current.id === id ? { ...current, title } : current))
+    } catch {
+      // The title shows when the run ends and the list is read again.
+    }
   }
 
   const send = async (text: string) => {
@@ -707,6 +734,10 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
       dispatch({ type: 'reset', retainCompleted: true })
       setDetail((current) => (current ? { ...current, activeRun: sent.run, messages: [...current.messages, sent.message] } : current))
       follow(id, sent.run, 0)
+      if (isUntitled(id)) {
+        untitledCreated.current = null
+        void readTitle(id, gen)
+      }
 
       return true
     } catch (error) {
@@ -955,6 +986,7 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
     running: activeRunId != null,
     runStartedAt: activeRunId != null ? (live.runStartedAt ?? runStartFallback) : null,
     lastActivityAt: activeRunId != null ? lastActivityAt : null,
+    modelRetry: activeRunId != null ? live.retry : null,
     awaitingApproval: isAwaitingApproval(live),
     conversationStatuses,
     refreshConversationStatuses,

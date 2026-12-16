@@ -9,6 +9,7 @@ import {
 } from '@ant-design/icons'
 import type { AssistantConversation, AssistantRunStatus } from 'pages/apis/assistantConversation'
 import type { PlanApproval } from 'pages/apis/planApproval'
+import { displayTitle } from './conversationTitle'
 import { formatRelativeTime, groupConversationsByDate } from './conversationGroups'
 import PendingApprovalsSection from './PendingApprovalsSection'
 import type { DeleteOutcome } from './useAssistantChat'
@@ -113,7 +114,9 @@ export default function ConversationSidebar({
   onDelete,
 }: ConversationSidebarProps) {
   const [query, setQuery] = useState('')
-  const [deleteError, setDeleteError] = useState<string | null>(null)
+  // The conversation a refused delete was for, so the message can go when that run ends or the person moves on.
+  const [deleteError, setDeleteError] = useState<{ id: string; text: string } | null>(null)
+  const wasActive = useRef(false)
   // The hook form keeps the app's theme (the static Modal.confirm cannot read it).
   const [modal, modalHolder] = Modal.useModal()
   const newButtonRef = useRef<HTMLButtonElement>(null)
@@ -126,7 +129,7 @@ export default function ConversationSidebar({
 
   const filtered = useMemo(() => {
     if (!normalizedQuery) return conversations
-    return conversations.filter((item) => (item.title || 'Untitled conversation').toLowerCase().includes(normalizedQuery))
+    return conversations.filter((item) => (item.title?.trim() || 'Untitled conversation').toLowerCase().includes(normalizedQuery))
   }, [conversations, normalizedQuery])
 
   const groups = useMemo(() => groupConversationsByDate(filtered), [filtered])
@@ -141,6 +144,16 @@ export default function ConversationSidebar({
       ;(first ?? container).focus()
     }
   }, [mode])
+
+  // A refused delete said a run is active: once that run is over, or the person opens another conversation, the message is stale.
+  const refusedActive = deleteError ? statuses[deleteError.id] != null : false
+
+  useEffect(() => {
+    if (wasActive.current && !refusedActive) setDeleteError(null)
+    wasActive.current = refusedActive
+  }, [refusedActive])
+
+  useEffect(() => { setDeleteError(null) }, [selectedId])
 
   const confirmDelete = (conversation: AssistantConversation, title: string) => {
     if (!onDelete) return
@@ -157,7 +170,7 @@ export default function ConversationSidebar({
         const outcome = await onDelete(conversation.id)
 
         if (outcome.ok) deleted = true
-        else setDeleteError(outcome.text)
+        else setDeleteError({ id: conversation.id, text: outcome.text })
       },
       // The row that had the focus is gone: keep the keyboard inside the sidebar.
       afterClose: () => { if (deleted) newButtonRef.current?.focus() },
@@ -272,7 +285,7 @@ export default function ConversationSidebar({
         />
 
         {error ? <div role="alert" className="px-2 py-1 text-xs text-[var(--sq-danger)]">{error}</div> : null}
-        {deleteError ? <div role="alert" className="px-2 py-1 text-xs text-[var(--sq-danger)]">{deleteError}</div> : null}
+        {deleteError ? <div role="alert" className="px-2 py-1 text-xs text-[var(--sq-danger)]">{deleteError.text}</div> : null}
 
         {groups.map((group) => (
           <div key={group.id} className="sq-asst-conv-group">
@@ -281,7 +294,7 @@ export default function ConversationSidebar({
               {group.items.map((conversation) => {
                 const status = statuses[conversation.id] ?? conversation.activeRunStatus ?? undefined
                 const active = conversation.id === selectedId
-                const title = conversation.title?.trim() || 'Untitled conversation'
+                const title = displayTitle(conversation.title) || 'Untitled conversation'
 
                 return (
                   <li key={conversation.id} className="sq-asst-conv-row" data-deletable={onDelete ? 'true' : undefined}>

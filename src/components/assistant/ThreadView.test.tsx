@@ -179,3 +179,28 @@ describe('ThreadView silence notice', () => {
     expect(screen.queryByText(NOTICE)).toBeNull()
   })
 })
+
+
+describe('ThreadView model retry notice', () => {
+  afterEach(() => { vi.useRealTimers() })
+
+  it('showsWhyAndCountsDownThenGoesWhenTheRetryIsCleared', async () => {
+    vi.useFakeTimers()
+    const at = Date.now()
+    const retry = { attempt: 2, waitSeconds: 4, reason: 'server_error', at }
+    const view = render(<ThreadView entries={[]} working runStartedAt={at} lastActivityAt={at} modelRetry={retry} />)
+
+    expect(screen.getByTestId('retry-notice')).toHaveTextContent('The model is busy. Retrying in 4 s (attempt 2)')
+    await act(async () => { await vi.advanceTimersByTimeAsync(2_000) })
+    expect(screen.getByTestId('retry-notice')).toHaveTextContent('Retrying in 2 s')
+
+    view.rerender(<ThreadView entries={[]} working runStartedAt={at} lastActivityAt={at} modelRetry={null} />)
+    expect(screen.queryByTestId('retry-notice')).toBeNull()
+  })
+
+  it('isNotShownWhenTheRunIsNotWorking', () => {
+    render(<ThreadView entries={[]} working={false} modelRetry={{ attempt: 1, waitSeconds: 1, reason: 'server_error', at: Date.now() }} />)
+
+    expect(screen.queryByTestId('retry-notice')).toBeNull()
+  })
+})

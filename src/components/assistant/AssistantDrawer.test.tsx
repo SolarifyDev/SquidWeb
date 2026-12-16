@@ -1003,5 +1003,51 @@ describe('AssistantDrawer chat', () => {
         expect(screen.queryByText(NOTICE)).toBeNull()
       })
     })
+
+    describe('titles and retries in the panel', () => {
+      it('showsTheTitleInTheHeaderWithoutThePageContextPrefix', async () => {
+        const titled = { ...CONVERSATION, title: '[Context: Project "Web Shop"] Deploy it' }
+        api.listAssistantConversations.mockResolvedValue({ items: [titled], totalCount: 1 })
+        api.getAssistantConversation.mockResolvedValue({ ...titled, messages: [userMessage(1, 'hi')] })
+        renderDrawer()
+
+        await waitFor(() => expect(document.querySelector('.sq-asst-title')).toHaveTextContent(/^Deploy it$/))
+      })
+
+      it('showsTheNewConversationsTitleAsSoonAsTheMessageIsSent_WhileTheRunIsStillGoing', async () => {
+        api.createAssistantConversation.mockResolvedValue({ ...CONVERSATION, title: '' })
+        api.getAssistantConversation.mockResolvedValue({ ...CONVERSATION, title: 'Deploy Web Shop', messages: [userMessage(1, 'Deploy Web Shop')] })
+        renderDrawer()
+
+        await sendMessage('Deploy Web Shop')
+
+        await waitFor(() => expect(document.querySelector('.sq-asst-title')).toHaveTextContent('Deploy Web Shop'))
+        expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument()
+      })
+
+      it('showsWhyTheModelIsBeingRetriedUntilTheNextEvent_AndKeepsItThroughTheResume', async () => {
+        renderDrawer()
+        await sendMessage('hi')
+        await waitFor(() => expect(followRun).toHaveBeenCalled())
+        await emit('text.delta', { text: 'half' })
+
+        await emit('model.retrying', { attempt: 1, waitSeconds: 4, reason: 'rate_limited' })
+        await emit('run.resumed', {})
+        expect(screen.getByTestId('retry-notice')).toHaveTextContent(/The model is limiting requests\. Retrying in \d s \(attempt 1\)/)
+        expect(screen.queryByText('half')).toBeNull()
+
+        await emit('text.delta', { text: 'again' })
+        expect(screen.queryByTestId('retry-notice')).toBeNull()
+      })
+
+      it('showsTheTooManyRunsMessage', async () => {
+        api.createAssistantConversation.mockRejectedValue(new ApiError('You already have 10', 429, 429, { errorKind: 'AssistantTooManyRuns' }))
+        renderDrawer()
+
+        await sendMessage('hi')
+
+        expect(await screen.findByText(/the most assistant answers in progress/)).toBeInTheDocument()
+      })
+    })
   })
 })

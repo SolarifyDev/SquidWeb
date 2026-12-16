@@ -65,3 +65,12 @@ describe('deleteFailureText', () => {
     expect(deleteFailureText('odd')).toBe('The conversation could not be deleted. Try again.')
   })
 })
+
+describe('classifySendError for too many runs', () => {
+  it('hasItsOwnMessageAndDoesNotJoinARun', () => {
+    const found = classifySendError(api('You already have 10', 429, { errorKind: 'AssistantTooManyRuns' }))
+
+    expect(found.problem).toBe('other')
+    expect(found.text).toBe('You already have the most assistant answers in progress that are allowed at once. Wait for one to finish or stop one, then send again.')
+  })
+})

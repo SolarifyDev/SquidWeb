@@ -29,6 +29,7 @@ export function errorKindOf(error: unknown): string | undefined {
 export const ERROR_KIND = {
   notEnabled: 'AssistantNotEnabled',
   runActive: 'AssistantRunActive',
+  tooManyRuns: 'AssistantTooManyRuns',
   spaceDisabled: 'AssistantSpaceDisabled',
   spaceNotAccessible: 'AssistantSpaceNotAccessible',
   interactiveRequired: 'InteractiveSessionRequired',
@@ -50,6 +51,7 @@ export interface SendError {
 const SEND_PROBLEMS: Record<string, SendError> = {
   [ERROR_KIND.notEnabled]: { problem: 'disabled', text: 'The assistant is turned off on this Squid instance.' },
   [ERROR_KIND.runActive]: { problem: 'busy', text: 'The assistant is still answering the previous message. Wait for it to finish or stop it.' },
+  [ERROR_KIND.tooManyRuns]: { problem: 'other', text: 'You already have the most assistant answers in progress that are allowed at once. Wait for one to finish or stop one, then send again.' },
   [ERROR_KIND.spaceDisabled]: { problem: 'spaceDisabled', text: 'The assistant is not available in this space: AI agents are disabled here.' },
   [ERROR_KIND.spaceNotAccessible]: { problem: 'notMember', text: 'You are not a member of this space, so you cannot use the assistant here.' },
   [ERROR_KIND.interactiveRequired]: { problem: 'notInteractive', text: 'The assistant is only available when you are signed in to Squid yourself, not through an API key.' },

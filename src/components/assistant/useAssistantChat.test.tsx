@@ -704,6 +704,49 @@ describe('useAssistantChat', () => {
       expect(result.current.loadingList).toBe(false)
     })
   })
+  describe('the title of a new conversation', () => {
+    it('isReadOnceAfterTheFirstMessageIsSent_NotWhenTheRunEnds', async () => {
+      api.createAssistantConversation.mockResolvedValue({ ...conv('N'), title: '' })
+      api.sendAssistantMessage.mockResolvedValue({ message: message(1, 'user', 'Deploy Web Shop'), run: run('r1', 'N') })
+      api.getAssistantConversation.mockImplementation(async (id) => ({ ...conv(id), title: id === 'N' ? 'Deploy Web Shop' : id, messages: [message(1, 'user', 'Deploy Web Shop')] }))
+      const { result } = renderHook(() => useAssistantChat(1))
+      await waitFor(() => expect(result.current.conversations).toHaveLength(2))
+
+      await act(async () => { await result.current.send('Deploy Web Shop') })
+
+      await waitFor(() => expect(result.current.selectedTitle).toBe('Deploy Web Shop'))
+      expect(result.current.conversations.find((item) => item.id === 'N')?.title).toBe('Deploy Web Shop')
+      expect(api.getAssistantConversation).toHaveBeenCalledTimes(1)
+      expect(result.current.running).toBe(true)
+    })
+
+    it('isNotReadAgainForAConversationThatAlreadyHasATitle', async () => {
+      const { result } = renderHook(() => useAssistantChat(1))
+      await waitFor(() => expect(result.current.conversations).toHaveLength(2))
+      act(() => result.current.select('A'))
+      await waitFor(() => expect(result.current.loadingThread).toBe(false))
+      api.sendAssistantMessage.mockResolvedValue({ message: message(2, 'user', 'more'), run: run('r1', 'A') })
+      const reads = api.getAssistantConversation.mock.calls.length
+
+      await act(async () => { await result.current.send('more') })
+
+      expect(api.getAssistantConversation.mock.calls.length).toBe(reads)
+    })
+
+    it('doesNotChangeTheThreadWhenTheTitleIsRead', async () => {
+      api.createAssistantConversation.mockResolvedValue({ ...conv('N'), title: '' })
+      api.sendAssistantMessage.mockResolvedValue({ message: message(1, 'user', 'hi'), run: run('r1', 'N') })
+      api.getAssistantConversation.mockImplementation(async (id) => ({ ...conv(id), title: 'hi', messages: [message(1, 'user', 'hi'), message(2, 'assistant', 'server side')] }))
+      const { result } = renderHook(() => useAssistantChat(1))
+      await waitFor(() => expect(result.current.conversations).toHaveLength(2))
+
+      await act(async () => { await result.current.send('hi') })
+      await waitFor(() => expect(result.current.selectedTitle).toBe('hi'))
+
+      expect(texts(result.current)).not.toContain('server side')
+    })
+  })
+
   describe('lastActivityAt', () => {
     const START = Date.parse('2026-12-16T09:00:00Z')
 
