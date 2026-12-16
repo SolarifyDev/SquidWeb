@@ -14,6 +14,18 @@ vi.mock('pages/apis/apiKey', async (importOriginal) => {
   return { ...actual, listApiKeys: vi.fn(), createApiKey: vi.fn(), deleteApiKey: vi.fn() }
 })
 
+vi.mock('./myComputer/MyComputerSection', () => ({ MyComputerSection: () => <div>my computers here</div> }))
+
+describe('My Computer', () => {
+  it('isASectionOfThePersonalSettingsAndNotOfAdministration', async () => {
+    render(<MemoryRouter initialEntries={['/users/me?tab=my-computer']}><PersonalSettingsPage /></MemoryRouter>)
+
+    expect(await screen.findByText('my computers here')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'My Computer' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'My Computer' })).toBeInTheDocument()
+  })
+})
+
 describe('My API Keys', () => {
   afterEach(() => {
     vi.clearAllMocks()

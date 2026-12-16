@@ -1,5 +1,23 @@
 import { apiV2, getPage, type PagedResult } from 'utils/request'
 
+/** Who answers a conversation. Only `kind` is set for the built-in engine; absent on a server from before computers could be paired. */
+export interface AssistantConversationEngine {
+  kind: 'builtin' | 'local' | string
+  runnerId?: string | null
+  runnerName?: string | null
+  harness?: string | null
+  harnessName?: string | null
+  /** Whether the computer was seen recently; null for the built-in engine. */
+  online?: boolean | null
+}
+
+/** The engine a new conversation asks for. Left out, it is the built-in one. */
+export interface LocalEngineRequest {
+  kind: 'local'
+  runnerId: string
+  harness: string
+}
+
 export interface AssistantConversation {
   id: string
   spaceId: number
@@ -8,6 +26,8 @@ export interface AssistantConversation {
   updatedDate: string
   /** Present when the server includes the status of an active run on list items. */
   activeRunStatus?: AssistantRunStatus | null
+  /** Who answers the conversation; fixed when it starts. */
+  engine?: AssistantConversationEngine | null
 }
 
 export interface AssistantToolCall {
@@ -60,19 +80,35 @@ export interface AssistantMessageSent {
 
 const BASE = '/v2/assistant-conversations'
 
-/** Whether this server has the assistant on at all. Older servers do not know the route and answer 404. */
-export async function getAssistantAvailability() {
-  const result = await apiV2.get<{ available: boolean }>(`${BASE}/availability`, { noCache: true })
+/** What can answer on this server. */
+export interface AssistantAvailability {
+  /** Some engine can answer: the built-in one or a person's own computer. */
+  available: boolean
+  /** The built-in assistant is set up and switched on. */
+  builtin: boolean
+  /** An administrator allows people to run the assistant on their own computer. */
+  localEngines: boolean
+  /** False for a server from before computers could be paired: it has no such thing, and `localEngines` says nothing. */
+  supportsLocal: boolean
+}
 
-  return result?.available === true
+/** Whether this server has the assistant on at all. Older servers do not know the route and answer 404. */
+export async function getAssistantAvailability(): Promise<AssistantAvailability> {
+  const result = await apiV2.get<{ available?: boolean; builtin?: boolean; localEngines?: boolean }>(`${BASE}/availability`, { noCache: true })
+  const available = result?.available === true
+  const supportsLocal = typeof result?.localEngines === 'boolean'
+
+  // A server from before computers could be paired sends `available` only, and there it means the built-in assistant.
+  return { available, builtin: typeof result?.builtin === 'boolean' ? result.builtin : available, localEngines: result?.localEngines === true, supportsLocal }
 }
 
 export function listAssistantConversations(skip: number, take: number): Promise<PagedResult<AssistantConversation>> {
   return getPage<AssistantConversation>(BASE, { skip, take }, {}, { noCache: true })
 }
 
-export function createAssistantConversation(spaceId: number) {
-  return apiV2.post<AssistantConversation, { spaceId: number }>(BASE, { spaceId })
+/** Starts a conversation. The built-in engine is the default, so only a computer is named, and a server from before them never sees the field. */
+export function createAssistantConversation(spaceId: number, engine?: LocalEngineRequest) {
+  return apiV2.post<AssistantConversation, { spaceId: number; engine?: LocalEngineRequest }>(BASE, engine ? { spaceId, engine } : { spaceId })
 }
 
 export async function getAssistantConversation(id: string) {
