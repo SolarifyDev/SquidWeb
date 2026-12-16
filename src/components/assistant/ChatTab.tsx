@@ -8,6 +8,7 @@ import type { PlanApproval } from 'pages/apis/planApproval'
 import AgentIcon from './AgentIcon'
 import { DEFAULT_ASSISTANT_ENGINE, type AssistantEngine } from './assistantEngine'
 import Composer from './Composer'
+import { displayTitle } from './conversationTitle'
 import ConversationSidebar from './ConversationSidebar'
 import { applyContextToMessage, type PageContext } from './pageContext'
 import { getFollowUpSuggestions, getStarterSuggestions, type SuggestionChip } from './suggestions'
@@ -169,6 +170,9 @@ function Thread({
           entries={chat.thread}
           working={chat.running && !chat.awaitingApproval}
           runStartedAt={chat.runStartedAt}
+          // While the connection is lost nothing can arrive, so it is the connection and not the model that is quiet.
+          lastActivityAt={chat.streamLost ? null : chat.lastActivityAt}
+          modelRetry={chat.modelRetry}
           spaceId={space.id}
           endNote={chat.endNote}
           approvalActions={approvalActions}
@@ -291,6 +295,19 @@ export default function ChatTab({
     setFocusComposerSeq((seq) => seq + 1)
   }
 
+  // The server removes the approvals a conversation's runs left, so what the panel shows of them is read again.
+  const deleteConversation = async (id: string) => {
+    const outcome = await chat.deleteConversation(id)
+
+    if (outcome.ok) onApprovalsChanged()
+    if (outcome.ok && id === chat.selectedId && sidebarMode === 'overlay') {
+      setSidebarOpen(false)
+      setFocusComposerSeq((seq) => seq + 1)
+    }
+
+    return outcome
+  }
+
   const startNewConversation = () => {
     chat.startNew()
     if (sidebarMode === 'overlay') setSidebarOpen(false)
@@ -326,7 +343,7 @@ export default function ChatTab({
               <span className="sq-asst-attention-dot" data-testid="sidebar-attention-dot" aria-hidden />
             ) : null}
           </button>
-          <span className="sq-asst-title">{chat.selectedTitle || 'New conversation'}</span>
+          <span className="sq-asst-title">{displayTitle(chat.selectedTitle) || 'New conversation'}</span>
         </div>
 
         <button
@@ -367,6 +384,7 @@ export default function ChatTab({
             onApprovalsChanged={onApprovalsChanged}
             onApprovalDecided={onApprovalDecided}
             onClose={closeOverlayReturningFocus}
+            onDelete={deleteConversation}
           />
         ) : null}
 

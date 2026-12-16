@@ -1,14 +1,7 @@
 import type { ProviderFieldDescriptor } from 'pages/apis/packageStore'
-import type { AssistantModelConnection, AssistantModelFormat, AssistantModelLimits, SaveAssistantModelCommand } from 'pages/apis/assistantModel'
+import type { AssistantModelConnection, AssistantModelFormat, AssistantModelLimits, AssistantModelOptions, SaveAssistantModelCommand } from 'pages/apis/assistantModel'
 import { errorKindOf, ERROR_KIND } from 'components/assistant/assistantErrors'
 import { buildSubmission, type ProviderFormValue } from 'components/providerForm/providerFormValues'
-
-export const LIMIT_FIELDS: { key: keyof AssistantModelLimits; label: string; min: number; max: number }[] = [
-  { key: 'maxConcurrentConversations', label: 'Max concurrent conversations', min: 1, max: 50 },
-  { key: 'maxTurnsPerRun', label: 'Max turns per run', min: 1, max: 100 },
-  { key: 'maxOutputTokensPerTurn', label: 'Max output tokens per turn', min: 64, max: 200000 },
-  { key: 'maxRunDurationSeconds', label: 'Max run duration (seconds)', min: 10, max: 3600 },
-]
 
 /** The fields a wire format declares, as the generic provider form takes them. */
 export function formatFields(format: AssistantModelFormat | undefined): ProviderFieldDescriptor[] {
@@ -28,17 +21,19 @@ export function formatFields(format: AssistantModelFormat | undefined): Provider
  * What a test or a save sends for the connection. The API key is sent only when it was typed: leaving it out tells the server to use
  * the stored one (which it refuses once the endpoint moved to another host).
  */
-export function buildConnection(format: string, fields: ProviderFieldDescriptor[], value: ProviderFormValue): AssistantModelConnection {
+export function buildConnection(format: string, fields: ProviderFieldDescriptor[], value: ProviderFormValue, options?: AssistantModelOptions): AssistantModelConnection {
   const { properties, secrets } = buildSubmission(fields, value)
   const connection: AssistantModelConnection = { format, endpoint: (properties.endpoint ?? '').trim(), model: (properties.model ?? '').trim() }
 
   if (secrets.apiKey) connection.apiKey = secrets.apiKey
+  if (options) connection.options = options
 
   return connection
 }
 
-export function buildSaveCommand(enabled: boolean, connection: AssistantModelConnection, limits: AssistantModelLimits): SaveAssistantModelCommand {
-  return { ...connection, enabled, limits }
+/** `limits` is for a server from before `options`, which requires them back; a newer one gets `options` through the connection. */
+export function buildSaveCommand(enabled: boolean, connection: AssistantModelConnection, limits?: AssistantModelLimits): SaveAssistantModelCommand {
+  return limits ? { ...connection, enabled, limits } : { ...connection, enabled }
 }
 
 export interface SaveFailure {

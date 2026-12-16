@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError } from 'utils/request'
-import { classifySendError, GENERIC_RUN_ERROR, runFailureText } from './assistantErrors'
+import { classifySendError, deleteFailureText, GENERIC_RUN_ERROR, runFailureText } from './assistantErrors'
 
 const api = (message: string, status: number, raw: object = {}) => new ApiError(message, status, status, raw)
 
@@ -52,5 +52,25 @@ describe('classifySendError on an older server', () => {
 
   it('keepsTheSpecificMessageOfAConversationThatIsGone', () => {
     expect(classifySendError(api('Conversation not found', 404, { errorKind: 'AssistantConversationNotFound' })).problem).toBe('gone')
+  })
+})
+
+describe('deleteFailureText', () => {
+  it('saysToStopTheRunFirstWhileOneIsActive', () => {
+    expect(deleteFailureText(api('active', 409, { errorKind: 'AssistantRunActive' }))).toMatch(/Stop it first/)
+  })
+
+  it('showsTheMessageOfAnyOtherFailureAndAFallbackWhenThereIsNone', () => {
+    expect(deleteFailureText(new Error('Network Error'))).toBe('Network Error')
+    expect(deleteFailureText('odd')).toBe('The conversation could not be deleted. Try again.')
+  })
+})
+
+describe('classifySendError for too many runs', () => {
+  it('hasItsOwnMessageAndDoesNotJoinARun', () => {
+    const found = classifySendError(api('You already have 10', 429, { errorKind: 'AssistantTooManyRuns' }))
+
+    expect(found.problem).toBe('other')
+    expect(found.text).toBe('You already have the most assistant answers in progress that are allowed at once. Wait for one to finish or stop one, then send again.')
   })
 })

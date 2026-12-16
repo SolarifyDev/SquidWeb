@@ -29,6 +29,7 @@ export function errorKindOf(error: unknown): string | undefined {
 export const ERROR_KIND = {
   notEnabled: 'AssistantNotEnabled',
   runActive: 'AssistantRunActive',
+  tooManyRuns: 'AssistantTooManyRuns',
   spaceDisabled: 'AssistantSpaceDisabled',
   spaceNotAccessible: 'AssistantSpaceNotAccessible',
   interactiveRequired: 'InteractiveSessionRequired',
@@ -50,6 +51,7 @@ export interface SendError {
 const SEND_PROBLEMS: Record<string, SendError> = {
   [ERROR_KIND.notEnabled]: { problem: 'disabled', text: 'The assistant is turned off on this Squid instance.' },
   [ERROR_KIND.runActive]: { problem: 'busy', text: 'The assistant is still answering the previous message. Wait for it to finish or stop it.' },
+  [ERROR_KIND.tooManyRuns]: { problem: 'other', text: 'You already have the most assistant answers in progress that are allowed at once. Wait for one to finish or stop one, then send again.' },
   [ERROR_KIND.spaceDisabled]: { problem: 'spaceDisabled', text: 'The assistant is not available in this space: AI agents are disabled here.' },
   [ERROR_KIND.spaceNotAccessible]: { problem: 'notMember', text: 'You are not a member of this space, so you cannot use the assistant here.' },
   [ERROR_KIND.interactiveRequired]: { problem: 'notInteractive', text: 'The assistant is only available when you are signed in to Squid yourself, not through an API key.' },
@@ -69,4 +71,11 @@ export function classifySendError(error: unknown): SendError {
   if (error instanceof ApiError && (error.status ?? error.code) === 404) return { problem: 'disabled', text: 'The assistant is not available on this server.' }
 
   return { problem: 'other', text: (error instanceof Error && error.message) || 'The message could not be sent. Try again.' }
+}
+
+/** Why a conversation could not be deleted, in words that say what to do. */
+export function deleteFailureText(error: unknown): string {
+  if (errorKindOf(error) === ERROR_KIND.runActive) return 'A run is still active in this conversation. Stop it first, then delete the conversation.'
+
+  return (error instanceof Error && error.message) || 'The conversation could not be deleted. Try again.'
 }

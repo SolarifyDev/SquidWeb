@@ -1,15 +1,18 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
-import { Button, Input, Spin } from 'antd'
+import { Button, Input, Modal, Spin } from 'antd'
 import {
   CloseOutlined,
+  DeleteOutlined,
   LoadingOutlined,
   PlusOutlined,
   SearchOutlined,
 } from '@ant-design/icons'
 import type { AssistantConversation, AssistantRunStatus } from 'pages/apis/assistantConversation'
 import type { PlanApproval } from 'pages/apis/planApproval'
+import { displayTitle } from './conversationTitle'
 import { formatRelativeTime, groupConversationsByDate } from './conversationGroups'
 import PendingApprovalsSection from './PendingApprovalsSection'
+import type { DeleteOutcome } from './useAssistantChat'
 
 const SEARCH_THRESHOLD = 8
 const INFINITE_SCROLL_THRESHOLD_PX = 64
@@ -32,6 +35,8 @@ export interface ConversationSidebarProps {
   onApprovalsChanged: () => void
   onApprovalDecided?: (planId: string, action: 'approve' | 'reject') => void
   onClose: () => void
+  /** Deletes a conversation for good. Without it the rows have no delete button. */
+  onDelete?: (id: string) => Promise<DeleteOutcome>
 }
 
 function StatusIndicator({ status }: { status?: AssistantRunStatus }) {
@@ -106,8 +111,15 @@ export default function ConversationSidebar({
   onApprovalsChanged,
   onApprovalDecided,
   onClose,
+  onDelete,
 }: ConversationSidebarProps) {
   const [query, setQuery] = useState('')
+  // The conversation a refused delete was for, so the message can go when that run ends or the person moves on.
+  const [deleteError, setDeleteError] = useState<{ id: string; text: string } | null>(null)
+  const wasActive = useRef(false)
+  // The hook form keeps the app's theme (the static Modal.confirm cannot read it).
+  const [modal, modalHolder] = Modal.useModal()
+  const newButtonRef = useRef<HTMLButtonElement>(null)
   const asideRef = useRef<HTMLElement>(null)
   const listScrollRef = useRef<HTMLDivElement>(null)
 
@@ -117,7 +129,7 @@ export default function ConversationSidebar({
 
   const filtered = useMemo(() => {
     if (!normalizedQuery) return conversations
-    return conversations.filter((item) => (item.title || 'Untitled conversation').toLowerCase().includes(normalizedQuery))
+    return conversations.filter((item) => (item.title?.trim() || 'Untitled conversation').toLowerCase().includes(normalizedQuery))
   }, [conversations, normalizedQuery])
 
   const groups = useMemo(() => groupConversationsByDate(filtered), [filtered])
@@ -133,10 +145,43 @@ export default function ConversationSidebar({
     }
   }, [mode])
 
+  // A refused delete said a run is active: once that run is over, or the person opens another conversation, the message is stale.
+  const refusedActive = deleteError ? statuses[deleteError.id] != null : false
+
+  useEffect(() => {
+    if (wasActive.current && !refusedActive) setDeleteError(null)
+    wasActive.current = refusedActive
+  }, [refusedActive])
+
+  useEffect(() => { setDeleteError(null) }, [selectedId])
+
+  const confirmDelete = (conversation: AssistantConversation, title: string) => {
+    if (!onDelete) return
+    let deleted = false
+
+    modal.confirm({
+      title: 'Delete this conversation?',
+      content: `“${title}” and all of its messages will be deleted for good. This cannot be undone.`,
+      okText: 'Delete',
+      okButtonProps: { danger: true },
+      onOk: async () => {
+        setDeleteError(null)
+
+        const outcome = await onDelete(conversation.id)
+
+        if (outcome.ok) deleted = true
+        else setDeleteError({ id: conversation.id, text: outcome.text })
+      },
+      // The row that had the focus is gone: keep the keyboard inside the sidebar.
+      afterClose: () => { if (deleted) newButtonRef.current?.focus() },
+    })
+  }
+
   const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (mode !== 'overlay' || event.key !== 'Tab') return
     const container = asideRef.current
-    if (!container) return
+    // The confirmation is rendered by this component but lives outside the sidebar: its Tab key is its own.
+    if (!container || !container.contains(event.target as Node)) return
 
     const focusables = [...container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)]
     if (focusables.length === 0) return
@@ -198,6 +243,7 @@ export default function ConversationSidebar({
 
         <button
           type="button"
+          ref={newButtonRef}
           className="sq-asst-new-conv-btn"
           onClick={onStartNew}
         >
@@ -239,6 +285,7 @@ export default function ConversationSidebar({
         />
 
         {error ? <div role="alert" className="px-2 py-1 text-xs text-[var(--sq-danger)]">{error}</div> : null}
+        {deleteError ? <div role="alert" className="px-2 py-1 text-xs text-[var(--sq-danger)]">{deleteError.text}</div> : null}
 
         {groups.map((group) => (
           <div key={group.id} className="sq-asst-conv-group">
@@ -247,10 +294,10 @@ export default function ConversationSidebar({
               {group.items.map((conversation) => {
                 const status = statuses[conversation.id] ?? conversation.activeRunStatus ?? undefined
                 const active = conversation.id === selectedId
-                const title = conversation.title?.trim() || 'Untitled conversation'
+                const title = displayTitle(conversation.title) || 'Untitled conversation'
 
                 return (
-                  <li key={conversation.id}>
+                  <li key={conversation.id} className="sq-asst-conv-row" data-deletable={onDelete ? 'true' : undefined}>
                     <button
                       type="button"
                       onClick={() => onSelect(conversation.id)}
@@ -274,6 +321,16 @@ export default function ConversationSidebar({
                         </div>
                       ) : null}
                     </button>
+                    {onDelete ? (
+                      <button
+                        type="button"
+                        className="sq-asst-conv-delete"
+                        aria-label={`Delete conversation ${title}`}
+                        onClick={() => confirmDelete(conversation, title)}
+                      >
+                        <DeleteOutlined className="text-[12px]" aria-hidden />
+                      </button>
+                    ) : null}
                   </li>
                 )
               })}
@@ -301,6 +358,7 @@ export default function ConversationSidebar({
           </div>
         ) : null}
       </div>
+      {modalHolder}
     </aside>
   )
 }

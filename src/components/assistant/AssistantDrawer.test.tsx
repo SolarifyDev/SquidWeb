@@ -12,7 +12,7 @@ import type { RunEvent } from './runEvents'
 
 vi.mock('pages/apis/assistantConversation', async (importOriginal) => {
   const actual = await importOriginal<typeof import('pages/apis/assistantConversation')>()
-  return { ...actual, listAssistantConversations: vi.fn(), createAssistantConversation: vi.fn(), getAssistantConversation: vi.fn(), sendAssistantMessage: vi.fn(), cancelAssistantRun: vi.fn() }
+  return { ...actual, listAssistantConversations: vi.fn(), createAssistantConversation: vi.fn(), getAssistantConversation: vi.fn(), sendAssistantMessage: vi.fn(), cancelAssistantRun: vi.fn(), deleteAssistantConversation: vi.fn() }
 })
 vi.mock('pages/apis/planApproval', () => ({ listPendingPlanApprovals: vi.fn(), approvePlan: vi.fn(), rejectPlan: vi.fn() }))
 vi.mock('./followRun', () => ({ followRun: vi.fn() }))
@@ -853,6 +853,201 @@ describe('AssistantDrawer chat', () => {
       expect(handle).toHaveAttribute('aria-valuemin', '380')
 
       expect(screen.getByTestId('engine-picker')).toHaveTextContent('Built-in')
+    })
+
+    describe('deleting a conversation', () => {
+      async function openSidebar() {
+        fireEvent.click(await screen.findByRole('button', { name: 'Conversations' }))
+        return within(await screen.findByTestId('conversation-sidebar'))
+      }
+
+      // The test build gives every antd dialog the same id, so the dialog cannot be found by its name here.
+      const confirmDelete = async () => {
+        await waitFor(() => expect(document.querySelector('.ant-modal-confirm')).not.toBeNull())
+        const dialogs = [...document.querySelectorAll<HTMLElement>('.ant-modal-confirm')]
+
+        expect(within(dialogs[dialogs.length - 1]).getByText(/cannot be undone/)).toBeInTheDocument()
+        fireEvent.click(within(dialogs[dialogs.length - 1]).getByRole('button', { name: 'Delete' }))
+      }
+
+      it('removesTheRowAndShowsANewEmptyConversationWhenTheOpenOneIsDeleted', async () => {
+        api.listAssistantConversations.mockResolvedValue({ items: [CONVERSATION], totalCount: 1 })
+        api.deleteAssistantConversation.mockResolvedValue(undefined)
+        renderDrawer()
+        await screen.findByText('there')
+        const sidebar = await openSidebar()
+
+        fireEvent.click(sidebar.getByRole('button', { name: 'Delete conversation Hello' }))
+        await confirmDelete()
+
+        await waitFor(() => expect(api.deleteAssistantConversation).toHaveBeenCalledWith('c1'))
+        await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete conversation Hello' })).toBeNull())
+        expect(await screen.findByTestId('assistant-empty-state')).toBeInTheDocument()
+        expect(screen.queryByText('there')).toBeNull()
+        expect(screen.getByTestId('conversations-count')).toHaveTextContent('0')
+
+        // The server's list still names it (a lagging read): it stays out.
+        const again = screen.queryByTestId('conversation-sidebar') ? within(screen.getByTestId('conversation-sidebar')) : await openSidebar()
+        expect(again.queryByText('Hello')).toBeNull()
+      })
+
+      it('keepsTheConversationAndSaysWhyWhileARunIsActive', async () => {
+        api.listAssistantConversations.mockResolvedValue({ items: [CONVERSATION], totalCount: 1 })
+        api.deleteAssistantConversation.mockRejectedValue(new ApiError('active', 409, 409, { errorKind: 'AssistantRunActive' }))
+        renderDrawer()
+        const sidebar = await openSidebar()
+
+        fireEvent.click(sidebar.getByRole('button', { name: 'Delete conversation Hello' }))
+        await confirmDelete()
+
+        expect(await sidebar.findByText(/Stop it first, then delete/)).toBeInTheDocument()
+        expect(sidebar.getByRole('button', { name: 'Delete conversation Hello' })).toBeInTheDocument()
+        expect(screen.queryByTestId('assistant-empty-state')).toBeNull()
+      })
+
+      it('refreshesTheApprovalsOnceAConversationIsDeleted_BecauseTheServerRemovesItsApprovals', async () => {
+        api.listAssistantConversations.mockResolvedValue({ items: [CONVERSATION], totalCount: 1 })
+        api.deleteAssistantConversation.mockResolvedValue(undefined)
+        renderDrawer()
+        const sidebar = await openSidebar()
+        await waitFor(() => expect(planApi.listPendingPlanApprovals).toHaveBeenCalled())
+        const before = planApi.listPendingPlanApprovals.mock.calls.length
+
+        fireEvent.click(sidebar.getByRole('button', { name: 'Delete conversation Hello' }))
+        await confirmDelete()
+
+        await waitFor(() => expect(planApi.listPendingPlanApprovals.mock.calls.length).toBeGreaterThan(before))
+      })
+    })
+
+    describe('a model that stays silent', () => {
+      const NOTICE = /No response from the model for/
+
+      async function runWithFakeTimers() {
+        vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+        renderDrawer()
+        await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+        fireEvent.change(screen.getByLabelText('Message to the assistant'), { target: { value: 'hi' } })
+        fireEvent.keyDown(box(), { key: 'Enter' })
+        await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+      }
+
+      const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+
+      it('saysSoAfterSixtySecondsNextToTheElapsedTime_AndNeverStopsTheRun', async () => {
+        await runWithFakeTimers()
+
+        await advance(59_000)
+        expect(screen.queryByText(NOTICE)).toBeNull()
+        await advance(2_000)
+        expect(screen.getByTestId('silence-notice')).toHaveTextContent('No response from the model for 1 min. It may still be working; you can keep waiting or stop.')
+        await advance(120_000)
+
+        expect(screen.getByTestId('silence-notice')).toHaveTextContent('for 3 min')
+        expect(api.cancelAssistantRun).not.toHaveBeenCalled()
+        expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument()
+      })
+
+      it.each([
+        ['text', 'text.delta', { text: 'Working' }],
+        ['a tool event', 'tool.started', { id: 't1', name: 'list_projects' }],
+        ['any other event', 'turn.completed', { turn: 1 }],
+      ])('isResetBy %s', async (_name, kind, payload) => {
+        await runWithFakeTimers()
+        await advance(130_000)
+        expect(screen.getByTestId('silence-notice')).toBeInTheDocument()
+
+        await emit(kind, payload)
+
+        expect(screen.queryByText(NOTICE)).toBeNull()
+        await advance(59_000)
+        expect(screen.queryByText(NOTICE)).toBeNull()
+        await advance(2_000)
+        expect(screen.getByTestId('silence-notice')).toHaveTextContent('for 1 min')
+      })
+
+      it('doesNotCountTheTimeSpentWaitingForAnApproval', async () => {
+        await runWithFakeTimers()
+        await emit('approval.requested', { planId: 'p1', toolCallId: 't1', confirmation: { planId: 'p1', risk: 1, expiresAt: '2026-12-20T10:00:00Z', operations: [{ ref: 'op', operationId: 'Deployment_CreateDeployment', summary: 'Deploy' }] } })
+
+        await advance(10 * 60_000)
+        expect(screen.queryByText(NOTICE)).toBeNull()
+
+        await emit('approval.decided', { planId: 'p1', outcome: 'approved' })
+        await advance(30_000)
+        expect(screen.queryByText(NOTICE)).toBeNull()
+        await advance(31_000)
+        expect(screen.getByTestId('silence-notice')).toHaveTextContent('for 1 min')
+      })
+
+      it('isNotShownOnceTheRunHasFinished', async () => {
+        await runWithFakeTimers()
+        await advance(70_000)
+        expect(screen.getByTestId('silence-notice')).toBeInTheDocument()
+
+        await emit('run.finished', { status: 'Completed' })
+        await advance(1_000)
+
+        expect(screen.queryByText(NOTICE)).toBeNull()
+      })
+
+      it('isNotShownWhileTheConnectionIsLost_BecauseThenItIsTheConnectionNotTheModel', async () => {
+        followRun.mockImplementation((req) => { request = req; return Promise.resolve({ kind: 'failed' } as follow.FollowOutcome) })
+        api.getAssistantConversation.mockResolvedValue({ ...CONVERSATION, messages: [userMessage(1, 'hi')], activeRun: { ...RUN, status: 'Running' } })
+        await runWithFakeTimers()
+        await advance(1_000)
+        expect(screen.getByText('The connection to the assistant was lost.')).toBeInTheDocument()
+
+        await advance(120_000)
+
+        expect(screen.queryByText(NOTICE)).toBeNull()
+      })
+    })
+
+    describe('titles and retries in the panel', () => {
+      it('showsTheTitleInTheHeaderWithoutThePageContextPrefix', async () => {
+        const titled = { ...CONVERSATION, title: '[Context: Project "Web Shop"] Deploy it' }
+        api.listAssistantConversations.mockResolvedValue({ items: [titled], totalCount: 1 })
+        api.getAssistantConversation.mockResolvedValue({ ...titled, messages: [userMessage(1, 'hi')] })
+        renderDrawer()
+
+        await waitFor(() => expect(document.querySelector('.sq-asst-title')).toHaveTextContent(/^Deploy it$/))
+      })
+
+      it('showsTheNewConversationsTitleAsSoonAsTheMessageIsSent_WhileTheRunIsStillGoing', async () => {
+        api.createAssistantConversation.mockResolvedValue({ ...CONVERSATION, title: '' })
+        api.getAssistantConversation.mockResolvedValue({ ...CONVERSATION, title: 'Deploy Web Shop', messages: [userMessage(1, 'Deploy Web Shop')] })
+        renderDrawer()
+
+        await sendMessage('Deploy Web Shop')
+
+        await waitFor(() => expect(document.querySelector('.sq-asst-title')).toHaveTextContent('Deploy Web Shop'))
+        expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument()
+      })
+
+      it('showsWhyTheModelIsBeingRetriedUntilTheNextEvent_AndKeepsItThroughTheResume', async () => {
+        renderDrawer()
+        await sendMessage('hi')
+        await waitFor(() => expect(followRun).toHaveBeenCalled())
+        await emit('text.delta', { text: 'half' })
+
+        await emit('model.retrying', { attempt: 1, waitSeconds: 4, reason: 'rate_limited' })
+        await emit('run.resumed', {})
+        expect(screen.getByTestId('retry-notice')).toHaveTextContent(/The model is limiting requests\. Retrying in \d s \(attempt 1\)/)
+        expect(screen.queryByText('half')).toBeNull()
+
+        await emit('text.delta', { text: 'again' })
+        expect(screen.queryByTestId('retry-notice')).toBeNull()
+      })
+
+      it('showsTheTooManyRunsMessage', async () => {
+        api.createAssistantConversation.mockRejectedValue(new ApiError('You already have 10', 429, 429, { errorKind: 'AssistantTooManyRuns' }))
+        renderDrawer()
+
+        await sendMessage('hi')
+
+        expect(await screen.findByText(/the most assistant answers in progress/)).toBeInTheDocument()
+      })
     })
   })
 })

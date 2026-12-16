@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { readFileSync } from 'node:fs'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AssistantConversation } from 'pages/apis/assistantConversation'
 import type { PlanApproval } from 'pages/apis/planApproval'
@@ -210,5 +211,248 @@ describe('ConversationSidebar', () => {
     first.focus()
     fireEvent.keyDown(sidebar, { key: 'Tab', shiftKey: true })
     expect(document.activeElement).toBe(last)
+  })
+
+  describe('deleting a conversation', () => {
+    const items = [makeConv('c1', 'Deploy Web Shop', 0), makeConv('c2', 'Inspect Staging targets', 1)]
+
+    function renderSidebar(onDelete: (id: string) => Promise<{ ok: true } | { ok: false; text: string }>, mode: 'split' | 'overlay' = 'split') {
+      render(
+        <ConversationSidebar
+          mode={mode}
+          conversations={items}
+          totalCount={2}
+          selectedId="c1"
+          statuses={{}}
+          loading={false}
+          error={null}
+          hasMore={false}
+          externalApprovals={[]}
+          approvalsError={null}
+          onSelect={vi.fn()}
+          onStartNew={vi.fn()}
+          onLoadMore={vi.fn()}
+          onApprovalsChanged={vi.fn()}
+          onClose={vi.fn()}
+          onDelete={onDelete}
+        />,
+      )
+    }
+
+    const deleteButton = (title: string) => screen.getByRole('button', { name: `Delete conversation ${title}` })
+    // A closed confirmation can linger while it animates out, so the newest one is the one that is asked.
+    const confirmDialog = async () => (await screen.findAllByRole('dialog', { name: /Delete this conversation/ })).slice(-1)[0]
+
+    it('givesEveryRowItsOwnRealButton_ReachableByKeyboardAndNotInsideTheRowButton', () => {
+      renderSidebar(vi.fn())
+
+      const row = screen.getByRole('button', { name: /^Deploy Web Shop/ })
+      const remove = deleteButton('Deploy Web Shop')
+
+      expect(row.contains(remove)).toBe(false)
+      expect(remove.tagName).toBe('BUTTON')
+      expect(remove).not.toHaveAttribute('tabindex', '-1')
+      expect(deleteButton('Inspect Staging targets')).toBeInTheDocument()
+    })
+
+    it('hasNoHoverTooltip', () => {
+      renderSidebar(vi.fn())
+
+      expect(deleteButton('Deploy Web Shop')).not.toHaveAttribute('title')
+    })
+
+    it('showsNoDeleteButtonsWhenTheHostDoesNotSupportDeleting', () => {
+      render(<ConversationSidebar mode="split" conversations={items} totalCount={2} selectedId={null} statuses={{}} loading={false} error={null} hasMore={false} externalApprovals={[]} approvalsError={null} onSelect={vi.fn()} onStartNew={vi.fn()} onLoadMore={vi.fn()} onApprovalsChanged={vi.fn()} onClose={vi.fn()} />)
+
+      expect(screen.queryByRole('button', { name: /Delete conversation/ })).toBeNull()
+    })
+
+    it('asksForConfirmationInAThemedModalNamingTheConversation_AndDeletesOnlyAfterTheyConfirm', async () => {
+      const onDelete = vi.fn().mockResolvedValue({ ok: true })
+      renderSidebar(onDelete)
+
+      fireEvent.click(deleteButton('Deploy Web Shop'))
+      const dialog = within(await confirmDialog())
+
+      expect(dialog.getByText(/Deploy Web Shop/)).toBeInTheDocument()
+      expect(dialog.getByText(/cannot be undone/)).toBeInTheDocument()
+      expect(onDelete).not.toHaveBeenCalled()
+
+      fireEvent.click(dialog.getByRole('button', { name: 'Delete' }))
+
+      await waitFor(() => expect(onDelete).toHaveBeenCalledWith('c1'))
+      expect(onDelete).toHaveBeenCalledTimes(1)
+    })
+
+    it('deletesNothingWhenTheyCancel', async () => {
+      const onDelete = vi.fn().mockResolvedValue({ ok: true })
+      renderSidebar(onDelete)
+
+      fireEvent.click(deleteButton('Deploy Web Shop'))
+      fireEvent.click(within(await confirmDialog()).getByRole('button', { name: 'Cancel' }))
+
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(onDelete).not.toHaveBeenCalled()
+    })
+
+    it('doesNotSelectTheRowWhenItsDeleteButtonIsClicked', async () => {
+      const onSelect = vi.fn()
+      render(<ConversationSidebar mode="split" conversations={items} totalCount={2} selectedId={null} statuses={{}} loading={false} error={null} hasMore={false} externalApprovals={[]} approvalsError={null} onSelect={onSelect} onStartNew={vi.fn()} onLoadMore={vi.fn()} onApprovalsChanged={vi.fn()} onClose={vi.fn()} onDelete={vi.fn()} />)
+
+      fireEvent.click(deleteButton('Deploy Web Shop'))
+      await confirmDialog()
+
+      expect(onSelect).not.toHaveBeenCalled()
+    })
+
+    it('showsWhyItFailedAndKeepsTheRow', async () => {
+      const onDelete = vi.fn().mockResolvedValue({ ok: false, text: 'A run is still active in this conversation. Stop it first, then delete the conversation.' })
+      renderSidebar(onDelete)
+
+      fireEvent.click(deleteButton('Deploy Web Shop'))
+      fireEvent.click(within(await confirmDialog()).getByRole('button', { name: 'Delete' }))
+
+      expect(await screen.findByText(/Stop it first, then delete/)).toBeInTheDocument()
+      expect(screen.getByRole('alert')).toHaveTextContent(/Stop it first/)
+      expect(screen.getByRole('button', { name: /^Deploy Web Shop/ })).toBeInTheDocument()
+    })
+
+    it('clearsThePreviousFailureWhenTheyTryAgain', async () => {
+      const onDelete = vi.fn().mockResolvedValueOnce({ ok: false, text: 'Network down' }).mockResolvedValueOnce({ ok: true })
+      renderSidebar(onDelete)
+
+      fireEvent.click(deleteButton('Deploy Web Shop'))
+      fireEvent.click(within(await confirmDialog()).getByRole('button', { name: 'Delete' }))
+      await screen.findByText('Network down')
+
+      fireEvent.click(deleteButton('Deploy Web Shop'))
+      fireEvent.click(within(await confirmDialog()).getByRole('button', { name: 'Delete' }))
+
+      await waitFor(() => expect(screen.queryByText('Network down')).toBeNull())
+    })
+
+    it('letsTabMoveInsideTheConfirmationInsteadOfBeingTrappedBackInTheSidebar', async () => {
+      renderSidebar(vi.fn(), 'overlay')
+      fireEvent.click(deleteButton('Deploy Web Shop'))
+      const dialog = await confirmDialog()
+      const cancel = within(dialog).getByRole('button', { name: 'Cancel' })
+      cancel.focus()
+
+      const notPrevented = fireEvent.keyDown(cancel, { key: 'Tab' })
+
+      expect(notPrevented).toBe(true)
+      expect(document.activeElement).toBe(cancel)
+    })
+
+    it('showsTheDeleteButtonOnHoverAndOnKeyboardFocus_AndAlwaysOnTouch', () => {
+      const css = readFileSync('src/components/assistant/assistant.css', 'utf8')
+
+      expect(css).toMatch(/\.sq-asst-conv-row:hover \.sq-asst-conv-delete/)
+      expect(css).toMatch(/\.sq-asst-conv-row:focus-within \.sq-asst-conv-delete/)
+      expect(css).toMatch(/\.sq-asst-conv-delete:focus-visible/)
+      expect(css).toMatch(/@media \(hover: none\)[^{]*\{[^}]*\.sq-asst-conv-delete[^}]*opacity: 1/)
+    })
+  })
+
+  describe('titles that start with the page context', () => {
+    const CONTEXT = '[Context: Project "Web Shop"] '
+    const list = [makeConv('c1', `${CONTEXT}Deploy the latest release`, 0), makeConv('c2', '[Context: Environments]', 1)]
+
+    function renderList(onDelete = vi.fn().mockResolvedValue({ ok: true })) {
+      render(<ConversationSidebar mode="split" conversations={list} totalCount={2} selectedId={null} statuses={{}} loading={false} error={null} hasMore={false} externalApprovals={[]} approvalsError={null} onSelect={vi.fn()} onStartNew={vi.fn()} onLoadMore={vi.fn()} onApprovalsChanged={vi.fn()} onClose={vi.fn()} onDelete={onDelete} />)
+    }
+
+    it('showsTheTitleWithoutThePrefix_InTheRowAndTheDeleteButtonName', () => {
+      renderList()
+
+      expect(screen.getByRole('button', { name: /^Deploy the latest release/ })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Delete conversation Deploy the latest release' })).toBeInTheDocument()
+      expect(screen.queryByText(/\[Context: Project/)).toBeNull()
+    })
+
+    it('showsTheOriginalWhenNothingIsLeftAfterStripping', () => {
+      renderList()
+
+      expect(screen.getByRole('button', { name: 'Delete conversation [Context: Environments]' })).toBeInTheDocument()
+    })
+
+    it('namesTheStrippedTitleInTheDeleteDialog', async () => {
+      renderList()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Delete conversation Deploy the latest release' }))
+
+      const dialogs = await screen.findAllByRole('dialog', { name: /Delete this conversation/ })
+      expect(within(dialogs[dialogs.length - 1]).getByText(/“Deploy the latest release” and all/)).toBeInTheDocument()
+    })
+
+    it('stillSearchesTheWholeTitle', () => {
+      const many = Array.from({ length: 9 }, (_, idx) => makeConv(`m${idx}`, idx === 3 ? `${CONTEXT}Roll back` : `Chat ${idx}`, 0))
+      render(<ConversationSidebar mode="split" conversations={many} totalCount={9} selectedId={null} statuses={{}} loading={false} error={null} hasMore={false} externalApprovals={[]} approvalsError={null} onSelect={vi.fn()} onStartNew={vi.fn()} onLoadMore={vi.fn()} onApprovalsChanged={vi.fn()} onClose={vi.fn()} />)
+
+      fireEvent.change(screen.getByPlaceholderText(/Search conversations/i), { target: { value: 'web shop' } })
+
+      expect(screen.getByRole('button', { name: /^Roll back/ })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /^Chat 1/ })).toBeNull()
+    })
+  })
+
+  describe('the message that a run is still active', () => {
+    const items = [makeConv('c1', 'First', 0), makeConv('c2', 'Second', 1)]
+    const ACTIVE = { ok: false as const, text: 'A run is still active in this conversation. Stop it first, then delete the conversation.' }
+
+    function renderWith(props: { selectedId: string | null; statuses: Record<string, 'Running'>; onDelete: (id: string) => Promise<{ ok: true } | { ok: false; text: string }> }) {
+      const element = (next: typeof props) => (
+        <ConversationSidebar mode="split" conversations={items} totalCount={2} selectedId={next.selectedId} statuses={next.statuses} loading={false} error={null} hasMore={false} externalApprovals={[]} approvalsError={null} onSelect={vi.fn()} onStartNew={vi.fn()} onLoadMore={vi.fn()} onApprovalsChanged={vi.fn()} onClose={vi.fn()} onDelete={next.onDelete} />
+      )
+      const view = render(element(props))
+
+      return (next: Partial<typeof props>) => view.rerender(element({ ...props, ...next }))
+    }
+
+    async function tryDelete(title: string) {
+      fireEvent.click(screen.getByRole('button', { name: `Delete conversation ${title}` }))
+      const dialogs = await screen.findAllByRole('dialog', { name: /Delete this conversation/ })
+      fireEvent.click(within(dialogs[dialogs.length - 1]).getByRole('button', { name: 'Delete' }))
+      await screen.findByText(/Stop it first/)
+    }
+
+    it('goesAwayWhenThatRunEnds', async () => {
+      const rerender = renderWith({ selectedId: 'c1', statuses: { c1: 'Running' }, onDelete: vi.fn().mockResolvedValue(ACTIVE) })
+      await tryDelete('First')
+
+      rerender({ statuses: {} })
+
+      await waitFor(() => expect(screen.queryByText(/Stop it first/)).toBeNull())
+    })
+
+    it('staysWhenADifferentConversationsRunEnds', async () => {
+      const rerender = renderWith({ selectedId: 'c1', statuses: { c1: 'Running', c2: 'Running' }, onDelete: vi.fn().mockResolvedValue(ACTIVE) })
+      await tryDelete('First')
+
+      rerender({ statuses: { c1: 'Running' } })
+
+      expect(screen.getByText(/Stop it first/)).toBeInTheDocument()
+    })
+
+    it('goesAwayWhenAnotherConversationIsSelected', async () => {
+      const rerender = renderWith({ selectedId: 'c1', statuses: {}, onDelete: vi.fn().mockResolvedValue(ACTIVE) })
+      await tryDelete('First')
+
+      rerender({ selectedId: 'c2' })
+
+      await waitFor(() => expect(screen.queryByText(/Stop it first/)).toBeNull())
+    })
+
+    it('goesAwayWhenDeletingIsTriedAgain', async () => {
+      renderWith({ selectedId: null, statuses: {}, onDelete: vi.fn().mockResolvedValueOnce(ACTIVE).mockResolvedValueOnce({ ok: false, text: 'Network down' }) })
+      await tryDelete('First')
+
+      fireEvent.click(screen.getByRole('button', { name: 'Delete conversation First' }))
+      const dialogs = await screen.findAllByRole('dialog', { name: /Delete this conversation/ })
+      fireEvent.click(within(dialogs[dialogs.length - 1]).getByRole('button', { name: 'Delete' }))
+
+      expect(await screen.findByText('Network down')).toBeInTheDocument()
+      expect(screen.queryByText(/Stop it first/)).toBeNull()
+    })
   })
 })
