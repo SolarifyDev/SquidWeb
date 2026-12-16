@@ -8,14 +8,14 @@ describe('myComputer', () => {
   })
 
   it('namesTheSignInCommandByTheToolsId', () => {
-    expect(signInCommand('antigravity')).toBe('squid-agent sign-in antigravity')
+    expect(signInCommand('antigravity')).toBe('npx github:SolarifyDev/squid-agent-plugins sign-in antigravity')
   })
 
   it.each([
     [{ id: 'antigravity', displayName: 'Antigravity', ready: true, problem: null }, { kind: 'ready' }],
-    [{ id: 'antigravity', displayName: 'Antigravity', ready: false, problem: 'Not signed in for Squid yet' }, { kind: 'notSignedIn', text: NOT_SIGNED_IN_TEXT, command: 'squid-agent sign-in antigravity' }],
-    [{ id: 'antigravity', displayName: 'Antigravity', ready: false, problem: 'not signed in' }, { kind: 'notSignedIn', text: NOT_SIGNED_IN_TEXT, command: 'squid-agent sign-in antigravity' }],
-    [{ id: 'antigravity', displayName: 'Antigravity', ready: false, problem: null }, { kind: 'notSignedIn', text: NOT_SIGNED_IN_TEXT, command: 'squid-agent sign-in antigravity' }],
+    [{ id: 'antigravity', displayName: 'Antigravity', ready: false, problem: 'Not signed in for Squid yet' }, { kind: 'notSignedIn', text: NOT_SIGNED_IN_TEXT, command: 'npx github:SolarifyDev/squid-agent-plugins sign-in antigravity' }],
+    [{ id: 'antigravity', displayName: 'Antigravity', ready: false, problem: 'not signed in' }, { kind: 'notSignedIn', text: NOT_SIGNED_IN_TEXT, command: 'npx github:SolarifyDev/squid-agent-plugins sign-in antigravity' }],
+    [{ id: 'antigravity', displayName: 'Antigravity', ready: false, problem: null }, { kind: 'notSignedIn', text: NOT_SIGNED_IN_TEXT, command: 'npx github:SolarifyDev/squid-agent-plugins sign-in antigravity' }],
     [{ id: 'antigravity', displayName: 'Antigravity', ready: false, problem: 'Antigravity is not installed (no "agy" command found)' }, { kind: 'problem', text: 'Antigravity is not installed (no "agy" command found)' }],
   ])('readsAToolsState_%#', (tool, expected) => {
     expect(toolState(tool)).toEqual(expected)

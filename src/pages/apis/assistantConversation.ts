@@ -95,11 +95,13 @@ export interface AssistantAvailability {
 /** Whether this server has the assistant on at all. Older servers do not know the route and answer 404. */
 export async function getAssistantAvailability(): Promise<AssistantAvailability> {
   const result = await apiV2.get<{ available?: boolean; builtin?: boolean; localEngines?: boolean }>(`${BASE}/availability`, { noCache: true })
-  const available = result?.available === true
   const supportsLocal = typeof result?.localEngines === 'boolean'
+  // `available` means the built-in assistant can answer; a person's own computer is the other way in.
+  const builtinOnly = result?.available === true
+  const available = builtinOnly || result?.localEngines === true
 
   // A server from before computers could be paired sends `available` only, and there it means the built-in assistant.
-  return { available, builtin: typeof result?.builtin === 'boolean' ? result.builtin : available, localEngines: result?.localEngines === true, supportsLocal }
+  return { available, builtin: typeof result?.builtin === 'boolean' ? result.builtin : builtinOnly, localEngines: result?.localEngines === true, supportsLocal }
 }
 
 export function listAssistantConversations(skip: number, take: number): Promise<PagedResult<AssistantConversation>> {

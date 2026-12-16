@@ -17,11 +17,11 @@ describe('assistant computers api', () => {
     const pairing = await createAssistantRunnerPairing()
 
     expect(apiV2.post).toHaveBeenCalledWith('/v2/assistant-runners/pairings', {}, { skipSpaceIdInjection: true })
-    expect(pairing).toEqual({ code: 'ABCD-1234', expiresAt: '2026-12-16T10:10:00+00:00' })
+    expect(pairing).toEqual({ code: 'ABCD-1234', expiresAt: examples.PAIRING_CREATE.expiresAt })
   })
 
   it('listsOwnComputersFreshWithTheirToolsAndToleratesAComputerWithoutAToolList', async () => {
-    vi.mocked(getPage).mockResolvedValue({ items: [...examples.RUNNERS_LIST.items, { ...examples.RUNNERS_LIST.items[0], id: 'x', harnesses: undefined as never }], totalCount: 3 })
+    vi.mocked(getPage).mockResolvedValue({ items: [...examples.RUNNERS_LIST_TWO.items, { ...examples.RUNNERS_LIST_TWO.items[0], id: 'x', harnesses: undefined as never }], totalCount: 3 })
 
     const runners = await listAssistantRunners()
 
@@ -44,6 +44,8 @@ describe('assistant computers api', () => {
     vi.mocked(apiV2.get).mockResolvedValueOnce(examples.AVAILABILITY).mockResolvedValueOnce(examples.AVAILABILITY_ONLY_LOCAL)
 
     expect(await getAssistantAvailability()).toEqual({ available: true, builtin: true, localEngines: true, supportsLocal: true })
+    // The server's `available` means the built-in assistant; a computer alone still makes the assistant available here.
+    expect(examples.AVAILABILITY_ONLY_LOCAL.available).toBe(false)
     expect(await getAssistantAvailability()).toEqual({ available: true, builtin: false, localEngines: true, supportsLocal: true })
     expect(apiV2.get).toHaveBeenCalledWith('/v2/assistant-conversations/availability', { noCache: true })
   })

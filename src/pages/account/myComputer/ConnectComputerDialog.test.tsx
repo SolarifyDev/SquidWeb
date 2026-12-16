@@ -194,7 +194,7 @@ describe('ConnectComputerDialog', () => {
     await advance(PAIRING_POLL_MS)
 
     expect(screen.getByTestId('tool-antigravity')).toHaveTextContent('Not signed in for Squid yet')
-    expect(screen.getByTestId('tool-antigravity')).toHaveTextContent('squid-agent sign-in antigravity')
+    expect(screen.getByTestId('tool-antigravity')).toHaveTextContent('npx github:SolarifyDev/squid-agent-plugins sign-in antigravity')
   })
 
   it('stopsAskingTheServerOnceTheToolsAreFound', async () => {

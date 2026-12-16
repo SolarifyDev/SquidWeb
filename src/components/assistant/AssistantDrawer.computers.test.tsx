@@ -3,7 +3,7 @@ import { MemoryRouter, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as conversations from 'pages/apis/assistantConversation'
 import * as runnersApi from 'pages/apis/assistantRunner'
-import { CONVERSATION_CREATE_LOCAL, RUNNERS_LIST } from 'pages/apis/assistantRunnerExamples'
+import { CONVERSATION_CREATE_LOCAL, RUNNERS_LIST_TWO } from 'pages/apis/assistantRunnerExamples'
 import * as plans from 'pages/apis/planApproval'
 import { setAuthSession } from 'utils/auth'
 import AssistantDrawer from './AssistantDrawer'
@@ -30,11 +30,12 @@ const followRun = vi.mocked(follow.followRun)
 const BOTH: conversations.AssistantAvailability = { available: true, builtin: true, localEngines: true, supportsLocal: true }
 const ONLY_LOCAL: conversations.AssistantAvailability = { available: true, builtin: false, localEngines: true, supportsLocal: true }
 const LOCAL_OFF: conversations.AssistantAvailability = { available: true, builtin: true, localEngines: false, supportsLocal: true }
-const MAC = RUNNERS_LIST.items[0]
+const MAC = RUNNERS_LIST_TWO.items[0]
 const MAC_ENGINE = { kind: 'local', runnerId: MAC.id, harness: 'antigravity' }
 const NOW = '2026-12-16T10:00:00Z'
 const QUESTION = 'How many deployments failed today?'
-const LOCAL_CONVERSATION: conversations.AssistantConversation = { ...CONVERSATION_CREATE_LOCAL, id: 'lc1', title: 'On my Mac' } as conversations.AssistantConversation
+// The captured conversation names its own computer; this one is the computer of the captured list.
+const LOCAL_CONVERSATION = { ...CONVERSATION_CREATE_LOCAL, id: 'lc1', title: 'On my Mac', engine: { ...CONVERSATION_CREATE_LOCAL.engine, runnerId: MAC.id } } as conversations.AssistantConversation
 const RUN: conversations.AssistantRun = { id: 'r1', conversationId: 'lc1', status: 'Queued', createdDate: NOW }
 const userMessage = (seq: number, text: string): conversations.AssistantMessage => ({ seq, role: 'user', text, isError: false, createdDate: NOW })
 
@@ -93,7 +94,7 @@ describe('AssistantDrawer with the person\'s own computers', () => {
     api.sendAssistantMessage.mockResolvedValue({ message: userMessage(1, 'hi'), run: RUN })
     api.getAssistantConversation.mockResolvedValue({ ...LOCAL_CONVERSATION, messages: [userMessage(1, 'hi')] })
     planApi.listPendingPlanApprovals.mockResolvedValue({ items: [], totalCount: 0 })
-    runners.listAssistantRunners.mockResolvedValue(RUNNERS_LIST.items.map((runner) => ({ ...runner })))
+    runners.listAssistantRunners.mockResolvedValue(RUNNERS_LIST_TWO.items.map((runner) => ({ ...runner })))
     followRun.mockImplementation((req) => { request = req; return new Promise((resolve) => { finish = resolve }) })
   })
 
@@ -333,9 +334,9 @@ describe('AssistantDrawer with the person\'s own computers', () => {
       Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
       const note = await failWith('HarnessNotSignedIn')
 
-      expect(within(note).getByTestId('end-command')).toHaveTextContent('squid-agent sign-in antigravity')
+      expect(within(note).getByTestId('end-command')).toHaveTextContent('npx github:SolarifyDev/squid-agent-plugins sign-in antigravity')
       fireEvent.click(within(note).getByRole('button', { name: 'Copy the sign-in command' }))
-      await waitFor(() => expect(writeText).toHaveBeenCalledWith('squid-agent sign-in antigravity'))
+      await waitFor(() => expect(writeText).toHaveBeenCalledWith('npx github:SolarifyDev/squid-agent-plugins sign-in antigravity'))
     })
 
     it('triesAgainWithTheSameQuestion', async () => {

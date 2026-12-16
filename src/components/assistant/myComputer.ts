@@ -15,8 +15,9 @@ export type ToolState =
   | { kind: 'notSignedIn'; text: string; command: string }
   | { kind: 'problem'; text: string }
 
+/** `squid-agent` is not on the PATH of somebody who started it with `npx`, so the command goes through `npx` too. */
 export function signInCommand(harnessId: string): string {
-  return `squid-agent sign-in ${harnessId}`
+  return `npx ${CONNECT_PACKAGE} sign-in ${harnessId}`
 }
 
 /** The one command that pairs a computer. `server` is this Squid's address, `code` the one-time code. */

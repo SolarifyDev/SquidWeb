@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as conversations from 'pages/apis/assistantConversation'
 import * as api from 'pages/apis/assistantRunner'
-import { AVAILABILITY, RUNNERS_LIST } from 'pages/apis/assistantRunnerExamples'
+import { AVAILABILITY, RUNNERS_LIST_TWO } from 'pages/apis/assistantRunnerExamples'
 import { ApiError } from 'utils/request'
 import { MyComputerSection } from './MyComputerSection'
 
@@ -14,13 +14,13 @@ const remove = vi.mocked(api.deleteAssistantRunner)
 const create = vi.mocked(api.createAssistantRunnerPairing)
 
 const ON: conversations.AssistantAvailability = { ...AVAILABILITY, supportsLocal: true }
-const MAC = RUNNERS_LIST.items[0]
-const OFFICE = RUNNERS_LIST.items[1]
+const MAC = RUNNERS_LIST_TWO.items[0]
+const OFFICE = RUNNERS_LIST_TWO.items[1]
 
 describe('MyComputerSection', () => {
   beforeEach(() => {
     availability.mockResolvedValue(ON)
-    list.mockResolvedValue(RUNNERS_LIST.items.map((runner) => ({ ...runner })))
+    list.mockResolvedValue(RUNNERS_LIST_TWO.items.map((runner) => ({ ...runner })))
     create.mockResolvedValue({ code: 'ABCD-1234', expiresAt: new Date(Date.now() + 600_000).toISOString() })
   })
   afterEach(() => {
@@ -56,7 +56,7 @@ describe('MyComputerSection', () => {
 
     const tool = within(await screen.findByTestId(`computer-${OFFICE.id}`)).getByTestId('tool-antigravity')
     expect(tool).toHaveTextContent('Not signed in for Squid yet')
-    expect(tool).toHaveTextContent('squid-agent sign-in antigravity')
+    expect(tool).toHaveTextContent('npx github:SolarifyDev/squid-agent-plugins sign-in antigravity')
     expect(within(tool).getByRole('button', { name: 'Copy the sign-in command for Antigravity' })).toBeInTheDocument()
   })
 
@@ -66,7 +66,7 @@ describe('MyComputerSection', () => {
 
     const tool = await screen.findByTestId('tool-antigravity')
     expect(tool).toHaveTextContent('Antigravity is not installed')
-    expect(tool).not.toHaveTextContent('squid-agent sign-in')
+    expect(tool).not.toHaveTextContent('sign-in antigravity')
   })
 
   it('saysWhenAComputerFoundNoTool', async () => {
@@ -87,7 +87,7 @@ describe('MyComputerSection', () => {
     expect(dialog).toHaveTextContent('any answer it is working on now stops')
     expect(remove).not.toHaveBeenCalled()
 
-    list.mockResolvedValue([RUNNERS_LIST.items[1]])
+    list.mockResolvedValue([RUNNERS_LIST_TWO.items[1]])
     fireEvent.click(within(dialog).getByRole('button', { name: 'Remove' }))
 
     await waitFor(() => expect(remove).toHaveBeenCalledWith(MAC.id))
