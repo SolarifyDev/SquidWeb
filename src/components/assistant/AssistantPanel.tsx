@@ -1,6 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useState } from 'react'
 import { useSpace } from 'contexts/SpaceContext'
-import { getAssistantAvailability } from 'pages/apis/assistantConversation'
+import { getAssistantAvailability, type AssistantAvailability } from 'pages/apis/assistantConversation'
 import AgentIcon from './AgentIcon'
 import type { AssistantActivity } from './AssistantDrawer'
 import { useHeaderApprovalCount } from './useHeaderApprovalCount'
@@ -12,12 +12,13 @@ const IDLE_ACTIVITY: AssistantActivity = { awaitingCount: 0, running: false }
 
 /**
  * The header button that opens the Squid Agent drawer. The drawer (and the markdown it renders with) loads
- * the first time it is opened. The button shows only when the server says the assistant is available: any
- * failure (an older server without the route, the network) keeps it hidden without a word.
+ * the first time it is opened. The button shows only when the server says the assistant is available (the built-in
+ * one, a person's own computer, or either): any failure (an older server without the route, the network) keeps it
+ * hidden without a word.
  */
 export default function AssistantPanel() {
   const { space } = useSpace()
-  const [available, setAvailable] = useState(false)
+  const [availability, setAvailability] = useState<AssistantAvailability | null>(null)
   const [open, setOpen] = useState(false)
   const [everOpened, setEverOpened] = useState(false)
   const [drawerActivityState, setDrawerActivityState] = useState<{ spaceId: number; activity: AssistantActivity; reported: boolean }>({
@@ -29,6 +30,8 @@ export default function AssistantPanel() {
   const hasDrawerActivity = drawerActivityState.spaceId === space.id && drawerActivityState.reported
   const drawerActivity = hasDrawerActivity ? drawerActivityState.activity : IDLE_ACTIVITY
 
+  const available = availability?.available === true
+
   // Low-frequency background check while closed so the waiting dot works before first open and clears after external approvals.
   const backgroundAwaitingCount = useHeaderApprovalCount(
     space.id,
@@ -39,7 +42,7 @@ export default function AssistantPanel() {
   useEffect(() => {
     let current = true
 
-    getAssistantAvailability().then((result) => current && setAvailable(result), () => {})
+    getAssistantAvailability().then((result) => current && setAvailability(result), () => {})
 
     return () => { current = false }
   }, [])
@@ -90,7 +93,7 @@ export default function AssistantPanel() {
       </button>
       {everOpened ? (
         <Suspense fallback={null}>
-          <AssistantDrawer open={open} onClose={handleClose} onActivityChange={handleActivityChange} />
+          <AssistantDrawer open={open} onClose={handleClose} onActivityChange={handleActivityChange} availability={availability ?? undefined} />
         </Suspense>
       ) : null}
     </>

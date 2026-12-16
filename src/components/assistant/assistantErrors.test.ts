@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError } from 'utils/request'
-import { classifySendError, deleteFailureText, GENERIC_RUN_ERROR, runFailureText } from './assistantErrors'
+import { classifySendError, deleteFailureText, GENERIC_RUN_ERROR, isLocalRunFailure, pairingFailureText, runFailureActions, runFailureText } from './assistantErrors'
 
 const api = (message: string, status: number, raw: object = {}) => new ApiError(message, status, status, raw)
 
@@ -72,5 +72,46 @@ describe('classifySendError for too many runs', () => {
 
     expect(found.problem).toBe('other')
     expect(found.text).toBe('You already have the most assistant answers in progress that are allowed at once. Wait for one to finish or stop one, then send again.')
+  })
+})
+
+describe('failures of the person\'s own computer', () => {
+  const tool = { id: 'antigravity', name: 'Antigravity' }
+
+  it.each([
+    ['RunnerOffline', /did not pick this up in time/, ['retry', 'myComputer', 'builtin']],
+    ['RunnerRevoked', /computer was removed/, ['myComputer', 'builtin']],
+    ['HarnessNotSignedIn', /Antigravity is not signed in for Squid yet/, ['retry', 'myComputer']],
+    ['HarnessCrashed', /Antigravity stopped unexpectedly/, ['retry', 'builtin']],
+    ['HarnessUnavailable', /Antigravity could not be started/, ['retry', 'myComputer', 'builtin']],
+    ['HarnessLimitReached', /Antigravity says you have reached its usage limit/, ['retry', 'builtin']],
+    ['HarnessFailed', /Antigravity could not finish this answer/, ['retry', 'builtin']],
+  ])('saysWhatHappenedAndWhatToDo_%s', (kind, text, actions) => {
+    expect(runFailureText(kind, tool)).toMatch(text)
+    expect(runFailureActions(kind)).toEqual(actions)
+    expect(isLocalRunFailure(kind)).toBe(true)
+  })
+
+  it('usesPlainWordsAndNoneOfTheEngineersVocabulary', () => {
+    for (const kind of ['RunnerOffline', 'RunnerRevoked', 'HarnessNotSignedIn', 'HarnessCrashed', 'HarnessUnavailable', 'HarnessLimitReached', 'HarnessFailed']) {
+      expect(runFailureText(kind, tool)).not.toMatch(/runner|harness|ACP/i)
+    }
+  })
+
+  it('namesTheToolGenericallyWhenTheConversationDoesNot', () => {
+    expect(runFailureText('HarnessCrashed')).toMatch(/^The AI tool on your computer stopped/)
+  })
+
+  it('offersNoNextStepsForOtherFailures', () => {
+    expect(runFailureActions('ModelRateLimited')).toEqual([])
+    expect(isLocalRunFailure('ModelRateLimited')).toBe(false)
+    expect(runFailureText('ModelRateLimited')).toMatch(/limiting requests/)
+  })
+
+  it('explainsRefusalsToStartOrPair', () => {
+    expect(classifySendError(api('x', 409, { errorKind: 'AssistantLocalEnginesDisabled' }))).toMatchObject({ problem: 'localOff', text: expect.stringMatching(/switched off/) })
+    expect(pairingFailureText(api('x', 409, { errorKind: 'RunnerLimitReached' }))).toMatch(/most computers allowed/)
+    expect(pairingFailureText(api('x', 429, { errorKind: 'RunnerPairingRateLimited' }))).toMatch(/Wait a few minutes/)
+    expect(pairingFailureText(api('Server said no', 500))).toBe('Server said no')
   })
 })

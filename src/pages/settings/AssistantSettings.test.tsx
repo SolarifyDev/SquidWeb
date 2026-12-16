@@ -3,8 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } fr
 import * as api from 'pages/apis/assistantModel'
 import { ApiError } from 'utils/request'
 import { message } from 'antd'
+import * as engineApi from 'pages/apis/assistantEngineSettings'
 import { AssistantSettings } from './AssistantSettings'
 
+vi.mock('pages/apis/assistantEngineSettings', () => ({ getAssistantEngineSettings: vi.fn().mockResolvedValue({ allowLocalEngines: true }), saveAssistantEngineSettings: vi.fn() }))
 vi.mock('pages/apis/assistantModel', () => ({
   getAssistantModelSettings: vi.fn(),
   getAssistantModelFormats: vi.fn(),
@@ -53,6 +55,7 @@ let successToast: MockInstance<any[], any>
 
 describe('AssistantSettings', () => {
   beforeEach(() => {
+    vi.mocked(engineApi.getAssistantEngineSettings).mockResolvedValue({ allowLocalEngines: true })
     successToast = vi.spyOn(message, 'success').mockImplementation((() => {}) as never)
     mocked.saveAssistantModelSettings.mockImplementation(async (command) => ({ ...SAVED, ...command, apiKeyConfigured: true, testedSuccessfully: true }))
   })
@@ -550,6 +553,38 @@ describe('AssistantSettings', () => {
       await act(async () => { resolve({ passed: true, checks: [] }) })
 
       expect(screen.queryByText('Every check passed.')).toBeNull()
+    })
+  })
+  describe('the switch for people\'s own computers', () => {
+    it('isShownAboveTheModelSettingsAndSavesWithoutTouchingThem', async () => {
+      vi.mocked(engineApi.getAssistantEngineSettings).mockResolvedValue({ allowLocalEngines: true })
+      vi.mocked(engineApi.saveAssistantEngineSettings).mockResolvedValue({ allowLocalEngines: false })
+      await renderPage()
+
+      const toggle = await screen.findByRole('switch', { name: 'Allow people to use their own computer' })
+      fireEvent.click(toggle)
+
+      await waitFor(() => expect(engineApi.saveAssistantEngineSettings).toHaveBeenCalledWith(false))
+      expect(mocked.saveAssistantModelSettings).not.toHaveBeenCalled()
+    })
+
+    it('savingTheModelSettingsNeverSendsTheSwitch', async () => {
+      await renderPage()
+
+      click('Save')
+
+      await waitFor(() => expect(mocked.saveAssistantModelSettings).toHaveBeenCalled())
+      expect(engineApi.saveAssistantEngineSettings).not.toHaveBeenCalled()
+    })
+
+    it('worksWhenNoModelIsConfigured_EvenWhenTheModelSettingsCannotBeLoaded', async () => {
+      vi.mocked(engineApi.getAssistantEngineSettings).mockResolvedValue({ allowLocalEngines: false })
+      mocked.getAssistantModelSettings.mockRejectedValue(new Error('No model yet'))
+      mocked.getAssistantModelFormats.mockResolvedValue([])
+      render(<AssistantSettings />)
+
+      expect(await screen.findByText('No model yet')).toBeInTheDocument()
+      expect(await screen.findByRole('switch', { name: 'Allow people to use their own computer' })).not.toBeChecked()
     })
   })
 })

@@ -58,7 +58,7 @@ describe('AssistantPanel real drawer integration', () => {
   it('closesDrawerOnBodyEscapeAfterSendingAndRunFinishingWhenParentRerenders', async () => {
     let request!: FollowRequest
     let finish!: (outcome: follow.FollowOutcome) => void
-    api.getAssistantAvailability.mockResolvedValue(true)
+    api.getAssistantAvailability.mockResolvedValue({ available: true, builtin: true, localEngines: false, supportsLocal: false })
     api.listAssistantConversations.mockResolvedValue({ items: [], totalCount: 0 })
     api.createAssistantConversation.mockResolvedValue(CONVERSATION)
     api.sendAssistantMessage.mockResolvedValue({ message: msg(1, 'user', 'hi'), run: RUN })

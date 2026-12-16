@@ -8,6 +8,7 @@ import {
   sendAssistantMessage,
   type AssistantConversation,
   type AssistantConversationDetail,
+  type AssistantConversationEngine,
   type AssistantMessage,
   type AssistantRun,
   type AssistantRunStatus,
@@ -23,7 +24,9 @@ import {
   saveRunEndStatus,
   type StoredRunEndStatus,
 } from './approvalHistory'
-import { classifySendError, deleteFailureText, runFailureText, type SendError } from './assistantErrors'
+import { classifySendError, deleteFailureText, runFailureActions, runFailureText, type FailedTool, type SendError } from './assistantErrors'
+import { engineRequest, type AssistantEngine } from './assistantEngine'
+import { signInCommand } from './myComputer'
 import { followRun } from './followRun'
 import type { ModelRetry } from './retry'
 import { RUN_EVENT, type RunEvent } from './runEvents'
@@ -72,9 +75,22 @@ function lastMessageSeqOf(messages: AssistantMessage[] | undefined): number {
   return messages.reduce((max, item) => Math.max(max, item.seq), 0)
 }
 
-function endNoteFromRunStatus(status: AssistantRunStatus | null | undefined, errorKind?: string | null): EndNote | null {
+/** A failed run's note: the sentence, and for a failure of the person's computer the next steps and, when the tool needs signing in, the command for it. */
+function failedNote(errorKind: string | null | undefined, tool: FailedTool | null): EndNote {
+  const command = errorKind === 'HarnessNotSignedIn' && tool?.id ? signInCommand(tool.id) : undefined
+
+  const actions = runFailureActions(errorKind)
+
+  return { kind: 'failed', text: runFailureText(errorKind, tool), ...(actions.length > 0 ? { actions } : {}), ...(command ? { command } : {}) }
+}
+
+function toolOf(engine: AssistantConversationEngine | null | undefined): FailedTool | null {
+  return engine?.kind === 'local' ? { id: engine.harness, name: engine.harnessName } : null
+}
+
+function endNoteFromRunStatus(status: AssistantRunStatus | null | undefined, errorKind: string | null | undefined, tool: FailedTool | null): EndNote | null {
   if (status === 'Cancelled') return { kind: 'stopped', text: 'Stopped' }
-  if (status === 'Failed') return { kind: 'failed', text: runFailureText(errorKind ?? undefined) }
+  if (status === 'Failed') return failedNote(errorKind, tool)
 
   return null
 }
@@ -245,8 +261,12 @@ export interface AssistantChat {
   startNew: () => void
   /** Deletes a conversation for good. An already deleted one (404) counts as deleted. */
   deleteConversation: (id: string) => Promise<DeleteOutcome>
-  /** True when the message was accepted. */
-  send: (text: string) => Promise<boolean>
+  /** True when the message was accepted. `engine` is who answers when this message starts a new conversation; an existing one keeps its own. */
+  send: (text: string, engine?: AssistantEngine | null) => Promise<boolean>
+  /** Who answers the open conversation; null while none is open. */
+  selectedEngine: AssistantConversationEngine | null
+  /** A run for a computer is queued and the computer has not taken it yet. */
+  waitingForComputer: boolean
   stop: () => void
   reconnect: () => void
 }
@@ -672,10 +692,11 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
 
   // A conversation exists only once the first message is sent, so "New conversation" never leaves an empty one behind.
   // Resolves to null when another conversation was opened while it was being created: the new one then only joins the list.
-  const ensureConversation = async (gen: number): Promise<string | null> => {
+  const ensureConversation = async (gen: number, engine?: AssistantEngine | null): Promise<string | null> => {
     if (selectedRef.current) return selectedRef.current
 
-    const created = await createAssistantConversation(spaceId)
+    const requested = engineRequest(engine ?? null)
+    const created = await (requested ? createAssistantConversation(spaceId, requested) : createAssistantConversation(spaceId))
 
     setConversations((previous) => mergeConversationPages(previous, [created], 'refresh'))
     setRawTotal((previous) => previous + 1)
@@ -711,7 +732,7 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
     }
   }
 
-  const send = async (text: string) => {
+  const send = async (text: string, engine?: AssistantEngine | null) => {
     userInteractedRef.current = true
     setNotice(null)
     dispatch({ type: 'clearFailure' })
@@ -721,7 +742,7 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
     const gen = generation.current
 
     try {
-      const id = await ensureConversation(gen)
+      const id = await ensureConversation(gen, engine)
       if (id === null) return false
 
       // Preserve any decided approvals from the previous run before resetting live stream state for the next turn.
@@ -933,26 +954,34 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
   // Prefer real terminal status (live stream, server `lastRun`, terminal `activeRun`, or same-session record).
   // On a cold reopen where the server has no `lastRun` and the last turn has no assistant answer, show a neutral
   // marker with Retry rather than guessing Stopped or Failed.
+  const selectedEngine = useMemo<AssistantConversationEngine | null>(() => {
+    if (!selectedId) return null
+
+    return detail?.engine ?? conversations.find((item) => item.id === selectedId)?.engine ?? null
+  }, [conversations, detail, selectedId])
+
   const endNote = useMemo<EndNote | null>(() => {
-    if (live.failure) return { kind: 'failed', text: runFailureText(live.failure.kind) }
+    const tool = toolOf(selectedEngine)
+
+    if (live.failure) return failedNote(live.failure.kind, tool)
     if (live.finishedStatus === 'Cancelled') return { kind: 'stopped', text: 'Stopped' }
     if (activeRunId != null || live.finishedStatus != null || loadingThread || !detail) return null
     if (detail.activeRun && isActiveStatus(detail.activeRun.status)) return null
 
     if (detail.lastRun) {
-      const lastRunNote = endNoteFromRunStatus(detail.lastRun.status, detail.lastRun.errorKind)
+      const lastRunNote = endNoteFromRunStatus(detail.lastRun.status, detail.lastRun.errorKind, tool)
       if (lastRunNote) return lastRunNote
       if (detail.lastRun.status === 'Completed') return null
     }
 
-    const serverRunNote = endNoteFromRunStatus(detail.activeRun?.status, detail.activeRun?.errorKind)
+    const serverRunNote = endNoteFromRunStatus(detail.activeRun?.status, detail.activeRun?.errorKind, tool)
     if (serverRunNote) return serverRunNote
 
     const stored = selectedId ? savedEndStatusByConv[selectedId] : undefined
     if (stored && stored.lastMessageSeq === lastMessageSeqOf(detail.messages)) {
       return stored.kind === 'stopped'
         ? { kind: 'stopped', text: 'Stopped' }
-        : { kind: 'failed', text: runFailureText(stored.errorKind) }
+        : failedNote(stored.errorKind, tool)
     }
 
     if (endsWithoutAssistantReply(detail.messages)) {
@@ -960,7 +989,7 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
     }
 
     return null
-  }, [activeRunId, detail, live.failure, live.finishedStatus, loadingThread, savedEndStatusByConv, selectedId])
+  }, [activeRunId, detail, live.failure, live.finishedStatus, loadingThread, savedEndStatusByConv, selectedEngine, selectedId])
 
   const selectedTitle = useMemo(() => {
     if (!selectedId) return null
@@ -996,6 +1025,8 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
     stopping,
     notice,
     endNote,
+    selectedEngine,
+    waitingForComputer: activeRunId != null && selectedEngine?.kind === 'local' && live.runStartedAt == null && !live.approvals.some((approval) => approval.outcome == null),
     streamLost,
     select,
     startNew: () => startNew(true),
