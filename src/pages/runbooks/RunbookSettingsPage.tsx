@@ -156,7 +156,7 @@ export default function RunbookSettingsPage() {
   }, [allowedIds, canEdit, dirty, metadata, onEditDenied, runbook, scope, scopeDirty, setRunbook])
 
   useSaveShortcut(canEdit && dirty && !saving ? save : undefined)
-  useUnsavedLeaveWarning(canEdit && dirty)
+  useUnsavedLeaveWarning(canEdit && dirty && !saving)
 
   useEffect(() => {
     registerSettingsActions({

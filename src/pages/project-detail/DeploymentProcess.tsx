@@ -1401,6 +1401,9 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
   const navigate = useNavigate()
   const { projectName, spaceId = 'Spaces-1' } = useParams<{ projectName: string; spaceId: string }>()
   const { project: contextProject } = useProjectContext()
+  const contextProjectRef = useRef(contextProject)
+  contextProjectRef.current = contextProject
+  const contextProjectId = contextProject?.id
   const processCacheKey = projectName && !runbookContext ? `process:${spaceId}:${projectName}` : ''
   const cachedProcess = processCacheKey
     ? peekViewCache<{
@@ -1508,7 +1511,10 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
           return
         }
 
-        let project = await resolveActiveProject(projectName, contextProject, { silentLoading: silent })
+        const activeContextProject = contextProjectRef.current?.id === contextProjectId
+          ? contextProjectRef.current
+          : null
+        let project = await resolveActiveProject(projectName, activeContextProject, { silentLoading: silent })
         if (!project) {
           const fallbackRes = await getProjects({ pageSize: 100, keyword: projectName }, silent ? { silentLoading: true } : undefined).catch(() => null)
           project = fallbackRes?.projects.find((p) => p.slug === projectName || p.name === projectName) ?? null
@@ -1559,7 +1565,7 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
       cancelled = true
       controller?.abort()
     }
-  }, [isRunbookContext, projectName, processCacheKey, contextProject, runbookProcessId, runbookProjectId, runbookSpaceId, runbookId])
+  }, [isRunbookContext, projectName, processCacheKey, contextProjectId, runbookProcessId, runbookProjectId, runbookSpaceId, runbookId])
 
   useEffect(() => {
     if (!hasScopedRunbookSteps || runbookSpaceId == null) return
@@ -1586,6 +1592,15 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
       setProjectDetail(updatedProject)
       const nextLifecycle = lifecycleOptions.find((item) => item.id === nextLifecycleId) ?? null
       setLifecycle(nextLifecycle)
+      if (processCacheKey) {
+        writeViewCache(processCacheKey, {
+          projectDetail: updatedProject,
+          steps,
+          lifecycle: nextLifecycle,
+          lifecycleOptions,
+          envMap,
+        })
+      }
       message.success('Lifecycle changed')
     } catch {
       message.error('Failed to change lifecycle')

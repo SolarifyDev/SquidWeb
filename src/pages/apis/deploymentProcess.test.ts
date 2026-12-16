@@ -52,11 +52,27 @@ describe('deploymentProcess api (canonical routes)', () => {
     expect(server.sent[0]).toEqual({ method: 'POST', url: '/v2/deployment-processes/11/steps', params: undefined, data: { processId: 11, step: STEP } })
   })
 
+  it('creates a Runbook step via /deployment-steps/create when runbookId is provided', async () => {
+    const command = { processId: 11, projectId: 7, runbookId: 5, step: STEP }
+    server = fakeApiServer({ status: 200, body: envelope(STEP) })
+
+    await expect(createDeploymentStep(command)).resolves.toEqual(STEP)
+    expect(server.sent[0]).toEqual({ method: 'POST', url: '/deployment-steps/create', params: undefined, data: command })
+  })
+
   it("updates with PUT under the step's process", async () => {
     server = fakeApiServer({ status: 200, body: envelope(STEP) })
 
     await expect(updateDeploymentStep({ id: 4, step: STEP })).resolves.toEqual(STEP)
     expect(server.sent[0]).toEqual({ method: 'PUT', url: '/v2/deployment-processes/11/steps/4', params: undefined, data: { id: 4, step: STEP } })
+  })
+
+  it('updates a Runbook step via /deployment-steps/update when runbookId is provided', async () => {
+    const command = { id: 4, projectId: 7, runbookId: 5, step: STEP }
+    server = fakeApiServer({ status: 200, body: envelope(STEP) })
+
+    await expect(updateDeploymentStep(command)).resolves.toEqual(STEP)
+    expect(server.sent[0]).toEqual({ method: 'POST', url: '/deployment-steps/update', params: undefined, data: command })
   })
 
   it('rejects a failed update with the envelope error', async () => {
@@ -73,6 +89,14 @@ describe('deploymentProcess api (canonical routes)', () => {
     expect(server.sent[0]).toEqual({ method: 'PUT', url: '/v2/deployment-processes/11/step-order', params: undefined, data: command })
   })
 
+  it('reorders Runbook steps via /deployment-steps/reorder when runbookId is provided', async () => {
+    const command = { processId: 11, projectId: 7, runbookId: 5, stepOrders: [{ stepId: 4, stepOrder: 1 }] }
+    server = fakeApiServer({ status: 200, body: envelope([STEP]) })
+
+    await expect(reorderDeploymentSteps(command)).resolves.toEqual([STEP])
+    expect(server.sent[0]).toEqual({ method: 'POST', url: '/deployment-steps/reorder', params: undefined, data: command })
+  })
+
   it('rejects a refused reorder with the envelope error', async () => {
     server = fakeApiServer({ status: 400, body: envelope(null, 400, 'Every step must be named once') })
 
@@ -84,6 +108,18 @@ describe('deploymentProcess api (canonical routes)', () => {
 
     await expect(deleteDeploymentSteps(11, [4, 5])).resolves.toEqual({ failIds: [5] })
     expect(server.sent.map((request) => `${request.method} ${request.url}`)).toEqual(['DELETE /v2/deployment-processes/11/steps/4', 'DELETE /v2/deployment-processes/11/steps/5'])
+  })
+
+  it('deletes Runbook steps via /deployment-steps/delete when runbookId is provided', async () => {
+    server = fakeApiServer({ status: 200, body: envelope({ failIds: [] }) })
+
+    await expect(deleteDeploymentSteps(11, [4, 5], { projectId: 7, runbookId: 5 })).resolves.toEqual({ failIds: [] })
+    expect(server.sent[0]).toEqual({
+      method: 'POST',
+      url: '/deployment-steps/delete',
+      params: undefined,
+      data: { ids: [4, 5], projectId: 7, runbookId: 5 },
+    })
   })
 
   it("reads a project's package references with the channel", async () => {

@@ -54,6 +54,18 @@ function readPendingRuns(prefix: string, spaceId: number, projectId: number, run
   return pending
 }
 
+function readFailedRunId(error: unknown): number | null {
+  const raw = error instanceof ApiError
+    ? error.raw
+    : (error as { response?: { data?: unknown }; raw?: unknown } | null)?.response?.data
+      ?? (error as { raw?: unknown } | null)?.raw
+  if (!raw || typeof raw !== 'object') return null
+  const data = (raw as { data?: unknown }).data
+  if (!data || typeof data !== 'object') return null
+  const id = (data as { id?: unknown }).id
+  return typeof id === 'number' && Number.isSafeInteger(id) && id > 0 ? id : null
+}
+
 function createRunKey() {
   if (typeof crypto.randomUUID === 'function') return crypto.randomUUID()
   const bytes = crypto.getRandomValues(new Uint8Array(16))
@@ -171,6 +183,20 @@ function RunbookRunForm({ userId, storagePrefix }: { userId: number | null; stor
       })
     } catch (caught) {
       const details = getRunbookApiErrorDetails(caught)
+      const httpStatus = caught instanceof ApiError
+        ? (caught.status ?? caught.code)
+        : (caught as { response?: { status?: number } } | null)?.response?.status
+      const failedRunId = (httpStatus === 503 || details.status === 503) ? readFailedRunId(caught) : null
+      if (failedRunId != null) {
+        forget(command.idempotencyKey)
+        if (!mounted.current || getRunUserId() !== userId) return
+        processState.reload()
+        navigate(`../runs/by-id/${failedRunId}`, {
+          replace: true,
+          state: { runId: failedRunId, environmentId: command.environmentId, environmentName },
+        })
+        return
+      }
       const conflict = details.validationCode === 'runbook.snapshot_changed'
       const status = caught instanceof ApiError
         ? caught.code

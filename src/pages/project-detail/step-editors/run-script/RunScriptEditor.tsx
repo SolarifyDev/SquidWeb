@@ -3,9 +3,7 @@ import { Alert, AutoComplete, Checkbox, ConfigProvider, Input, Modal, Radio, Sel
 import { CopyOutlined, FullscreenExitOutlined, FullscreenOutlined, ReloadOutlined } from '@ant-design/icons'
 import CodeMirror from '@uiw/react-codemirror'
 import {
-  createDeploymentStep,
   getTargetRoles,
-  updateDeploymentStep,
   type DeploymentActionDto,
   type DeploymentActionPropertyDto,
   type DeploymentStepDto,
@@ -21,8 +19,8 @@ import { SectionGroup } from '../shared/SectionGroup'
 import { StepIcon } from '../shared/StepIcon'
 import { StepField, useStepValidation, type StepFieldIssue } from '../shared/StepValidation'
 import { Val, Default, Empty } from '../shared/Summary'
-import { useProcessCapabilities, useRunbookProcessContext } from '../shared/RunbookProcessContext'
-import { getRunbookApiErrorDetails } from 'pages/apis/runbook'
+import { useProcessCapabilities } from '../shared/RunbookProcessContext'
+import { useSaveDeploymentStep } from '../shared/useSaveDeploymentStep'
 
 const ACTION_TYPE = 'Squid.Script'
 const DEFAULT_STEP_NAME = 'Run a Script'
@@ -286,7 +284,7 @@ function buildStepProperties(
 
 export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps & { readOnly?: boolean }>(
   function RunScriptEditor({ step, processId, projectId, stepIndex, onSave, onStepNameChange, onPermissionDenied, readOnly = false }, ref) {
-    const runbookContext = useRunbookProcessContext()
+    const saveStep = useSaveDeploymentStep({ processId, projectId, step, onSave, onPermissionDenied })
     const capabilities = useProcessCapabilities()
     const scriptCaps = capabilities.script
     const action = step?.actions[0]
@@ -670,24 +668,7 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps & { 
         actions: [nextAction],
       }
 
-      try {
-        const saved = step
-          ? await updateDeploymentStep({ id: step.id, projectId, runbookId: runbookContext?.runbookId, step: nextStep })
-          : await createDeploymentStep({ processId, projectId, runbookId: runbookContext?.runbookId, step: nextStep })
-        message.success(step ? 'Step updated' : 'Step created')
-        onSave(saved)
-        return true
-      } catch (caught) {
-        if (onPermissionDenied) {
-          const details = getRunbookApiErrorDetails(caught)
-          if (details.status === 403) {
-            onPermissionDenied(details.message)
-            return false
-          }
-        }
-        message.error('Failed to save step')
-        return false
-      }
+      return saveStep(nextStep)
     }
 
     useImperativeHandle(ref, () => ({ save: handleSave }), [
@@ -711,10 +692,8 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps & { 
       maxParallelism,
       step,
       processId,
-      projectId,
-      runbookContext?.runbookId,
+      saveStep,
       readOnly,
-      onPermissionDenied,
     ])
 
     const displayName = stepName.trim() || DEFAULT_STEP_NAME

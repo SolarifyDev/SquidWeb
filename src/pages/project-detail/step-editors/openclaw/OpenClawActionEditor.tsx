@@ -4,9 +4,7 @@ import { json } from '@codemirror/lang-json'
 import { AutoComplete, Input, Radio, Select, message } from 'antd'
 import { MoreOutlined } from '@ant-design/icons'
 import {
-  createDeploymentStep,
   getTargetRoles,
-  updateDeploymentStep,
   type DeploymentActionDto,
   type DeploymentActionPropertyDto,
   type DeploymentStepDto,
@@ -19,7 +17,7 @@ import type { StepEditorHandle, StepEditorProps } from '../shared/StepEditorType
 import { StepFormBody } from '../shared/StepFormBody'
 import { StepIcon } from '../shared/StepIcon'
 import { Val, Default, Empty } from '../shared/Summary'
-import { useRunbookProcessContext } from '../shared/RunbookProcessContext'
+import { useSaveDeploymentStep } from '../shared/useSaveDeploymentStep'
 
 
 const STEP_CONDITION_EXPRESSION_PROPERTY = 'Squid.Step.ConditionExpression'
@@ -414,8 +412,8 @@ function summarizeStartTrigger(trigger: StartTriggerMode): React.ReactNode {
 }
 
 const OpenClawActionEditorInternal = forwardRef<StepEditorHandle, OpenClawActionEditorProps>(
-  function OpenClawActionEditorInternal({ step, processId, projectId, spaceId, stepIndex, onSave, onStepNameChange, actionType }, ref) {
-    const runbookContext = useRunbookProcessContext()
+  function OpenClawActionEditorInternal({ step, processId, projectId, spaceId, stepIndex, onSave, onStepNameChange, onPermissionDenied, actionType }, ref) {
+    const saveStep = useSaveDeploymentStep({ processId, projectId, step, onSave, onPermissionDenied })
     const action = step?.actions[0]
     const actionDefinition = OpenClawActionDefinitions[actionType]
     const includeEnvironments = action?.environments ?? []
@@ -701,15 +699,7 @@ const OpenClawActionEditorInternal = forwardRef<StepEditorHandle, OpenClawAction
         actions: [nextAction],
       }
 
-      try {
-        const saved = step
-          ? await updateDeploymentStep({ id: step.id, projectId, runbookId: runbookContext?.runbookId, step: nextStep })
-          : await createDeploymentStep({ processId, projectId, runbookId: runbookContext?.runbookId, step: nextStep })
-        message.success(step ? 'Step updated' : 'Step created')
-        onSave(saved)
-      } catch {
-        message.error('Failed to save step')
-      }
+      return saveStep(nextStep)
     }
 
     useImperativeHandle(ref, () => ({ save: handleSave }), [
@@ -746,8 +736,7 @@ const OpenClawActionEditorInternal = forwardRef<StepEditorHandle, OpenClawAction
       fieldMappings,
       step,
       processId,
-      projectId,
-      runbookContext?.runbookId,
+      saveStep,
       actionType,
     ])
 

@@ -299,7 +299,7 @@ function RunbookDetail({ spaceId, projectName, project, runbookId }: {
       : <button type="button" className="sq-btn sq-btn-primary" disabled>Define your Runbook Process</button>
   ) : undefined
 
-  const auditItem = { key: 'audit', label: 'Audit Trail', onClick: () => navigate(`${basePath}/audit`) }
+  const auditItem = { key: 'audit', label: <Link to={`${basePath}/audit`}>Audit Trail</Link> }
   const menuItems: MenuProps['items'] = !permissionsKnown || canEdit ? [
     { key: 'clone', label: 'Clone', disabled: !canEdit, onClick: () => {
       if (!canEdit) return

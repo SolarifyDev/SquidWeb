@@ -25,6 +25,13 @@ function canCancelRun(state: string) {
   return ['pending', 'executing'].includes(state.trim().toLowerCase())
 }
 
+function formatRunbookLogs(items: ServerTaskLogElementDto[]) {
+  return items.map((log) => {
+    const category = normalizeLogCategory(log.category)
+    return `${log.sequenceNumber}:${log.occurredAt ? ` ${log.occurredAt}` : ''} [${category}] ${log.messageText}${log.detail ? `\n${log.detail}` : ''}`
+  }).join('\n')
+}
+
 class RunbookRunUnavailable extends Error {
   constructor() {
     super('This Runbook run is not available.')
@@ -66,9 +73,12 @@ function RunbookTaskDetails({ id, kind }: { id: number; kind: 'run' | 'task' }) 
   const navigation = state as { runId?: number; environmentId?: number; environmentName?: string } | null
   const [result, setResult] = useState<RunbookRunStatusDto | null>(null)
   const [logs, setLogs] = useState<ServerTaskLogElementDto[]>([])
+  const logsRef = useRef<ServerTaskLogElementDto[]>([])
   const cursor = useRef<number>()
   const resolvedRunId = useRef<number>()
   const [hasMoreLogs, setHasMoreLogs] = useState(false)
+  const hasMoreLogsRef = useRef(false)
+  const logDrainPromise = useRef<Promise<void> | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [reloadKey, setReloadKey] = useState(0)
@@ -78,11 +88,56 @@ function RunbookTaskDetails({ id, kind }: { id: number; kind: 'run' | 'task' }) 
   const [tab, setTab] = useState<TaskDetailTab>('taskSummary')
   const mounted = useRef(false)
   const cancellationInFlight = useRef(false)
+  const unmountControllerRef = useRef<AbortController | null>(null)
 
   useEffect(() => {
     mounted.current = true
-    return () => { mounted.current = false }
+    const controller = new AbortController()
+    unmountControllerRef.current = controller
+    return () => {
+      mounted.current = false
+      controller.abort()
+    }
   }, [])
+
+  const drainLogs = useCallback(async (runId: number, signal?: AbortSignal) => {
+    const fetchAllPages = async () => {
+      while (!signal?.aborted) {
+        const after = cursor.current
+        const page = await getRunbookRunLogs(runId, spaceId, { afterSequenceNumber: after }, signal)
+        if (signal?.aborted) return
+        const items = page.items.filter((item) => after == null || item.sequenceNumber > after)
+        const last = items[items.length - 1]?.sequenceNumber
+        const nextCursor = last != null
+          ? Math.max(last, page.nextAfterSequenceNumber ?? last)
+          : page.nextAfterSequenceNumber != null && (after == null || page.nextAfterSequenceNumber > after)
+            ? page.nextAfterSequenceNumber
+            : undefined
+        if (items.length > 0) {
+          const nextLogs = [...logsRef.current, ...items]
+          logsRef.current = nextLogs
+          setLogs(nextLogs)
+        }
+        if (nextCursor != null) {
+          cursor.current = nextCursor
+        }
+        const advanced = nextCursor != null && (after == null || nextCursor > after)
+        const more = Boolean(page.hasMore && advanced)
+        hasMoreLogsRef.current = more
+        setHasMoreLogs(more)
+        if (!more) break
+      }
+    }
+
+    const previous = logDrainPromise.current
+    const current = (previous ? previous.catch(() => undefined) : Promise.resolve()).then(fetchAllPages)
+    logDrainPromise.current = current
+    try {
+      await current
+    } finally {
+      if (logDrainPromise.current === current) logDrainPromise.current = null
+    }
+  }, [spaceId])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -102,19 +157,11 @@ function RunbookTaskDetails({ id, kind }: { id: number; kind: 'run' | 'task' }) 
         resolvedRunId.current = runId
         setResult(next)
 
-        const after = cursor.current
-        const page = await getRunbookRunLogs(runId, spaceId, { afterSequenceNumber: after }, signal)
+        await drainLogs(runId, signal)
         if (signal.aborted) return
-        const items = page.items.filter((item) => after == null || item.sequenceNumber > after)
-        const last = items[items.length - 1]?.sequenceNumber
-        if (last != null) {
-          cursor.current = Math.max(last, page.nextAfterSequenceNumber ?? last)
-          setLogs((current) => [...current, ...items])
-        }
-        setHasMoreLogs(page.hasMore)
         setError(null)
         failures = 0
-        if (isActiveRunbookRun(next.state)) nextPoll = page.hasMore && last != null ? 250 : 3000
+        if (isActiveRunbookRun(next.state)) nextPoll = 3000
       } catch (caught) {
         if (signal.aborted) return
         const details = getRunbookApiErrorDetails(caught)
@@ -122,9 +169,11 @@ function RunbookTaskDetails({ id, kind }: { id: number; kind: 'run' | 'task' }) 
         setError(details.message)
         if (caught instanceof RunbookRunUnavailable || status === 401 || status === 403 || status === 404) {
           setResult(null)
+          logsRef.current = []
           setLogs([])
           cursor.current = undefined
           resolvedRunId.current = undefined
+          hasMoreLogsRef.current = false
           setHasMoreLogs(false)
         } else if (status == null || status === 0 || status === 408 || status === 429 || status >= 500) {
           failures += 1
@@ -143,7 +192,7 @@ function RunbookTaskDetails({ id, kind }: { id: number; kind: 'run' | 'task' }) 
       controller.abort()
       if (refreshTimer !== undefined) window.clearTimeout(refreshTimer)
     }
-  }, [id, kind, projectId, spaceId, runbookId, reloadKey])
+  }, [drainLogs, id, kind, projectId, spaceId, runbookId, reloadKey])
 
   const run = result
   const activeTask = result ? isActiveRunbookRun(result.state) : false
@@ -232,9 +281,16 @@ function RunbookTaskDetails({ id, kind }: { id: number; kind: 'run' | 'task' }) 
         ) : (
           <TaskLogPanel viewer={viewer} active={activeTask} hasLogs={logEntries.length > 0} issueCount={issueCount}
             taskId={result.taskId} emptyMessage={emptyLogMessage}
-            getLogText={() => logEntries.map(({ sequenceNumber, occurredAt, category, messageText, detail }) => (
-              `${sequenceNumber}:${occurredAt ? ` ${occurredAt}` : ''} [${category}] ${messageText}${detail ? `\n${detail}` : ''}`
-            )).join('\n')}
+            getLogText={async () => {
+              if (logDrainPromise.current) {
+                await logDrainPromise.current
+              }
+              const runId = resolvedRunId.current ?? result.id
+              if (hasMoreLogsRef.current && runId != null) {
+                await drainLogs(runId, unmountControllerRef.current?.signal)
+              }
+              return formatRunbookLogs(logsRef.current)
+            }}
             pageActions={hasMoreLogs && (
               <button type="button" className="sq-btn sq-btn-quiet sq-btn-sm" disabled={loading} aria-busy={loading}
                 onClick={() => setReloadKey((value) => value + 1)}>Load more logs</button>

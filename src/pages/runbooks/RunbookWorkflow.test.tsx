@@ -337,6 +337,35 @@ describe('Server-backed Runbook options', () => {
     expect(send).not.toHaveBeenCalled()
   })
 
+  it('warns before browser unload and blocks in-app tab switching when settings have unsaved changes', async () => {
+    openPage('settings')
+    fireEvent.click(await screen.findByRole('button', { name: /^Name/ }))
+    const nameInput = screen.getByPlaceholderText('Runbook name')
+    fireEvent.change(nameInput, { target: { value: 'Unsaved backup name' } })
+
+    const unloadEvent = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(unloadEvent)
+    expect(unloadEvent.defaultPrevented).toBe(true)
+
+    fireEvent.click(screen.getByRole('link', { name: 'Overview' }))
+    const stayDialogNode = await screen.findByRole('dialog')
+    const stayDialog = within(stayDialogNode)
+    expect(stayDialog.getByText('You have unsaved changes. Are you sure you want to leave this page?')).toBeInTheDocument()
+    fireEvent.click(stayDialog.getByRole('button', { name: 'Stay' }))
+    await waitFor(() => expect(stayDialogNode.className).toContain('ant-zoom-leave'))
+    expect(screen.getByPlaceholderText('Runbook name')).toHaveValue('Unsaved backup name')
+    expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('aria-current', 'page')
+
+    fireEvent.click(screen.getByRole('link', { name: 'Process' }))
+    const discardButton = await waitFor(() => {
+      const dialogs = screen.getAllByRole('dialog').filter((dialog) => !dialog.className.includes('ant-zoom-leave'))
+      expect(dialogs.length).toBe(1)
+      return within(dialogs[0]).getByRole('button', { name: 'Discard changes' })
+    })
+    fireEvent.click(discardButton)
+    expect(await screen.findByRole('heading', { name: 'Process editor' })).toBeInTheDocument()
+  })
+
   it('loads persisted audit history scoped to the Runbook document and project', async () => {
     const send = vi.fn(async (config: InternalAxiosRequestConfig) => ({
       config,
@@ -716,7 +745,66 @@ describe('Run Now', () => {
     expect(executions.size).toBe(1)
   })
 
-  it('loads a failed run and pinned version from a direct link and paginates its output', async () => {
+  it('clears the idempotency key and opens the failed run when submission returns 503 with data.id', async () => {
+    const failedRun: RunbookRunDto = { ...accepted, id: 21, state: 'Failed' }
+    const send = vi.fn(async (config: InternalAxiosRequestConfig) => {
+      const response = {
+        data: { code: 503, msg: 'Worker dispatch failed', data: failedRun },
+        status: 503,
+        statusText: 'Service Unavailable',
+        headers: {},
+        config,
+      }
+      throw new AxiosError('Service Unavailable', 'ERR_BAD_RESPONSE', config, undefined, response)
+    })
+    axiosInstance.defaults.adapter = send
+    openPage('run', published, { readRun: () => runStatus('Failed', 'Worker dispatch failed') })
+    await selectStaging()
+    fireEvent.click(screen.getByRole('button', { name: 'Run Now' }))
+
+    expect(await screen.findByText(/Run #21/)).toBeInTheDocument()
+    expect(await screen.findByText('Worker dispatch failed')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Run Backup database' })).toBeInTheDocument()
+    expect(sessionStorage.length).toBe(0)
+  })
+
+  it('clears the idempotency key when a retry returns 503 with data.id, but keeps it when 503 has no run id', async () => {
+    const failedRun: RunbookRunDto = { ...accepted, id: 21, state: 'Failed' }
+    const send = vi.fn(async (config: InternalAxiosRequestConfig) => {
+      const response = {
+        data: { code: 503, msg: 'Worker dispatch failed', data: failedRun },
+        status: 503,
+        statusText: 'Service Unavailable',
+        headers: {},
+        config,
+      }
+      throw new AxiosError('Service Unavailable', 'ERR_BAD_RESPONSE', config, undefined, response)
+    })
+      .mockImplementationOnce(async (config) => {
+        const response = {
+          data: { code: 503, msg: 'Gateway temporarily unavailable', data: null },
+          status: 503,
+          statusText: 'Service Unavailable',
+          headers: {},
+          config,
+        }
+        throw new AxiosError('Service Unavailable', 'ERR_BAD_RESPONSE', config, undefined, response)
+      })
+    axiosInstance.defaults.adapter = send
+    openPage('run', published, { readRun: () => runStatus('Failed', 'Worker dispatch failed') })
+    await selectStaging()
+    fireEvent.click(screen.getByRole('button', { name: 'Run Now' }))
+
+    const retry = await screen.findByRole('button', { name: 'Retry submission' })
+    expect(sessionStorage.length).toBe(1)
+    fireEvent.click(retry)
+
+    expect(await screen.findByText(/Run #21/)).toBeInTheDocument()
+    expect(await screen.findByText('Worker dispatch failed')).toBeInTheDocument()
+    expect(sessionStorage.length).toBe(0)
+  })
+
+  it('loads a failed run and pinned version from a direct link and automatically loads all log pages', async () => {
     const readLogs = vi.fn((after?: number) => after
       ? logPage('Permission denied', 2, false, 2)
       : logPage('Opening backup folder', 1, true))
@@ -729,15 +817,44 @@ describe('Run Now', () => {
     expect(screen.getByText('3', { exact: true })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('tab', { name: 'Live Output' }))
     expect((await screen.findByText('Opening backup folder')).closest('.overflow-y-auto')).toHaveClass('h-full', 'min-h-0')
-    fireEvent.click(screen.getByRole('button', { name: 'Load more logs' }))
     expect((await screen.findByText('Permission denied')).closest('.sq-task-line')).toHaveAttribute('data-category', 'Error')
-    expect(screen.getByText('Opening backup folder')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Load more logs' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Issues 1' }))
     expect(screen.queryByText('Opening backup folder')).not.toBeInTheDocument()
     fireEvent.change(screen.getByRole('searchbox', { name: 'Filter logs' }), { target: { value: 'other output' } })
     expect(screen.getByText('No logs match these filters.')).toBeInTheDocument()
     expect(readLogs).toHaveBeenNthCalledWith(2, 1)
     expect(screen.queryByRole('button', { name: /cancel|resume|retry run/i })).not.toBeInTheDocument()
+  })
+
+  it('loads all remaining log pages before copying or downloading logs', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    })
+    let calls = 0
+    const readLogs = vi.fn((after?: number) => {
+      calls += 1
+      if (calls === 1) return logPage('Line 1', 1, true)
+      if (calls === 2) throw { response: { status: 502, data: { msg: 'Temporary glitch' } } }
+      if (after === 1) return logPage('Line 2', 2, true)
+      return logPage('Final error line', 3, false, 2)
+    })
+    openPage('runs/by-id/21', published, {
+      readRun: () => runStatus('Failed', 'Script exited with code 1'),
+      readLogs,
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Live Output' }))
+    expect(await screen.findByText('Line 1')).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Load more logs' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }))
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1))
+    expect(writeText.mock.calls[0][0]).toContain('Line 1')
+    expect(writeText.mock.calls[0][0]).toContain('Line 2')
+    expect(writeText.mock.calls[0][0]).toContain('Final error line')
+    expect(screen.getByText('Final error line')).toBeInTheDocument()
   })
 
   it('does not read logs if the run belongs to a different Runbook', async () => {

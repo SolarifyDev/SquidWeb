@@ -65,7 +65,7 @@ interface TaskLogPanelProps {
   active: boolean
   hasLogs: boolean
   issueCount: number
-  getLogText: () => string
+  getLogText: () => string | Promise<string>
   taskId: number | null
   treeActions?: ReactNode
   pageActions?: ReactNode
@@ -77,6 +77,7 @@ export function TaskLogPanel({ viewer, active, hasLogs, issueCount, getLogText, 
   emptyMessage = hasLogs ? null : active ? 'Waiting for live log stream…' : 'This task produced no log output.', children }: TaskLogPanelProps) {
   const { query, setQuery, issuesOnly, setIssuesOnly, verbose, setVerbose, autoFollow, setAutoFollow, endRef } = viewer
   const [copied, setCopied] = useState(false)
+  const [exporting, setExporting] = useState<'copy' | 'download' | null>(null)
 
   useEffect(() => {
     if (!copied) return
@@ -85,25 +86,38 @@ export function TaskLogPanel({ viewer, active, hasLogs, issueCount, getLogText, 
   }, [copied])
 
   const copyLogs = async () => {
+    if (exporting) return
+    setExporting('copy')
     try {
-      await navigator.clipboard.writeText(getLogText())
+      await navigator.clipboard.writeText(await getLogText())
       setCopied(true)
       message.success('Logs copied to clipboard')
     } catch {
       message.error('Failed to copy logs')
+    } finally {
+      setExporting(null)
     }
   }
 
-  const downloadLogs = () => {
-    const blob = new Blob([getLogText()], { type: 'text/plain;charset=utf-8' })
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `task-${taskId}-log.txt`
-    document.body.appendChild(link)
-    link.click()
-    link.remove()
-    URL.revokeObjectURL(url)
+  const downloadLogs = async () => {
+    if (exporting) return
+    setExporting('download')
+    try {
+      const text = await getLogText()
+      const blob = new Blob([text], { type: 'text/plain;charset=utf-8' })
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `task-${taskId}-log.txt`
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      URL.revokeObjectURL(url)
+    } catch {
+      message.error('Failed to download logs')
+    } finally {
+      setExporting(null)
+    }
   }
 
   return (
@@ -149,11 +163,11 @@ export function TaskLogPanel({ viewer, active, hasLogs, issueCount, getLogText, 
             <span>Verbose</span>
           </label>
           {treeActions}
-          <button type="button" className="sq-btn sq-btn-quiet sq-btn-sm" disabled={!hasLogs} onClick={copyLogs}>
+          <button type="button" className="sq-btn sq-btn-quiet sq-btn-sm" disabled={!hasLogs || exporting != null} aria-busy={exporting === 'copy' || undefined} onClick={() => void copyLogs()}>
             {copied ? <CheckOutlined aria-hidden="true" className="text-emerald-600" /> : <CopyOutlined aria-hidden="true" />}
             <span>{copied ? 'Copied' : 'Copy'}</span>
           </button>
-          <button type="button" className="sq-btn sq-btn-quiet sq-btn-sm" disabled={taskId == null || !hasLogs} onClick={downloadLogs}>
+          <button type="button" className="sq-btn sq-btn-quiet sq-btn-sm" disabled={taskId == null || !hasLogs || exporting != null} aria-busy={exporting === 'download' || undefined} onClick={() => void downloadLogs()}>
             <DownloadOutlined aria-hidden="true" />
             <span>Download</span>
           </button>
