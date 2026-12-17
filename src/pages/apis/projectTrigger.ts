@@ -1,4 +1,4 @@
-import { apiV2, get, type RequestConfig } from 'utils/request'
+import { apiV2, getPage, pageWindow, type RequestConfig } from 'utils/request'
 
 const PROJECT_TRIGGERS_PATH = '/v2/project-triggers'
 
@@ -24,6 +24,8 @@ export interface ProjectTriggerSummary extends ProjectTriggerType {
   description: string | null
   isAvailable: boolean
   isDisabled: boolean
+  channelId?: number | null
+  channelName?: string | null
   revision: number
   executionUserId: number
   lastCheckedAt: string | null
@@ -115,20 +117,20 @@ export interface ProjectTriggerChange {
 export type ProjectTriggerAction = 'enable' | 'disable' | 'delete'
 
 export async function getProjectTriggerTypes(params: ProjectTriggerScope, config?: RequestConfig) {
-  const { items } = await get<ProjectTriggerPage<ProjectTriggerType>>(`${PROJECT_TRIGGERS_PATH}/types`, { ...config, params })
+  const { items } = await apiV2.get<ProjectTriggerPage<ProjectTriggerType>>(`${PROJECT_TRIGGERS_PATH}/types`, { ...config, params })
   return items
 }
 
-export function getProjectTriggers(params: ProjectTriggerScope & TriggerPageParams, config?: RequestConfig) {
-  return get<ProjectTriggerPage<ProjectTriggerSummary>>(PROJECT_TRIGGERS_PATH, { ...config, params })
+export function getProjectTriggers({ pageIndex, pageSize, ...scope }: ProjectTriggerScope & TriggerPageParams, config?: RequestConfig) {
+  return getPage<ProjectTriggerSummary>(PROJECT_TRIGGERS_PATH, pageWindow(pageIndex, pageSize), scope, config)
 }
 
 export function getProjectTrigger({ triggerId, ...params }: ProjectTriggerKey, config?: RequestConfig) {
-  return get<ProjectTriggerDetail>(`${PROJECT_TRIGGERS_PATH}/${triggerId}`, { ...config, params })
+  return apiV2.get<ProjectTriggerDetail>(`${PROJECT_TRIGGERS_PATH}/${triggerId}`, { ...config, params })
 }
 
-export function getProjectTriggerHistory({ triggerId, ...params }: ProjectTriggerKey & TriggerPageParams, config?: RequestConfig) {
-  return get<ProjectTriggerPage<ProjectTriggerRun>>(`${PROJECT_TRIGGERS_PATH}/${triggerId}/history`, { ...config, params })
+export function getProjectTriggerHistory({ triggerId, pageIndex, pageSize, ...scope }: ProjectTriggerKey & TriggerPageParams, config?: RequestConfig) {
+  return getPage<ProjectTriggerRun>(`${PROJECT_TRIGGERS_PATH}/${triggerId}/history`, pageWindow(pageIndex, pageSize), scope, config)
 }
 
 /** Canonical aggregate introduced by 3.4.2: one call returns every Git repository the deployment process references. */
@@ -136,7 +138,7 @@ export function getProjectGitTriggerSources(
   { projectId, keyword, take = 500 }: { projectId: number; keyword?: string; take?: number },
   config?: RequestConfig,
 ) {
-  return get<ProjectTriggerPage<ProjectTriggerGitSource>>(`/v2/projects/${projectId}/git-trigger-sources`, {
+  return apiV2.get<ProjectTriggerPage<ProjectTriggerGitSource>>(`/v2/projects/${projectId}/git-trigger-sources`, {
     ...config,
     // The canonical route binds projectId from the path; sending it in the query keeps older Engine builds working too.
     params: { projectId, ...(keyword?.trim() ? { keyword: keyword.trim() } : {}), take },

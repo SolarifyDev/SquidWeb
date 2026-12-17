@@ -123,6 +123,8 @@ export function inspectGitRepositoryTriggers(steps: DeploymentStepDto[] | null |
       const properties = action.properties ?? []
       collect(properties)
       if (action.isDisabled) continue
+      const scriptSource = propertyValue(properties, (name) => name.toLowerCase() === 'squid.action.script.scriptsource')?.toLowerCase()
+      if (scriptSource === 'inline' || scriptSource === 'package') continue
       const url = propertyValue(properties, isGitUrlPropertyName) ?? propertyValue(stepProperties, isGitUrlPropertyName)
       if (!url) continue
       if (!isTriggerableRepositoryUrl(url)) {
@@ -279,12 +281,12 @@ export function isGitRepositoryUrl(value: string) {
  */
 export function isEngineSupportedGitUrl(value: string) {
   const url = String(value ?? '').trim()
-  if (!url || !/^https:\/\//i.test(url) || /[\s\\?#]/.test(url)) return false
+  if (url.length > 2048 || !/^https:\/\//i.test(url) || /[\s\\?#@]/.test(url)) return false
   try {
     const parsed = new URL(url)
     if (parsed.protocol !== 'https:' || !parsed.hostname) return false
     const authority = url.slice(url.indexOf('//') + 2).split(/[/?#]/)[0]
-    return !!authority && !authority.includes('@')
+    return !!authority
   } catch {
     return false
   }
@@ -294,8 +296,8 @@ const UNSUPPORTED_PROTOCOL_REASON = 'Engine can only watch absolute HTTPS reposi
 const UNRESOLVED_EXPRESSION_REASON = 'This step uses a variable expression. Replace it with an absolute HTTPS URL before selecting it.'
 
 export function isGitBranch(value: string) {
-  return !!value && value !== '@' && !value.startsWith('-') && !value.startsWith('refs/heads/')
-    && !/[\x00-\x20\x7f~^:?*\[\\]/.test(value) && !value.includes('..') && !value.includes('@{')
+  return !!value && value.length <= 255 && value !== '@' && !value.startsWith('-') && !value.startsWith('refs/')
+    && !/[\p{White_Space}\p{Cc}~^:?*\[\\]/u.test(value) && !value.includes('..') && !value.includes('@{')
     && !value.endsWith('.') && value.split('/').every((part) => !!part && !part.startsWith('.') && !part.endsWith('.lock'))
 }
 
@@ -305,7 +307,7 @@ export function isGitBranch(value: string) {
  */
 export function gitRepositoryPayloadRepositories(repositories: GitRepositorySource[]) {
   return repositories.map((repository) => ({
-    url: repository.url.trim(),
+    url: repository.url.trim().replace(/\/+$/, ''),
     branch: repository.branch.trim(),
     ...(repository.accountId != null ? { accountId: repository.accountId } : {}),
     includePaths: [...repository.includePaths],

@@ -34,8 +34,9 @@ interface TriggerEditorFormProps<T extends object> {
   banner?: ReactNode
   /** Octopus keeps Save greyed out until the form has actually changed. */
   requireDirty?: boolean
-  /** Programmatic changes that do not raise the form's onValuesChange (e.g. a modal editing a nested list). */
+  /** Current dirty state when the editor tracks both form fields and programmatic edits. */
   dirty?: boolean
+  headerActions?: ReactNode
   onFinish: (values: T) => void
   sections: TriggerEditorSection[]
   children?: ReactNode
@@ -45,12 +46,13 @@ interface TriggerEditorFormProps<T extends object> {
 
 export default function TriggerEditorForm<T extends object>({
   form, initial, title, cancelPath, backLabel, editing, saving, saveDisabled, saveLabel, banner,
-  requireDirty = false, dirty: externalDirty = false, onFinish, sections, children, afterSections,
+  requireDirty = false, dirty: externalDirty, headerActions, onFinish, sections, children, afterSections,
 }: TriggerEditorFormProps<T>) {
   const formId = useId()
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const [localDirty, setLocalDirty] = useState(false)
-  const dirty = localDirty || externalDirty
+  const dirty = externalDirty ?? localDirty
+  const submitDisabled = saveDisabled || saving || (requireDirty && !dirty)
 
   const sectionOpen = (section: TriggerEditorSection) => expanded[section.title] ?? section.defaultOpen ?? true
 
@@ -58,7 +60,7 @@ export default function TriggerEditorForm<T extends object>({
     setExpanded(Object.fromEntries(sections.map((section) => [section.title, open])))
   }
 
-  useSaveShortcut(!saveDisabled && !saving ? () => form.submit() : undefined)
+  useSaveShortcut(!submitDisabled ? () => form.submit() : undefined)
   useUnsavedLeaveWarning(dirty && !saving)
 
   return (
@@ -83,18 +85,18 @@ export default function TriggerEditorForm<T extends object>({
         actions={
           <>
             {sections.length > 0 && (
-              <div className="inline-flex items-center rounded-lg border border-black/[0.08] bg-[#fafaf9] p-0.5 mr-1">
+              <div className="mr-1 inline-flex items-center rounded-lg border border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)] p-0.5">
                 <button
                   type="button"
-                  className="cursor-pointer rounded-[6px] border-0 bg-transparent px-2.5 py-1 text-[11.5px] font-medium text-[#52525b] hover:bg-white hover:text-[#18181b]"
+                  className="cursor-pointer rounded-[6px] border-0 bg-transparent px-2.5 py-1 text-[11.5px] font-medium text-[var(--sq-text-secondary)] hover:bg-[var(--sq-bg-surface)] hover:text-[var(--sq-text-primary)]"
                   onClick={() => handleExpandChange(true)}
                 >
                   Expand all
                 </button>
-                <span className="h-3 w-px bg-black/[0.08]" aria-hidden />
+                <span className="h-3 w-px bg-[var(--sq-border-hairline)]" aria-hidden />
                 <button
                   type="button"
-                  className="cursor-pointer rounded-[6px] border-0 bg-transparent px-2.5 py-1 text-[11.5px] font-medium text-[#52525b] hover:bg-white hover:text-[#18181b]"
+                  className="cursor-pointer rounded-[6px] border-0 bg-transparent px-2.5 py-1 text-[11.5px] font-medium text-[var(--sq-text-secondary)] hover:bg-[var(--sq-bg-surface)] hover:text-[var(--sq-text-primary)]"
                   onClick={() => handleExpandChange(false)}
                 >
                   Collapse all
@@ -106,11 +108,12 @@ export default function TriggerEditorForm<T extends object>({
               form={formId}
               title={editing ? 'Save changes (⌘S)' : 'Create Trigger (⌘S)'}
               className="sq-btn sq-btn-primary min-w-[76px]"
-              disabled={saveDisabled || saving || (requireDirty && !dirty)}
+              disabled={submitDisabled}
               aria-busy={saving}
             >
               {saving ? <><span className="sq-btn-spinner" aria-hidden />Saving…</> : editing ? (saveLabel ?? 'Save changes') : 'Create Trigger'}
             </button>
+            {headerActions}
           </>
         }
       />
@@ -125,7 +128,7 @@ export default function TriggerEditorForm<T extends object>({
         form={form}
         layout="vertical"
         initialValues={initial}
-        onValuesChange={() => setLocalDirty(true)}
+        onValuesChange={externalDirty == null ? () => setLocalDirty(true) : undefined}
         onFinish={onFinish}
         onFinishFailed={({ errorFields }) => {
           const firstError = errorFields[0]
@@ -159,7 +162,7 @@ export default function TriggerEditorForm<T extends object>({
                 <div
                   data-trigger-section={sectionTitle}
                   ref={(node) => { if (node) node.inert = !open }}
-                  className="max-w-[640px] [&>.ant-form-item:last-child]:mb-0"
+                  className="max-w-[640px] [&>.ant-form-item:last-child]:mb-0 [&_.ant-select]:max-w-[420px]"
                 >
                   {content}
                 </div>

@@ -4,6 +4,7 @@ import { axiosInstance } from 'utils/request'
 import {
   changeProjectTrigger,
   createProjectTrigger,
+  getProjectGitTriggerSources,
   getProjectTrigger,
   getProjectTriggerHistory,
   getProjectTriggers,
@@ -49,9 +50,9 @@ it('reads the v2 trigger routes and returns the server pagination total', async 
   const requests = adapter.mock.calls.map(([config]) => config)
   expect(requests[0].signal).toBe(signal)
   expect(requests.map((config) => [config.method, axiosInstance.getUri(config)])).toEqual([
-    ['get', `${base}?projectId=17&spaceId=1&pageIndex=2&pageSize=20`],
+    ['get', `${base}?projectId=17&spaceId=1&skip=20&take=20`],
     ['get', `${base}/31?projectId=17&spaceId=1`],
-    ['get', `${base}/31/history?projectId=17&spaceId=1&pageIndex=2&pageSize=20`],
+    ['get', `${base}/31/history?projectId=17&spaceId=1&skip=20&take=20`],
   ])
 })
 
@@ -63,6 +64,17 @@ it('unwraps the trigger capabilities from the v2 items collection', async () => 
   const [[request]] = adapter.mock.calls
   expect(axiosInstance.getUri(request)).toBe(`${base}/types?projectId=17&spaceId=1`)
   expect(request.method).toBe('get')
+})
+
+it('reads the Git source aggregate with a trimmed keyword and a request signal', async () => {
+  const page = { items: [], totalCount: 0 }
+  respondWith(page)
+  const signal = new AbortController().signal
+
+  await expect(getProjectGitTriggerSources({ projectId: 17, keyword: '  api  ' }, { signal })).resolves.toEqual(page)
+  const [[request]] = adapter.mock.calls
+  expect(request.params).toEqual({ projectId: 17, keyword: 'api', take: 500 })
+  expect(request.signal).toBe(signal)
 })
 
 it('creates, updates and toggles triggers with the v2 methods and JSON bodies', async () => {

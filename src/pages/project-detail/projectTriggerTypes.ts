@@ -52,6 +52,7 @@ export const projectTriggerTypes: ProjectTriggerRegistration[] = [
     Icon: BranchesOutlined,
     Editor: GitRepositoryTriggerEditor,
     Summary: GitRepositoryTriggerSummary,
+    ActionSummary: () => 'Create a release when new commits match the configured path filters.',
   },
   {
     triggerType: deploymentTargetAutoDeploy.triggerType,

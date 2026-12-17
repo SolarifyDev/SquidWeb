@@ -34,7 +34,7 @@ describe('channel api (canonical routes)', () => {
     expect(server.sent[0].params).toEqual({ projectId: 7, skip: 50, take: 50 })
   })
 
-  it('forwards the request config while tolerating a scope spaceId on the canonical route', async () => {
+  it('forwards the request config on the canonical channel route', async () => {
     const originalAdapter = axiosInstance.defaults.adapter
     const adapter = vi.fn<Parameters<AxiosAdapter>, ReturnType<AxiosAdapter>>(async (config) => ({
       config, data: envelope({ items: [], totalCount: 0 }), headers: {}, status: 200, statusText: 'OK',
@@ -43,7 +43,7 @@ describe('channel api (canonical routes)', () => {
     const signal = new AbortController().signal
 
     try {
-      await getChannels({ projectId: 7, spaceId: 2, pageIndex: 3, pageSize: 10 }, { signal })
+      await getChannels({ projectId: 7, pageIndex: 3, pageSize: 10 }, { signal })
       expect(adapter.mock.calls[0][0].params).toEqual({ projectId: 7, skip: 20, take: 10 })
       expect(adapter.mock.calls[0][0].signal).toBe(signal)
     } finally {

@@ -1,13 +1,14 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import {
   AppstoreOutlined, BranchesOutlined, CodeOutlined, ExportOutlined, FilterOutlined, GithubOutlined, SearchOutlined,
 } from '@ant-design/icons'
 import { Alert, Descriptions, Form, Input, Modal, Select, message } from 'antd'
 import { useSpace } from 'contexts/SpaceContext'
-import { createProjectTrigger, getProjectTrigger, updateProjectTrigger } from 'pages/apis/projectTrigger'
+import { createProjectTrigger, getProjectTrigger, updateProjectTrigger, type ProjectTriggerDetail } from 'pages/apis/projectTrigger'
 import type { ProjectTriggerEditorProps } from './projectTriggerTypes'
 import ProjectTriggerHistory from './ProjectTriggerHistory'
+import GitRepositoryTriggerHistory from './GitRepositoryTriggerHistory'
 import TriggerEditorForm from './TriggerEditorForm'
 import { useGitRepositoryTriggerOptions } from './useGitRepositoryTriggerOptions'
 import {
@@ -32,6 +33,7 @@ interface Values extends GitRepositoryConfiguration {
 }
 
 const MAX_REPOSITORIES = 10
+const MAX_PATH_FILTERS = 100
 const markdownTools = [
   { label: 'Bold', before: '**', after: '**', placeholder: 'bold text' },
   { label: 'Italic', before: '*', after: '*', placeholder: 'italic text' },
@@ -39,8 +41,6 @@ const markdownTools = [
   { label: 'Inline code', before: '`', after: '`', placeholder: 'code' },
   { label: 'Bullet list', before: '- ', after: '', placeholder: 'list item' },
 ] as const
-
-const PATH_FILTER_DOC_URL = 'https://octopus.com/docs/projects/project-triggers/git-triggers'
 
 /** Octopus accepts a comma-separated list; new lines are a friendlier alternative for longer rules. */
 function parsePathFilters(value: string) {
@@ -54,15 +54,24 @@ function repositorySignature(repositories: GitRepositorySource[]) {
 }
 
 /** Mirrors the Engine's pattern constraints so obvious mistakes are caught before the trigger is saved. */
-function validatePathFilters(patterns: string[]) {
-  for (const pattern of patterns) {
+function validatePathFilters(includePaths: string[], excludePaths: string[]) {
+  if (includePaths.length > MAX_PATH_FILTERS || excludePaths.length > MAX_PATH_FILTERS) {
+    return 'Each repository supports up to 100 include and 100 exclude path patterns.'
+  }
+  for (const pattern of [...includePaths, ...excludePaths]) {
     if (pattern.length > 512) return `“${pattern}” is longer than 512 characters.`
     if (pattern.startsWith('/')) return `“${pattern}” must be relative to the repository root.`
     if (pattern.includes('\\')) return `“${pattern}” must use forward slashes.`
-    const open = pattern.indexOf('[')
-    if (open >= 0) {
+    for (let open = pattern.indexOf('['); open >= 0;) {
       const close = pattern.indexOf(']', open + 1)
-      if (close < 0 || close === open + 1) return `“${pattern}” has an invalid character class.`
+      const characters = pattern.slice(open + 1, close)
+      if (close < 0 || !/^[A-Za-z0-9-]+$/.test(characters)) return `“${pattern}” has an invalid character class.`
+      try {
+        new RegExp(`[${characters}]`)
+      } catch {
+        return `“${pattern}” has an invalid character class.`
+      }
+      open = pattern.indexOf('[', close + 1)
     }
   }
   return ''
@@ -95,11 +104,13 @@ function invalidRepository(repository: GitRepositorySource) {
 }
 
 export default function GitRepositoryTriggerEditor({
-  scope, trigger, projectLifecycleId, cancelPath, onSaved, onNotFound,
-}: ProjectTriggerEditorProps) {
+  scope, trigger, projectLifecycleId, cancelPath, onSaved, onNotFound, renderActions,
+}: ProjectTriggerEditorProps & {
+  renderActions?: (trigger: ProjectTriggerDetail, dirty: boolean, saving: boolean) => ReactNode
+}) {
   const [form] = Form.useForm<Values>()
   const { space } = useSpace()
-  const [initial] = useState<Values>(() => ({
+  const [initial, setInitial] = useState<Values>(() => ({
     ...readGitRepositoryConfiguration(trigger?.configuration),
     name: trigger?.name ?? '',
     description: trigger?.description ?? '',
@@ -123,7 +134,7 @@ export default function GitRepositoryTriggerEditor({
   const channelId = Form.useWatch('channelId', form) ?? initial.channelId
   const repositories = Form.useWatch('repositories', form) ?? initial.repositories
 
-  const canUpdate = !current || (current.isAvailable && current.configuration != null
+  const canUpdate = !current || (current.isAvailable
     && current.triggerType === gitRepositoryCreateRelease.triggerType
     && current.actionType === gitRepositoryCreateRelease.actionType)
   const selectedChannel = options.channels.find((channel) => channel.id === channelId)
@@ -154,7 +165,7 @@ export default function GitRepositoryTriggerEditor({
   const saveFilterDialog = () => {
     const includePaths = parsePathFilters(filterInclude)
     const excludePaths = parsePathFilters(filterExclude)
-    const validation = validatePathFilters([...includePaths, ...excludePaths])
+    const validation = validatePathFilters(includePaths, excludePaths)
     if (validation) {
       setFilterError(validation)
       return
@@ -186,7 +197,8 @@ export default function GitRepositoryTriggerEditor({
       const supported = isEngineSupportedGitUrl(url) && isGitBranch(branch)
       // A branch override means the saved url+branch no longer matches the step's reference. Borrow the step names of
       // the same URL so the row still explains where the repository comes from.
-      const referenced = options.sources.find((source) => source.url === url)
+      const referenced = options.knownSources.find((source) => source.id === repositoryKey(repository))
+        ?? options.knownSources.find((source) => triggerSourceKey(source.url, branch) === triggerSourceKey(url, branch))
       return {
         id: repositoryKey(repository),
         url,
@@ -224,7 +236,23 @@ export default function GitRepositoryTriggerEditor({
     if (!trigger) return
     setRefreshRequired(true)
     try {
-      setCurrent(await getProjectTrigger({ ...scope, triggerId: trigger.id }))
+      const latest = await getProjectTrigger({ ...scope, triggerId: trigger.id })
+      const values = form.getFieldsValue(true)
+      const baseline = {
+        ...readGitRepositoryConfiguration(latest.configuration),
+        name: latest.name,
+        description: latest.description ?? '',
+        isDisabled: latest.isDisabled,
+      }
+      form.setFieldsValue({
+        name: values.name.trim() === initial.name.trim() ? baseline.name : values.name,
+        description: values.description === initial.description ? baseline.description : values.description,
+        channelId: values.channelId === initial.channelId ? baseline.channelId : values.channelId,
+        repositories: repositorySignature(values.repositories) === repositorySignature(initial.repositories)
+          ? baseline.repositories : values.repositories,
+      })
+      setInitial(baseline)
+      setCurrent(latest)
       setRefreshRequired(false)
       setError('')
     } catch (err) {
@@ -291,7 +319,7 @@ export default function GitRepositoryTriggerEditor({
   }
 
   const save = async (values: Values) => {
-    if (saving || refreshRequired || !canUpdate) return
+    if (saving || refreshRequired || !canUpdate || !dirty) return
     const trimmedName = values.name.trim()
     if (!trimmedName) {
       setError('Enter a name for your release trigger.')
@@ -309,6 +337,17 @@ export default function GitRepositoryTriggerEditor({
       setError('Every selected repository needs a valid Git repository URL and short branch name.')
       return
     }
+    const repositoryKeys = values.repositories.map(({ url, branch }) => triggerSourceKey(url, branch))
+    if (new Set(repositoryKeys).size !== repositoryKeys.length) {
+      setError('Each repository URL and branch combination must be unique.')
+      return
+    }
+    const pathError = values.repositories.map(({ includePaths, excludePaths }) => validatePathFilters(includePaths, excludePaths))
+      .find(Boolean)
+    if (pathError) {
+      setError(pathError)
+      return
+    }
     const channelChanged = values.channelId !== initial.channelId
     if ((!current || channelChanged) && !options.channels.some(({ id }) => id === values.channelId)) {
       setError('Load channels and select an available channel before saving.')
@@ -321,9 +360,10 @@ export default function GitRepositoryTriggerEditor({
       const command = { ...scope, ...gitRepositoryCreateRelease, name: trimmedName, description }
       const payloadRepositories = gitRepositoryPayloadRepositories(values.repositories)
       if (current) {
-        const configuration = { ...current.configuration }
-        if (channelChanged) configuration.channelId = values.channelId
-        if (JSON.stringify(values.repositories) !== JSON.stringify(initial.repositories)) {
+        const configuration: Record<string, unknown> = { ...current.configuration }
+        if (!current.configuration) configuration.schemaVersion = 1
+        if (channelChanged || !current.configuration) configuration.channelId = values.channelId
+        if (!current.configuration || repositorySignature(values.repositories) !== repositorySignature(initial.repositories)) {
           configuration.repositories = payloadRepositories
         }
         const change = await updateProjectTrigger({
@@ -366,6 +406,7 @@ export default function GitRepositoryTriggerEditor({
   }
 
   const repositoriesDirty = repositorySignature(repositories) !== repositorySignature(initial.repositories)
+  const dirty = repositoriesDirty || displayName !== initial.name.trim() || description !== initial.description || channelId !== initial.channelId
   const saveDisabled = saving || refreshRequired || !canUpdate || !String(name ?? '').trim() || channelId == null
     || repositories.length < 1 || repositories.some(invalidRepository)
     || (!!options.channelError && options.channels.length === 0)
@@ -625,7 +666,7 @@ export default function GitRepositoryTriggerEditor({
                                       <span>{gitRepositorySourceLabel(source)}</span>
                                       <span className="inline-flex items-center gap-1 rounded-full bg-[var(--sq-bg-subtle)] px-2 py-0.5 text-[11.5px] font-normal text-[var(--sq-text-secondary)]">
                                         <BranchesOutlined aria-hidden />
-                                        {source.branch}
+                                        {selectedRepository?.branch ?? source.branch}
                                       </span>
                                     </span>
                                     {source.unsupportedReason && (
@@ -707,7 +748,7 @@ export default function GitRepositoryTriggerEditor({
                               <td className="min-w-0 px-4 py-3 align-top">
                                 {source.stepNames.length === 0 ? (
                                   <span className="text-[12.5px] text-[var(--sq-text-tertiary)]">
-                                    Not referenced by the deployment process
+                                    {options.completeSourceList ? 'Not referenced by the deployment process' : 'No step reference available'}
                                   </span>
                                 ) : source.stepNames.map((stepName) => (
                                   <div key={stepName} className="flex items-center gap-1.5 text-[13px] text-[var(--sq-text-primary)]">
@@ -747,12 +788,19 @@ export default function GitRepositoryTriggerEditor({
       saving={saving}
       saveDisabled={saveDisabled}
       saveLabel="Save"
-      banner={trigger?.isDisabled ? 'This trigger is currently disabled' : undefined}
+      banner={current?.isDisabled ? 'This trigger is currently disabled' : undefined}
       requireDirty
-      dirty={repositoriesDirty}
+      dirty={dirty}
+      headerActions={current && renderActions?.(current, dirty, saving || refreshRequired)}
       onFinish={save}
       sections={sections}
-      afterSections={trigger ? <ProjectTriggerHistory {...scope} triggerId={trigger.id} trigger={current ?? trigger} /> : undefined}
+      afterSections={current && (
+        <ProjectTriggerHistory
+          {...scope}
+          triggerId={current.id}
+          renderSummary={(history) => <GitRepositoryTriggerHistory {...history} trigger={current} />}
+        />
+      )}
     >
       {conflict && (
         <Alert
@@ -770,7 +818,10 @@ export default function GitRepositoryTriggerEditor({
         />
       )}
       {!canUpdate && (
-        <Alert type="warning" showIcon message="The latest revision has no editable configuration or its trigger type has changed." />
+        <Alert type="warning" showIcon message="The latest revision cannot be edited." />
+      )}
+      {current && canUpdate && current.configuration == null && (
+        <Alert type="warning" showIcon message="Select a channel and repositories to replace the unavailable configuration." />
       )}
       {error && <Alert type="error" showIcon message={error} />}
       </TriggerEditorForm>
@@ -784,17 +835,9 @@ export default function GitRepositoryTriggerEditor({
         onCancel={closeFilterDialog}
       >
         <p className="m-0 text-[13px] leading-5 text-[var(--sq-text-secondary)]">
-          Use wildcard syntax to include or exclude multiple files. Multiple patterns can be separated by a comma or a
-          new line. See the documentation on{' '}
-          <a
-            href={PATH_FILTER_DOC_URL}
-            target="_blank"
-            rel="noreferrer"
-            className="text-[var(--sq-accent-text)] hover:underline"
-          >
-            using glob patterns in Git triggers <ExportOutlined aria-hidden />
-          </a>{' '}
-          for more information. Clear both fields to remove all filters for this repository.
+          Enter paths relative to the repository root, separated by commas or new lines. Use <code>*</code> and <code>?</code> within a path segment,{' '}
+          <code>**</code> across directories, and ranges such as <code>[0-9]</code> for one character. Use the Exclude field for paths to ignore.
+          Clear both fields to watch all paths.
         </p>
         <label htmlFor="git-trigger-include-paths" className="mb-1 mt-5 block text-[13px] font-medium text-[var(--sq-text-secondary)]">
           Include

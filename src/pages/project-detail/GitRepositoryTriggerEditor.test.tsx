@@ -1,16 +1,20 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { AxiosError, AxiosHeaders } from 'axios'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { getChannels, type ChannelDto } from 'pages/apis/channel'
 import { getDeploymentAccounts, type DeploymentAccountDto } from 'pages/apis/deploymentAccount'
 import { getDeploymentProcess, getDeploymentStep, getDeploymentSteps, type DeploymentActionDto, type DeploymentStepDto } from 'pages/apis/deploymentProcess'
 import { getLifecycles, type LifecycleDto } from 'pages/apis/lifecycle'
-import { getProject, type ProjectDto } from 'pages/apis/project'
-import { createProjectTrigger, getProjectGitTriggerSources, getProjectTrigger, getProjectTriggerHistory, updateProjectTrigger, type ProjectTriggerDetail } from 'pages/apis/projectTrigger'
+import { getProject, getProjects, type ProjectDto } from 'pages/apis/project'
+import { changeProjectTrigger, createProjectTrigger, getProjectGitTriggerSources, getProjectTrigger, getProjectTriggerHistory, getProjectTriggers, updateProjectTrigger, type ProjectTriggerDetail } from 'pages/apis/projectTrigger'
 import GitRepositoryTriggerEditor, { gitRepositoryCreateRelease, GitRepositoryTriggerSummary } from './GitRepositoryTriggerEditor'
 import { inspectGitRepositoryTriggers, isEngineSupportedGitUrl, isGitBranch, isGitRepositoryUrl, readGitRepositorySources } from './gitRepositoryTriggerModel'
+import ProjectTriggers from './ProjectTriggers'
 
+vi.mock('contexts/PermissionContext', () => ({
+  usePermissions: () => ({ hasPermission: (permission: string) => permission === 'ProjectEdit', loading: false }),
+}))
 vi.mock('pages/apis/channel', () => ({ getChannels: vi.fn() }))
 vi.mock('pages/apis/deploymentAccount', () => ({
   DeploymentAccountType: { UsernamePassword: 1 },
@@ -22,12 +26,14 @@ vi.mock('pages/apis/deploymentProcess', () => ({
   getDeploymentSteps: vi.fn(),
 }))
 vi.mock('pages/apis/lifecycle', () => ({ getLifecycles: vi.fn() }))
-vi.mock('pages/apis/project', () => ({ getProject: vi.fn() }))
+vi.mock('pages/apis/project', () => ({ getProject: vi.fn(), getProjects: vi.fn() }))
 vi.mock('pages/apis/projectTrigger', () => ({
+  changeProjectTrigger: vi.fn(),
   createProjectTrigger: vi.fn(),
   getProjectGitTriggerSources: vi.fn(),
   getProjectTrigger: vi.fn(),
   getProjectTriggerHistory: vi.fn(),
+  getProjectTriggers: vi.fn(),
   updateProjectTrigger: vi.fn(),
 }))
 
@@ -135,7 +141,10 @@ async function addPrimarySource() {
 
 beforeEach(() => {
   vi.resetAllMocks()
+  vi.mocked(getProjectGitTriggerSources).mockRejectedValue(requestError(404, { msg: 'Route unavailable' }))
   vi.mocked(getProject).mockResolvedValue(project)
+  vi.mocked(getProjects).mockResolvedValue({ count: 1, projects: [project] })
+  vi.mocked(getProjectTriggers).mockResolvedValue({ totalCount: 0, items: [] })
   vi.mocked(getChannels).mockResolvedValue({ count: 1, channels: [channel] })
   vi.mocked(getDeploymentAccounts).mockResolvedValue({
     count: 3, deploymentAccounts: [gitAccount, tokenAccount, scopedAccount],
@@ -147,6 +156,62 @@ beforeEach(() => {
   vi.mocked(createProjectTrigger).mockResolvedValue(change)
   vi.mocked(updateProjectTrigger).mockResolvedValue(change)
   vi.mocked(getProjectTriggerHistory).mockResolvedValue({ totalCount: 0, items: [] })
+})
+
+it('uses the saved revision for a second inline save and exposes the trigger actions', async () => {
+  let saved = trigger
+  vi.mocked(getProjectTrigger).mockImplementation(async () => saved)
+  vi.mocked(updateProjectTrigger).mockImplementation(async (command) => {
+    expect(command.expectedRevision).toBe(saved.revision)
+    saved = { ...saved, ...command, revision: saved.revision + 1 }
+    return { ...change, revision: saved.revision }
+  })
+  vi.mocked(changeProjectTrigger).mockResolvedValue({ ...change, revision: 5, isDeleted: true })
+  render(
+    <MemoryRouter initialEntries={['/Spaces-1/projects/web/triggers/31']}>
+      <Routes>
+        <Route path="/:spaceId/projects/:projectName/triggers/*" element={<ProjectTriggers />} />
+      </Routes>
+    </MemoryRouter>,
+  )
+
+  for (const name of ['First save', 'Second save']) {
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: name } })
+    expect(screen.getByText('Unsaved')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByRole('heading', { name })).toBeInTheDocument()
+    expect(screen.queryByText('Unsaved')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+  }
+
+  expect(updateProjectTrigger).toHaveBeenCalledTimes(2)
+  fireEvent.click(screen.getByRole('button', { name: 'Actions' }))
+  expect(await screen.findByRole('menuitem', { name: 'Disable' })).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }))
+  fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete' }))
+  await waitFor(() => expect(changeProjectTrigger).toHaveBeenCalledWith('delete', { ...scope, triggerId: 31, expectedRevision: 4 }))
+  expect(await screen.findByText('No triggers configured.')).toBeInTheDocument()
+})
+
+it('links to the last release by ID even when the latest run was skipped and the release has no version', async () => {
+  vi.mocked(getProjectTriggerHistory).mockResolvedValue({
+    totalCount: 1,
+    items: [{
+      ...gitRepositoryCreateRelease,
+      id: 54, triggerId: 31, revision: 2, executionUserId: 8,
+      observedAt: '2026-12-08T01:00:00Z', completedAt: '2026-12-08T01:00:30Z',
+      status: 'Skipped', reason: null, attempts: 1,
+      environmentId: null, machineId: null, baselineDeploymentId: null,
+      releaseId: null, deploymentId: null, taskId: null,
+      gitBranch: 'main', gitCommit: 'a1b2c3d4e5f6',
+    }],
+  })
+  renderEditor({ ...trigger, lastReleaseId: 42, lastReleaseVersion: null })
+
+  expect(await screen.findByText('a1b2c3d')).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: /Release #42 on/ }).getAttribute('href')).toMatch(new RegExp('/releases/by-id/42$'))
+  expect(screen.getByRole('region', { name: 'Run history' })).toBeInTheDocument()
+  expect(getProjectTriggerHistory).toHaveBeenCalledTimes(1)
 })
 
 it('uses the canonical Git trigger sources API instead of scanning deployment steps', async () => {
@@ -185,13 +250,14 @@ it('sends the debounced search keyword to the git trigger sources API', async ()
     stepNames: ['Deploy web'],
   }
   vi.mocked(getProjectGitTriggerSources).mockImplementation(async ({ keyword }) => ({
-    totalCount: keyword ? 1 : 2,
+    totalCount: keyword ? 1 : 501,
     items: keyword ? [apiSource] : [repoSource, apiSource],
   }))
   renderEditor()
   expandAll()
   await selectDefaultChannel()
   await screen.findByRole('checkbox', { name: 'repo (main)' })
+  fireEvent.click(screen.getByRole('checkbox', { name: 'repo (main)' }))
 
   fireEvent.change(screen.getByRole('textbox', { name: 'Search by step or repository' }), {
     target: { value: 'api' },
@@ -203,6 +269,17 @@ it('sends the debounced search keyword to the git trigger sources API', async ()
   ))
   expect(await screen.findByRole('checkbox', { name: 'api (main)' })).toBeInTheDocument()
   expect(screen.queryByRole('checkbox', { name: 'repo (main)' })).not.toBeInTheDocument()
+  fireEvent.change(screen.getByRole('textbox', { name: 'Search by step or repository' }), { target: { value: 'Deploy web' } })
+  expect(await screen.findByRole('checkbox', { name: 'repo (main)' })).toBeChecked()
+  expect(screen.getByText('Deploy web')).toBeInTheDocument()
+})
+
+it.each([403, 500])('shows Git source API error %i without scanning the deployment process', async (status) => {
+  vi.mocked(getProjectGitTriggerSources).mockRejectedValue(requestError(status, { msg: 'Source request failed' }))
+  renderEditor()
+
+  expect(await screen.findByText('Source request failed')).toBeInTheDocument()
+  expect(getDeploymentSteps).not.toHaveBeenCalled()
 })
 
 it('starts with every section expanded and can collapse them', async () => {
@@ -300,6 +377,22 @@ it('adds file path filters and submits them with the selected repository', async
   })))
 })
 
+it('rejects more than 100 patterns in a repository path filter', async () => {
+  renderEditor()
+  expandAll()
+  await selectDefaultChannel()
+  await addPrimarySource()
+
+  fireEvent.click(screen.getByRole('button', { name: /Add file path filters/ }))
+  const dialog = screen.getByRole('dialog')
+  const paths = Array.from({ length: 101 }, (_, index) => 'src/' + index + '/**')
+  fireEvent.change(within(dialog).getByLabelText('Include'), { target: { value: paths.join(', ') } })
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+
+  expect(within(dialog).getByText('Each repository supports up to 100 include and 100 exclude path patterns.')).toBeInTheDocument()
+  expect(createProjectTrigger).not.toHaveBeenCalled()
+})
+
 it('submits a branch override and a private-repository credential', async () => {
   renderEditor()
   expandAll()
@@ -308,6 +401,7 @@ it('submits a branch override and a private-repository credential', async () => 
   await addPrimarySource()
 
   fireEvent.change(screen.getByLabelText('Branch for repo'), { target: { value: 'release/1.0' } })
+  expect(screen.getByText('release/1.0')).toBeInTheDocument()
 
   const credential = screen.getByRole('combobox', { name: 'Credential for repo' })
   fireEvent.mouseDown(credential)
@@ -342,7 +436,11 @@ it('offers only environment-unrestricted Username/Password accounts as credentia
   expect(screen.queryByRole('option', { name: 'Prod only' })).not.toBeInTheDocument()
 })
 
-it('rejects absolute path patterns inside the filter dialog', async () => {
+it.each([
+  ['/src/**', /must be relative to the repository root/],
+  ['src/[a-z]/[!test].ts', /has an invalid character class/],
+  ['src/[z-a].ts', /has an invalid character class/],
+])('rejects invalid path pattern %s inside the filter dialog', async (pattern, error) => {
   renderEditor()
   expandAll()
   await selectDefaultChannel()
@@ -350,10 +448,10 @@ it('rejects absolute path patterns inside the filter dialog', async () => {
 
   fireEvent.click(screen.getByRole('button', { name: /Add file path filters/ }))
   const dialog = screen.getByRole('dialog')
-  fireEvent.change(within(dialog).getByLabelText('Include'), { target: { value: '/src/**' } })
+  fireEvent.change(within(dialog).getByLabelText('Include'), { target: { value: pattern } })
   fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
 
-  expect(screen.getByText(/must be relative to the repository root/)).toBeInTheDocument()
+  expect(screen.getByText(error)).toBeInTheDocument()
   expect(screen.getByRole('dialog')).toBeInTheDocument()
 })
 

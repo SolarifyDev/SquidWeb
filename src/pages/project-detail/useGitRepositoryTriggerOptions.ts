@@ -12,7 +12,7 @@ import {
   inspectGitRepositoryTriggers,
   type GitRepositorySourceOption,
 } from './gitRepositoryTriggerModel'
-import { triggerErrorMessage } from './projectTriggerUi'
+import { triggerErrorCode, triggerErrorMessage } from './projectTriggerUi'
 import { loadPages } from './useTriggerTargets'
 
 /**
@@ -48,6 +48,8 @@ async function loadProcessSteps(processId: number): Promise<DeploymentStepDto[]>
 export interface GitRepositoryTriggerOptions {
   channels: ChannelDto[]
   sources: GitRepositorySourceOption[]
+  knownSources: GitRepositorySourceOption[]
+  completeSourceList: boolean
   lifecycles: LifecycleDto[]
   accounts: DeploymentAccountDto[]
   loadingChannels: boolean
@@ -74,6 +76,12 @@ export function useGitRepositoryTriggerOptions(
 ): GitRepositoryTriggerOptions {
   const [channels, setChannels] = useState<ChannelDto[]>([])
   const [sources, setSources] = useState<GitRepositorySourceOption[]>([])
+  const [searchedSources, setSearchedSources] = useState<GitRepositorySourceOption[]>([])
+  const [knownSources, setKnownSources] = useState<GitRepositorySourceOption[]>([])
+  const [completeSourceList, setCompleteSourceList] = useState(false)
+  const [sourceApiAvailable, setSourceApiAvailable] = useState(false)
+  const [searchingSources, setSearchingSources] = useState(false)
+  const [searchError, setSearchError] = useState('')
   const [lifecycles, setLifecycles] = useState<LifecycleDto[]>([])
   const [accounts, setAccounts] = useState<DeploymentAccountDto[]>([])
   const [loadingChannels, setLoadingChannels] = useState(true)
@@ -119,27 +127,37 @@ export function useGitRepositoryTriggerOptions(
     const controller = new AbortController()
     setLoadingSources(true)
     setSourceError('')
+    setSourceApiAvailable(false)
+    setCompleteSourceList(false)
+    setSources([])
+    setKnownSources([])
+    setSearchedSources([])
     async function load() {
       try {
-        // Canonical 3.4.2 aggregate: one request instead of paging steps and patching missing action properties.
-        // The keyword is filtered by the Engine (step, action, URL or branch) so large processes stay fast.
         const page = await getProjectGitTriggerSources(
-          { projectId: scope.projectId, keyword: debouncedKeyword || undefined, take: 500 },
+          { projectId: scope.projectId, take: 500 },
           { signal: controller.signal, silentLoading: true },
         )
         if (controller.signal.aborted) return
-        setSources(gitRepositorySourcesFromApi(page.items))
+        const items = gitRepositorySourcesFromApi(page.items)
+        setSources(items)
+        setKnownSources(items)
+        setCompleteSourceList(page.items.length >= page.totalCount)
+        setSourceApiAvailable(true)
         return
-      } catch {
+      } catch (error) {
         if (controller.signal.aborted) return
-        // Older Engine builds without the aggregate route keep working through the deployment-process scan.
+        if (![404, 405, 501].includes(triggerErrorCode(error) ?? 0)) throw error
       }
       const project = await getProject(scope.projectId)
       if (controller.signal.aborted) return
       if (!project?.deploymentProcessId) throw new Error('The project deployment process is unavailable.')
       const steps = await loadProcessSteps(project.deploymentProcessId)
       if (controller.signal.aborted) return
-      setSources(inspectGitRepositoryTriggers(steps).sources)
+      const items = inspectGitRepositoryTriggers(steps).sources
+      setSources(items)
+      setKnownSources(items)
+      setCompleteSourceList(true)
     }
     load().catch((err: unknown) => {
       if (!controller.signal.aborted) setSourceError(triggerErrorMessage(err, 'Failed to load Git repository sources.'))
@@ -147,7 +165,36 @@ export function useGitRepositoryTriggerOptions(
       if (!controller.signal.aborted) setLoadingSources(false)
     })
     return () => controller.abort()
-  }, [scope.projectId, sourceAttempt, debouncedKeyword])
+  }, [scope.projectId, sourceAttempt])
+
+  useEffect(() => {
+    setSearchError('')
+    setSearchedSources([])
+    if (!sourceApiAvailable || completeSourceList || !debouncedKeyword) {
+      setSearchingSources(false)
+      return
+    }
+    const controller = new AbortController()
+    setSearchingSources(true)
+    getProjectGitTriggerSources(
+      { projectId: scope.projectId, keyword: debouncedKeyword, take: 500 },
+      { signal: controller.signal, silentLoading: true },
+    ).then((page) => {
+      if (controller.signal.aborted) return
+      const matches = gitRepositorySourcesFromApi(page.items)
+      setSearchedSources(matches)
+      setKnownSources((current) => {
+        const byId = new Map(current.map((source) => [source.id, source]))
+        for (const match of matches) byId.set(match.id, byId.get(match.id) ?? match)
+        return [...byId.values()]
+      })
+    }).catch((err: unknown) => {
+      if (!controller.signal.aborted) setSearchError(triggerErrorMessage(err, 'Failed to search Git repository sources.'))
+    }).finally(() => {
+      if (!controller.signal.aborted) setSearchingSources(false)
+    })
+    return () => controller.abort()
+  }, [scope.projectId, sourceApiAvailable, completeSourceList, debouncedKeyword, sourceAttempt])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -191,15 +238,19 @@ export function useGitRepositoryTriggerOptions(
 
   return {
     channels,
-    sources,
+    sources: debouncedKeyword && searchedSources.length > 0
+      ? [...new Map([...sources, ...searchedSources].map((source) => [source.id, source])).values()]
+      : sources,
+    knownSources,
+    completeSourceList,
     lifecycles,
     accounts,
     loadingChannels,
-    loadingSources,
+    loadingSources: loadingSources || searchingSources,
     loadingLifecycles,
     loadingAccounts,
     channelError,
-    sourceError,
+    sourceError: sourceError || searchError,
     lifecycleError,
     accountError,
     retryChannels: () => setChannelAttempt((value) => value + 1),
