@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { Alert, ConfigProvider, Table, type TableColumnsType } from 'antd'
 import { StatusChip, type StatusTone } from 'components/listPage/ListPage'
@@ -41,7 +41,15 @@ const runColumns: TableColumnsType<ProjectTriggerRun> = [
   { title: 'Revision', dataIndex: 'revision' },
 ]
 
-export default function ProjectTriggerHistory({ projectId, spaceId, triggerId }: ProjectTriggerKey) {
+interface LatestRuns {
+  runs: ProjectTriggerRun[]
+  loading: boolean
+  error: string
+}
+
+export default function ProjectTriggerHistory({ projectId, spaceId, triggerId, renderSummary }: ProjectTriggerKey & {
+  renderSummary?: (summary: LatestRuns) => ReactNode
+}) {
   const { projectName = '' } = useParams()
   const { space } = useSpace()
   const { hasPermission } = usePermissions()
@@ -50,7 +58,9 @@ export default function ProjectTriggerHistory({ projectId, spaceId, triggerId }:
   const [result, setResult] = useState<ProjectTriggerPage<ProjectTriggerRun>>({ totalCount: 0, items: [] })
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [latestRuns, setLatestRuns] = useState<LatestRuns>({ runs: [], loading: true, error: '' })
   const [reload, setReload] = useState(0)
+  const showSummary = !!renderSummary
   const projectPath = `/${space.slug}/projects/${encodeURIComponent(projectName)}`
   const environmentNames = useMemo(() => new Map(environments.map(({ id, name }) => [id, name])), [environments])
   const machineNames = useMemo(() => new Map(machines.map(({ id, name }) => [id, name])), [machines])
@@ -58,6 +68,9 @@ export default function ProjectTriggerHistory({ projectId, spaceId, triggerId }:
     ...(result.items.some((run) => run.triggerType === 'Scheduled' || run.scheduledAt)
       ? [{ title: 'Scheduled', dataIndex: 'scheduledAt', render: formatTriggerDate }] : []),
     ...runColumns,
+    ...(showSummary ? [{
+      title: 'Commit', render: (_: unknown, run: ProjectTriggerRun) => [run.gitBranch, run.gitCommit?.slice(0, 7)].filter(Boolean).join(' / ') || '—',
+    }] : []),
     {
       title: 'Target',
       render: (_, run) => run.environmentId == null && run.machineId == null ? '—' : (
@@ -97,54 +110,66 @@ export default function ProjectTriggerHistory({ projectId, spaceId, triggerId }:
     const controller = new AbortController()
     setLoading(true)
     setError('')
+    if (showSummary && pageIndex === 1) setLatestRuns((current) => ({ ...current, loading: true, error: '' }))
     getProjectTriggerHistory({ projectId, spaceId, triggerId, pageIndex, pageSize: TRIGGER_PAGE_SIZE }, { signal: controller.signal })
       .then((data) => {
-        if (!controller.signal.aborted) setResult(data)
+        if (controller.signal.aborted) return
+        setResult(data)
+        if (showSummary && pageIndex === 1) setLatestRuns({ runs: data.items, loading: false, error: '' })
       })
       .catch((err: unknown) => {
-        if (!controller.signal.aborted) setError(triggerErrorMessage(err, 'Failed to load trigger history.'))
+        if (controller.signal.aborted) return
+        const problem = triggerErrorMessage(err, 'Failed to load trigger history.')
+        setError(problem)
+        if (showSummary && pageIndex === 1) setLatestRuns((current) => ({ ...current, loading: false, error: problem }))
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false)
       })
     return () => controller.abort()
-  }, [projectId, spaceId, triggerId, pageIndex, reload])
+  }, [projectId, spaceId, triggerId, pageIndex, reload, showSummary])
 
   return (
-    <TriggerSection
-      title="Run history" headingId="trigger-history-heading" delayMs={120}
-      actions={
-        <button type="button" className="sq-btn sq-btn-quiet sq-btn-sm" disabled={loading} aria-busy={loading} onClick={() => setReload((value) => value + 1)}>
-          Refresh history
-        </button>
-      }
-    >
-      {error ? (
-        <Alert className="mx-6 my-4" type="error" showIcon message={error} />
-      ) : !loading && result.items.length === 0 && result.totalCount === 0 ? (
-        <p className="m-0 px-6 py-5 text-sm text-[var(--sq-text-tertiary)]">No trigger runs yet.</p>
-      ) : (
-        <ConfigProvider theme={{ components: { Table: { headerBorderRadius: 0 } } }}>
-          <Table<ProjectTriggerRun>
-            className="[&_.ant-table-cell:first-child]:!ps-6"
-            size="small"
-            rowKey="id"
-            columns={columns}
-            dataSource={result.items}
-            loading={loading}
-            scroll={{ x: 'max-content' }}
-            locale={{ emptyText: <div className="py-6">No trigger runs yet.</div> }}
-            pagination={{
-              current: pageIndex,
-              pageSize: TRIGGER_PAGE_SIZE,
-              total: result.totalCount,
-              showSizeChanger: false,
-              hideOnSinglePage: true,
-              onChange: setPageIndex,
-            }}
-          />
-        </ConfigProvider>
-      )}
-    </TriggerSection>
+    <>
+      {renderSummary?.(latestRuns)}
+      <TriggerSection
+        title="Run history" headingId="trigger-history-heading" delayMs={120}
+        actions={
+          <button type="button" className="sq-btn sq-btn-quiet sq-btn-sm" disabled={loading} aria-busy={loading} onClick={() => {
+            if (showSummary) setPageIndex(1)
+            setReload((value) => value + 1)
+          }}>
+            Refresh history
+          </button>
+        }
+      >
+        {error ? (
+          <Alert className="mx-6 my-4" type="error" showIcon message={error} />
+        ) : !loading && result.items.length === 0 && result.totalCount === 0 ? (
+          <p className="m-0 px-6 py-5 text-sm text-[var(--sq-text-tertiary)]">No trigger runs yet.</p>
+        ) : (
+          <ConfigProvider theme={{ components: { Table: { headerBorderRadius: 0 } } }}>
+            <Table<ProjectTriggerRun>
+              className="[&_.ant-table-cell:first-child]:!ps-6"
+              size="small"
+              rowKey="id"
+              columns={columns}
+              dataSource={result.items}
+              loading={loading}
+              scroll={{ x: 'max-content' }}
+              locale={{ emptyText: <div className="py-6">No trigger runs yet.</div> }}
+              pagination={{
+                current: pageIndex,
+                pageSize: TRIGGER_PAGE_SIZE,
+                total: result.totalCount,
+                showSizeChanger: false,
+                hideOnSinglePage: true,
+                onChange: setPageIndex,
+              }}
+            />
+          </ConfigProvider>
+        )}
+      </TriggerSection>
+    </>
   )
 }

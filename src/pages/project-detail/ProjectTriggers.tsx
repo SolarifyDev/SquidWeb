@@ -22,6 +22,8 @@ import {
 import { resolveActiveProject, useProjectContext } from './ProjectContext'
 import { ProjectPageHeader } from './ProjectPageHeader'
 import ProjectTriggerHistory from './ProjectTriggerHistory'
+import GitRepositoryTriggerEditor, { gitRepositoryCreateRelease } from './GitRepositoryTriggerEditor'
+import GitRepositoryTriggerHistory from './GitRepositoryTriggerHistory'
 import { TriggerSection } from './TriggerSection'
 import { findProjectTriggerType, projectTriggerTypeLabel, projectTriggerTypes } from './projectTriggerTypes'
 import { formatTriggerDate, formatTriggerLabel, triggerErrorCode, triggerErrorMessage, TRIGGER_PAGE_SIZE } from './projectTriggerUi'
@@ -60,13 +62,15 @@ function TriggerStatus({ trigger }: { trigger: ProjectTriggerSummary }) {
 }
 
 function TriggerActions({
-  scope, trigger, onChanged, onLatest, compact = false,
+  scope, trigger, onChanged, onLatest, compact = false, disabled = false, dirty = false,
 }: {
   scope: ProjectTriggerScope
   trigger: ProjectTriggerSummary
   onChanged: (change: ProjectTriggerChange) => void
   onLatest: (latest: ProjectTriggerDetail | null) => void
   compact?: boolean
+  disabled?: boolean
+  dirty?: boolean
 }) {
   const [action, setAction] = useState<ProjectTriggerAction | null>(null)
   const [saving, setSaving] = useState(false)
@@ -123,6 +127,7 @@ function TriggerActions({
   return (
     <>
       <Dropdown
+        disabled={disabled}
         trigger={['click']}
         placement="bottomRight"
         menu={{
@@ -136,7 +141,7 @@ function TriggerActions({
             <MoreOutlined />
           </button>
         ) : (
-          <button type="button" className="sq-btn sq-btn-secondary" aria-haspopup="menu">
+          <button type="button" className="sq-btn sq-btn-secondary" aria-haspopup="menu" disabled={disabled}>
             Actions <DownOutlined aria-hidden className="text-[10px]" />
           </button>
         )}
@@ -154,6 +159,7 @@ function TriggerActions({
         onCancel={() => { if (!saving) setAction(null) }}
       >
         <p className="my-3">{action ? actionLabels[action] : ''} <strong>{trigger.name}</strong>?</p>
+        {dirty && <p className="text-[var(--sq-text-secondary)]">Continuing will discard your unsaved edits.</p>}
         {action === 'delete' && <p className="text-[var(--sq-text-secondary)]">Run history remains available after deletion.</p>}
         {error && <Alert type="error" showIcon message={error} />}
       </Modal>
@@ -563,8 +569,10 @@ function TriggerDetail({ scope, basePath, projectLifecycleId, triggerId, edit }:
 
   const hasConfiguration = trigger?.configuration && (trigger.triggerType !== 'Scheduled'
     || (trigger.configuration.schemaVersion === 1 && !!trigger.configuration.schedule))
-  const registration = trigger?.isAvailable && hasConfiguration ? findProjectTriggerType(trigger) : undefined
-  if (edit && trigger && registration && canEdit) {
+  const isGitRepository = trigger?.triggerType === gitRepositoryCreateRelease.triggerType
+    && trigger.actionType === gitRepositoryCreateRelease.actionType
+  const registration = trigger?.isAvailable && (hasConfiguration || isGitRepository) ? findProjectTriggerType(trigger) : undefined
+  if (edit && !isGitRepository && trigger && registration && canEdit) {
     return (
       <registration.Editor
         projectLifecycleId={projectLifecycleId}
@@ -580,6 +588,51 @@ function TriggerDetail({ scope, basePath, projectLifecycleId, triggerId, edit }:
           setReload((value) => value + 1)
           navigate(detailPath)
         }}
+      />
+    )
+  }
+
+  /**
+   * Octopus has a single trigger page: opening a Git Repository trigger shows the editable
+   * Name / Description / Trigger Action / History rows instead of a separate read-only summary.
+   */
+  if (!loading && trigger && registration && canEdit && isGitRepository) {
+    return (
+      <GitRepositoryTriggerEditor
+        key={`${trigger.id}:${trigger.revision}`}
+        projectLifecycleId={projectLifecycleId}
+        scope={scope}
+        trigger={trigger}
+        cancelPath={basePath}
+        onNotFound={() => {
+          message.warning('The trigger or project is no longer available.')
+          navigate(basePath, { replace: true })
+        }}
+        onSaved={() => {
+          setLoading(true)
+          setReload((value) => value + 1)
+          if (edit) navigate(detailPath)
+        }}
+        renderActions={(current, dirty, saving) => (
+          <TriggerActions
+            scope={scope}
+            trigger={current}
+            disabled={saving}
+            dirty={dirty}
+            onChanged={(change) => {
+              if (change.isDeleted) {
+                navigate(basePath, { replace: true })
+                return
+              }
+              setLoading(true)
+              setReload((value) => value + 1)
+            }}
+            onLatest={(latest) => {
+              if (latest) setTrigger(latest)
+              else navigate(basePath, { replace: true })
+            }}
+          />
+        )}
       />
     )
   }
@@ -667,7 +720,15 @@ function TriggerDetail({ scope, basePath, projectLifecycleId, triggerId, edit }:
           )}
         </>
       )}
-      <ProjectTriggerHistory {...scope} triggerId={triggerId} />
+      {!busy && (
+        <ProjectTriggerHistory
+          {...scope}
+          triggerId={triggerId}
+          renderSummary={trigger && isGitRepository
+            ? (history) => <GitRepositoryTriggerHistory {...history} trigger={trigger} />
+            : undefined}
+        />
+      )}
     </article>
   )
 }
