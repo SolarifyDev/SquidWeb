@@ -1,7 +1,7 @@
 import { CloudServerOutlined, LaptopOutlined } from '@ant-design/icons'
 
 interface ConversationEngineProps {
-  /** `Antigravity · Mars's MacBook` or `Built-in`. */
+  /** `Claude Code · Mars's MacBook` or `Built-in`. */
   label: string
   local: boolean
   /** The computer is offline: said in words, never by colour alone. */

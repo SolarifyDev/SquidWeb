@@ -6,7 +6,9 @@ import { useSpace } from 'contexts/SpaceContext'
 import { usePermissions } from 'contexts/PermissionContext'
 import type { PlanApproval } from 'pages/apis/planApproval'
 import AgentIcon from './AgentIcon'
-import type { AssistantAvailability } from 'pages/apis/assistantConversation'
+import type { AssistantAvailability, AssistantConversationEngine } from 'pages/apis/assistantConversation'
+import type { EndNote } from './ThreadView'
+import { toolState } from './myComputer'
 import { conversationEngineLabel, DEFAULT_ASSISTANT_ENGINE, type AssistantEngine } from './assistantEngine'
 import Composer from './Composer'
 import ConversationEngine from './ConversationEngine'
@@ -51,7 +53,7 @@ function EngineNotice({ chat, choice, availability, onOpenMyComputer }: { chat: 
 
   if (!availability.supportsLocal) return null
 
-  const openMyComputer = <Button type="link" size="small" className="!h-auto !p-0" onClick={onOpenMyComputer}>Open My computer</Button>
+  const openMyComputer = <Button type="link" size="small" className="!h-auto !p-0" onClick={onOpenMyComputer}>Manage computers</Button>
 
   if (engine?.kind === 'local') {
     if (!availability.localEngines) {
@@ -76,6 +78,18 @@ function EngineNotice({ chat, choice, availability, onOpenMyComputer }: { chat: 
   if (!availability.localEngines || !choice.computers.loaded || choice.options.length === 0) return null
 
   return <Alert type="info" showIcon data-testid="engine-notice" message={<>None of your computers can answer right now. Turn one on, or sign in to its AI tool. {openMyComputer}</>} />
+}
+
+/** A failure of the person's computer says what that tool needs now, when the computer's own list says it has one thing to do. */
+function withToolAction(note: EndNote | null, engine: AssistantConversationEngine | null, choice: EngineChoice): EndNote | null {
+  if (!note?.actions || engine?.kind !== 'local') return note
+
+  const harness = choice.computers.runners.find((runner) => runner.id === engine.runnerId)?.harnesses.find((tool) => tool.id === engine.harness)
+  const state = harness ? toolState(harness) : null
+
+  if (state?.kind !== 'action') return note
+
+  return { ...note, command: state.command, commandLabel: state.intro, actions: note.actions.includes('myComputer') ? note.actions : [...note.actions, 'myComputer'] }
 }
 
 /** The computer of an open conversation is offline: by the list of computers when it has been read, else as the conversation said. */
@@ -131,7 +145,7 @@ function NoEngineThread({ state }: { state: NoEngineState }) {
                 ? 'None of your computers can answer right now. Turn one on, or sign in to its AI tool.'
                 : 'Use your own computer: the AI tool you already use there answers, with your own subscription.'}
             </span>
-            <Button size="small" type="primary" onClick={state.onOpenMyComputer}>{state.hasComputers ? 'Open My computer' : 'Connect your computer'}</Button>
+            <Button size="small" type="primary" onClick={state.onOpenMyComputer}>{state.hasComputers ? 'Manage computers' : 'Connect your computer'}</Button>
           </li>
           <li className="flex flex-col items-start gap-1.5">
             <span>Or ask an administrator to set up the built-in assistant.</span>
@@ -260,6 +274,8 @@ function Thread({
     [decision.approve, decision.busyId, decision.reject],
   )
 
+  const shownEndNote = useMemo(() => withToolAction(chat.endNote, chat.selectedEngine, choice), [chat.endNote, chat.selectedEngine, choice])
+
   const onRetry = useMemo(
     () => (lastUserMessage && !composerDisabled ? () => { void chat.send(lastUserMessage) } : undefined),
     [chat, composerDisabled, lastUserMessage],
@@ -316,7 +332,7 @@ function Thread({
           lastActivityAt={chat.streamLost ? null : chat.lastActivityAt}
           modelRetry={chat.modelRetry}
           spaceId={space.id}
-          endNote={chat.endNote}
+          endNote={shownEndNote}
           approvalActions={approvalActions}
           suggestions={empty ? [] : followUps}
           onSelectSuggestion={sendChip}

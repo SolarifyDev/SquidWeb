@@ -25,7 +25,7 @@ const ACCOUNT_SECTIONS: Array<{ key: AccountSectionKey; label: string }> = [
   { key: 'profile', label: 'My Profile' },
   { key: 'logins', label: 'My Logins' },
   { key: 'api-keys', label: 'My API Keys' },
-  { key: 'my-computer', label: 'My Computer' },
+  { key: 'my-computer', label: 'AI Agent' },
   { key: 'recent-activity', label: 'My Recent Activity' },
 ]
 

@@ -64,6 +64,22 @@ describe('ConnectComputerDialog', () => {
     expect(steps[2]).toMatch(/^Keep that window open/)
   })
 
+  it('listsTheSupportedToolsCompactly', async () => {
+    renderDialog()
+    await flush()
+
+    expect(screen.getByTestId('supported-tools')).toHaveTextContent(/Works with.*Claude Code.*Codex.*Gemini CLI.*Antigravity.*GitHub Copilot.*and other tools/)
+  })
+
+  it('answersWhetherItIsSafeNextToTheCommand', async () => {
+    renderDialog()
+    await flush()
+
+    fireEvent.click(screen.getByRole('button', { name: /Is it safe to run this/ }))
+    expect(screen.getByText('Squid cannot control your computer')).toBeInTheDocument()
+    expect(screen.getByTestId('connect-command')).toBeInTheDocument()
+  })
+
   it('copiesTheCommand', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined)
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })

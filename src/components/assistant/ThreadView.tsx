@@ -31,6 +31,8 @@ export interface EndNote {
   text: string
   /** A command the person can run to fix it, shown below the sentence with a copy button. */
   command?: string
+  /** What the command does, said above it. */
+  commandLabel?: string
   /** The next steps that fit this failure; without it the note offers a plain Retry. */
   actions?: RunFailureAction[]
 }
@@ -232,7 +234,7 @@ function EndMarkerActions({ note, onRetry, canRetry, onOpenMyComputer, onContinu
         <Button size="small" icon={<ReloadOutlined aria-hidden />} className="!h-6 !px-2 text-xs" onClick={onRetry}>Try again</Button>
       ) : null}
       {actions.includes('myComputer') && onOpenMyComputer ? (
-        <Button size="small" icon={<LaptopOutlined aria-hidden />} className="!h-6 !px-2 text-xs" onClick={onOpenMyComputer}>Open My computer</Button>
+        <Button size="small" icon={<LaptopOutlined aria-hidden />} className="!h-6 !px-2 text-xs" onClick={onOpenMyComputer}>Manage computers</Button>
       ) : null}
       {actions.includes('builtin') && onContinueWithBuiltin && canRetry ? (
         <Button size="small" icon={<CloudServerOutlined aria-hidden />} className="!h-6 !px-2 text-xs" onClick={onContinueWithBuiltin}>Continue with Built-in</Button>
@@ -253,7 +255,12 @@ function EndMarker(props: EndMarkerProps) {
         className="flex flex-col gap-2 rounded-lg border border-[var(--sq-danger-soft)] bg-[var(--sq-danger-soft)] px-2.5 py-2 text-xs text-[var(--sq-danger)]"
       >
         <span>{note.text}</span>
-        {note.command ? <CommandBlock command={note.command} copyLabel="Copy the sign-in command" testId="end-command" /> : null}
+        {note.command ? (
+          <div>
+            {note.commandLabel ? <div className="mb-1 text-[11.5px]">{note.commandLabel}</div> : null}
+            <CommandBlock command={note.command} copyLabel="Copy the command" testId="end-command" />
+          </div>
+        ) : null}
         <EndMarkerActions {...props} />
       </div>
     )

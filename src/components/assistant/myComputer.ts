@@ -10,14 +10,27 @@ export const NOT_SIGNED_IN_TEXT = 'Not signed in for Squid yet'
 /** The app that runs on the person's computer and the tools' answers go through. */
 const CONNECT_PACKAGE = 'github:SolarifyDev/squid-agent-plugins'
 
+export type ToolAction = 'sign-in' | 'check' | 'install-adapter'
+
 export type ToolState =
   | { kind: 'ready' }
-  | { kind: 'notSignedIn'; text: string; command: string }
+  /** One thing to run on the computer: `text` is the state in a few words, `intro` says what the command does. */
+  | { kind: 'action'; action: ToolAction; text: string; intro: string; command: string }
   | { kind: 'problem'; text: string }
 
-/** `squid-agent` is not on the PATH of somebody who started it with `npx`, so the command goes through `npx` too. */
+const ACTION_TEXT: Record<ToolAction, { text: string; intro: string; verb: string }> = {
+  'sign-in': { text: NOT_SIGNED_IN_TEXT, intro: 'Run this on that computer to sign in:', verb: 'sign-in' },
+  check: { text: 'Needs a quick safety check', intro: 'Run a quick safety check once, on that computer:', verb: 'check' },
+  'install-adapter': { text: 'Needs a small add-on', intro: 'Install the small add-on for this tool on that computer:', verb: 'install' },
+}
+
+/** The command that does what the tool's `action` asks, on the computer. Goes through `npx`: `squid-agent` is not on the PATH of somebody who started it that way. */
+export function actionCommand(action: ToolAction, harnessId: string): string {
+  return `npx ${CONNECT_PACKAGE} ${ACTION_TEXT[action].verb} ${harnessId}`
+}
+
 export function signInCommand(harnessId: string): string {
-  return `npx ${CONNECT_PACKAGE} sign-in ${harnessId}`
+  return actionCommand('sign-in', harnessId)
 }
 
 /** The one command that pairs a computer. `server` is this Squid's address, `code` the one-time code. */
@@ -25,13 +38,28 @@ export function connectCommand(server: string, code: string): string {
   return `npx ${CONNECT_PACKAGE} connect --server ${server.replace(/\/+$/, '')} --code ${code}`
 }
 
-/** A tool is ready, or not signed in (with the command that fixes it), or has another problem in the computer's own words. */
+function isToolAction(value: unknown): value is ToolAction {
+  return value === 'sign-in' || value === 'check' || value === 'install-adapter'
+}
+
+function actionState(action: ToolAction, harnessId: string): ToolState {
+  const { text, intro } = ACTION_TEXT[action]
+
+  return { kind: 'action', action, text, intro, command: actionCommand(action, harnessId) }
+}
+
+/**
+ * A tool is ready, or has one thing to do (the `action` the computer names; from a computer that names none, signing in when the problem
+ * says so or says nothing), or has another problem in the computer's own words.
+ */
 export function toolState(harness: AssistantRunnerHarness): ToolState {
   if (harness.ready) return { kind: 'ready' }
 
+  if (isToolAction(harness.action)) return actionState(harness.action, harness.id)
+
   const problem = harness.problem?.trim()
 
-  if (!problem || /not signed in/i.test(problem)) return { kind: 'notSignedIn', text: NOT_SIGNED_IN_TEXT, command: signInCommand(harness.id) }
+  if (!problem || /not signed in/i.test(problem)) return actionState('sign-in', harness.id)
 
   return { kind: 'problem', text: problem }
 }

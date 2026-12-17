@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react'
 import { Alert, Spin } from 'antd'
 import { PlusOutlined } from '@ant-design/icons'
+import SupportedTools from 'components/assistant/SupportedTools'
 import { useMyComputers } from 'components/assistant/useMyComputers'
 import { getAssistantAvailability, type AssistantAvailability } from 'pages/apis/assistantConversation'
 import type { AssistantRunner } from 'pages/apis/assistantRunner'
 import { ComputerList } from './ComputerList'
+import { ComputerSafety } from './ComputerSafety'
 import { ConnectComputerDialog } from './ConnectComputerDialog'
 import { RemoveComputerDialog } from './RemoveComputerDialog'
 
@@ -58,14 +60,17 @@ export function MyComputerSection() {
       {loaded && !unreadable && runners.length === 0 ? (
         <div className="rounded-[14px] border border-[var(--sq-border-hairline)] bg-[var(--sq-bg-surface)] px-6 py-8 text-center" data-testid="my-computer-empty">
           <p className="mx-auto mb-4 mt-0 max-w-[520px] text-[14px] leading-relaxed text-[var(--sq-text-secondary)]">
-            Pair your own computer, and the AI tool on it (Antigravity) answers your assistant conversations, using your own subscription.
+            Pair your own computer, and the AI tool on it (Claude Code, Codex, Gemini CLI, Antigravity, Copilot and others) answers your assistant conversations, using your own subscription.
           </p>
           <button type="button" className="sq-btn sq-btn-primary" disabled={localOff} onClick={() => setConnecting(true)}>
             <PlusOutlined className="text-[12px]" aria-hidden="true" />
             <span>Connect a computer</span>
           </button>
+          <SupportedTools className="mt-5" />
         </div>
       ) : null}
+
+      {loaded && !unreadable && runners.length === 0 ? <ComputerSafety defaultOpen /> : null}
 
       {loaded && runners.length > 0 ? (
         <>
@@ -76,6 +81,7 @@ export function MyComputerSection() {
             </button>
           </div>
           <ComputerList runners={runners} onRemove={setRemoving} />
+          <ComputerSafety />
         </>
       ) : null}
 

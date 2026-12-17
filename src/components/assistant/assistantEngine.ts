@@ -11,7 +11,7 @@ export type LocalEngine = Extract<AssistantEngine, { kind: 'local' }>
 
 export const DEFAULT_ASSISTANT_ENGINE: AssistantEngine = { kind: 'builtin' }
 
-/** The words for a computer's tool: `Antigravity · Mars's MacBook`. */
+/** The words for a computer's tool: `Claude Code · Mars's MacBook`. */
 export function localEngineLabel(toolName: string, computerName: string): string {
   return `${toolName} · ${computerName}`
 }
@@ -22,32 +22,43 @@ export interface LocalEngineOption {
   /** Null for a computer that reported no tool at all. */
   engine: LocalEngine | null
   label: string
+  runnerId: string
   computerName: string
+  /** The computer's state in words: `Online`, or when it was last seen. */
+  computerStatus: string
+  /** The tool's id and name; null for a computer that reported no tool. */
+  tool: { id: string; name: string } | null
   usable: boolean
   online: boolean
   /** Why it cannot be chosen, in words for the person; null when it can. */
   reason: string | null
+  /** The tool is on an online computer and has one thing to do to be ready: choosing it opens AI Agent in the personal settings, where the command is. */
+  needsSetUp: boolean
 }
 
 /** A tool can be chosen when its computer is online and the tool itself is ready. */
 export function localEngineOptions(runners: readonly AssistantRunner[], now: number = Date.now()): LocalEngineOption[] {
   return runners.flatMap((runner) => {
+    const computerStatus = onlineText(runner, now)
+    const common = { runnerId: runner.id, computerName: runner.name, computerStatus, online: runner.online }
+
     if (runner.harnesses.length === 0) {
-      return [{ key: `${runner.id}:none`, engine: null, label: runner.name, computerName: runner.name, usable: false, online: runner.online, reason: 'No AI tool found on this computer' }]
+      return [{ ...common, key: `${runner.id}:none`, engine: null, label: runner.name, tool: null, usable: false, reason: 'No AI tool found on this computer', needsSetUp: false }]
     }
 
     return runner.harnesses.map((harness): LocalEngineOption => {
       const state = toolState(harness)
-      const reason = !runner.online ? onlineText(runner, now) : state.kind === 'ready' ? null : state.text
+      const reason = !runner.online ? computerStatus : state.kind === 'ready' ? null : state.text
 
       return {
+        ...common,
         key: `${runner.id}:${harness.id}`,
         engine: { kind: 'local', runnerId: runner.id, harness: harness.id },
         label: localEngineLabel(harness.displayName, runner.name),
-        computerName: runner.name,
+        tool: { id: harness.id, name: harness.displayName },
         usable: reason == null,
-        online: runner.online,
         reason,
+        needsSetUp: runner.online && state.kind === 'action',
       }
     })
   })

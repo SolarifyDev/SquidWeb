@@ -1,8 +1,16 @@
 import { Tag } from 'antd'
 import CommandBlock from 'components/assistant/CommandBlock'
+import ToolMark from 'components/assistant/ToolMark'
 import { onlineText, platformText, toolState } from 'components/assistant/myComputer'
 import { absoluteTime } from 'components/apiKeys/apiKeyModel'
 import type { AssistantRunner, AssistantRunnerHarness } from 'pages/apis/assistantRunner'
+
+const ACTION_NAME = { 'sign-in': 'sign-in', check: 'safety check', 'install-adapter': 'add-on' } as const
+
+/** Ready tools first, then the ones with something to do, each group in the computer's order. */
+export function readyFirst(tools: readonly AssistantRunnerHarness[]): AssistantRunnerHarness[] {
+  return [...tools].sort((a, b) => Number(b.ready) - Number(a.ready))
+}
 
 /** One AI tool of a computer: `Ready`, or what is wrong with it and, when it only needs signing in, the command for that. */
 export function ToolStatus({ tool }: { tool: AssistantRunnerHarness }) {
@@ -11,14 +19,15 @@ export function ToolStatus({ tool }: { tool: AssistantRunnerHarness }) {
   return (
     <div className="flex flex-col gap-1.5" data-testid={`tool-${tool.id}`}>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13.5px]">
+        <ToolMark id={tool.id} name={tool.displayName} />
         <span className="font-medium text-[var(--sq-text-primary)]">{tool.displayName}</span>
         {tool.version ? <span className="text-[12px] text-[var(--sq-text-tertiary)]">{tool.version}</span> : null}
         {state.kind === 'ready' ? <Tag color="green" className="!mr-0">Ready</Tag> : <Tag color="orange" className="!mr-0 !whitespace-normal">{state.text}</Tag>}
       </div>
-      {state.kind === 'notSignedIn' ? (
+      {state.kind === 'action' ? (
         <div className="max-w-[560px]">
-          <div className="mb-1 text-[12.5px] text-[var(--sq-text-secondary)]">Run this on that computer to sign in:</div>
-          <CommandBlock command={state.command} copyLabel={`Copy the sign-in command for ${tool.displayName}`} />
+          <div className="mb-1 text-[12.5px] text-[var(--sq-text-secondary)]">{state.intro}</div>
+          <CommandBlock command={state.command} copyLabel={`Copy the ${ACTION_NAME[state.action]} command for ${tool.displayName}`} />
         </div>
       ) : null}
     </div>
@@ -49,10 +58,10 @@ function ComputerRow({ runner, onRemove }: { runner: AssistantRunner; onRemove: 
 
       <div className="mt-3 border-t border-[var(--sq-border-hairline)] pt-3">
         {runner.harnesses.length === 0 ? (
-          <div className="text-[13px] text-[var(--sq-text-tertiary)]">No AI tool found on this computer yet.</div>
+          <div className="text-[13px] text-[var(--sq-text-tertiary)]">No AI tool found on this computer yet. Install one such as Claude Code, Codex or Gemini CLI.</div>
         ) : (
           <ul className="m-0 list-none space-y-3 p-0">
-            {runner.harnesses.map((tool) => <li key={tool.id}><ToolStatus tool={tool} /></li>)}
+            {readyFirst(runner.harnesses).map((tool) => <li key={tool.id}><ToolStatus tool={tool} /></li>)}
           </ul>
         )}
       </div>
@@ -63,7 +72,7 @@ function ComputerRow({ runner, onRemove }: { runner: AssistantRunner; onRemove: 
 export function ComputerList({ runners, onRemove }: { runners: readonly AssistantRunner[]; onRemove: (runner: AssistantRunner) => void }) {
   return (
     <ul className="m-0 list-none space-y-2.5 p-0" aria-label="Your computers">
-      {runners.map((runner) => <ComputerRow key={runner.id} runner={runner} onRemove={onRemove} />)}
+      {[...runners].sort((a, b) => Number(b.online) - Number(a.online)).map((runner) => <ComputerRow key={runner.id} runner={runner} onRemove={onRemove} />)}
     </ul>
   )
 }
