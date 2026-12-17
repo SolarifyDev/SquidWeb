@@ -38,6 +38,29 @@ describe('MyComputerSection', () => {
     expect(within(empty).getByRole('button', { name: 'Connect a computer' })).toBeEnabled()
   })
 
+  it('explainsHowItWorksAndWhatItCannotDo_OpenBeforeTheFirstComputer', async () => {
+    list.mockResolvedValue([])
+    render(<MyComputerSection />)
+
+    const safety = await screen.findByTestId('computer-safety')
+    expect(within(safety).getByRole('button', { name: /Is it safe to run this/ })).toHaveAttribute('aria-expanded', 'true')
+    expect(safety).toHaveTextContent('Squid cannot control your computer')
+    expect(safety).toHaveTextContent('Your files and terminal are off limits')
+    expect(safety).toHaveTextContent("go to your AI tool's provider")
+    expect(within(safety).getByRole('link', { name: 'read the code' })).toHaveAttribute('href', 'https://github.com/SolarifyDev/squid-agent-plugins')
+  })
+
+  it('keepsTheSafetyExplanationFoldedOnceAComputerIsConnected', async () => {
+    render(<MyComputerSection />)
+
+    const toggle = within(await screen.findByTestId('computer-safety')).getByRole('button', { name: /Is it safe to run this/ })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByText('Your files and terminal are off limits')).toBeNull()
+
+    fireEvent.click(toggle)
+    expect(screen.getByText('Your files and terminal are off limits')).toBeInTheDocument()
+  })
+
   it('listsEachComputerWithNameOnlineStateKindAndTools', async () => {
     render(<MyComputerSection />)
 

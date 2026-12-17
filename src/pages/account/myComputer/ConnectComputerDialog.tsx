@@ -6,6 +6,7 @@ import { connectCommand } from 'components/assistant/myComputer'
 import type { AssistantRunner } from 'pages/apis/assistantRunner'
 import { resolveAuthBaseUrl } from 'utils/apiBase'
 import SupportedTools from 'components/assistant/SupportedTools'
+import { ComputerSafety } from './ComputerSafety'
 import { readyFirst, ToolStatus } from './ComputerList'
 import { useComputerPairing } from './useComputerPairing'
 
@@ -82,6 +83,7 @@ export function ConnectComputerDialog({ open, knownIds, onConnected, onClose }: 
           <>
             <p className="m-0 text-[13.5px] text-[var(--sq-text-secondary)]">The code below pairs one computer with your Squid account. It works once.</p>
             <SupportedTools className="!justify-start" />
+            <ComputerSafety />
             <ol className="m-0 list-decimal space-y-3 pl-5 text-[13.5px] text-[var(--sq-text-primary)]">
               {STEPS.map((step, index) => (
                 <li key={step}>

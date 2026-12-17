@@ -234,7 +234,7 @@ function EndMarkerActions({ note, onRetry, canRetry, onOpenMyComputer, onContinu
         <Button size="small" icon={<ReloadOutlined aria-hidden />} className="!h-6 !px-2 text-xs" onClick={onRetry}>Try again</Button>
       ) : null}
       {actions.includes('myComputer') && onOpenMyComputer ? (
-        <Button size="small" icon={<LaptopOutlined aria-hidden />} className="!h-6 !px-2 text-xs" onClick={onOpenMyComputer}>Open My computer</Button>
+        <Button size="small" icon={<LaptopOutlined aria-hidden />} className="!h-6 !px-2 text-xs" onClick={onOpenMyComputer}>Manage computers</Button>
       ) : null}
       {actions.includes('builtin') && onContinueWithBuiltin && canRetry ? (
         <Button size="small" icon={<CloudServerOutlined aria-hidden />} className="!h-6 !px-2 text-xs" onClick={onContinueWithBuiltin}>Continue with Built-in</Button>

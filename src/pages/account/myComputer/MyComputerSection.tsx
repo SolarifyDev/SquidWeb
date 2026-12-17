@@ -6,6 +6,7 @@ import { useMyComputers } from 'components/assistant/useMyComputers'
 import { getAssistantAvailability, type AssistantAvailability } from 'pages/apis/assistantConversation'
 import type { AssistantRunner } from 'pages/apis/assistantRunner'
 import { ComputerList } from './ComputerList'
+import { ComputerSafety } from './ComputerSafety'
 import { ConnectComputerDialog } from './ConnectComputerDialog'
 import { RemoveComputerDialog } from './RemoveComputerDialog'
 
@@ -69,6 +70,8 @@ export function MyComputerSection() {
         </div>
       ) : null}
 
+      {loaded && !unreadable && runners.length === 0 ? <ComputerSafety defaultOpen /> : null}
+
       {loaded && runners.length > 0 ? (
         <>
           <div className="flex justify-end">
@@ -78,6 +81,7 @@ export function MyComputerSection() {
             </button>
           </div>
           <ComputerList runners={runners} onRemove={setRemoving} />
+          <ComputerSafety />
         </>
       ) : null}
 

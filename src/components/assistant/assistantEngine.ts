@@ -32,7 +32,7 @@ export interface LocalEngineOption {
   online: boolean
   /** Why it cannot be chosen, in words for the person; null when it can. */
   reason: string | null
-  /** The tool is on an online computer and has one thing to do to be ready: choosing it opens My Computer, where the command is. */
+  /** The tool is on an online computer and has one thing to do to be ready: choosing it opens AI Agent in the personal settings, where the command is. */
   needsSetUp: boolean
 }
 

@@ -242,7 +242,7 @@ function ComingSoonItems() {
     <>
       <div className="flex items-center justify-between gap-2 px-2 pb-0.5 pt-0.5">
         <span className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--sq-text-tertiary)]">
-          My computer
+          On your computer
         </span>
         <span className="rounded bg-[var(--sq-bg-subtle)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--sq-text-tertiary)]">
           Coming soon
@@ -319,7 +319,7 @@ function ComputerItems({ computers, value, onChoose, onOpenMyComputer }: Compute
 
   return (
     <>
-      <div className="sq-asst-engine-group-label">My computer</div>
+      <div className="sq-asst-engine-group-label">On your computer</div>
 
       {!availability.localEngines ? (
         <p className="m-0 px-2 pb-1.5 text-[11px] leading-snug text-[var(--sq-text-tertiary)]" data-testid="engine-local-off">
@@ -357,7 +357,7 @@ function ComputerItems({ computers, value, onChoose, onOpenMyComputer }: Compute
               </div>
             )
           })}
-          <ConnectItem label="Manage my computers" onClick={onOpenMyComputer} />
+          <ConnectItem label="Manage computers" onClick={onOpenMyComputer} />
         </>
       )}
     </>

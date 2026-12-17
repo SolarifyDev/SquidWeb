@@ -53,7 +53,7 @@ function EngineNotice({ chat, choice, availability, onOpenMyComputer }: { chat: 
 
   if (!availability.supportsLocal) return null
 
-  const openMyComputer = <Button type="link" size="small" className="!h-auto !p-0" onClick={onOpenMyComputer}>Open My computer</Button>
+  const openMyComputer = <Button type="link" size="small" className="!h-auto !p-0" onClick={onOpenMyComputer}>Manage computers</Button>
 
   if (engine?.kind === 'local') {
     if (!availability.localEngines) {
@@ -145,7 +145,7 @@ function NoEngineThread({ state }: { state: NoEngineState }) {
                 ? 'None of your computers can answer right now. Turn one on, or sign in to its AI tool.'
                 : 'Use your own computer: the AI tool you already use there answers, with your own subscription.'}
             </span>
-            <Button size="small" type="primary" onClick={state.onOpenMyComputer}>{state.hasComputers ? 'Open My computer' : 'Connect your computer'}</Button>
+            <Button size="small" type="primary" onClick={state.onOpenMyComputer}>{state.hasComputers ? 'Manage computers' : 'Connect your computer'}</Button>
           </li>
           <li className="flex flex-col items-start gap-1.5">
             <span>Or ask an administrator to set up the built-in assistant.</span>

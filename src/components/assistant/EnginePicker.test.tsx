@@ -63,7 +63,7 @@ describe('EnginePicker', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Engine:/i }))
 
-    expect(await screen.findByText('My computer')).toBeInTheDocument()
+    expect(await screen.findByText('On your computer')).toBeInTheDocument()
     expect(screen.getByText('Coming soon: runs the agent on your own computer')).toBeInTheDocument()
 
     for (const harness of ['Claude Code', 'Codex', 'Gemini CLI']) {
@@ -213,7 +213,7 @@ describe('EnginePicker', () => {
         fireEvent.click(document.activeElement as HTMLElement)
         expect(document.activeElement).toHaveAccessibleName('Fewer tools')
         fireEvent.keyDown(menu, { key: 'ArrowDown' })
-        expect(document.activeElement).toHaveAccessibleName('Manage my computers')
+        expect(document.activeElement).toHaveAccessibleName('Manage computers')
       })
 
       it('keepsTheMenuScrollableAndWithinTheViewport', async () => {
@@ -263,7 +263,7 @@ describe('EnginePicker', () => {
       render(<EnginePicker value={BUILTIN} onChange={vi.fn()} computers={set} />)
       open()
 
-      fireEvent.click(await screen.findByRole('menuitem', { name: 'Manage my computers' }))
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Manage computers' }))
 
       expect(set.onOpenMyComputer).toHaveBeenCalledTimes(1)
     })
@@ -323,7 +323,7 @@ describe('EnginePicker', () => {
       const menu = await screen.findByRole('menu', { name: 'Agent engine' })
       const builtinItem = screen.getByRole('menuitemradio', { name: /Built-in/ })
       const macItem = screen.getByRole('menuitemradio', { name: /Mars's MacBook/ })
-      const manage = screen.getByRole('menuitem', { name: 'Manage my computers' })
+      const manage = screen.getByRole('menuitem', { name: 'Manage computers' })
 
       await waitFor(() => expect(document.activeElement).toBe(builtinItem))
       fireEvent.keyDown(menu, { key: 'ArrowDown' })

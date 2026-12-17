@@ -315,11 +315,11 @@ describe('AssistantDrawer with the person\'s own computers', () => {
     }
 
     it.each([
-      ['RunnerOffline', /did not pick this up in time/, ['Try again', 'Open My computer', 'Continue with Built-in']],
-      ['RunnerRevoked', /computer was removed/, ['Open My computer', 'Continue with Built-in']],
-      ['HarnessNotSignedIn', /Antigravity is not signed in for Squid yet/, ['Try again', 'Open My computer']],
+      ['RunnerOffline', /did not pick this up in time/, ['Try again', 'Manage computers', 'Continue with Built-in']],
+      ['RunnerRevoked', /computer was removed/, ['Manage computers', 'Continue with Built-in']],
+      ['HarnessNotSignedIn', /Antigravity is not signed in for Squid yet/, ['Try again', 'Manage computers']],
       ['HarnessCrashed', /Antigravity stopped unexpectedly/, ['Try again', 'Continue with Built-in']],
-      ['HarnessUnavailable', /Antigravity could not be started/, ['Try again', 'Open My computer', 'Continue with Built-in']],
+      ['HarnessUnavailable', /Antigravity could not be started/, ['Try again', 'Manage computers', 'Continue with Built-in']],
       ['HarnessLimitReached', /usage limit/, ['Try again', 'Continue with Built-in']],
       ['HarnessFailed', /Antigravity could not finish this answer/, ['Try again', 'Continue with Built-in']],
     ])('saysWhatToDoAboutA_%s', async (kind, sentence, buttons) => {
@@ -349,7 +349,7 @@ describe('AssistantDrawer with the person\'s own computers', () => {
 
       await waitFor(() => expect(within(note).getByTestId('end-command')).toHaveTextContent(`npx github:SolarifyDev/squid-agent-plugins ${command}`))
       expect(note).toHaveTextContent(intro)
-      expect(within(note).getByRole('button', { name: 'Open My computer' })).toBeInTheDocument()
+      expect(within(note).getByRole('button', { name: 'Manage computers' })).toBeInTheDocument()
     })
 
     it('showsNoCommandForAFailureWhenTheToolHasNothingToDo', async () => {
@@ -370,7 +370,7 @@ describe('AssistantDrawer with the person\'s own computers', () => {
     it('opensMyComputerAndGetsOutOfTheWay', async () => {
       const note = await failWith('RunnerRevoked')
 
-      fireEvent.click(within(note).getByRole('button', { name: 'Open My computer' }))
+      fireEvent.click(within(note).getByRole('button', { name: 'Manage computers' }))
 
       expect(screen.getByTestId('where')).toHaveTextContent('/users/me?tab=my-computer')
       expect(closed).toBe(1)
@@ -425,7 +425,7 @@ describe('AssistantDrawer with the person\'s own computers', () => {
 
       const note = await screen.findByTestId('end-failed')
       expect(within(note).getByRole('button', { name: /Retry/ })).toBeInTheDocument()
-      expect(within(note).queryByRole('button', { name: 'Open My computer' })).toBeNull()
+      expect(within(note).queryByRole('button', { name: 'Manage computers' })).toBeNull()
       expect(within(note).queryByRole('button', { name: 'Continue with Built-in' })).toBeNull()
     })
   })
