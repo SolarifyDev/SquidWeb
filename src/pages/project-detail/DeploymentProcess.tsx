@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react'
 import { useParams, useBeforeUnload, useLocation, useNavigate } from 'react-router-dom'
-import { Alert, Dropdown, Modal, Select, message, type MenuProps } from 'antd'
+import { Alert, Button, Dropdown, Modal, Select, message, type MenuProps } from 'antd'
 import { ArrowLeftOutlined, MenuFoldOutlined, MenuUnfoldOutlined, MoreOutlined, PlusOutlined, RightOutlined, SearchOutlined, SwapOutlined } from '@ant-design/icons'
 import { useSaveShortcut } from 'components/ui/useSaveShortcut'
 import { CalmLoadingPlaceholder } from 'components/ui/SmoothLoading'
@@ -1417,6 +1417,7 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
   const [mode, setMode] = useState<'overview' | 'editor'>('overview')
   const [loading, setLoading] = useState(() => !cachedProcess)
   const [runbookLoadError, setRunbookLoadError] = useState('')
+  const [loadAttempt, setLoadAttempt] = useState(0)
   const [steps, setSteps] = useState<DeploymentStepDto[]>(() => cachedProcess?.steps ?? [])
   const [lifecycle, setLifecycle] = useState<LifecycleDto | null>(() => cachedProcess?.lifecycle ?? null)
   const [lifecycleOptions, setLifecycleOptions] = useState<LifecycleDto[]>(() => cachedProcess?.lifecycleOptions ?? [])
@@ -1468,7 +1469,7 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
   }
 
   useEffect(() => {
-    if (!projectName) return
+    if (!projectName || loadAttempt < 0) return
     const warm = processCacheKey
       ? peekViewCache<{
           projectDetail: ProjectDto
@@ -1565,7 +1566,7 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
       cancelled = true
       controller?.abort()
     }
-  }, [isRunbookContext, projectName, processCacheKey, contextProjectId, runbookProcessId, runbookProjectId, runbookSpaceId, runbookId])
+  }, [isRunbookContext, projectName, processCacheKey, contextProjectId, runbookProcessId, runbookProjectId, runbookSpaceId, runbookId, loadAttempt])
 
   useEffect(() => {
     if (!hasScopedRunbookSteps || runbookSpaceId == null) return
@@ -2114,7 +2115,17 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
   useSaveShortcut(mode === 'editor' && canSave ? handleSaveClick : undefined)
 
   if (runbookLoadError) {
-    return <Alert type="warning" showIcon message="Unable to load Runbook steps." description={runbookLoadError} />
+    return (
+      <div className="px-6 py-4">
+        <Alert
+          type="warning"
+          showIcon
+          message="Unable to load Runbook steps."
+          description={runbookLoadError}
+          action={<Button size="small" loading={loading} onClick={() => setLoadAttempt((value) => value + 1)}>Retry</Button>}
+        />
+      </div>
+    )
   }
 
   if (mode === 'overview') {
@@ -2554,7 +2565,13 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
                   setPendingRouteLeave(null)
                   setPendingNavigation(null)
                   setUnsavedDialogOpen(false)
-                  await preferredEditorForUnsaved.save()
+                  try {
+                    await preferredEditorForUnsaved.save()
+                  } finally {
+                    if (pendingSaveRouteLeaveRef.current) {
+                      pendingSaveRouteLeaveRef.current = null
+                    }
+                  }
                   return
                 }
 
@@ -2574,10 +2591,12 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
                 pendingSaveNavigationRef.current = pendingNavigation
                 setPendingNavigation(null)
                 setUnsavedDialogOpen(false)
-                await preferredEditorForUnsaved.save()
-
-                if (pendingSaveNavigationRef.current) {
-                  pendingSaveNavigationRef.current = null
+                try {
+                  await preferredEditorForUnsaved.save()
+                } finally {
+                  if (pendingSaveNavigationRef.current) {
+                    pendingSaveNavigationRef.current = null
+                  }
                 }
               }}
             >

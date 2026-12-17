@@ -379,4 +379,45 @@ describe('DeploymentProcess', () => {
       expect(stepLabels).toEqual(['First step', 'Second step'])
     })
   })
+
+  it('allows retrying when loading Runbook steps fails initially', async () => {
+    vi.mocked(getDeploymentSteps)
+      .mockRejectedValueOnce(new Error('Temporary outage'))
+      .mockResolvedValueOnce({
+        count: 1,
+        steps: [makeStep(21, 'Recovered step', 1, 200)],
+      })
+
+    render(
+      <MemoryRouter
+        initialEntries={['/Spaces-1/projects/checkout/operations/runbooks/5/process']}
+        future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+      >
+        <Routes>
+          <Route
+            path="/:spaceId/projects/:projectName/operations/runbooks/:runbookId/process/*"
+            element={(
+              <DeploymentProcess
+                runbookContext={{
+                  runbookId: 5,
+                  projectId: 7,
+                  processId: 200,
+                  spaceId: 1,
+                  runbookName: 'Backup',
+                  project: PROJECT,
+                  canEdit: true,
+                  onProcessChanged: vi.fn(),
+                  onEditDenied: vi.fn(),
+                }}
+              />
+            )}
+          />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByText('Temporary outage')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await screen.findByText('Recovered step')).toBeInTheDocument()
+  })
 })
