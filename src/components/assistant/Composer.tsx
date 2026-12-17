@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Input } from 'antd'
 import type { TextAreaRef } from 'antd/es/input/TextArea'
 import { ArrowUpOutlined, CloseOutlined, CompassOutlined, LoadingOutlined, PlusOutlined } from '@ant-design/icons'
@@ -26,6 +26,12 @@ interface ComposerProps {
   onToggleContext?: (attached: boolean) => void
   engine?: AssistantEngine
   onEngineChange?: (next: AssistantEngine) => void
+  /** Replaces the engine picker: the fixed label of a conversation that exists, or the picker with the person's computers. */
+  engineSlot?: ReactNode
+  /** Text to put in the box (a question carried to another conversation); each new `seq` replaces what is typed. */
+  draft?: { seq: number; text: string } | null
+  /** Said in the empty box when nothing can be sent yet. */
+  unavailableText?: string
   registerPopoverDismiss?: (dismiss: (() => boolean) | null) => void
   onSend: (text: string) => Promise<boolean>
   onStop: () => void
@@ -45,6 +51,9 @@ export default function Composer({
   onToggleContext,
   engine = DEFAULT_ASSISTANT_ENGINE,
   onEngineChange,
+  engineSlot,
+  draft = null,
+  unavailableText,
   registerPopoverDismiss,
   onSend,
   onStop,
@@ -57,6 +66,14 @@ export default function Composer({
   const stateRef = useRef({ disabled, running })
   stateRef.current = { disabled, running }
   const trimmed = text.trim()
+  const handledDraft = useRef(0)
+
+  useEffect(() => {
+    if (!draft || draft.seq === handledDraft.current) return
+    handledDraft.current = draft.seq
+    setText(draft.text)
+    textareaRef.current?.resizableTextArea?.textArea?.focus()
+  }, [draft])
 
   const isInsideDrawer = (target: EventTarget | null): boolean => {
     if (!(target instanceof Node)) return false
@@ -148,7 +165,7 @@ export default function Composer({
         ? 'Sending…'
         : loading
           ? 'Loading conversation…'
-          : 'Ask the assistant…'
+          : unavailableText ?? 'Ask the assistant…'
 
   return (
     <div className="flex flex-col gap-1.5">
@@ -203,7 +220,7 @@ export default function Composer({
               ) : null
             ) : null}
 
-            {onEngineChange ? (
+            {engineSlot !== undefined ? engineSlot : onEngineChange ? (
               <EnginePicker
                 value={engine}
                 onChange={onEngineChange}

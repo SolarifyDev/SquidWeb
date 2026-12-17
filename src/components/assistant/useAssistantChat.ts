@@ -2,16 +2,19 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'r
 import {
   cancelAssistantRun,
   createAssistantConversation,
+  deleteAssistantConversation,
   getAssistantConversation,
   listAssistantConversations,
   sendAssistantMessage,
   type AssistantConversation,
   type AssistantConversationDetail,
+  type AssistantConversationEngine,
   type AssistantMessage,
   type AssistantRun,
   type AssistantRunStatus,
 } from 'pages/apis/assistantConversation'
 import type { PlanApproval } from 'pages/apis/planApproval'
+import { isNotFound } from 'utils/request'
 import {
   clearRunEndStatus,
   loadApprovalHistory,
@@ -21,8 +24,11 @@ import {
   saveRunEndStatus,
   type StoredRunEndStatus,
 } from './approvalHistory'
-import { classifySendError, runFailureText, type SendError } from './assistantErrors'
+import { classifySendError, deleteFailureText, runFailureActions, runFailureText, type FailedTool, type SendError } from './assistantErrors'
+import { engineRequest, type AssistantEngine } from './assistantEngine'
+import { signInCommand } from './myComputer'
 import { followRun } from './followRun'
+import type { ModelRetry } from './retry'
 import { RUN_EVENT, type RunEvent } from './runEvents'
 import {
   applyRunEvent,
@@ -55,14 +61,36 @@ function isAssistantOriginApproval(approval: PlanApproval): boolean {
   return origin === '3' || origin === 'assistant' || Boolean(approval.runId)
 }
 
+function withoutKey<T>(record: Record<string, T>, key: string): Record<string, T> {
+  if (!(key in record)) return record
+
+  const next = { ...record }
+  delete next[key]
+
+  return next
+}
+
 function lastMessageSeqOf(messages: AssistantMessage[] | undefined): number {
   if (!messages || messages.length === 0) return 0
   return messages.reduce((max, item) => Math.max(max, item.seq), 0)
 }
 
-function endNoteFromRunStatus(status: AssistantRunStatus | null | undefined, errorKind?: string | null): EndNote | null {
+/** A failed run's note: the sentence, and for a failure of the person's computer the next steps and, when the tool needs signing in, the command for it. */
+function failedNote(errorKind: string | null | undefined, tool: FailedTool | null): EndNote {
+  const command = errorKind === 'HarnessNotSignedIn' && tool?.id ? signInCommand(tool.id) : undefined
+
+  const actions = runFailureActions(errorKind)
+
+  return { kind: 'failed', text: runFailureText(errorKind, tool), ...(actions.length > 0 ? { actions } : {}), ...(command ? { command } : {}) }
+}
+
+function toolOf(engine: AssistantConversationEngine | null | undefined): FailedTool | null {
+  return engine?.kind === 'local' ? { id: engine.harness, name: engine.harnessName } : null
+}
+
+function endNoteFromRunStatus(status: AssistantRunStatus | null | undefined, errorKind: string | null | undefined, tool: FailedTool | null): EndNote | null {
   if (status === 'Cancelled') return { kind: 'stopped', text: 'Stopped' }
-  if (status === 'Failed') return { kind: 'failed', text: runFailureText(errorKind ?? undefined) }
+  if (status === 'Failed') return failedNote(errorKind, tool)
 
   return null
 }
@@ -179,6 +207,9 @@ function liveReducer(state: RunStreamState, action: LiveAction): RunStreamState 
   }
 }
 
+/** Whether a conversation is gone; when it is not, why, in words for the person. */
+export type DeleteOutcome = { ok: true } | { ok: false; text: string }
+
 export interface UseAssistantChatOptions {
   /** Reopen a waiting or recent conversation automatically when the space loads (e.g. after a page reload). */
   autoReopen?: boolean
@@ -205,6 +236,10 @@ export interface AssistantChat {
   running: boolean
   /** Timestamp (ms) when the active run started, for live elapsed progress. */
   runStartedAt: number | null
+  /** When something (text, a tool event, any event, a decision on an approval) last came from the active run, by this screen's clock; null when none is active. */
+  lastActivityAt: number | null
+  /** The model call failed and the run waits to try again; null otherwise. */
+  modelRetry: ModelRetry | null
   sending: boolean
   stopping: boolean
   notice: SendError | null
@@ -224,8 +259,14 @@ export interface AssistantChat {
   streamLost: boolean
   select: (id: string) => void
   startNew: () => void
-  /** True when the message was accepted. */
-  send: (text: string) => Promise<boolean>
+  /** Deletes a conversation for good. An already deleted one (404) counts as deleted. */
+  deleteConversation: (id: string) => Promise<DeleteOutcome>
+  /** True when the message was accepted. `engine` is who answers when this message starts a new conversation; an existing one keeps its own. */
+  send: (text: string, engine?: AssistantEngine | null) => Promise<boolean>
+  /** Who answers the open conversation; null while none is open. */
+  selectedEngine: AssistantConversationEngine | null
+  /** A run for a computer is queued and the computer has not taken it yet. */
+  waitingForComputer: boolean
   stop: () => void
   reconnect: () => void
 }
@@ -246,6 +287,7 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
   const [live, dispatch] = useReducer(liveReducer, undefined, () => initialStreamState(true))
   const [activeRunId, setActiveRunId] = useState<string | null>(null)
   const [runStartFallback, setRunStartFallback] = useState<number | null>(null)
+  const [lastActivityAt, setLastActivityAt] = useState<number | null>(null)
   const [sending, setSending] = useState(false)
   const [stopping, setStopping] = useState(false)
   const [notice, setNotice] = useState<SendError | null>(null)
@@ -276,6 +318,12 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
   spaceRef.current = spaceId
   const conversationsRef = useRef(conversations)
   conversationsRef.current = conversations
+  // Conversations deleted here: a page that was already on its way, or a later read from a replica that lags, must not bring them back.
+  const deletedIds = useRef(new Set<string>())
+  const deleteSeq = useRef(0)
+  // The conversation this screen just created, which has no title until its first message is sent.
+  const untitledCreated = useRef<string | null>(null)
+  const rereadList = useRef<(spaceId: number) => void>(() => {})
   const autoOpenedRef = useRef(false)
   const userInteractedRef = useRef(false)
   const probedKeyRef = useRef<string | null>(null)
@@ -362,16 +410,21 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
 
     inFlightListCountRef.current += 1
     setLoadingList(true)
+    const deletesAtStart = deleteSeq.current
     try {
       // The server lists the conversations of the space in the X-Space-Id header, newest first.
       const page = await listAssistantConversations(skip, PAGE_SIZE)
 
       if (!isCurrent()) return
+      const items = page.items.filter((item) => !deletedIds.current.has(item.id))
+
       setConversations((previous) => {
-        if (mode === 'replace') return mergeConversationPages([], page.items, 'append')
-        return mergeConversationPages(previous, page.items, mode)
+        if (mode === 'replace') return mergeConversationPages([], items, 'append')
+        return mergeConversationPages(previous, items, mode)
       })
-      setRawTotal(page.totalCount)
+      setRawTotal(Math.max(0, page.totalCount - (page.items.length - items.length)))
+      // A delete happened while this page was on its way: it may count a conversation that is gone, so read the total again.
+      if (deleteSeq.current !== deletesAtStart) rereadList.current(targetSpaceId)
       if (mode === 'append' && page.items.length === 0) setPagingExhausted(true)
       else if (mode === 'replace') setPagingExhausted(false)
       setListError(null)
@@ -386,6 +439,8 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
       }
     }
   }, [])
+
+  rereadList.current = (targetSpaceId) => void fetchPage(0, 'refresh', targetSpaceId)
 
   // The newest read of the open conversation and the last event seen when it started: a read that began after the last
   // `turn.completed` already holds every saved turn, so the end of the run does not read the same thing again.
@@ -494,6 +549,7 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
     runOutcomeRef.current = { status: null }
     setActiveRunId(run.id)
     setRunStartFallback(Date.parse(run.createdDate) || Date.now())
+    setLastActivityAt(Date.now())
     setConversationStatus(id, run.status === 'Queued' ? 'Running' : run.status)
     setStreamLost(false)
 
@@ -501,6 +557,7 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
       if (gen !== generation.current) return
 
       seenSeq.current = event.seq
+      setLastActivityAt(Date.now())
       dispatch({ type: 'event', event })
 
       if (event.kind === RUN_EVENT.approvalRequested) setConversationStatus(id, 'AwaitingApproval')
@@ -599,18 +656,54 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
     setLoadingThread(false)
   }, [stopFollowing])
 
+  const forgetConversation = useCallback((id: string, confirmed: boolean) => {
+    const wasListed = conversationsRef.current.some((item) => item.id === id)
+
+    deletedIds.current.add(id)
+    deleteSeq.current += 1
+    setConversations((previous) => previous.filter((item) => item.id !== id))
+    if (confirmed || wasListed) setRawTotal((previous) => Math.max(0, previous - 1))
+
+    saveApprovalHistory(spaceRef.current, id, [])
+    clearRunEndStatus(spaceRef.current, id)
+    setSavedApprovalsByConv((previous) => withoutKey(previous, id))
+    setSavedEndStatusByConv((previous) => withoutKey(previous, id))
+    setRuntimeStatuses((previous) => withoutKey(previous, id))
+    for (const [runId, conversationId] of runConversations.current) if (conversationId === id) runConversations.current.delete(runId)
+
+    if (readLastConversation(spaceRef.current) === id) writeLastConversation(spaceRef.current, null)
+    if (selectedRef.current === id) startNew(true)
+  }, [startNew])
+
+  const deleteConversation = useCallback(async (id: string): Promise<DeleteOutcome> => {
+    let confirmed = true
+
+    try {
+      await deleteAssistantConversation(id)
+    } catch (error) {
+      if (!isNotFound(error)) return { ok: false, text: deleteFailureText(error) }
+      confirmed = false
+    }
+
+    forgetConversation(id, confirmed)
+
+    return { ok: true }
+  }, [forgetConversation])
+
   // A conversation exists only once the first message is sent, so "New conversation" never leaves an empty one behind.
   // Resolves to null when another conversation was opened while it was being created: the new one then only joins the list.
-  const ensureConversation = async (gen: number): Promise<string | null> => {
+  const ensureConversation = async (gen: number, engine?: AssistantEngine | null): Promise<string | null> => {
     if (selectedRef.current) return selectedRef.current
 
-    const created = await createAssistantConversation(spaceId)
+    const requested = engineRequest(engine ?? null)
+    const created = await (requested ? createAssistantConversation(spaceId, requested) : createAssistantConversation(spaceId))
 
     setConversations((previous) => mergeConversationPages(previous, [created], 'refresh'))
     setRawTotal((previous) => previous + 1)
 
     if (gen !== generation.current) return null
 
+    untitledCreated.current = created.title?.trim() ? null : created.id
     setSelectedId(created.id)
     writeLastConversation(spaceId, created.id)
     setDetail({ ...created, messages: [] })
@@ -618,7 +711,28 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
     return created.id
   }
 
-  const send = async (text: string) => {
+  const isUntitled = (id: string) => {
+    if (untitledCreated.current === id) return true
+
+    const known = conversationsRef.current.find((item) => item.id === id)
+
+    return known != null && !known.title?.trim()
+  }
+
+  // The server titles a conversation from its first message when it is sent, and a run can take minutes: read the title once now instead of at the end.
+  const readTitle = async (id: string, gen: number) => {
+    try {
+      const { title } = await getAssistantConversation(id)
+
+      if (!title?.trim()) return
+      setConversations((previous) => previous.map((item) => (item.id === id ? { ...item, title } : item)))
+      if (gen === generation.current) setDetail((current) => (current && current.id === id ? { ...current, title } : current))
+    } catch {
+      // The title shows when the run ends and the list is read again.
+    }
+  }
+
+  const send = async (text: string, engine?: AssistantEngine | null) => {
     userInteractedRef.current = true
     setNotice(null)
     dispatch({ type: 'clearFailure' })
@@ -628,7 +742,7 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
     const gen = generation.current
 
     try {
-      const id = await ensureConversation(gen)
+      const id = await ensureConversation(gen, engine)
       if (id === null) return false
 
       // Preserve any decided approvals from the previous run before resetting live stream state for the next turn.
@@ -641,6 +755,10 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
       dispatch({ type: 'reset', retainCompleted: true })
       setDetail((current) => (current ? { ...current, activeRun: sent.run, messages: [...current.messages, sent.message] } : current))
       follow(id, sent.run, 0)
+      if (isUntitled(id)) {
+        untitledCreated.current = null
+        void readTitle(id, gen)
+      }
 
       return true
     } catch (error) {
@@ -692,6 +810,7 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
 
   const markDecided = useCallback((planId: string, outcome: ApprovalOutcome) => {
     dispatch({ type: 'decided', planId, outcome })
+    setLastActivityAt(Date.now())
     const targetConvId = selectedRef.current
 
     if (targetConvId) {
@@ -835,26 +954,34 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
   // Prefer real terminal status (live stream, server `lastRun`, terminal `activeRun`, or same-session record).
   // On a cold reopen where the server has no `lastRun` and the last turn has no assistant answer, show a neutral
   // marker with Retry rather than guessing Stopped or Failed.
+  const selectedEngine = useMemo<AssistantConversationEngine | null>(() => {
+    if (!selectedId) return null
+
+    return detail?.engine ?? conversations.find((item) => item.id === selectedId)?.engine ?? null
+  }, [conversations, detail, selectedId])
+
   const endNote = useMemo<EndNote | null>(() => {
-    if (live.failure) return { kind: 'failed', text: runFailureText(live.failure.kind) }
+    const tool = toolOf(selectedEngine)
+
+    if (live.failure) return failedNote(live.failure.kind, tool)
     if (live.finishedStatus === 'Cancelled') return { kind: 'stopped', text: 'Stopped' }
     if (activeRunId != null || live.finishedStatus != null || loadingThread || !detail) return null
     if (detail.activeRun && isActiveStatus(detail.activeRun.status)) return null
 
     if (detail.lastRun) {
-      const lastRunNote = endNoteFromRunStatus(detail.lastRun.status, detail.lastRun.errorKind)
+      const lastRunNote = endNoteFromRunStatus(detail.lastRun.status, detail.lastRun.errorKind, tool)
       if (lastRunNote) return lastRunNote
       if (detail.lastRun.status === 'Completed') return null
     }
 
-    const serverRunNote = endNoteFromRunStatus(detail.activeRun?.status, detail.activeRun?.errorKind)
+    const serverRunNote = endNoteFromRunStatus(detail.activeRun?.status, detail.activeRun?.errorKind, tool)
     if (serverRunNote) return serverRunNote
 
     const stored = selectedId ? savedEndStatusByConv[selectedId] : undefined
     if (stored && stored.lastMessageSeq === lastMessageSeqOf(detail.messages)) {
       return stored.kind === 'stopped'
         ? { kind: 'stopped', text: 'Stopped' }
-        : { kind: 'failed', text: runFailureText(stored.errorKind) }
+        : failedNote(stored.errorKind, tool)
     }
 
     if (endsWithoutAssistantReply(detail.messages)) {
@@ -862,7 +989,7 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
     }
 
     return null
-  }, [activeRunId, detail, live.failure, live.finishedStatus, loadingThread, savedEndStatusByConv, selectedId])
+  }, [activeRunId, detail, live.failure, live.finishedStatus, loadingThread, savedEndStatusByConv, selectedEngine, selectedId])
 
   const selectedTitle = useMemo(() => {
     if (!selectedId) return null
@@ -887,6 +1014,8 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
     thread,
     running: activeRunId != null,
     runStartedAt: activeRunId != null ? (live.runStartedAt ?? runStartFallback) : null,
+    lastActivityAt: activeRunId != null ? lastActivityAt : null,
+    modelRetry: activeRunId != null ? live.retry : null,
     awaitingApproval: isAwaitingApproval(live),
     conversationStatuses,
     refreshConversationStatuses,
@@ -896,9 +1025,12 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
     stopping,
     notice,
     endNote,
+    selectedEngine,
+    waitingForComputer: activeRunId != null && selectedEngine?.kind === 'local' && live.runStartedAt == null && !live.approvals.some((approval) => approval.outcome == null),
     streamLost,
     select,
     startNew: () => startNew(true),
+    deleteConversation,
     send,
     stop,
     reconnect,

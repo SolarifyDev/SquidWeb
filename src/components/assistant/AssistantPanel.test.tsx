@@ -10,12 +10,13 @@ import { HEADER_APPROVALS_POLL_MS } from './useHeaderApprovalCount'
 
 vi.mock('pages/apis/assistantConversation', async (importOriginal) => ({ ...(await importOriginal<object>()), getAssistantAvailability: vi.fn() }))
 vi.mock('pages/apis/planApproval', () => ({ listPendingPlanApprovals: vi.fn() }))
-const drawer = vi.hoisted(() => ({ loaded: 0, onActivityChange: null as ((a: AssistantActivity) => void) | null }))
+const drawer = vi.hoisted(() => ({ loaded: 0, onActivityChange: null as ((a: AssistantActivity) => void) | null, availability: null as unknown }))
 vi.mock('./AssistantDrawer', () => {
   drawer.loaded += 1
   return {
-    default: ({ onActivityChange }: { onActivityChange?: (a: AssistantActivity) => void }) => {
+    default: ({ onActivityChange, availability }: { onActivityChange?: (a: AssistantActivity) => void; availability?: unknown }) => {
       drawer.onActivityChange = onActivityChange ?? null
+      drawer.availability = availability ?? null
       return <div>drawer</div>
     },
   }
@@ -24,6 +25,9 @@ vi.mock('./AssistantDrawer', () => {
 const api = vi.mocked(conversations)
 const planApi = vi.mocked(plans)
 const button = () => screen.queryByRole('button', { name: 'Squid Agent' })
+/** What a server from before computers could be paired answers: `available` only. */
+const OLD_SERVER = { available: true, builtin: true, localEngines: false, supportsLocal: false }
+const NOTHING: conversations.AssistantAvailability = { available: false, builtin: false, localEngines: false, supportsLocal: true }
 
 describe('AssistantPanel', () => {
   beforeEach(() => {
@@ -46,7 +50,26 @@ describe('AssistantPanel', () => {
   })
 
   it('isHiddenWhenTheServerSaysItIsNotAvailable', async () => {
-    api.getAssistantAvailability.mockResolvedValue(false)
+    api.getAssistantAvailability.mockResolvedValue(NOTHING)
+    render(<AssistantPanel />)
+
+    await waitFor(() => expect(api.getAssistantAvailability).toHaveBeenCalledTimes(1))
+    expect(button()).toBeNull()
+  })
+
+  it('isShownWhenOnlyTheUsersOwnComputerCanAnswer_AndHandsTheDrawerWhatCanAnswer', async () => {
+    const onlyLocal = { available: true, builtin: false, localEngines: true, supportsLocal: true }
+    api.getAssistantAvailability.mockResolvedValue(onlyLocal)
+    render(<AssistantPanel />)
+
+    expect(await screen.findByRole('button', { name: 'Squid Agent' })).toBeInTheDocument()
+    fireEvent.click(button()!)
+    expect(await screen.findByText('drawer')).toBeInTheDocument()
+    expect(drawer.availability).toEqual(onlyLocal)
+  })
+
+  it('isHiddenWhenNeitherTheBuiltInAssistantNorOwnComputersAreAvailable', async () => {
+    api.getAssistantAvailability.mockResolvedValue({ available: false, builtin: false, localEngines: false, supportsLocal: true })
     render(<AssistantPanel />)
 
     await waitFor(() => expect(api.getAssistantAvailability).toHaveBeenCalledTimes(1))
@@ -55,7 +78,7 @@ describe('AssistantPanel', () => {
 
   it('isShownAsAgentButtonWithAccessibleNameAndNoHoverTooltipOrTitle', async () => {
     vi.useFakeTimers()
-    api.getAssistantAvailability.mockResolvedValue(true)
+    api.getAssistantAvailability.mockResolvedValue(OLD_SERVER)
     render(<AssistantPanel />)
     await act(async () => { await Promise.resolve(); await Promise.resolve() })
 
@@ -73,7 +96,7 @@ describe('AssistantPanel', () => {
   })
 
   it('doesNotLoadTheDrawerUntilTheButtonIsClicked', async () => {
-    api.getAssistantAvailability.mockResolvedValue(true)
+    api.getAssistantAvailability.mockResolvedValue(OLD_SERVER)
     render(<AssistantPanel />)
 
     const open = await screen.findByRole('button', { name: 'Squid Agent' })
@@ -85,7 +108,7 @@ describe('AssistantPanel', () => {
 
   it('drivesWaitingDotBeforeFirstOpenAndPausesPollingWhileTabIsHidden', async () => {
     vi.useFakeTimers()
-    api.getAssistantAvailability.mockResolvedValue(true)
+    api.getAssistantAvailability.mockResolvedValue(OLD_SERVER)
     planApi.listPendingPlanApprovals
       .mockResolvedValueOnce({ items: [], totalCount: 2 })
       .mockResolvedValueOnce({ items: [], totalCount: 0 })
@@ -116,7 +139,7 @@ describe('AssistantPanel', () => {
   })
 
   it('showsStatusDotWhenApprovalsWaitOrARunIsActiveWhileOpen', async () => {
-    api.getAssistantAvailability.mockResolvedValue(true)
+    api.getAssistantAvailability.mockResolvedValue(OLD_SERVER)
     render(<AssistantPanel />)
 
     fireEvent.click(await screen.findByRole('button', { name: 'Squid Agent' }))
@@ -135,7 +158,7 @@ describe('AssistantPanel', () => {
     let resolveAfterClose!: (value: { items: plans.PlanApproval[]; totalCount: number }) => void
     let rejectSpace2!: (reason?: unknown) => void
 
-    api.getAssistantAvailability.mockResolvedValue(true)
+    api.getAssistantAvailability.mockResolvedValue(OLD_SERVER)
     planApi.listPendingPlanApprovals
       .mockResolvedValueOnce({ items: [], totalCount: 2 })
       .mockImplementationOnce(() => new Promise((resolve) => { resolveAfterClose = resolve }))
@@ -180,7 +203,7 @@ describe('AssistantPanel', () => {
 
   it('keepsLastGoodWaitingDotAcrossATransientPollFailureForTheSameSpace', async () => {
     vi.useFakeTimers()
-    api.getAssistantAvailability.mockResolvedValue(true)
+    api.getAssistantAvailability.mockResolvedValue(OLD_SERVER)
     planApi.listPendingPlanApprovals
       .mockResolvedValueOnce({ items: [], totalCount: 2 })
       .mockRejectedValueOnce(new Error('transient timeout'))
@@ -199,7 +222,7 @@ describe('AssistantPanel', () => {
   })
 
   it('asksOnlyOnce', async () => {
-    api.getAssistantAvailability.mockResolvedValue(true)
+    api.getAssistantAvailability.mockResolvedValue(OLD_SERVER)
     const { rerender } = render(<AssistantPanel />)
     await screen.findByRole('button', { name: 'Squid Agent' })
 

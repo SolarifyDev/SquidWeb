@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { Drawer } from 'antd'
+import { useNavigate } from 'react-router-dom'
 import { useSpace } from 'contexts/SpaceContext'
+import type { AssistantAvailability } from 'pages/apis/assistantConversation'
 import AgentIcon from './AgentIcon'
 import ChatTab from './ChatTab'
+import { MY_COMPUTER_PATH } from './myComputer'
 import { isExternalApproval } from './PendingApprovalsSection'
 import { useAssistantChat } from './useAssistantChat'
 import { useDrawerWidth } from './useDrawerWidth'
@@ -18,6 +21,8 @@ interface AssistantDrawerProps {
   open: boolean
   onClose: () => void
   onActivityChange?: (activity: AssistantActivity) => void
+  /** What can answer on this server; left out, only the built-in assistant, as on a server from before computers could be paired. */
+  availability?: AssistantAvailability
 }
 
 function hasVisibleModal(): boolean {
@@ -28,8 +33,9 @@ function hasVisibleModal(): boolean {
   return false
 }
 
-export default function AssistantDrawer({ open, onClose, onActivityChange }: AssistantDrawerProps) {
+export default function AssistantDrawer({ open, onClose, onActivityChange, availability }: AssistantDrawerProps) {
   const { space } = useSpace()
+  const navigate = useNavigate()
   const drawerWidth = useDrawerWidth()
   const approvals = usePendingApprovals(space.id, open)
   const chat = useAssistantChat(space.id, {
@@ -115,6 +121,12 @@ export default function AssistantDrawer({ open, onClose, onActivityChange }: Ass
     }
   }, [open])
 
+  // The computers page is a page of its own: the panel gets out of its way.
+  const openMyComputer = useCallback(() => {
+    navigate(MY_COMPUTER_PATH)
+    onCloseRef.current()
+  }, [navigate])
+
   const externalApprovals = useMemo(
     () => approvals.items.filter((item) => isExternalApproval(item)),
     [approvals.items],
@@ -182,6 +194,8 @@ export default function AssistantDrawer({ open, onClose, onActivityChange }: Ass
       <ChatTab
         chat={chat}
         open={open}
+        availability={availability}
+        onOpenMyComputer={openMyComputer}
         drawerWidth={drawerWidth.width}
         externalApprovals={externalApprovals}
         approvalsError={approvals.error}

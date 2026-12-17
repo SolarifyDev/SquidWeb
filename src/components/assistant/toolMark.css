@@ -1,0 +1,17 @@
+/*
+ * A tool's monogram: the letters keep a contrast of at least 4.5:1 (WCAG AA) against their tile in both themes, on every surface the
+ * mark sits on (menu, card, hovered row). A known tool gets a tint by its hue; any other tool gets the neutral pair.
+ */
+.sq-tool-mark {
+  background: var(--sq-bg-subtle);
+  color: var(--sq-text-primary);
+}
+
+.sq-tool-mark[data-known='true'] {
+  background: hsl(var(--h) 70% 50% / 0.14);
+  color: hsl(var(--h) 75% 24%);
+}
+
+html[data-theme='dark'] .sq-tool-mark[data-known='true'] {
+  color: hsl(var(--h) 85% 85%);
+}

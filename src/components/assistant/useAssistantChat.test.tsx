@@ -2,7 +2,8 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as conversations from 'pages/apis/assistantConversation'
 import type { PlanApproval } from 'pages/apis/planApproval'
-import { saveApprovalHistory } from './approvalHistory'
+import { ApiError } from 'utils/request'
+import { loadApprovalHistory, loadRunEndStatus, saveApprovalHistory, saveRunEndStatus } from './approvalHistory'
 import * as follow from './followRun'
 import type { FollowRequest } from './followRun'
 import type { RunEvent } from './runEvents'
@@ -22,7 +23,7 @@ function createMemoryStorage(): Storage {
 
 vi.mock('pages/apis/assistantConversation', async (importOriginal) => {
   const actual = await importOriginal<typeof import('pages/apis/assistantConversation')>()
-  return { ...actual, listAssistantConversations: vi.fn(), createAssistantConversation: vi.fn(), getAssistantConversation: vi.fn(), sendAssistantMessage: vi.fn(), cancelAssistantRun: vi.fn() }
+  return { ...actual, listAssistantConversations: vi.fn(), createAssistantConversation: vi.fn(), getAssistantConversation: vi.fn(), sendAssistantMessage: vi.fn(), cancelAssistantRun: vi.fn(), deleteAssistantConversation: vi.fn() }
 })
 vi.mock('./followRun', () => ({ followRun: vi.fn() }))
 
@@ -703,6 +704,293 @@ describe('useAssistantChat', () => {
       expect(result.current.loadingList).toBe(false)
     })
   })
+  describe('the title of a new conversation', () => {
+    it('isReadOnceAfterTheFirstMessageIsSent_NotWhenTheRunEnds', async () => {
+      api.createAssistantConversation.mockResolvedValue({ ...conv('N'), title: '' })
+      api.sendAssistantMessage.mockResolvedValue({ message: message(1, 'user', 'Deploy Web Shop'), run: run('r1', 'N') })
+      api.getAssistantConversation.mockImplementation(async (id) => ({ ...conv(id), title: id === 'N' ? 'Deploy Web Shop' : id, messages: [message(1, 'user', 'Deploy Web Shop')] }))
+      const { result } = renderHook(() => useAssistantChat(1))
+      await waitFor(() => expect(result.current.conversations).toHaveLength(2))
+
+      await act(async () => { await result.current.send('Deploy Web Shop') })
+
+      await waitFor(() => expect(result.current.selectedTitle).toBe('Deploy Web Shop'))
+      expect(result.current.conversations.find((item) => item.id === 'N')?.title).toBe('Deploy Web Shop')
+      expect(api.getAssistantConversation).toHaveBeenCalledTimes(1)
+      expect(result.current.running).toBe(true)
+    })
+
+    it('isNotReadAgainForAConversationThatAlreadyHasATitle', async () => {
+      const { result } = renderHook(() => useAssistantChat(1))
+      await waitFor(() => expect(result.current.conversations).toHaveLength(2))
+      act(() => result.current.select('A'))
+      await waitFor(() => expect(result.current.loadingThread).toBe(false))
+      api.sendAssistantMessage.mockResolvedValue({ message: message(2, 'user', 'more'), run: run('r1', 'A') })
+      const reads = api.getAssistantConversation.mock.calls.length
+
+      await act(async () => { await result.current.send('more') })
+
+      expect(api.getAssistantConversation.mock.calls.length).toBe(reads)
+    })
+
+    it('doesNotChangeTheThreadWhenTheTitleIsRead', async () => {
+      api.createAssistantConversation.mockResolvedValue({ ...conv('N'), title: '' })
+      api.sendAssistantMessage.mockResolvedValue({ message: message(1, 'user', 'hi'), run: run('r1', 'N') })
+      api.getAssistantConversation.mockImplementation(async (id) => ({ ...conv(id), title: 'hi', messages: [message(1, 'user', 'hi'), message(2, 'assistant', 'server side')] }))
+      const { result } = renderHook(() => useAssistantChat(1))
+      await waitFor(() => expect(result.current.conversations).toHaveLength(2))
+
+      await act(async () => { await result.current.send('hi') })
+      await waitFor(() => expect(result.current.selectedTitle).toBe('hi'))
+
+      expect(texts(result.current)).not.toContain('server side')
+    })
+  })
+
+  describe('lastActivityAt', () => {
+    const START = Date.parse('2026-12-16T09:00:00Z')
+
+    async function startedRun() {
+      vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+      vi.setSystemTime(START)
+      api.createAssistantConversation.mockResolvedValue(conv('N'))
+      api.sendAssistantMessage.mockResolvedValue({ message: message(1, 'user', 'hi'), run: run('r1', 'N') })
+      const hook = renderHook(() => useAssistantChat(1))
+      await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+      await act(async () => { await hook.result.current.send('hi') })
+      return hook
+    }
+
+    const emitAt = (offsetMs: number, kind: string, payload: Record<string, unknown> = {}) => act(() => {
+      vi.setSystemTime(START + offsetMs)
+      requests[0].onEvent({ seq: Math.floor(offsetMs / 1000) + 1, kind, payload } as RunEvent)
+    })
+
+    it('startsWhenTheRunIsFollowed_AndIsNullWhenNothingRuns', async () => {
+      vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+      const idle = renderHook(() => useAssistantChat(1))
+      await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+      expect(idle.result.current.lastActivityAt).toBeNull()
+      idle.unmount()
+
+      const { result } = await startedRun()
+
+      expect(result.current.running).toBe(true)
+      expect(result.current.lastActivityAt).toBe(START)
+    })
+
+    it.each([
+      ['text', 'text.delta', { text: 'x' }],
+      ['a tool event', 'tool.started', { id: 't', name: 'list_projects' }],
+      ['a finished tool', 'tool.finished', { id: 't', name: 'list_projects', isError: false }],
+      ['a completed turn', 'turn.completed', { turn: 1 }],
+      ['an event of a kind this version does not know', 'future.thing', {}],
+    ])('isResetBy %s', async (_name, kind, payload) => {
+      const { result } = await startedRun()
+
+      await emitAt(90_000, kind, payload)
+
+      expect(result.current.lastActivityAt).toBe(START + 90_000)
+    })
+
+    it('isResetWhenAnApprovalIsDecided_SoTheTimeSpentWaitingForAPersonDoesNotCount', async () => {
+      const { result } = await startedRun()
+      await emitAt(1_000, 'approval.requested', { planId: 'p1', toolCallId: 't1', confirmation: { planId: 'p1', risk: 1, expiresAt: '2026-12-20T10:00:00Z', operations: [] } })
+
+      vi.setSystemTime(START + 600_000)
+      act(() => result.current.markDecided('p1', 'approved'))
+
+      expect(result.current.lastActivityAt).toBe(START + 600_000)
+    })
+
+    it('isResetByAnApprovalDecidedEventFromTheStream', async () => {
+      const { result } = await startedRun()
+      await emitAt(1_000, 'approval.requested', { planId: 'p1', toolCallId: 't1', confirmation: { planId: 'p1', risk: 1, expiresAt: '2026-12-20T10:00:00Z', operations: [] } })
+
+      await emitAt(500_000, 'approval.decided', { planId: 'p1', outcome: 'approved' })
+
+      expect(result.current.lastActivityAt).toBe(START + 500_000)
+    })
+
+    it('isNeverStoppedOrCancelledByTheSilenceItself', async () => {
+      const { result } = await startedRun()
+
+      await act(async () => { await vi.advanceTimersByTimeAsync(30 * 60_000) })
+
+      expect(result.current.running).toBe(true)
+      expect(api.cancelAssistantRun).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('deleteConversation', () => {
+    const LAST_KEY = 'squid:assistant:lastConversation:v1:1'
+    const approval = { planId: 'p1', toolCallId: 't1', outcome: 'approved' } as never
+
+    async function mounted() {
+      const hook = renderHook(() => useAssistantChat(1))
+      await waitFor(() => expect(hook.result.current.conversations).toHaveLength(2))
+      return hook
+    }
+
+    beforeEach(() => {
+      vi.stubGlobal('localStorage', createMemoryStorage())
+      vi.stubGlobal('sessionStorage', createMemoryStorage())
+      api.deleteAssistantConversation.mockResolvedValue(undefined)
+    })
+
+    afterEach(() => { vi.unstubAllGlobals() })
+
+    it('removesTheConversationFromTheListAndTheCount', async () => {
+      const { result } = await mounted()
+
+      let outcome: { ok: boolean } | undefined
+      await act(async () => { outcome = await result.current.deleteConversation('A') })
+
+      expect(api.deleteAssistantConversation).toHaveBeenCalledWith('A')
+      expect(outcome).toEqual({ ok: true })
+      expect(result.current.conversations.map((item) => item.id)).toEqual(['B'])
+      expect(result.current.totalConversations).toBe(1)
+    })
+
+    it('showsANewEmptyConversationWhenTheOpenOneIsDeleted_AndStopsFollowingItsRun', async () => {
+      api.getAssistantConversation.mockImplementation(async (id) => ({ ...conv(id), messages: [message(1, 'user', `old ${id}`)], activeRun: run('r1', id) }))
+      const { result } = await mounted()
+      act(() => result.current.select('A'))
+      await waitFor(() => expect(requests).toHaveLength(1))
+      expect(result.current.thread.length).toBeGreaterThan(0)
+
+      await act(async () => { await result.current.deleteConversation('A') })
+
+      expect(result.current.selectedId).toBeNull()
+      expect(result.current.thread).toEqual([])
+      expect(result.current.running).toBe(false)
+      expect(result.current.selectedTitle).toBeNull()
+      expect(requests[0].signal.aborted).toBe(true)
+    })
+
+    it('keepsTheOpenConversationWhenAnotherOneIsDeleted', async () => {
+      const { result } = await mounted()
+      act(() => result.current.select('A'))
+      await waitFor(() => expect(result.current.loadingThread).toBe(false))
+
+      await act(async () => { await result.current.deleteConversation('B') })
+
+      expect(result.current.selectedId).toBe('A')
+      expect(texts(result.current)).toContain('old A')
+    })
+
+    it('forgetsTheRememberedLastConversation_ButOnlyWhenItIsTheDeletedOne', async () => {
+      const { result } = await mounted()
+      act(() => result.current.select('A'))
+      await waitFor(() => expect(localStorage.getItem(LAST_KEY)).toBe('A'))
+
+      // Not the open one: the key is the one that is deleted, so it must go even though the open conversation stays.
+      localStorage.setItem(LAST_KEY, 'B')
+      await act(async () => { await result.current.deleteConversation('B') })
+      expect(localStorage.getItem(LAST_KEY)).toBeNull()
+      expect(result.current.selectedId).toBe('A')
+
+      localStorage.setItem(LAST_KEY, 'A')
+      await act(async () => { await result.current.deleteConversation('Z') })
+      expect(localStorage.getItem(LAST_KEY)).toBe('A')
+    })
+
+    it('forgetsTheStoredApprovalsAndEndStatusOfTheDeletedConversationOnly', async () => {
+      saveApprovalHistory(1, 'A', [approval])
+      saveApprovalHistory(1, 'B', [approval])
+      saveRunEndStatus(1, 'A', { kind: 'stopped', lastMessageSeq: 1 })
+      saveRunEndStatus(1, 'B', { kind: 'stopped', lastMessageSeq: 1 })
+      const { result } = await mounted()
+
+      await act(async () => { await result.current.deleteConversation('A') })
+
+      expect(loadApprovalHistory(1, 'A')).toEqual([])
+      expect(loadRunEndStatus(1, 'A')).toBeNull()
+      expect(loadApprovalHistory(1, 'B')).toHaveLength(1)
+      expect(loadRunEndStatus(1, 'B')).not.toBeNull()
+    })
+
+    it('doesNotShowTheStoredApprovalsOfADeletedConversationWhenItsIdIsOpenedAgain', async () => {
+      saveApprovalHistory(1, 'A', [approval])
+      const { result } = await mounted()
+      await act(async () => { await result.current.deleteConversation('A') })
+      api.getAssistantConversation.mockImplementation(async (id) => ({ ...conv(id), messages: [message(1, 'user', 'again')] }))
+
+      act(() => result.current.select('A'))
+      await waitFor(() => expect(result.current.loadingThread).toBe(false))
+
+      expect(result.current.thread.some((entry) => entry.kind === 'approval')).toBe(false)
+    })
+
+    it('treatsAnAnswerOf404AsAlreadyDeleted', async () => {
+      api.deleteAssistantConversation.mockRejectedValue(new ApiError('gone', 404, 404, { errorKind: 'AssistantConversationNotFound' }))
+      const { result } = await mounted()
+
+      let outcome: { ok: boolean } | undefined
+      await act(async () => { outcome = await result.current.deleteConversation('A') })
+
+      expect(outcome).toEqual({ ok: true })
+      expect(result.current.conversations.map((item) => item.id)).toEqual(['B'])
+    })
+
+    it('keepsEverythingAndSaysToStopTheRunFirstWhenTheServerAnswers409', async () => {
+      api.deleteAssistantConversation.mockRejectedValue(new ApiError('active', 409, 409, { errorKind: 'AssistantRunActive' }))
+      const { result } = await mounted()
+      act(() => result.current.select('A'))
+      await waitFor(() => expect(result.current.loadingThread).toBe(false))
+
+      let outcome: { ok: boolean; text?: string } | undefined
+      await act(async () => { outcome = await result.current.deleteConversation('A') })
+
+      expect(outcome).toEqual({ ok: false, text: expect.stringMatching(/run is still active.*stop it/i) })
+      expect(result.current.conversations).toHaveLength(2)
+      expect(result.current.selectedId).toBe('A')
+    })
+
+    it('keepsEverythingAndShowsTheMessageForAnyOtherFailure', async () => {
+      api.deleteAssistantConversation.mockRejectedValue(new Error('Network down'))
+      const { result } = await mounted()
+
+      let outcome: { ok: boolean; text?: string } | undefined
+      await act(async () => { outcome = await result.current.deleteConversation('A') })
+
+      expect(outcome).toEqual({ ok: false, text: 'Network down' })
+      expect(result.current.conversations).toHaveLength(2)
+    })
+
+    it('keepsADeletedConversationOutOfAPageThatWasAlreadyOnItsWay', async () => {
+      api.listAssistantConversations.mockResolvedValueOnce({ items: [conv('A'), conv('B')], totalCount: 3 })
+      const { result } = await mounted()
+      const late = deferred<{ items: conversations.AssistantConversation[]; totalCount: number }>()
+      api.listAssistantConversations.mockReturnValueOnce(late.promise)
+      act(() => result.current.loadMoreConversations())
+
+      await act(async () => { await result.current.deleteConversation('A') })
+      api.listAssistantConversations.mockResolvedValue({ items: [conv('B'), conv('C')], totalCount: 2 })
+      const reads = api.listAssistantConversations.mock.calls.length
+      // Its total still counts the deleted one and one more that this page does not show.
+      await act(async () => { late.resolve({ items: [conv('A'), conv('C')], totalCount: 4 }); await late.promise })
+
+      await waitFor(() => expect(result.current.conversations.map((item) => item.id).sort()).toEqual(['B', 'C']))
+      expect(api.listAssistantConversations.mock.calls.length).toBe(reads + 1)
+      expect(api.listAssistantConversations).toHaveBeenLastCalledWith(0, 30)
+      await waitFor(() => expect(result.current.totalConversations).toBe(2))
+    })
+
+    it('keepsADeletedConversationOutOfALaterRefresh_EvenIfTheServerStillListsIt', async () => {
+      const { result } = await mounted()
+      await act(async () => { await result.current.deleteConversation('A') })
+      api.listAssistantConversations.mockResolvedValue({ items: [conv('A'), conv('B')], totalCount: 2 })
+      api.createAssistantConversation.mockResolvedValue(conv('N'))
+      api.sendAssistantMessage.mockResolvedValue({ message: message(1, 'user', 'hi'), run: run('r1', 'N') })
+
+      await act(async () => { await result.current.send('hi') })
+      await act(async () => { requests[0].onEvent({ seq: 1, kind: 'run.finished', payload: { status: 'Completed' } } as RunEvent) })
+
+      expect(result.current.conversations.map((item) => item.id)).not.toContain('A')
+    })
+  })
+
 })
 
 describe('mergeConversationPages', () => {

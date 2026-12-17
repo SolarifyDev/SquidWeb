@@ -45,5 +45,8 @@ export function requesterText(requester: { origin: number | string; label?: stri
   if (origin === '0' || origin === 'none') return null
   if (origin === '3' || origin === 'assistant') return `Requested by ${label || 'Squid assistant'}`
 
+  // A key named "API key 2" already says what it is.
+  if (label && /^api key\b/i.test(label)) return `Requested by ${label}`
+
   return label ? `Requested by API key ${label}` : 'Requested by an AI agent'
 }
