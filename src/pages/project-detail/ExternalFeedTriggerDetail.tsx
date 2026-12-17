@@ -193,6 +193,12 @@ const ExternalFeedTriggerDetail = forwardRef<ExternalFeedTriggerDetailHandle, Ex
         setOpenPanels((current) => ({ ...current, channel: true }))
         return
       }
+      if (options.loadingReferences || options.loadingFeeds || options.referenceError || options.feedError) {
+        setSaveError('Wait for the package references and external feeds to load before saving.')
+        setOpenPanels((current) => ({ ...current, sources: true }))
+        return
+      }
+
       const unselectable = sourceRows.find((row) => selectedKeys.includes(row.key) && !row.selectable)
       if (unselectable) {
         setSaveError(unselectable.note ?? 'One or more selected package references are not valid.')

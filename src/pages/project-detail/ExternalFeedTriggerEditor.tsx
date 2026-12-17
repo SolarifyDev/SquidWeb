@@ -169,10 +169,17 @@ export default function ExternalFeedTriggerEditor({
     }
   }
 
+  const loadingCandidates = options.loadingChannels || options.loadingFeeds || options.loadingReferences
+  const sourceOptionsUnavailable = loadingCandidates || !!options.feedError || !!options.referenceError
+
   const save = async (values: TriggerFormValues) => {
     if (saving || refreshRequired || !canUpdate) return
     if (typeof values.channelId !== 'number') {
       setError('Select a channel.')
+      return
+    }
+    if (sourceOptionsUnavailable) {
+      setSourceError('Wait for the package references and external feeds to load before saving.')
       return
     }
     const sources = selectedKeys
@@ -243,7 +250,6 @@ export default function ExternalFeedTriggerEditor({
     }
   }
 
-  const loadingCandidates = options.loadingChannels || options.loadingFeeds || options.loadingReferences
   const unmatchedWarning = selectedChannelId === initialRead.channelId && unmatchedSources.length > 0
     ? `These stored package references are no longer offered by the deployment process: ${
       unmatchedSources.map(externalFeedSourceLabel).join(', ')
@@ -359,7 +365,7 @@ export default function ExternalFeedTriggerEditor({
       editing={!!trigger}
       cancelPath={cancelPath}
       saving={saving}
-      saveDisabled={refreshRequired || !canUpdate}
+      saveDisabled={refreshRequired || !canUpdate || sourceOptionsUnavailable}
       extraDirty={selectedKeys.slice().sort().join('|') !== initialRead.sources.map(externalFeedSourceKey).sort().join('|')}
       onFinish={save}
       sections={sections}

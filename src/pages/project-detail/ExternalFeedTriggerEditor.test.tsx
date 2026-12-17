@@ -196,6 +196,7 @@ it('requires a name, channel and at least one package source before creating', a
 
   fireEvent.change(screen.getByPlaceholderText('Release trigger name'), { target: { value: 'Release monitor' } })
   await chooseChannel('Production')
+  await screen.findByRole('row', { name: /Deploy API/ })
   fireEvent.click(screen.getByRole('button', { name: /^(Save changes|Create Trigger)$/ }))
 
   expect(await screen.findByText('Select at least one package reference to monitor.')).toBeInTheDocument()
@@ -223,6 +224,7 @@ it('disables package sources whose package ID cannot be resolved', async () => {
 it('keeps the stored legacy configuration when only the name changes', async () => {
   renderEditor({ trigger })
   expect(await screen.findByText(/legacy single-package configuration/)).toBeInTheDocument()
+  await screen.findByRole('row', { name: /Deploy API/ })
   fireEvent.change(screen.getByPlaceholderText('Release trigger name'), { target: { value: 'Renamed' } })
   fireEvent.click(screen.getByRole('button', { name: /^(Save changes|Create Trigger)$/ }))
 
@@ -283,6 +285,25 @@ it('keeps sources cleared when the channel changes back to the original channel'
   expect(within(apiRow).getByRole('checkbox')).not.toBeChecked()
   const chartRow = await screen.findByRole('row', { name: /Deploy Chart/ })
   expect(within(chartRow).getByRole('checkbox')).not.toBeChecked()
+})
+
+it('waits for package references before allowing a stored source to be saved', async () => {
+  let resolveReferences!: (response: Awaited<ReturnType<typeof getPackageReferences>>) => void
+  vi.mocked(getPackageReferences).mockReturnValueOnce(new Promise((resolve) => { resolveReferences = resolve }))
+  renderEditor({ trigger })
+
+  await waitFor(() => expect(getPackageReferences).toHaveBeenCalled())
+  const save = screen.getByRole('button', { name: 'Save changes' })
+  expect(save).toBeDisabled()
+  fireEvent.click(save)
+  expect(updateProjectTrigger).not.toHaveBeenCalled()
+
+  resolveReferences({ packageReferences: [{ ...packageReferences[0], stepIsDisabled: true }] })
+  expect(await screen.findByText('This step is disabled.')).toBeInTheDocument()
+  fireEvent.click(save)
+
+  expect(await screen.findByText(/These steps are disabled:/)).toBeInTheDocument()
+  expect(updateProjectTrigger).not.toHaveBeenCalled()
 })
 
 it('blocks saving sources that belong to a disabled step', async () => {
@@ -346,6 +367,7 @@ it('reloads the revision and keeps the draft after a revision conflict', async (
     requestError(409, 'Revision conflict.'),
   )
   renderEditor({ trigger })
+  await screen.findByRole('row', { name: /Deploy API/ })
 
   fireEvent.change(await screen.findByPlaceholderText('Release trigger name'), { target: { value: 'My draft' } })
   fireEvent.click(screen.getByRole('button', { name: /^(Save changes|Create Trigger)$/ }))
@@ -380,6 +402,7 @@ it('requires explicit channel and source selection to repair a null configuratio
   expect(await screen.findByText('Select a channel.')).toBeInTheDocument()
   expect(updateProjectTrigger).not.toHaveBeenCalled()
   await chooseChannel('Production')
+  await screen.findByRole('row', { name: /Deploy API/ })
   fireEvent.click(screen.getByRole('button', { name: /^(Save changes|Create Trigger)$/ }))
   expect(await screen.findByText('Select at least one package reference to monitor.')).toBeInTheDocument()
   expect(updateProjectTrigger).not.toHaveBeenCalled()
@@ -440,9 +463,11 @@ it('preserves concurrent source changes when the draft only changes the name', a
   vi.mocked(getProjectTrigger).mockResolvedValue({ ...trigger, revision: 5, configuration })
   vi.mocked(updateProjectTrigger).mockRejectedValueOnce(requestError(409, 'The trigger has changed.'))
   renderEditor({ trigger })
+  await screen.findByRole('row', { name: /Deploy API/ })
   fireEvent.change(screen.getByPlaceholderText('Release trigger name'), { target: { value: 'My draft' } })
   fireEvent.click(screen.getByRole('button', { name: /^(Save changes|Create Trigger)$/ }))
   await screen.findByText(/Latest revision is 5/)
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled())
   fireEvent.click(screen.getByRole('button', { name: /^(Save changes|Create Trigger)$/ }))
 
   await waitFor(() => expect(updateProjectTrigger).toHaveBeenLastCalledWith(expect.objectContaining({
