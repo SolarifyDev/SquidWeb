@@ -6,7 +6,7 @@ import ProjectTriggers from './ProjectTriggers'
 import { scheduledActions, scheduledConfiguration, scheduledFormValues, type ScheduleFields } from './scheduledTrigger'
 
 vi.mock('contexts/PermissionContext', () => ({
-  usePermissions: () => ({ hasPermission: (permission: string) => permission === 'ProjectEdit', loading: false }),
+  usePermissions: () => ({ hasPermission: (permission: string) => ['ProjectEdit', 'ReleaseCreate', 'FeedView', 'DeploymentCreate'].includes(permission), loading: false }),
 }))
 
 const base = '/v2/project-triggers'

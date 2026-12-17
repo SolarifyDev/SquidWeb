@@ -1,4 +1,4 @@
-import { apiV2, getPage, pageWindow } from 'utils/request'
+import { apiV2, getPage, pageWindow, type RequestConfig } from 'utils/request'
 import type { VariableDto } from './variableSet'
 
 export interface ReleaseDto {
@@ -84,8 +84,8 @@ export async function getReleases(params?: GetReleasesRequest): Promise<GetRelea
   return { count: page.totalCount, releases: page.items, currentDeployedReleaseIds: page.items.filter((release) => release.isCurrentlyDeployed).map((release) => release.id) }
 }
 
-export async function getRelease(releaseId: number) {
-  const response = await apiV2.get<GetReleaseByIdResponseDto>(`/v2/releases/${releaseId}`)
+export async function getRelease(releaseId: number, config?: RequestConfig) {
+  const response = await apiV2.get<GetReleaseByIdResponseDto>(`/v2/releases/${releaseId}`, config)
   return {
     ...response,
     assembled: response.assembled ?? response.createdDate ?? '',

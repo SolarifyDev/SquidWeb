@@ -1,7 +1,17 @@
 import { isAxiosError } from 'axios'
+import type { StatusTone } from 'components/listPage/ListPage'
 import { ApiError } from 'utils/request'
 
 export const TRIGGER_PAGE_SIZE = 20
+
+export const triggerRunStates: Record<string, { label: string; tone: StatusTone }> = {
+  Pending: { label: 'Pending', tone: 'neutral' },
+  AwaitingDispatch: { label: 'Awaiting dispatch', tone: 'info' },
+  Dispatched: { label: 'Dispatched', tone: 'info' },
+  Skipped: { label: 'Skipped', tone: 'neutral' },
+  Failed: { label: 'Failed', tone: 'danger' },
+  ReleaseCreated: { label: 'Release created', tone: 'success' },
+}
 
 export function formatTriggerLabel(value: string) {
   if (value === 'AutoDeploy') return 'Auto-deploy'
@@ -32,4 +42,29 @@ export function triggerErrorMessage(error: unknown, fallback: string) {
 
 export function formatTriggerDate(value: string | null | undefined) {
   return value ? new Date(value).toLocaleString() : '—'
+}
+
+/**
+ * Extra permissions the backend checks when a trigger action is created, updated or enabled, on top of ProjectEdit.
+ * CreateRelease also reads the bound feed, so it needs FeedView; deployment actions need DeploymentCreate.
+ */
+export function triggerActionPermissions(actionType: string): string[] {
+  switch (actionType) {
+    case 'CreateRelease':
+      return ['ReleaseCreate', 'FeedView']
+    case 'AutoDeploy':
+    case 'DeployLatestRelease':
+    case 'DeployLatestReleaseToEnvironment':
+    case 'DeployNewRelease':
+      return ['DeploymentCreate']
+    default:
+      return []
+  }
+}
+
+export function missingTriggerActionPermissions(
+  hasPermission: (permission: string) => boolean,
+  actionType: string,
+): string[] {
+  return triggerActionPermissions(actionType).filter((permission) => !hasPermission(permission))
 }
