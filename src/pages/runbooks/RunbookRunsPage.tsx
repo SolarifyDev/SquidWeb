@@ -123,7 +123,7 @@ export default function RunbookRunsPage() {
         })}
       </div>
 
-      <div className="space-y-3 border-b border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)]/40 px-6 py-3">
+      <div className="space-y-3 border-b border-[var(--sq-border-hairline)] bg-[var(--sq-bg-canvas)] px-6 py-3">
         <div className="flex flex-wrap items-center gap-3">
           <Select
             aria-label="Filter by task state"

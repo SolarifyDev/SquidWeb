@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Alert, Button, Radio, Select } from 'antd'
 import { useOutletContext } from 'react-router-dom'
 import { useSaveShortcut, useUnsavedLeaveWarning } from 'components/ui/useSaveShortcut'
@@ -36,6 +36,7 @@ export default function RunbookSettingsPage() {
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<SettingsField, string>>>({})
   const [formError, setFormError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  const savingRef = useRef(false)
   const [allExpanded, setAllExpanded] = useState(false)
   const [expandSignal, setExpandSignal] = useState<ExpandAllSignal | null>(null)
   const [environmentsRequested, setEnvironmentsRequested] = useState(false)
@@ -98,7 +99,7 @@ export default function RunbookSettingsPage() {
   }, [])
 
   const save = useCallback(async () => {
-    if (!canEdit || !dirty) return
+    if (!canEdit || !dirty || savingRef.current) return
     const pendingEnvironmentIds = scopeDirty ? (scope === 'specific' ? allowedIds : []) : undefined
     const validation = validateRunbookMetadata(metadata)
     if (validation) {
@@ -112,6 +113,7 @@ export default function RunbookSettingsPage() {
       return
     }
 
+    savingRef.current = true
     setSaving(true)
     setFieldErrors({})
     setFormError(null)
@@ -151,6 +153,7 @@ export default function RunbookSettingsPage() {
       setFieldErrors(errors)
       setFormError(field && details.fieldErrors.length === 0 ? null : details.message)
     } finally {
+      savingRef.current = false
       setSaving(false)
     }
   }, [allowedIds, canEdit, dirty, metadata, onEditDenied, runbook, scope, scopeDirty, setRunbook])
@@ -289,7 +292,7 @@ export default function RunbookSettingsPage() {
       </ExpandAllContext.Provider>
 
       {dirty && canEdit ? (
-        <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--sq-border-hairline)] bg-[var(--sq-bg-surface)]/95 px-6 py-2.5 backdrop-blur-sm">
+        <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--sq-border-hairline)] bg-[var(--sq-bg-surface)] px-6 py-2.5">
           <span className="text-[13px] text-[var(--sq-text-secondary)]">You have unsaved settings changes.</span>
           <button type="button" disabled={saving} onClick={resetMetadata} className="sq-btn sq-btn-neutral sq-btn-sm">
             Discard changes

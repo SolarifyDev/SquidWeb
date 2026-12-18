@@ -217,7 +217,7 @@
 /* Log lines */
 .sq-task-line {
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr);
+  grid-template-columns: minmax(44px, max-content) minmax(0, 1fr);
   align-items: baseline;
   gap: 10px;
   padding: 2px 10px 2px 0;
@@ -229,7 +229,7 @@
 }
 
 .sq-task-line[data-has-time='true'] {
-  grid-template-columns: 44px 62px minmax(0, 1fr);
+  grid-template-columns: minmax(44px, max-content) minmax(62px, max-content) minmax(0, 1fr);
 }
 
 .sq-task-line:hover { background: rgba(24, 24, 27, 0.03); }

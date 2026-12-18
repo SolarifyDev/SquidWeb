@@ -112,8 +112,10 @@ export default function RunbookCreatePage() {
           value={metadata}
           disabled={saving || !canEdit}
           fieldErrors={fieldErrors}
+          autoFocusName
           onChange={(next) => {
             setMetadata(next)
+            setFieldErrors({})
             setFormError(null)
           }}
         />

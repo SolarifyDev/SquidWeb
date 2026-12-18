@@ -194,7 +194,7 @@ function ProjectRunbooksList({ spaceId, projectName, project }: { spaceId: strin
           <RunbookPermissionsNotice {...access} />
         </div>
       ) : null}
-      {toolbar ? <div className="flex flex-wrap items-center gap-3 border-b border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)]/40 px-6 py-3">{toolbar}</div> : null}
+      {toolbar ? <div className="flex flex-wrap items-center gap-3 border-b border-[var(--sq-border-hairline)] bg-[var(--sq-bg-canvas)] px-6 py-3">{toolbar}</div> : null}
       {renderBody()}
       {listReady && <ListPagination page={currentPage} pageSize={DEFAULT_PAGE_SIZE} total={filteredRunbooks.length} onChange={setPage} />}
       <AddRunbookModal
