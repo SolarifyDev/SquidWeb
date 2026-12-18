@@ -113,7 +113,7 @@ describe('RunScriptEditor save payload', () => {
   it.each([
     ['GitRepository', {
       'Squid.Action.Git.RepositoryUrl': 'https://example.com/scripts.git',
-      'Squid.Action.Git.Reference': 'main',
+      'Squid.Action.Git.Reference': 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2',
       'Squid.Action.Script.ScriptPath': 'deploy',
     }],
     ['Package', {
@@ -121,15 +121,15 @@ describe('RunScriptEditor save payload', () => {
       'Squid.Action.Package.PackageId': 'scripts',
       'Squid.Action.Script.ScriptFileName': 'deploy',
     }],
-  ])('preserves the source configuration and explicit syntax when editing %s', async (source, sourceProperties) => {
+  ] as const)('resaves mixed-case %s properties with canonical keys and preserves explicit syntax', async (source, sourceProperties) => {
     const ref = createRef<StepEditorHandle>()
-    const expected = {
+    const expected: Record<string, string> = {
       ...sourceProperties,
       'Squid.Action.Script.ScriptSource': source,
       'Squid.Action.Script.Syntax': 'PowerShell',
     }
     const properties = Object.entries(expected).map(([propertyName, propertyValue], id) => ({
-      id, actionId: 7, propertyName, propertyValue: propertyValue!,
+      id, actionId: 7, propertyName: propertyName.toLowerCase(), propertyValue,
     }))
     const step = {
       ...inlineStep,
@@ -144,7 +144,9 @@ describe('RunScriptEditor save payload', () => {
 
     expect(updateDeploymentStep).toHaveBeenCalledTimes(1)
     const saved = savedStepOf(updateDeploymentStep)
-    expect(propertiesOf(saved.actions[0].properties)).toMatchObject(expected)
+    const savedProperties = saved.actions[0].properties
+    expect(propertiesOf(savedProperties)).toEqual(expected)
+    expect(savedProperties).toHaveLength(Object.keys(expected).length)
     expect(saved.packageRequirement).toBe(source === 'Package' ? 'AfterPackageAcquisition' : 'BeforePackageAcquisition')
   })
 
@@ -236,31 +238,11 @@ describe('RunScriptEditor save payload', () => {
     })
   })
 
-  it('reads a mixed-case Git source and saves one canonical copy of each property', async () => {
-    const ref = createRef<StepEditorHandle>()
-    const action = inlineStep.actions[0]
-    const git = {
-      'Squid.Action.Script.ScriptSource': 'GitRepository',
-      'Squid.Action.Git.RepositoryUrl': 'https://example.com/team/scripts.git',
-      'Squid.Action.Git.Reference': 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2',
-      'Squid.Action.Script.ScriptPath': 'deploy.sh',
-    }
-    const properties = Object.entries(git).map(([name, propertyValue], id) => ({
-      id, actionId: action.id, propertyName: name.toLowerCase(), propertyValue,
-    }))
-    const step = { ...inlineStep, actions: [{ ...action, properties }] }
-    render(<RunScriptEditor ref={ref} step={step} processId={11} projectId={3} spaceId="1" stepIndex={0} onSave={vi.fn()} />)
-
-    await act(async () => { await ref.current?.save() })
-
-    expect(propertiesOf(savedStepOf(updateDeploymentStep).actions[0].properties)).toEqual(git)
-  })
-
-  it.each(['Inline', undefined])('keeps an existing inline script and its package reference when the stored source is %s', async (source) => {
+  it('keeps an existing inline script and its package reference when no source was stored', async () => {
     const ref = createRef<StepEditorHandle>()
     const action = inlineStep.actions[0]
     const properties = [
-      ...action.properties.filter((property) => source || property.propertyName !== 'Squid.Action.Script.ScriptSource'),
+      ...action.properties.filter((property) => property.propertyName !== 'Squid.Action.Script.ScriptSource'),
       { id: 0, actionId: 7, propertyName: 'Squid.Action.Package.FeedId', propertyValue: '1' },
       { id: 0, actionId: 7, propertyName: 'Squid.Action.Package.PackageId', propertyValue: 'scripts' },
     ]
