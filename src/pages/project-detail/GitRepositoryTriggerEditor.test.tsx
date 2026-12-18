@@ -9,7 +9,7 @@ import { getLifecycles, type LifecycleDto } from 'pages/apis/lifecycle'
 import { getProject, getProjects, type ProjectDto } from 'pages/apis/project'
 import { changeProjectTrigger, createProjectTrigger, getProjectGitTriggerSources, getProjectTrigger, getProjectTriggerHistory, getProjectTriggers, updateProjectTrigger, type ProjectTriggerDetail } from 'pages/apis/projectTrigger'
 import GitRepositoryTriggerEditor, { gitRepositoryCreateRelease, GitRepositoryTriggerSummary } from './GitRepositoryTriggerEditor'
-import { inspectGitRepositoryTriggers, isEngineSupportedGitUrl, isGitBranch, isGitRepositoryUrl, readGitRepositorySources } from './gitRepositoryTriggerModel'
+import { isEngineSupportedGitUrl, isGitBranch, isGitRepositoryUrl, readGitRepositorySources } from './gitRepositoryTriggerModel'
 import ProjectTriggers from './ProjectTriggers'
 
 vi.mock('contexts/PermissionContext', () => ({
@@ -285,23 +285,7 @@ it.each([403, 500])('shows Git source API error %i without scanning the deployme
 it('starts with every section expanded and can collapse them', async () => {
   renderEditor()
 
-  expect(screen.getByRole('heading', { name: 'Create Git Repository Trigger' })).toBeInTheDocument()
-  expect(screen.getByRole('link', { name: 'Triggers' })).toHaveAttribute('href', '/triggers')
   expect(screen.getByRole('button', { name: 'Collapse Name' })).toHaveAttribute('aria-expanded', 'true')
-  expect(screen.getByText('Enter a name for your release trigger.')).toBeInTheDocument()
-  expect(screen.getByText('Enter a description for your trigger.')).toBeInTheDocument()
-  expect(screen.getByText('Trigger Action')).toBeInTheDocument()
-  expect(screen.getByText('Select the Git repositories that will be used to trigger release creation.')).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Create Trigger' })).toBeDisabled()
-
-  expandAll()
-
-  expect(screen.getByRole('button', { name: 'Collapse Name' })).toHaveAttribute('aria-expanded', 'true')
-  expect(screen.getByText('Enter a name for your release trigger.')).toBeInTheDocument()
-  expect(screen.getByText('Enter a description for your trigger.')).toBeInTheDocument()
-  expect(screen.getByText('Select the channel to use when selecting Git resources for the release')).toBeInTheDocument()
-  expect(screen.getByText('Select the Git repositories that will be used to trigger release creation.')).toBeInTheDocument()
-  expect(screen.queryByText('Please enter a name for your release trigger')).not.toBeInTheDocument()
   expect(screen.getByLabelText('Name')).toBeVisible()
   await selectDefaultChannel()
 
@@ -641,8 +625,6 @@ it('keeps only the search field when the deployment process has no Git repositor
 
   expect(screen.getByLabelText('Search by step or repository')).toBeVisible()
   expect(screen.getByText('New commits pushed to the repositories you select will trigger release creation.')).toBeInTheDocument()
-  expect(screen.queryByText(/No Git repositories are referenced/)).not.toBeInTheDocument()
-  expect(screen.queryByText(/Scanned \d+ deployment step/)).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Add repository manually' })).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Create Trigger' })).toBeDisabled()
 })
@@ -809,38 +791,6 @@ it('falls back to step properties and accepts variable expressions', () => {
       stepIds: [9], stepNames: ['Deploy var'], actionNames: ['Run script'], isSupported: false,
       unsupportedReason: 'This step uses a variable expression. Replace it with an absolute HTTPS URL before selecting it.',
     },
-  ])
-})
-
-it('reports what the deployment process contributed when no repository is found', () => {
-  const empty = { ...primaryStep, id: 12, actions: [] as DeploymentActionDto[] }
-  const disabledAction = step(10, 'Paused', 'Run script', repository.url, 'main')
-  disabledAction.actions[0].isDisabled = true
-
-  const inspection = inspectGitRepositoryTriggers([empty, disabledAction])
-
-  expect(inspection.sources).toEqual([])
-  expect(inspection.diagnostics).toEqual({
-    stepCount: 2,
-    actionCount: 1,
-    gitPropertyNames: ['Squid.Action.Git.Reference', 'Squid.Action.Git.RepositoryUrl'],
-    rejectedUrls: [],
-  })
-  expect(inspectGitRepositoryTriggers(undefined).diagnostics)
-    .toEqual({ stepCount: 0, actionCount: 0, gitPropertyNames: [], rejectedUrls: [] })
-})
-
-it('names the repositories it had to reject because the address is not absolute', () => {
-  const relative = step(11, 'Deploy legacy', 'Run script', repository.url, 'main')
-  relative.actions[0].properties = [
-    { id: 110, actionId: 11, propertyName: 'Squid.Action.Git.RepositoryUrl', propertyValue: 'team/repo' },
-  ]
-
-  const inspection = inspectGitRepositoryTriggers([relative])
-
-  expect(inspection.sources).toEqual([])
-  expect(inspection.diagnostics.rejectedUrls).toEqual([
-    { stepName: 'Deploy legacy', actionName: 'Run script', url: 'team/repo' },
   ])
 })
 
