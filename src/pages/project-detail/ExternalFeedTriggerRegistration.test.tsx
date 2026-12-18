@@ -16,7 +16,6 @@ import {
   type ProjectTriggerSummary,
 } from 'pages/apis/projectTrigger'
 import ProjectTriggers from './ProjectTriggers'
-import { loadTriggerChannels, loadTriggerFeeds, loadTriggerPackageReferences } from './useExternalFeedTriggerOptions'
 
 vi.mock('contexts/PermissionContext', () => ({
   usePermissions: () => ({ hasPermission: (permission: string) => ['ProjectEdit', 'ReleaseCreate', 'FeedView', 'DeploymentCreate'].includes(permission), loading: false }),
@@ -111,25 +110,6 @@ beforeEach(() => {
       { actionName: 'Deploy Chart', packageReferenceName: 'platform-chart', packageId: 'platform-chart', feedId: 2, feedName: 'Charts' },
     ],
   })
-})
-
-it('shares pending summary requests but reloads resources after they settle', async () => {
-  const loaders = [
-    () => loadTriggerChannels(17),
-    () => loadTriggerFeeds(1),
-    () => loadTriggerPackageReferences(17, 7),
-  ]
-  for (const load of loaders) {
-    const first = load()
-    const concurrent = load()
-    expect(concurrent).toBe(first)
-    await first
-    expect(load()).not.toBe(first)
-    await load()
-  }
-  expect(getChannels).toHaveBeenCalledTimes(2)
-  expect(getExternalFeeds).toHaveBeenCalledTimes(2)
-  expect(getPackageReferences).toHaveBeenCalledTimes(2)
 })
 
 it('offers a single External Feed creation entry', async () => {

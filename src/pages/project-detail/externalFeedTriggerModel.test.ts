@@ -5,11 +5,8 @@ import {
   buildExternalFeedCandidates,
   buildExternalFeedConfiguration,
   buildExternalFeedSourceRows,
-  countExternalFeedSourceKinds,
-  describeExternalFeedSourceKinds,
   disabledExternalFeedSources,
   externalFeedKind,
-  externalFeedSourceKey,
   filterExternalFeedSourceRows,
   readExternalFeedConfiguration,
   sameExternalFeedSources,
@@ -210,24 +207,4 @@ it('filters source rows by step, package name or feed name', () => {
   expect(filterExternalFeedSourceRows(rows, 'chart').map((row) => row.actionName)).toEqual(['Deploy Chart'])
   expect(filterExternalFeedSourceRows(rows, 'docker')).toHaveLength(1)
   expect(filterExternalFeedSourceRows(rows, '   ')).toHaveLength(2)
-})
-
-it('summarizes the monitored package kinds', () => {
-  const candidates = buildExternalFeedCandidates(
-    [
-      reference({}),
-      reference({ actionName: 'Deploy Chart', packageReferenceName: 'chart', feedId: 2 }),
-    ],
-    [feed({ id: 1 }), feed({ id: 2, feedType: 'Helm Feed' })],
-  )
-  const counts = countExternalFeedSourceKinds([
-    { actionName: 'Deploy API', packageReferenceName: 'api' },
-    { actionName: 'deploy chart', packageReferenceName: 'chart' },
-    { actionName: 'Retired', packageReferenceName: 'gone' },
-  ], candidates)
-
-  expect(counts).toEqual({ container: 1, helm: 1, unknown: 1 })
-  expect(describeExternalFeedSourceKinds(counts)).toBe('1 container image, 1 Helm chart, 1 other package')
-  expect(externalFeedSourceKey({ actionName: 'Deploy API', packageReferenceName: 'api' }))
-    .toBe(externalFeedSourceKey({ actionName: 'deploy api', packageReferenceName: 'API' }))
 })

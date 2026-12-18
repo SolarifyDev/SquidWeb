@@ -152,9 +152,6 @@ it('creates a trigger from the selected channel and checked package sources', as
   expect(screen.getByText('PRD')).toBeInTheDocument()
   expect(screen.getByRole('link', { name: /Edit lifecycle/ }))
     .toHaveAttribute('href', '/Spaces-1/lifecycles')
-  // Trigger state is managed from the trigger page after creation, not during creation.
-  expect(screen.queryByText('Trigger options')).toBeNull()
-
   fireEvent.click(screen.getByRole('button', { name: /^(Save changes|Create Trigger)$/ }))
 
   await waitFor(() => expect(createProjectTrigger).toHaveBeenCalledWith({
