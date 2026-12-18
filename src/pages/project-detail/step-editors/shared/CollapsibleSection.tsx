@@ -151,7 +151,7 @@ export function CollapsibleSection({
         {activeError ? (
           <span className="inline-flex flex-shrink-0 whitespace-nowrap items-center gap-1 rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-medium text-[#d92d20] ring-1 ring-inset ring-rose-200">
             <ExclamationCircleFilled className="text-[10px]" />
-            <span>Required</span>
+            <span>{/required|blank|empty|missing|select at least/i.test(activeError) ? 'Required' : 'Invalid'}</span>
           </span>
         ) : null}
         <Chevron />

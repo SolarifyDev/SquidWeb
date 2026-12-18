@@ -1,4 +1,5 @@
 import { deploymentStatusTone, type DeploymentStatusTone } from 'components/deployments/DeploymentStatusIcon';
+import type { ServerTaskLogCategoryValue } from 'pages/apis/serverTask';
 
 export type TaskNodeStatus = 'Pending' | 'Running' | 'Success' | 'Failed' | 'Unknown';
 
@@ -95,6 +96,26 @@ interface OrderedLog {
   id: number;
   sequenceNumber: number;
   occurredAt: string;
+}
+
+export type TaskLogCategory = 'Info' | 'Warning' | 'Error' | 'Unknown';
+
+export function normalizeLogCategory(value: ServerTaskLogCategoryValue): TaskLogCategory {
+  if (typeof value === 'number') {
+    if (value === 0) return 'Info';
+    if (value === 1) return 'Warning';
+    if (value === 2) return 'Error';
+  } else if (typeof value === 'string') {
+    const category = value.toLowerCase();
+    if (category === 'info') return 'Info';
+    if (category === 'warning') return 'Warning';
+    if (category === 'error') return 'Error';
+  }
+  return 'Unknown';
+}
+
+export function isLogIssue(category: TaskLogCategory): boolean {
+  return category === 'Warning' || category === 'Error';
 }
 
 // Sequence numbers restart when a task resumes after an interruption, so time is the reliable order.

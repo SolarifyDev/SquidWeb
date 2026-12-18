@@ -9,9 +9,9 @@ vi.mock('utils/auth', async (importOriginal) => {
   return { ...actual, handleUnauthorizedSession: vi.fn() }
 })
 
-async function bodyOf(url: string) {
+async function bodyOf(url: string, body: Record<string, unknown> = { id: 1 }) {
   let sent: unknown
-  await axiosInstance.post(url, { id: 1 }, {
+  await axiosInstance.post(url, body, {
     adapter: async (config) => {
       sent = config.data
       return { data: { code: 0, data: null }, status: 200, statusText: 'OK', headers: {}, config }
@@ -30,6 +30,10 @@ describe('space id injection', () => {
 
   it('adds the current space id to a space-scoped request', async () => {
     expect(await bodyOf('/machines/create')).toEqual({ id: 1, spaceId: 1 })
+  })
+
+  it('does not add a duplicate space ID to a PascalCase body', async () => {
+    expect(await bodyOf('/runbooks/update', { id: 1, SpaceId: 2 })).toEqual({ id: 1, SpaceId: 2 })
   })
 
   it.each(['/package-stores/create', '/package-stores/test-settings', '/api/package-stores/list'])('does not add it to the server-wide %s', async (url) => {
@@ -65,6 +69,12 @@ describe('canonical (v2) requests', () => {
     answer(200, { code: 200, msg: null, data: { items: [{ id: 1 }], totalCount: 1 } })
 
     await expect(apiV2.get('/v2/api-keys')).resolves.toEqual({ items: [{ id: 1 }], totalCount: 1 })
+  })
+
+  it('returns the envelope data of a 202 Accepted answer', async () => {
+    answer(202, { code: 202, msg: null, data: { id: 21, state: 'Pending' } })
+
+    await expect(apiV2.post('/v2/runbooks/9/runs', { id: 9 })).resolves.toEqual({ id: 21, state: 'Pending' })
   })
 
   it('turns a 4xx answer carrying the envelope into an ApiError with its code, message and field errors', async () => {

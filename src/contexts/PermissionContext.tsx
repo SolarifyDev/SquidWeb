@@ -21,7 +21,7 @@ const PermissionContext = createContext<PermissionContextValue>({
 })
 
 export function PermissionProvider({ children }: { children: ReactNode }) {
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [permissions, setPermissions] = useState<string[]>([])
 
@@ -29,6 +29,7 @@ export function PermissionProvider({ children }: { children: ReactNode }) {
     if (!isAuthenticated()) {
       setPermissions([])
       setError(null)
+      setLoading(false)
       return
     }
 

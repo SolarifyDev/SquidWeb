@@ -175,16 +175,16 @@ export function getServerTaskList(params: GetServerTaskListParams): Promise<GetS
 }
 
 /** A task that does not exist resolves as null, as the legacy route answered (typed as before). */
-export function getServerTask(taskId: number) {
-  return apiV2.getOrNull<ServerTaskSummaryDto>(`/v2/tasks/${taskId}`) as Promise<ServerTaskSummaryDto>
+export function getServerTask(taskId: number, config?: RequestConfig) {
+  return apiV2.getOrNull<ServerTaskSummaryDto>(`/v2/tasks/${taskId}`, config) as Promise<ServerTaskSummaryDto | null>
 }
 
 export function getServerTaskDetails(taskId: number, params?: GetServerTaskDetailsParams, config?: RequestConfig) {
   return apiV2.get<ServerTaskDetailsDto>(`/v2/tasks/${taskId}/details`, { params, ...config })
 }
 
-export function getServerTaskLogs(taskId: number, params?: GetServerTaskLogsParams) {
-  return apiV2.get<ServerTaskLogPageDto>(`/v2/tasks/${taskId}/logs`, { params })
+export function getServerTaskLogs(taskId: number, params?: GetServerTaskLogsParams, config?: RequestConfig) {
+  return apiV2.get<ServerTaskLogPageDto>(`/v2/tasks/${taskId}/logs`, { params, ...config })
 }
 
 export function getServerTaskNodeLogs(taskId: number, nodeId: number, params?: GetServerTaskLogsParams) {

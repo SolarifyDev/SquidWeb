@@ -12,4 +12,5 @@ export interface StepEditorProps {
   stepIndex: number | null
   onSave: (savedStep: DeploymentStepDto) => void
   onStepNameChange?: (name: string) => void
+  onPermissionDenied?: (message: string) => void
 }
