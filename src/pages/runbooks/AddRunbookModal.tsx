@@ -99,6 +99,7 @@ export function AddRunbookModal({ open, project, canEdit, onClose, onCreated }: 
           value={metadata}
           disabled={saving || !editable}
           fieldErrors={fieldErrors}
+          autoFocusName
           onChange={(next) => {
             setMetadata(next)
             setFieldErrors({})

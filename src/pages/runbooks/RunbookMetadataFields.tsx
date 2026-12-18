@@ -20,6 +20,7 @@ export interface RunbookMetadataFieldsProps {
   fieldErrors?: Partial<Record<RunbookFieldName, string>>
   fields?: RunbookFieldName[]
   showFieldLabels?: boolean
+  autoFocusName?: boolean
   onChange: (value: RunbookMetadataValue) => void
 }
 
@@ -29,6 +30,7 @@ export function RunbookMetadataFields({
   fieldErrors = {},
   fields = ['name', 'description', 'tags'],
   showFieldLabels = true,
+  autoFocusName = false,
   onChange,
 }: RunbookMetadataFieldsProps) {
   const update = <K extends keyof RunbookMetadataValue>(key: K, next: RunbookMetadataValue[K]) => {
@@ -53,7 +55,7 @@ export function RunbookMetadataFields({
           status={fieldErrors.name ? 'error' : undefined}
           placeholder="Runbook name"
           onChange={(event) => update('name', event.target.value)}
-          autoFocus
+          autoFocus={autoFocusName}
         />
         {fieldErrors.name ? <div className="mt-1 text-[13px] text-[var(--sq-danger)]">{fieldErrors.name}</div> : null}
       </div> : null}
@@ -105,8 +107,9 @@ export function RunbookMetadataFields({
               {closable ? (
                 <button
                   type="button"
-                  className="border-0 bg-transparent p-0 text-[var(--sq-text-tertiary)] hover:text-[var(--sq-text-primary)]"
+                  className="cursor-pointer border-0 bg-transparent p-0 leading-none text-[var(--sq-text-tertiary)] hover:text-[var(--sq-text-primary)]"
                   aria-label={`Remove ${String(tagValue)}`}
+                  onMouseDown={(event) => { event.preventDefault(); event.stopPropagation() }}
                   onClick={onClose}
                 >
                   ×

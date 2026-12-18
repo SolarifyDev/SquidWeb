@@ -266,7 +266,7 @@ function RunbookTaskDetails({ id, kind }: { id: number; kind: 'run' | 'task' }) 
           )}
         </div>
       </header>
-      {cancelError && <Alert className="mx-6 mt-4" type="error" showIcon message={cancelError} />}
+      {cancelError && <div className="px-6 pt-4"><Alert type="error" showIcon message={cancelError} /></div>}
       {error && <div className="px-6 py-4">
         <Alert type="error" showIcon message="Unable to refresh Runbook status or logs." description={error}
           action={<Button size="small" loading={loading} onClick={() => setReloadKey((value) => value + 1)}>Retry</Button>} />

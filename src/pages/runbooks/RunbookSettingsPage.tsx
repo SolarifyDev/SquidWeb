@@ -186,6 +186,7 @@ export default function RunbookSettingsPage() {
               title="Name"
               subtitle="A short, unique name for this Runbook."
               summary={metadata.name || 'No name provided'}
+              required
               error={fieldErrors.name ?? null}
             >
               <RunbookMetadataFields
@@ -288,7 +289,7 @@ export default function RunbookSettingsPage() {
       </ExpandAllContext.Provider>
 
       {dirty && canEdit ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)]/40 px-6 py-2.5">
+        <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--sq-border-hairline)] bg-[var(--sq-bg-surface)]/95 px-6 py-2.5 backdrop-blur-sm">
           <span className="text-[13px] text-[var(--sq-text-secondary)]">You have unsaved settings changes.</span>
           <button type="button" disabled={saving} onClick={resetMetadata} className="sq-btn sq-btn-neutral sq-btn-sm">
             Discard changes

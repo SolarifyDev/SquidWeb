@@ -31,7 +31,7 @@ function formatLogTimestamp(value: string | null | undefined): string | null {
   return date.toLocaleTimeString(undefined, { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' })
 }
 
-export function TaskLogLine({ number, category, text, detail, occurredAt, depth = 0 }: {
+export function TaskLogLine({ number, category, text, detail, occurredAt, depth }: {
   number: number
   category: TaskLogCategory
   text: string
@@ -41,20 +41,25 @@ export function TaskLogLine({ number, category, text, detail, occurredAt, depth 
 }) {
   const timestamp = formatLogTimestamp(occurredAt)
   return (
-    <div className="sq-task-line" data-category={category} style={{ paddingLeft: depth * 18 + 22 }}>
+    <div
+      className="sq-task-line"
+      data-category={category}
+      data-has-time={timestamp ? 'true' : undefined}
+      style={{ paddingLeft: depth != null ? depth * 18 + 22 : 8 }}
+    >
       <span className="sq-task-line-no">{number}</span>
       {timestamp ? (
         <time
           dateTime={occurredAt ?? undefined}
           title={occurredAt ?? undefined}
-          className="shrink-0 select-none text-[11px] tabular-nums text-[var(--sq-text-quaternary)]"
+          className="sq-task-line-time"
         >
           {timestamp}
         </time>
       ) : null}
       <div className="min-w-0 whitespace-pre-wrap break-words">
         {text}
-        {detail ? <div className="text-[var(--sq-text-tertiary)]">{detail}</div> : null}
+        {detail ? <div className="mt-0.5 text-[var(--sq-text-tertiary)]">{detail}</div> : null}
       </div>
     </div>
   )
@@ -135,7 +140,7 @@ export function TaskLogPanel({ viewer, active, hasLogs, issueCount, getLogText, 
   }
 
   return (
-    <div role="tabpanel" className="animate-step-enter px-6 py-4">
+    <div role="tabpanel" className="animate-step-enter px-6 pb-4 pt-0">
       <div className="sticky top-0 z-10 -mx-6 mb-3 flex flex-wrap items-center justify-between gap-2.5 border-b border-[var(--sq-border-hairline)] bg-[var(--sq-bg-surface)] px-6 py-2.5">
         <div className="flex flex-wrap items-center gap-2">
           <label className="flex h-8 w-52 items-center gap-1.5 rounded-lg border border-[var(--sq-border-subtle)] bg-[var(--sq-bg-canvas)] px-2.5 transition-colors focus-within:border-squid-blue focus-within:bg-[var(--sq-bg-surface)] focus-within:ring-[3px] focus-within:ring-squid-blue/12">
@@ -150,13 +155,13 @@ export function TaskLogPanel({ viewer, active, hasLogs, issueCount, getLogText, 
             />
           </label>
 
-          <div className="inline-flex items-center rounded-lg border border-[var(--sq-border-hairline)] bg-[var(--sq-bg-canvas)] p-0.5">
+          <div className="inline-flex h-8 items-stretch rounded-lg border border-[var(--sq-border-hairline)] bg-[var(--sq-bg-canvas)] p-0.5">
             <button type="button" aria-pressed={!issuesOnly} onClick={() => setIssuesOnly(false)}
-              className={`cursor-pointer rounded-[6px] border-0 px-2 py-0.5 text-[11.5px] font-medium transition-colors ${!issuesOnly ? 'bg-[var(--sq-bg-surface)] text-[var(--sq-text-primary)] shadow-[var(--sq-shadow-xs)]' : 'bg-transparent text-[var(--sq-text-tertiary)] hover:text-[var(--sq-text-primary)]'}`}>
+              className={`inline-flex cursor-pointer items-center rounded-[6px] border-0 px-2.5 text-[12px] font-medium transition-colors ${!issuesOnly ? 'bg-[var(--sq-bg-surface)] text-[var(--sq-text-primary)] shadow-[var(--sq-shadow-xs)]' : 'bg-transparent text-[var(--sq-text-tertiary)] hover:text-[var(--sq-text-primary)]'}`}>
               All
             </button>
             <button type="button" aria-pressed={issuesOnly} onClick={() => setIssuesOnly(true)}
-              className={`inline-flex cursor-pointer items-center gap-1 rounded-[6px] border-0 px-2 py-0.5 text-[11.5px] font-medium transition-colors ${issuesOnly ? 'bg-[var(--sq-bg-surface)] text-[var(--sq-danger)] shadow-[var(--sq-shadow-xs)]' : 'bg-transparent text-[var(--sq-text-tertiary)] hover:text-[var(--sq-text-primary)]'}`}>
+              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-[6px] border-0 px-2.5 text-[12px] font-medium transition-colors ${issuesOnly ? 'bg-[var(--sq-bg-surface)] text-[var(--sq-danger)] shadow-[var(--sq-shadow-xs)]' : 'bg-transparent text-[var(--sq-text-tertiary)] hover:text-[var(--sq-text-primary)]'}`}>
               <span>Issues</span>
               {issueCount > 0 ? <span className="rounded-full bg-[var(--sq-danger-soft)] px-1.5 text-[10px] font-semibold tabular-nums text-[var(--sq-danger)]">{issueCount}</span> : null}
             </button>

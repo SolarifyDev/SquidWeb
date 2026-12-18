@@ -21,7 +21,10 @@ export function ExecutionOptionsHeader({ breadcrumb, title, actions, controls }:
 
 export function ExecutionOptionsCard({ children }: { children: ReactNode }) {
   return (
-    <div className="animate-step-enter divide-y divide-[var(--sq-border-hairline)] rounded-xl border border-[var(--sq-border-hairline)] bg-[var(--sq-bg-surface)] shadow-[var(--sq-shadow-card)]" style={{ animationDelay: '40ms' }}>
+    <div
+      className="sq-row-list animate-step-enter rounded-xl border border-[var(--sq-border-hairline)] bg-[var(--sq-bg-surface)] shadow-[var(--sq-shadow-card)] [&>.sq-row:first-child>.sq-header]:rounded-t-[11px] [&>.sq-row:last-child:not(.sq-open)>.sq-header]:rounded-b-[11px]"
+      style={{ animationDelay: '40ms' }}
+    >
       <SectionDepthContext.Provider value={1}>{children}</SectionDepthContext.Provider>
     </div>
   )
