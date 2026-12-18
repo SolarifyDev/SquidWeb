@@ -10,8 +10,9 @@ import {
 } from '@ant-design/icons'
 import { useSpace } from 'contexts/SpaceContext'
 import { getRelease } from 'pages/apis/release'
-import type { ProjectTriggerDetail, ProjectTriggerRun } from 'pages/apis/projectTrigger'
+import type { ProjectTriggerDetail, ProjectTriggerRun, ProjectTriggerScope } from 'pages/apis/projectTrigger'
 import { SettingsDetailPanel } from 'pages/settings/components/DetailFormTemplate'
+import ProjectTriggerHistory from './ProjectTriggerHistory'
 import { triggerErrorMessage } from './projectTriggerUi'
 
 const runOutcomes: Record<string, { label: string; icon: 'success' | 'danger' | 'neutral' }> = {
@@ -85,6 +86,18 @@ function DetailRow({ label, children }: { label: string; children: ReactNode }) 
 }
 
 export default function GitRepositoryTriggerHistory({
+  scope, trigger,
+}: { scope: ProjectTriggerScope; trigger: ProjectTriggerDetail }) {
+  return (
+    <ProjectTriggerHistory
+      {...scope}
+      triggerId={trigger.id}
+      renderSummary={(history) => <GitRepositoryTriggerHistorySummary {...history} trigger={trigger} />}
+    />
+  )
+}
+
+function GitRepositoryTriggerHistorySummary({
   trigger, runs, loading, error,
 }: { trigger: ProjectTriggerDetail; runs: ProjectTriggerRun[]; loading: boolean; error: string }) {
   const { projectName = '' } = useParams()

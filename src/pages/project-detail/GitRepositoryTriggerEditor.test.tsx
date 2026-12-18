@@ -12,8 +12,9 @@ import GitRepositoryTriggerEditor, { gitRepositoryCreateRelease, GitRepositoryTr
 import { isEngineSupportedGitUrl, isGitBranch, isGitRepositoryUrl, readGitRepositorySources } from './gitRepositoryTriggerModel'
 import ProjectTriggers from './ProjectTriggers'
 
+const { hasPermission } = vi.hoisted(() => ({ hasPermission: vi.fn<[permission: string], boolean>() }))
 vi.mock('contexts/PermissionContext', () => ({
-  usePermissions: () => ({ hasPermission: (permission: string) => permission === 'ProjectEdit', loading: false }),
+  usePermissions: () => ({ hasPermission, loading: false }),
 }))
 vi.mock('pages/apis/channel', () => ({ getChannels: vi.fn() }))
 vi.mock('pages/apis/deploymentAccount', () => ({
@@ -124,6 +125,16 @@ function renderEditor(existing?: ProjectTriggerDetail) {
   return { onSaved, onNotFound }
 }
 
+function renderTriggerDetail() {
+  return render(
+    <MemoryRouter initialEntries={['/Spaces-1/projects/web/triggers/31']}>
+      <Routes>
+        <Route path="/:spaceId/projects/:projectName/triggers/*" element={<ProjectTriggers />} />
+      </Routes>
+    </MemoryRouter>,
+  )
+}
+
 function expandAll() {
   const expand = screen.queryByRole('button', { name: 'Expand all' })
   if (expand) fireEvent.click(expand)
@@ -141,6 +152,7 @@ async function addPrimarySource() {
 
 beforeEach(() => {
   vi.resetAllMocks()
+  hasPermission.mockImplementation((permission) => permission === 'ProjectEdit')
   vi.mocked(getProjectGitTriggerSources).mockRejectedValue(requestError(404, { msg: 'Route unavailable' }))
   vi.mocked(getProject).mockResolvedValue(project)
   vi.mocked(getProjects).mockResolvedValue({ count: 1, projects: [project] })
@@ -167,13 +179,7 @@ it('uses the saved revision for a second inline save and exposes the trigger act
     return { ...change, revision: saved.revision }
   })
   vi.mocked(changeProjectTrigger).mockResolvedValue({ ...change, revision: 5, isDeleted: true })
-  render(
-    <MemoryRouter initialEntries={['/Spaces-1/projects/web/triggers/31']}>
-      <Routes>
-        <Route path="/:spaceId/projects/:projectName/triggers/*" element={<ProjectTriggers />} />
-      </Routes>
-    </MemoryRouter>,
-  )
+  renderTriggerDetail()
 
   for (const name of ['First save', 'Second save']) {
     fireEvent.change(await screen.findByLabelText('Name'), { target: { value: name } })
@@ -193,7 +199,12 @@ it('uses the saved revision for a second inline save and exposes the trigger act
   expect(await screen.findByText('No triggers configured.')).toBeInTheDocument()
 })
 
-it('links to the last release by ID even when the latest run was skipped and the release has no version', async () => {
+it.each([
+  { page: 'editable', canEdit: true },
+  { page: 'read-only', canEdit: false },
+])('shows the latest run and the last release by ID on the $page detail page', async ({ canEdit }) => {
+  hasPermission.mockImplementation((permission) => canEdit && permission === 'ProjectEdit')
+  vi.mocked(getProjectTrigger).mockResolvedValue({ ...trigger, lastReleaseId: 42, lastReleaseVersion: null })
   vi.mocked(getProjectTriggerHistory).mockResolvedValue({
     totalCount: 1,
     items: [{
@@ -206,10 +217,10 @@ it('links to the last release by ID even when the latest run was skipped and the
       gitBranch: 'main', gitCommit: 'a1b2c3d4e5f6',
     }],
   })
-  renderEditor({ ...trigger, lastReleaseId: 42, lastReleaseVersion: null })
+  renderTriggerDetail()
 
   expect(await screen.findByText('a1b2c3d')).toBeInTheDocument()
-  expect(screen.getByRole('link', { name: /Release #42 on/ }).getAttribute('href')).toMatch(new RegExp('/releases/by-id/42$'))
+  expect(screen.getByRole('link', { name: /Release #42 on/ })).toHaveAttribute('href', '/Spaces-1/projects/web/releases/by-id/42')
   expect(screen.getByRole('region', { name: 'Run history' })).toBeInTheDocument()
   expect(getProjectTriggerHistory).toHaveBeenCalledTimes(1)
 })

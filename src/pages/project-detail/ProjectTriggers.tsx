@@ -720,15 +720,9 @@ function TriggerDetail({ scope, basePath, projectLifecycleId, triggerId, edit }:
           )}
         </>
       )}
-      {!busy && (
-        <ProjectTriggerHistory
-          {...scope}
-          triggerId={triggerId}
-          renderSummary={trigger && isGitRepository
-            ? (history) => <GitRepositoryTriggerHistory {...history} trigger={trigger} />
-            : undefined}
-        />
-      )}
+      {!busy && (trigger && isGitRepository
+        ? <GitRepositoryTriggerHistory scope={scope} trigger={trigger} />
+        : <ProjectTriggerHistory {...scope} triggerId={triggerId} />)}
     </article>
   )
 }

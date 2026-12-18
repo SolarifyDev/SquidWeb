@@ -7,7 +7,6 @@ import { Alert, Descriptions, Form, Input, Modal, Select, message } from 'antd'
 import { useSpace } from 'contexts/SpaceContext'
 import { createProjectTrigger, getProjectTrigger, updateProjectTrigger, type ProjectTriggerDetail } from 'pages/apis/projectTrigger'
 import type { ProjectTriggerEditorProps } from './projectTriggerTypes'
-import ProjectTriggerHistory from './ProjectTriggerHistory'
 import GitRepositoryTriggerHistory from './GitRepositoryTriggerHistory'
 import TriggerEditorForm from './TriggerEditorForm'
 import { useGitRepositoryTriggerOptions } from './useGitRepositoryTriggerOptions'
@@ -794,13 +793,7 @@ export default function GitRepositoryTriggerEditor({
       headerActions={current && renderActions?.(current, dirty, saving || refreshRequired)}
       onFinish={save}
       sections={sections}
-      afterSections={current && (
-        <ProjectTriggerHistory
-          {...scope}
-          triggerId={current.id}
-          renderSummary={(history) => <GitRepositoryTriggerHistory {...history} trigger={current} />}
-        />
-      )}
+      afterSections={current && <GitRepositoryTriggerHistory scope={scope} trigger={current} />}
     >
       {conflict && (
         <Alert
