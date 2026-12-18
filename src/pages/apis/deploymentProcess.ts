@@ -127,6 +127,7 @@ export interface CreateDeploymentStepCommand {
   processId: number
   projectId?: number | null
   runbookId?: number | null
+  spaceId?: number | null
   step: DeploymentStepDto
 }
 
@@ -134,6 +135,7 @@ export interface UpdateDeploymentStepCommand {
   id: number
   projectId?: number | null
   runbookId?: number | null
+  spaceId?: number | null
   step: DeploymentStepDto
 }
 
@@ -150,6 +152,7 @@ export interface ReorderDeploymentStepsCommand {
   processId: number
   projectId?: number | null
   runbookId?: number | null
+  spaceId?: number | null
   stepOrders: StepOrderItem[]
 }
 
@@ -201,12 +204,13 @@ export function reorderDeploymentSteps(command: ReorderDeploymentStepsCommand) {
 }
 
 /** One canonical DELETE per step of the process; steps the server did not find come back as failIds, as the legacy bulk delete answered. */
-export function deleteDeploymentSteps(processId: number, ids: number[], options?: { projectId?: number | null; runbookId?: number | null }): Promise<DeleteDeploymentStepResponseData> {
+export function deleteDeploymentSteps(processId: number, ids: number[], options?: { projectId?: number | null; runbookId?: number | null; spaceId?: number | null }): Promise<DeleteDeploymentStepResponseData> {
   if (options?.runbookId != null) {
     return post<DeleteDeploymentStepResponseData>('/deployment-steps/delete', {
       ids,
       projectId: options.projectId,
       runbookId: options.runbookId,
+      ...(options.spaceId != null ? { spaceId: options.spaceId } : {}),
     })
   }
   return deleteEach(ids, (id) => `/v2/deployment-processes/${processId}/steps/${id}`)

@@ -53,7 +53,7 @@ describe('deploymentProcess api (canonical routes)', () => {
   })
 
   it('creates a Runbook step via /deployment-steps/create when runbookId is provided', async () => {
-    const command = { processId: 11, projectId: 7, runbookId: 5, step: STEP }
+    const command = { processId: 11, projectId: 7, runbookId: 5, spaceId: 2, step: STEP }
     server = fakeApiServer({ status: 200, body: envelope(STEP) })
 
     await expect(createDeploymentStep(command)).resolves.toEqual(STEP)
@@ -68,7 +68,7 @@ describe('deploymentProcess api (canonical routes)', () => {
   })
 
   it('updates a Runbook step via /deployment-steps/update when runbookId is provided', async () => {
-    const command = { id: 4, projectId: 7, runbookId: 5, step: STEP }
+    const command = { id: 4, projectId: 7, runbookId: 5, spaceId: 2, step: STEP }
     server = fakeApiServer({ status: 200, body: envelope(STEP) })
 
     await expect(updateDeploymentStep(command)).resolves.toEqual(STEP)
@@ -90,7 +90,7 @@ describe('deploymentProcess api (canonical routes)', () => {
   })
 
   it('reorders Runbook steps via /deployment-steps/reorder when runbookId is provided', async () => {
-    const command = { processId: 11, projectId: 7, runbookId: 5, stepOrders: [{ stepId: 4, stepOrder: 1 }] }
+    const command = { processId: 11, projectId: 7, runbookId: 5, spaceId: 2, stepOrders: [{ stepId: 4, stepOrder: 1 }] }
     server = fakeApiServer({ status: 200, body: envelope([STEP]) })
 
     await expect(reorderDeploymentSteps(command)).resolves.toEqual([STEP])
@@ -113,12 +113,12 @@ describe('deploymentProcess api (canonical routes)', () => {
   it('deletes Runbook steps via /deployment-steps/delete when runbookId is provided', async () => {
     server = fakeApiServer({ status: 200, body: envelope({ failIds: [] }) })
 
-    await expect(deleteDeploymentSteps(11, [4, 5], { projectId: 7, runbookId: 5 })).resolves.toEqual({ failIds: [] })
+    await expect(deleteDeploymentSteps(11, [4, 5], { projectId: 7, runbookId: 5, spaceId: 2 })).resolves.toEqual({ failIds: [] })
     expect(server.sent[0]).toEqual({
       method: 'POST',
       url: '/deployment-steps/delete',
       params: undefined,
-      data: { ids: [4, 5], projectId: 7, runbookId: 5 },
+      data: { ids: [4, 5], projectId: 7, runbookId: 5, spaceId: 2 },
     })
   })
 

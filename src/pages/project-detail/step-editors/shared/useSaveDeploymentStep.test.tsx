@@ -80,14 +80,14 @@ function HookHarness({
 }
 
 describe('useSaveDeploymentStep', () => {
-  it('forwards runbookId from RunbookProcessContext for both create and update', async () => {
+  it('forwards runbookId and spaceId from RunbookProcessContext for both create and update', async () => {
     const onSave = vi.fn()
     vi.mocked(createDeploymentStep).mockResolvedValue(STEP)
     vi.mocked(updateDeploymentStep).mockResolvedValue(STEP)
 
     let saveNew!: (next: DeploymentStepDto) => Promise<boolean>
     const first = render(
-      <RunbookProcessContextProvider value={{ runbookId: 5, projectId: 7, processId: 9, runbookName: 'Backup' }}>
+      <RunbookProcessContextProvider value={{ runbookId: 5, projectId: 7, processId: 9, runbookName: 'Backup', spaceId: 2 }}>
         <HookHarness step={null} onSave={onSave} onReady={(fn) => { saveNew = fn }} />
       </RunbookProcessContextProvider>,
     )
@@ -96,12 +96,12 @@ describe('useSaveDeploymentStep', () => {
       created = await saveNew(STEP)
     })
     expect(created).toBe(true)
-    expect(createDeploymentStep).toHaveBeenCalledWith({ processId: 9, projectId: 7, runbookId: 5, step: STEP })
+    expect(createDeploymentStep).toHaveBeenCalledWith({ processId: 9, projectId: 7, runbookId: 5, spaceId: 2, step: STEP })
     first.unmount()
 
     let saveExisting!: (next: DeploymentStepDto) => Promise<boolean>
     render(
-      <RunbookProcessContextProvider value={{ runbookId: 5, projectId: 7, processId: 9, runbookName: 'Backup' }}>
+      <RunbookProcessContextProvider value={{ runbookId: 5, projectId: 7, processId: 9, runbookName: 'Backup', spaceId: 2 }}>
         <HookHarness step={STEP} onSave={onSave} onReady={(fn) => { saveExisting = fn }} />
       </RunbookProcessContextProvider>,
     )
@@ -110,7 +110,7 @@ describe('useSaveDeploymentStep', () => {
       updated = await saveExisting(STEP)
     })
     expect(updated).toBe(true)
-    expect(updateDeploymentStep).toHaveBeenCalledWith({ id: 14, projectId: 7, runbookId: 5, step: STEP })
+    expect(updateDeploymentStep).toHaveBeenCalledWith({ id: 14, projectId: 7, runbookId: 5, spaceId: 2, step: STEP })
     expect(onSave).toHaveBeenCalledTimes(2)
   })
 
@@ -139,8 +139,8 @@ describe('useSaveDeploymentStep', () => {
 
     await act(async () => {
       render(
-        <RunbookProcessContextProvider value={{ runbookId: 5, projectId: 7, processId: 9, runbookName: 'Backup' }}>
-          <HelmChartUpgradeEditor ref={editor} step={null} processId={9} projectId={7} spaceId="Spaces-1" stepIndex={null} onSave={onSave} />
+        <RunbookProcessContextProvider value={{ runbookId: 5, projectId: 7, processId: 9, runbookName: 'Backup', spaceId: 2 }}>
+          <HelmChartUpgradeEditor ref={editor} step={null} processId={9} projectId={7} spaceId="Spaces-2" stepIndex={null} onSave={onSave} />
         </RunbookProcessContextProvider>,
       )
     })
@@ -151,6 +151,7 @@ describe('useSaveDeploymentStep', () => {
       processId: 9,
       projectId: 7,
       runbookId: 5,
+      spaceId: 2,
     }))
     expect(onSave).toHaveBeenCalledOnce()
   })

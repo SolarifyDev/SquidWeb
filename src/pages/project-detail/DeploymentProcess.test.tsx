@@ -297,6 +297,7 @@ describe('DeploymentProcess', () => {
       processId: 200,
       projectId: 7,
       runbookId: 5,
+      spaceId: 1,
       stepOrders: [
         { stepId: 12, stepOrder: 1 },
         { stepId: 11, stepOrder: 2 },
@@ -318,6 +319,7 @@ describe('DeploymentProcess', () => {
     await waitFor(() => expect(deleteDeploymentSteps).toHaveBeenCalledWith(200, [12], {
       projectId: 7,
       runbookId: 5,
+      spaceId: 1,
     }))
     expect(onProcessChanged).toHaveBeenCalledTimes(2)
   })

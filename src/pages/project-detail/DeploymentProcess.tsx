@@ -1455,7 +1455,7 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
   const canEditProcess = runbookContext?.canEdit ?? true
   const runbookProject = runbookContext?.project
   const runbookProjectId = runbookProject?.id
-  const runbookSpaceId = runbookProject?.spaceId
+  const runbookSpaceId = runbookContext?.spaceId ?? runbookProject?.spaceId
   const runbookProcessId = runbookContext && resolveProcessSelection(runbookContext.project, runbookContext).processId
   const hasScopedRunbookSteps = isRunbookContext && steps.some((step) => step.actions.some((action) =>
     action.environments?.length || action.excludedEnvironments?.length))
@@ -1886,6 +1886,7 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
         id: stepToUpdate.id,
         projectId,
         runbookId,
+        ...(runbookSpaceId != null ? { spaceId: runbookSpaceId } : {}),
         step: nextStep,
       }))
       setSteps((prev) => normalizeSteps(prev.map((s) => (s.id === saved.id ? saved : s))))
@@ -1914,7 +1915,11 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
       okButtonProps: { danger: true },
       onOk: async () => {
         try {
-          const res = await deleteDeploymentSteps(stepToDelete.processId, [stepToDelete.id], { projectId, runbookId })
+          const res = await deleteDeploymentSteps(stepToDelete.processId, [stepToDelete.id], {
+            projectId,
+            runbookId,
+            ...(runbookSpaceId != null ? { spaceId: runbookSpaceId } : {}),
+          })
           if (res.failIds?.length) {
             message.error('Failed to delete step')
             return
@@ -2027,6 +2032,7 @@ const Process: React.FC<ProcessEditorProps> = ({ runbookContext = null, embedded
         processId,
         projectId,
         runbookId,
+        ...(runbookSpaceId != null ? { spaceId: runbookSpaceId } : {}),
         stepOrders: reorderedAll.map((step) => ({
           stepId: step.id,
           stepOrder: step.stepOrder,

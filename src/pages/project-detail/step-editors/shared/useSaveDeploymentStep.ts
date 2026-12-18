@@ -29,12 +29,14 @@ export function useSaveDeploymentStep({
 }: UseSaveDeploymentStepOptions) {
   const runbookContext = useRunbookProcessContext()
   const runbookId = runbookContext?.runbookId
+  const runbookSpaceId = runbookContext?.spaceId
 
   return useCallback(async (nextStep: DeploymentStepDto): Promise<boolean> => {
     try {
+      const spaceScope = runbookSpaceId != null ? { spaceId: runbookSpaceId } : {}
       const saved = step
-        ? await updateDeploymentStep({ id: step.id, projectId, runbookId, step: nextStep })
-        : await createDeploymentStep({ processId, projectId, runbookId, step: nextStep })
+        ? await updateDeploymentStep({ id: step.id, projectId, runbookId, ...spaceScope, step: nextStep })
+        : await createDeploymentStep({ processId, projectId, runbookId, ...spaceScope, step: nextStep })
       message.success(step ? 'Step updated' : 'Step created')
       onSave(saved)
       return true
@@ -49,5 +51,5 @@ export function useSaveDeploymentStep({
       message.error('Failed to save step')
       return false
     }
-  }, [onPermissionDenied, onSave, processId, projectId, runbookId, step])
+  }, [onPermissionDenied, onSave, processId, projectId, runbookId, runbookSpaceId, step])
 }
