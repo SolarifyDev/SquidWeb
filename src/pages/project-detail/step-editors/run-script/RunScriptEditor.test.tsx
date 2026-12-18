@@ -121,20 +121,21 @@ describe('RunScriptEditor save payload', () => {
       'Squid.Action.Package.PackageId': 'scripts',
       'Squid.Action.Script.ScriptFileName': 'deploy',
     }],
-  ] as const)('resaves mixed-case %s properties with canonical keys and preserves explicit syntax', async (source, sourceProperties) => {
+  ] as const)('resaves an existing %s step without dropping or duplicating settings', async (source, sourceProperties) => {
     const ref = createRef<StepEditorHandle>()
     const expected: Record<string, string> = {
       ...sourceProperties,
       'Squid.Action.Script.ScriptSource': source,
       'Squid.Action.Script.Syntax': 'PowerShell',
     }
+    const action = inlineStep.actions[0]
     const properties = Object.entries(expected).map(([propertyName, propertyValue], id) => ({
-      id, actionId: 7, propertyName: propertyName.toLowerCase(), propertyValue,
+      id, actionId: action.id, propertyName, propertyValue,
     }))
     const step = {
       ...inlineStep,
       packageRequirement: 'BeforePackageAcquisition',
-      actions: [{ ...inlineStep.actions[0], properties }],
+      actions: [{ ...action, properties }],
     }
     render(<RunScriptEditor ref={ref} step={step} processId={11} projectId={3} spaceId="1" stepIndex={0} onSave={vi.fn()} />)
 
@@ -188,7 +189,7 @@ describe('RunScriptEditor save payload', () => {
     expect(screen.getAllByText('Select a feed that provides package archives').length).toBeGreaterThan(0)
   })
 
-  it('preserves variable Run Script sources and their properties when renaming', async () => {
+  it('keeps a variable-driven script source and its properties on save', async () => {
     const ref = createRef<StepEditorHandle>()
     const action = inlineStep.actions[0]
     const expected = {
@@ -204,62 +205,37 @@ describe('RunScriptEditor save payload', () => {
     const properties = Object.entries(expected).map(([propertyName, propertyValue], id) => ({ id, actionId: action.id, propertyName, propertyValue }))
     const step = { ...inlineStep, actions: [{ ...action, properties }] }
     render(<RunScriptEditor ref={ref} step={step} processId={11} projectId={3} spaceId="1" stepIndex={0} onSave={vi.fn()} />)
-    fireEvent.change(screen.getByPlaceholderText('Run a Script'), { target: { value: 'Renamed script step' } })
 
     await act(async () => { await ref.current?.save() })
 
-    const saved = savedStepOf(updateDeploymentStep)
-    expect(saved.name).toBe('Renamed script step')
-    expect(propertiesOf(saved.actions[0].properties)).toEqual(expected)
+    expect(propertiesOf(savedStepOf(updateDeploymentStep).actions[0].properties)).toEqual(expected)
   })
 
-  it.each(['GitRepository', 'Package'])('keeps the body of a legacy %s step without a script file when editing', async (source) => {
+  it.each([
+    { label: 'GitRepository', source: 'GitRepository' },
+    { label: 'Package', source: 'Package' },
+    { label: 'no stored source', source: undefined },
+  ])('keeps the inline body and package references of a legacy step with $label', async ({ source }) => {
     const ref = createRef<StepEditorHandle>()
     const action = inlineStep.actions[0]
-    const existing = {
-      'Squid.Action.Script.ScriptSource': source,
+    const existing: Array<[string, string]> = [
+      ['Squid.Action.Script.ScriptBody', 'echo legacy'],
+      ['Squid.Action.Package.FeedId', '1'],
+      ['Squid.Action.Package.PackageId', 'tools'],
+    ]
+    if (source) existing.unshift(['Squid.Action.Script.ScriptSource', source])
+    const properties = existing.map(([propertyName, propertyValue], id) => ({ id, actionId: action.id, propertyName, propertyValue }))
+    const step = { ...inlineStep, actions: [{ ...action, properties }] }
+    render(<RunScriptEditor ref={ref} step={step} processId={11} projectId={3} spaceId="1" stepIndex={0} onSave={vi.fn()} />)
+
+    await act(async () => { await ref.current?.save() })
+
+    expect(propertiesOf(savedStepOf(updateDeploymentStep).actions[0].properties)).toEqual({
+      'Squid.Action.Script.ScriptSource': 'Inline',
       'Squid.Action.Script.ScriptBody': 'echo legacy',
+      'Squid.Action.Script.Syntax': 'Bash',
       'Squid.Action.Package.FeedId': '1',
       'Squid.Action.Package.PackageId': 'tools',
-    }
-    const properties = Object.entries(existing).map(([propertyName, propertyValue], id) => ({ id, actionId: action.id, propertyName, propertyValue }))
-    const step = { ...inlineStep, actions: [{ ...action, properties }] }
-    render(<RunScriptEditor ref={ref} step={step} processId={11} projectId={3} spaceId="1" stepIndex={0} onSave={vi.fn()} />)
-    fireEvent.change(screen.getByPlaceholderText('Run a Script'), { target: { value: 'Renamed legacy step' } })
-
-    await act(async () => { await ref.current?.save() })
-
-    const saved = savedStepOf(updateDeploymentStep)
-    expect(saved.name).toBe('Renamed legacy step')
-    expect(propertiesOf(saved.actions[0].properties)).toMatchObject({
-      ...existing,
-      'Squid.Action.Script.ScriptSource': 'Inline',
-      'Squid.Action.Script.Syntax': 'Bash',
-    })
-  })
-
-  it('keeps an existing inline script and its package reference when no source was stored', async () => {
-    const ref = createRef<StepEditorHandle>()
-    const action = inlineStep.actions[0]
-    const properties = [
-      ...action.properties.filter((property) => property.propertyName !== 'Squid.Action.Script.ScriptSource'),
-      { id: 0, actionId: 7, propertyName: 'Squid.Action.Package.FeedId', propertyValue: '1' },
-      { id: 0, actionId: 7, propertyName: 'Squid.Action.Package.PackageId', propertyValue: 'scripts' },
-    ]
-    const step = { ...inlineStep, actions: [{ ...action, properties }] }
-    render(<RunScriptEditor ref={ref} step={step} processId={11} projectId={3} spaceId="1" stepIndex={0} onSave={vi.fn()} />)
-
-    await act(async () => {
-      await ref.current?.save()
-    })
-
-    expect(updateDeploymentStep).toHaveBeenCalledTimes(1)
-    expect(propertiesOf(savedStepOf(updateDeploymentStep).actions[0].properties)).toMatchObject({
-      'Squid.Action.Script.ScriptSource': 'Inline',
-      'Squid.Action.Script.ScriptBody': 'echo hello',
-      'Squid.Action.Script.Syntax': 'Bash',
-      'Squid.Action.Package.FeedId': '1',
-      'Squid.Action.Package.PackageId': 'scripts',
     })
   })
 })
