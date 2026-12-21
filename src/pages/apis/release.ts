@@ -101,8 +101,8 @@ export interface DeleteReleaseCommand {
   releaseId: number
 }
 
-export function deleteRelease(command: DeleteReleaseCommand) {
-  return apiV2.delete<void>(`/v2/releases/${command.releaseId}`)
+export async function deleteRelease(command: DeleteReleaseCommand): Promise<void> {
+  await apiV2.delete(`/v2/releases/${command.releaseId}`)
 }
 
 export interface UpdateReleaseVariablesCommand {

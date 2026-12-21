@@ -184,20 +184,23 @@ describe('Projects page', () => {
     expect(within(dialog).getByRole('button', { name: 'Create Project' })).toBeDisabled();
   });
 
-  it('keeps a group the page knows when the refreshed list lags behind', async () => {
-    getAllProjectGroups.mockResolvedValue([{ id: 20, name: 'Payments' }]);
+  it('clears a group the authoritative list no longer contains instead of offering it', async () => {
+    getAllProjectGroups.mockResolvedValue([{ id: 20, name: 'Payments', description: '', slug: 'payments', spaceId: 1 }]);
     createProject.mockResolvedValue({ id: 9, name: 'Billing API', slug: 'billing-api' });
     renderPage();
     await screen.findByText('Squid Engine');
     fireEvent.click(screen.getByRole('button', { name: /^(plus )?Add Project$/ }));
     const dialog = await screen.findByRole('dialog');
     await waitFor(() => expect(getAllProjectGroups).toHaveBeenCalledTimes(1));
-    expect(within(dialog).queryByText('The selected group is no longer available. Choose a group.')).not.toBeInTheDocument();
-    fireEvent.change(within(dialog).getByPlaceholderText('For example Checkout Service'), { target: { value: 'Billing API' } });
-    await within(dialog).findByText('TEST');
+
+    expect(await within(dialog).findByText('The selected group is no longer available. Choose a group.')).toBeInTheDocument();
+    const groupField = within(dialog).getByText('Project group').closest('label')!;
+    fireEvent.mouseDown(within(groupField).getByRole('combobox'));
+    const dropdown = document.querySelector('.ant-select-dropdown') as HTMLElement;
+    await waitFor(() => expect(within(dropdown).getByText('Payments')).toBeInTheDocument());
+    expect(within(dropdown).queryByText('Solar')).not.toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create Project' }));
-    expect(await screen.findByText('project page')).toBeInTheDocument();
-    expect(createProject.mock.calls[0][0].project.projectGroupId).toBe(10);
+    expect(createProject).not.toHaveBeenCalled();
   });
 
   it('creates a project and opens it', async () => {

@@ -140,4 +140,28 @@ describe('DeleteReleaseButton', () => {
     await act(async () => { resolve() })
     expect(onDeleted).not.toHaveBeenCalled()
   })
+
+  it('ignores a late 404 for a release that is no longer shown', async () => {
+    let reject!: (error: unknown) => void
+    vi.mocked(deleteRelease).mockReturnValue(new Promise<void>((_resolve, fail) => { reject = fail }))
+    const onDeleted = vi.fn()
+    // ReleaseDetail keys the button by release id, so another release is a fresh instance.
+    const button = (id: number, version: string) => <DeleteReleaseButton key={id} release={{ ...release, id, version }} onDeleted={onDeleted} />
+    const view = render(button(12, '1.2.3'))
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Actions for release 1.2.3' })) })
+    await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: /Delete/ })) })
+    await act(async () => { fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /Delete$/ })) })
+
+    view.rerender(button(13, '1.2.4'))
+    await act(async () => { reject(httpError(404)) })
+
+    expect(onDeleted).not.toHaveBeenCalled()
+    expect(screen.queryByRole('dialog')).toBeNull()
+
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Actions for release 1.2.4' })) })
+    await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: /Delete/ })) })
+    const nextDialog = within(screen.getByRole('dialog'))
+    expect(nextDialog.queryByRole('alert')).toBeNull()
+    expect(nextDialog.getByRole('button', { name: /Delete$/ })).toBeEnabled()
+  })
 })

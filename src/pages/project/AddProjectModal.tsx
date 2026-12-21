@@ -19,6 +19,8 @@ interface AddProjectModalProps {
   existingNames: string[];
   onClose: () => void;
   onCreated: (project: ProjectDto) => void;
+  /** The authoritative group list, so the page can drop a group that no longer exists. */
+  onGroupsLoaded: (groups: ProjectGroupDto[]) => void;
 }
 
 interface ProjectDraft {
@@ -74,7 +76,7 @@ function buildCreateCommand(draft: ProjectDraft, spaceId: number) {
 }
 
 // Octopus' "Add New Project": name, description, group, lifecycle — then straight into the new project.
-export function AddProjectModal({ open, spaceId, spaceSlug, groups, defaultGroupId, existingNames, onClose, onCreated }: AddProjectModalProps) {
+export function AddProjectModal({ open, spaceId, spaceSlug, groups, defaultGroupId, existingNames, onClose, onCreated, onGroupsLoaded }: AddProjectModalProps) {
   const { lifecycles, loading } = useLifecycles(open, spaceId);
   const [draft, setDraft] = useState<ProjectDraft>({ name: '', description: '' });
   const [touched, setTouched] = useState(false);
@@ -84,11 +86,11 @@ export function AddProjectModal({ open, spaceId, spaceSlug, groups, defaultGroup
   const [groupsError, setGroupsError] = useState<string | null>(null);
   const [groupsRetry, setGroupsRetry] = useState(0);
   const nameRef = useRef<InputRef>(null);
-  // The groups the page already knows, read by the refresh without re-running it on every summaries poll.
-  const knownGroupsRef = useRef(groups);
+  // Read through a ref so a parent passing a fresh callback never restarts the group read.
+  const onGroupsLoadedRef = useRef(onGroupsLoaded);
   useFocusWhenOpen(nameRef, open);
 
-  useEffect(() => { knownGroupsRef.current = groups }, [groups]);
+  useEffect(() => { onGroupsLoadedRef.current = onGroupsLoaded }, [onGroupsLoaded]);
 
   useEffect(() => {
     if (open) {
@@ -109,16 +111,15 @@ export function AddProjectModal({ open, spaceId, spaceSlug, groups, defaultGroup
     getAllProjectGroups(spaceId, { noCache: true })
       .then((availableGroups) => {
         if (cancelled) return;
-        // The list can lag behind a group just created here, so keep every group this page already knows;
-        // a successful read must never drop a group the user is looking at.
-        const known = knownGroupsRef.current.filter((group) => group.spaceId === spaceId);
-        const merged = [...availableGroups, ...known.filter((group) => !availableGroups.some((item) => item.id === group.id))];
-        setGroupOptions(merged);
+        // The uncached read is authoritative: a group deleted elsewhere must disappear from the options,
+        // so it can never be submitted.
+        onGroupsLoadedRef.current(availableGroups);
+        setGroupOptions(availableGroups);
         setDraft((current) => ({
           ...current,
-          groupId: current.groupId != null && merged.some((group) => group.id === current.groupId)
-            ? current.groupId
-            : current.groupId == null ? merged[0]?.id : undefined,
+          groupId: current.groupId != null
+            ? (availableGroups.some((group) => group.id === current.groupId) ? current.groupId : undefined)
+            : (availableGroups.find((group) => group.id === defaultGroupId)?.id ?? availableGroups[0]?.id),
         }));
       })
       .catch((error) => {
@@ -127,7 +128,7 @@ export function AddProjectModal({ open, spaceId, spaceSlug, groups, defaultGroup
       .finally(() => { if (!cancelled) setGroupsLoading(false); });
 
     return () => { cancelled = true; };
-  }, [open, spaceId, groupsRetry]);
+  }, [open, spaceId, defaultGroupId, groupsRetry]);
 
   useEffect(() => {
     if (open && draft.lifecycleId == null && lifecycles.length > 0) setDraft((current) => ({ ...current, lifecycleId: lifecycles[0].id }));
@@ -135,6 +136,8 @@ export function AddProjectModal({ open, spaceId, spaceSlug, groups, defaultGroup
 
   const nameProblem = projectNameProblem(draft.name, existingNames);
   const noGroups = !groupsLoading && !groupsError && groupOptions.length === 0;
+  // A group that disappeared from the authoritative list is cleared, never silently swapped for another.
+  const selectionRemoved = !groupsLoading && !groupsError && groupOptions.length > 0 && draft.groupId == null;
   const ready = !nameProblem && groupOptions.some((group) => group.id === draft.groupId) && draft.lifecycleId != null;
   const lifecycle = lifecycles.find((item) => item.id === draft.lifecycleId);
 
@@ -177,6 +180,7 @@ export function AddProjectModal({ open, spaceId, spaceSlug, groups, defaultGroup
           <Field
             label="Project group"
             hint={noGroups ? 'This space has no project groups yet. Create a project group first, then add a project to it.' : undefined}
+            error={selectionRemoved ? 'The selected group is no longer available. Choose a group.' : null}
           >
             <Select className="w-full" loading={groupsLoading} disabled={noGroups} value={groupOptions.some((group) => group.id === draft.groupId) ? draft.groupId : undefined} onChange={(groupId) => update({ groupId })} options={groupOptions.map((group) => ({ value: group.id, label: group.name }))} placeholder={groupsLoading ? 'Loading…' : noGroups ? 'No project groups yet' : 'Choose a group'} />
           </Field>

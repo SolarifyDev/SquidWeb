@@ -75,6 +75,7 @@ describe('release api (canonical routes)', () => {
   it.each([
     [403, 'Permission denied'],
     [404, 'Release 12 not found'],
+    [409, 'Release 12 has deployments and cannot be deleted'],
     [500, 'Delete failed'],
   ])('rejects a %s delete with the envelope error', async (status, message) => {
     server = fakeApiServer({ status, body: envelope(null, status, message) })

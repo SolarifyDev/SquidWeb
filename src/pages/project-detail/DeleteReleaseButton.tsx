@@ -37,7 +37,7 @@ export default function DeleteReleaseButton({ release, onDeleted }: DeleteReleas
   const [deleting, setDeleting] = useState(false)
   const [blocked, setBlocked] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const pending = useRef(false)
+  const pending = useRef<number | null>(null)
   const mounted = useRef(true)
   const shownReleaseId = useRef(release.id)
   const cancelButtonRef = useRef<HTMLButtonElement>(null)
@@ -53,43 +53,42 @@ export default function DeleteReleaseButton({ release, onDeleted }: DeleteReleas
     if (open) cancelButtonRef.current?.focus()
   }, [open, blocked])
 
-  // A different release is now shown: never leave the dialog (or a stale error) from the previous one.
+  // A different release is now shown: never leave the dialog, a stale error or a spinning button from the previous one.
   useEffect(() => {
     shownReleaseId.current = release.id
     setOpen(false)
     setBlocked(false)
     setError(null)
+    setDeleting(false)
   }, [release.id])
 
   if (!hasPermission('ReleaseDelete')) return null
 
   async function confirmDelete() {
-    if (pending.current) return
+    if (pending.current === release.id) return
     const releaseId = release.id
-    pending.current = true
+    pending.current = releaseId
     setDeleting(true)
     setError(null)
 
     try {
       await deleteRelease({ releaseId })
     } catch (err) {
+      // Another release is on screen now: its dialog must not inherit this failure or a redirect.
+      if (!mounted.current || shownReleaseId.current !== releaseId) return
       if (alreadyGone(err)) {
-        if (mounted.current) {
-          setOpen(false)
-          message.info('That release was already deleted')
-          onDeleted()
-        }
+        setOpen(false)
+        message.info('That release was already deleted')
+        onDeleted()
         return
       }
-      if (mounted.current) {
-        setError(failureText(err))
-        // A release with deployments can never be deleted, so stop offering the retry that must fail again.
-        if (hasDeployments(err)) setBlocked(true)
-      }
+      setError(failureText(err))
+      // A release with deployments can never be deleted, so stop offering the retry that must fail again.
+      if (hasDeployments(err)) setBlocked(true)
       return
     } finally {
-      pending.current = false
-      if (mounted.current) setDeleting(false)
+      if (pending.current === releaseId) pending.current = null
+      if (mounted.current && shownReleaseId.current === releaseId) setDeleting(false)
     }
 
     // The user may have navigated away, or moved on to another release, while the request was in flight.
@@ -120,7 +119,7 @@ export default function DeleteReleaseButton({ release, onDeleted }: DeleteReleas
         centered
         afterOpenChange={(visible) => { if (visible) cancelButtonRef.current?.focus() }}
         footer={[
-          <button key="cancel" ref={cancelButtonRef} type="button" className="sq-btn sq-btn-neutral mr-2" disabled={deleting} onClick={() => { if (!pending.current) setOpen(false) }}>Cancel</button>,
+          <button key="cancel" ref={cancelButtonRef} type="button" className="sq-btn sq-btn-neutral mr-2" disabled={deleting} onClick={() => { if (!deleting) setOpen(false) }}>Cancel</button>,
           <button key="delete" type="button" className="sq-btn sq-btn-destructive" disabled={deleting || blocked} aria-busy={deleting} onClick={() => void confirmDelete()}>
             {deleting ? <><span className="sq-btn-spinner" aria-hidden />Deleting…</> : 'Delete'}
           </button>,
@@ -128,7 +127,7 @@ export default function DeleteReleaseButton({ release, onDeleted }: DeleteReleas
         closable={!deleting}
         maskClosable={!deleting}
         keyboard={!deleting}
-        onCancel={() => { if (!pending.current) setOpen(false) }}
+        onCancel={() => { if (!deleting) setOpen(false) }}
       >
         <p className="mt-1 text-[13.5px] leading-6 text-[var(--sq-text-secondary)]">
           This will permanently delete release <strong className="text-[var(--sq-text-primary)]">{release.version}</strong>. This action cannot be undone.
