@@ -68,6 +68,8 @@ const StepPropertyFilterSet = new Set<string>([
 
 type ScriptSource = 'Inline' | 'GitRepository' | 'Package' | 'Variable'
 type ScriptSyntax = 'PowerShell' | 'Bash' | 'CSharp' | 'FSharp' | 'Python'
+/** 'Auto', a known language, or an unrecognized stored value kept verbatim so saving never rewrites it. */
+type ScriptSyntaxOverride = string
 type ExecutionLocationMode = 'WorkerPool' | 'WorkerPoolForRoles' | 'DeploymentTarget'
 type StartTriggerMode = 'StartAfterPrevious' | 'StartWithPrevious'
 
@@ -75,6 +77,7 @@ interface ScriptActionValues {
   scriptSource: ScriptSource
   scriptBody: string
   scriptSyntax: ScriptSyntax
+  scriptSyntaxOverride: ScriptSyntaxOverride
   packageFeed: string
   packageId: string
   packageScriptFile: string
@@ -162,6 +165,53 @@ function normalizeBoolean(value: string | undefined): boolean {
 }
 
 const SCRIPT_SYNTAX_LABELS: Record<ScriptSyntax, string> = { PowerShell: 'PowerShell', Bash: 'Bash', CSharp: 'C#', FSharp: 'F#', Python: 'Python' }
+const SCRIPT_LANGUAGE_OPTIONS: { label: string; value: ScriptSyntaxOverride }[] = [
+  { label: 'Auto-detect from file extension', value: 'Auto' },
+  { label: 'Bash', value: 'Bash' },
+  { label: 'PowerShell', value: 'PowerShell' },
+  { label: 'Python', value: 'Python' },
+]
+const SCRIPT_EXTENSION_SYNTAX: Record<string, ScriptSyntax> = {
+  '.sh': 'Bash',
+  '.bash': 'Bash',
+  '.ps1': 'PowerShell',
+  '.py': 'Python',
+  '.cs': 'CSharp',
+  '.csx': 'CSharp',
+  '.fs': 'FSharp',
+  '.fsx': 'FSharp',
+}
+
+function isKnownScriptSyntax(value: string): boolean {
+  return ['powershell', 'bash', 'csharp', 'fsharp', 'python'].includes(value.trim().toLowerCase())
+}
+
+/** A stored language this editor does not recognize is kept as written instead of being normalized to Bash. */
+function initialScriptSyntaxOverride(stored: string | undefined): ScriptSyntaxOverride {
+  const trimmed = stored?.trim()
+  if (!trimmed) return 'Auto'
+  return isKnownScriptSyntax(trimmed) ? normalizeScriptSyntax(trimmed, 'Bash') : trimmed
+}
+
+function scriptSyntaxLabel(syntax: string): string {
+  return SCRIPT_SYNTAX_LABELS[syntax as ScriptSyntax] ?? syntax
+}
+
+function inferScriptSyntaxFromPath(path: string): ScriptSyntax | undefined {
+  const extension = /\.[A-Za-z0-9]+$/.exec(path.trim())
+  return extension ? SCRIPT_EXTENSION_SYNTAX[extension[0].toLowerCase()] : undefined
+}
+
+/** Explicit override, then the script file extension, then the server's default (Bash). */
+function resolveScriptSyntax(
+  source: ScriptSource,
+  inlineSyntax: ScriptSyntax,
+  override: ScriptSyntaxOverride,
+  scriptPath: string,
+): string {
+  if (source !== 'GitRepository' && source !== 'Package') return inlineSyntax
+  return override === 'Auto' ? inferScriptSyntaxFromPath(scriptPath) ?? 'Bash' : override
+}
 const RUN_CONDITION_PHRASES: Record<string, string> = { Success: 'when previous steps succeed', Failure: 'only when a previous step fails', Always: 'always', Variable: 'when a variable expression is true' }
 
 function summarizeTargetTags(tags: string[]): React.ReactNode {
@@ -254,9 +304,9 @@ function buildActionProperties(
   if (values.scriptSource === 'Inline') {
     pushProperty(ScriptProperties.scriptBody[0], values.scriptBody, true)
     pushProperty(ScriptProperties.scriptSyntax[0], values.scriptSyntax)
-  } else if (initialSource === values.scriptSource) {
-    const syntaxOverride = getActionProperty(existingAction, ScriptProperties.scriptSyntax)
-    if (syntaxOverride) pushProperty(ScriptProperties.scriptSyntax[0], syntaxOverride)
+  } else if (values.scriptSyntaxOverride !== 'Auto') {
+    // Store a language only when the user picked one; otherwise the server infers it from the file extension.
+    pushProperty(ScriptProperties.scriptSyntax[0], values.scriptSyntaxOverride)
   }
 
   if (values.scriptSource === 'GitRepository') {
@@ -372,8 +422,10 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
     const initialScriptBody = getActionProperty(action, ScriptProperties.scriptBody) ?? ''
     const storedSource = getActionProperty(action, ScriptProperties.scriptSource)
     const persistedSource = storedSource?.includes('#{') ? 'Variable' : normalizeScriptSource(storedSource)
+    const storedScriptSyntax = getActionProperty(action, ScriptProperties.scriptSyntax)
     const hasPackageScript = !!(initialPackageFeed.trim() && initialPackageId.trim() && initialPackageScriptFile.trim())
-    const hasGitScript = !!(initialGitRepositoryUrl.trim() || initialGitScriptPath.trim())
+    // A stray repository URL is not a Git step: the server treats a missing source with no script path as Inline.
+    const hasGitScript = !!initialGitScriptPath.trim()
     const legacyInlineBody = initialScriptBody.trim() && (
       (persistedSource === 'GitRepository' && storedGitScriptPath == null)
       || (persistedSource === 'Package' && storedPackageScriptFile == null)
@@ -395,7 +447,13 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
     const [stepName, setStepName] = useState(step?.name ?? DEFAULT_STEP_NAME)
     const [scriptSource, setScriptSource] = useState<ScriptSource>(initialScriptSource)
     const [scriptSyntax, setScriptSyntax] = useState<ScriptSyntax>(
-      normalizeScriptSyntax(getActionProperty(action, ScriptProperties.scriptSyntax), action ? 'Bash' : 'PowerShell'),
+      normalizeScriptSyntax(storedScriptSyntax, action ? 'Bash' : 'PowerShell'),
+    )
+    const [scriptSyntaxOverride, setScriptSyntaxOverride] = useState<ScriptSyntaxOverride>(
+      // A stored language only overrides Git/Package scripts; those sources infer it from the file otherwise.
+      initialScriptSource === 'GitRepository' || initialScriptSource === 'Package'
+        ? initialScriptSyntaxOverride(storedScriptSyntax)
+        : 'Auto',
     )
     const [inlineScript, setInlineScript] = useState(initialScriptBody)
     const [packageFeed, setPackageFeed] = useState(initialPackageFeed)
@@ -477,25 +535,31 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
     }, [packageId])
 
     const packageFeedSelectOptions = useMemo(() => {
-      if (!packageFeed.trim()) return packageFeedOptions
-      if (packageFeedOptions.some((option) => option.value === packageFeed)) return packageFeedOptions
-      const selected = feeds.find((feed) => String(feed.id) === packageFeed)
+      const feedReference = packageFeed.trim()
+      if (!feedReference) return packageFeedOptions
+      if (packageFeedOptions.some((option) => option.value === feedReference)) return packageFeedOptions
+      const selected = feeds.find((feed) => String(feed.id) === feedReference)
       if (selected) return [...packageFeedOptions, { label: selected.name, value: packageFeed, disabled: true }]
-      return [...packageFeedOptions, { label: `Feed #${packageFeed}`, value: packageFeed }]
+      // A feed id supplied by a variable is shown as the expression itself, never as "Feed ##{…}".
+      if (feedReference.includes('#{')) return packageFeedOptions
+      return [...packageFeedOptions, { label: `Feed #${feedReference}`, value: packageFeed }]
     }, [feeds, packageFeed, packageFeedOptions])
 
     const selectedPackageFeedId = useMemo(() => {
-      const parsed = Number.parseInt(packageFeed, 10)
+      const parsed = Number.parseInt(packageFeed.trim(), 10)
       if (!Number.isFinite(parsed) || parsed <= 0) return null
       return parsed
     }, [packageFeed])
 
     const selectedPackageFeed = feeds.find((feed) => feed.id === selectedPackageFeedId)
     const selectedFeedName = selectedPackageFeed?.name ?? ''
+    // A feed that cannot host an archive never gets a package search, even for an already saved step.
+    const unsupportedPackageFeed = isUnsupportedDeployPackageFeedType(selectedPackageFeed?.feedType)
 
     useEffect(() => {
       const query = packageSearchTerm.trim()
-      if (scriptSource !== 'Package' || !selectedPackageFeedId || !query) {
+      // Wait for the feed list so a saved Docker/Helm feed is known to be unsupported before searching.
+      if (scriptSource !== 'Package' || !selectedPackageFeedId || !query || unsupportedPackageFeed || feedsLoading) {
         setPackageSearchOptions([])
         setPackageSearchLoading(false)
         return
@@ -520,7 +584,7 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
       }, 300)
 
       return () => window.clearTimeout(timer)
-    }, [scriptSource, selectedPackageFeedId, packageSearchTerm])
+    }, [scriptSource, selectedPackageFeedId, packageSearchTerm, unsupportedPackageFeed, feedsLoading])
 
     const handleCopyScript = async () => {
       try {
@@ -661,6 +725,7 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
         scriptSource,
         scriptBody: inlineScript,
         scriptSyntax,
+        scriptSyntaxOverride,
         packageFeed,
         packageId,
         packageScriptFile,
@@ -735,6 +800,7 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
       scriptSource,
       initialScriptSource,
       scriptSyntax,
+      scriptSyntaxOverride,
       inlineScript,
       packageFeed,
       selectedPackageFeed,
@@ -758,6 +824,33 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
     ])
 
     const displayName = stepName.trim() || DEFAULT_STEP_NAME
+    const displayedScriptSyntax = resolveScriptSyntax(
+      scriptSource,
+      scriptSyntax,
+      scriptSyntaxOverride,
+      scriptSource === 'GitRepository' ? gitScriptPath : packageScriptFile,
+    )
+
+    const scriptLanguageOptions = scriptSyntaxOverride === 'Auto'
+      || SCRIPT_LANGUAGE_OPTIONS.some((option) => option.value === scriptSyntaxOverride)
+      ? SCRIPT_LANGUAGE_OPTIONS
+      // Keep an unrecognized stored language selectable instead of dropping it from the list.
+      : [{ label: scriptSyntaxOverride, value: scriptSyntaxOverride }, ...SCRIPT_LANGUAGE_OPTIONS]
+
+    const scriptLanguageField = (
+      <StepField
+        label="Script language"
+        fieldId="script-language"
+        hint="Auto-detect uses the script file extension. Extensionless scripts run as Bash."
+      >
+        <Select
+          value={scriptSyntaxOverride}
+          className="w-64"
+          options={scriptLanguageOptions}
+          onChange={(value) => setScriptSyntaxOverride(value)}
+        />
+      </StepField>
+    )
 
     const executionLocationDescription = executionLocation === 'DeploymentTarget'
       ? 'Execute on each deployment target with the selected target tags.'
@@ -779,7 +872,7 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
             </div>
           </div>
           <span className="hidden sm:inline-flex items-center rounded-full border border-black/[0.07] bg-[#fafaf9] px-2.5 py-1 text-[11.5px] font-medium text-[#52525b]">
-            {SCRIPT_SYNTAX_LABELS[scriptSyntax]}
+            {scriptSyntaxLabel(displayedScriptSyntax)}
           </span>
         </div>
 
@@ -994,6 +1087,7 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
                   <StepField label="Reference" fieldId="git-repo-reference" hint="Defaults to main. Use a full commit SHA to run the same script on redeployment, even when a branch or tag moves." error={validation.fieldError('git-repo-reference')}>
                     <Input
                       value={gitReference}
+                      status={validation.fieldError('git-repo-reference') ? 'error' : undefined}
                       onChange={(event) => {
                         setGitReference(event.target.value)
                         validation.clearField('git-repo-reference')
@@ -1018,6 +1112,7 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
                       placeholder="scripts/deploy.sh"
                     />
                   </StepField>
+                  {scriptLanguageField}
                 </div>
               </CollapsibleSection>
             ) : null}
@@ -1118,7 +1213,7 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
                     label="Script file"
                     required
                     fieldId="package-script-file"
-                    hint={<>Supports glob patterns, for example <code>scripts/*.sh</code>.</>}
+                    hint="Relative path to the script file inside the package archive, for example scripts/deploy.sh."
                     error={validation.fieldError('package-script-file')}
                   >
                     <Input
@@ -1131,6 +1226,7 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
                       placeholder="scripts/deploy.sh"
                     />
                   </StepField>
+                  {scriptLanguageField}
                 </div>
               </CollapsibleSection>
             ) : null}

@@ -1,5 +1,5 @@
 import { createRef } from 'react'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DeploymentActionPropertyDto, DeploymentStepDto } from 'pages/apis/deploymentProcess'
 import type { StepEditorHandle } from '../shared/StepEditorTypes'
@@ -8,6 +8,7 @@ import { RunScriptEditor } from './RunScriptEditor'
 const createDeploymentStep = vi.fn()
 const updateDeploymentStep = vi.fn()
 const getExternalFeeds = vi.fn()
+const searchExternalFeedPackages = vi.fn()
 
 vi.mock('pages/apis/deploymentProcess', async (importOriginal) => ({
   ...(await importOriginal<typeof import('pages/apis/deploymentProcess')>()),
@@ -17,7 +18,7 @@ vi.mock('pages/apis/deploymentProcess', async (importOriginal) => ({
 vi.mock('pages/apis/externalFeed', async (importOriginal) => ({
   ...(await importOriginal<typeof import('pages/apis/externalFeed')>()),
   getExternalFeeds: () => getExternalFeeds(),
-  searchExternalFeedPackages: () => Promise.resolve({ packages: [] }),
+  searchExternalFeedPackages: (...args: unknown[]) => searchExternalFeedPackages(...args),
 }))
 vi.mock('pages/apis/channel', async (importOriginal) => ({
   ...(await importOriginal<typeof import('pages/apis/channel')>()),
@@ -82,6 +83,7 @@ describe('RunScriptEditor save payload', () => {
     createDeploymentStep.mockReset()
     updateDeploymentStep.mockReset()
     getExternalFeeds.mockReset().mockResolvedValue({ count: 0, externalFeeds: [] })
+    searchExternalFeedPackages.mockReset().mockResolvedValue({ packages: [] })
     createDeploymentStep.mockImplementation((command: { step: DeploymentStepDto }) => Promise.resolve(command.step))
     updateDeploymentStep.mockImplementation((command: { step: DeploymentStepDto }) => Promise.resolve(command.step))
   })
@@ -237,5 +239,111 @@ describe('RunScriptEditor save payload', () => {
       'Squid.Action.Package.FeedId': '1',
       'Squid.Action.Package.PackageId': 'tools',
     })
+  })
+
+  function gitStep(properties: Record<string, string>) {
+    const action = inlineStep.actions[0]
+    const actionProperties = Object.entries(properties).map(([propertyName, propertyValue], id) => ({ id, actionId: action.id, propertyName, propertyValue }))
+
+    return { ...inlineStep, actions: [{ ...action, properties: actionProperties }] }
+  }
+
+  it('shows the language inferred from the Git script file extension when no override is stored', async () => {
+    render(<RunScriptEditor ref={createRef<StepEditorHandle>()} step={gitStep({
+      'Squid.Action.Script.ScriptSource': 'GitRepository',
+      'Squid.Action.Git.RepositoryUrl': 'https://example.com/scripts.git',
+      'Squid.Action.Git.Reference': 'main',
+      'Squid.Action.Script.ScriptPath': 'scripts/deploy.sh',
+    })} processId={11} projectId={3} spaceId="1" stepIndex={0} onSave={vi.fn()} />)
+
+    expect(await screen.findByText('Bash')).toBeInTheDocument()
+    expect(screen.queryByText('PowerShell')).not.toBeInTheDocument()
+  })
+
+  it('stores the script language only when the user picks one explicitly', async () => {
+    const ref = createRef<StepEditorHandle>()
+    render(<RunScriptEditor ref={ref} step={null} processId={11} projectId={3} spaceId="1" stepIndex={0} onSave={vi.fn()} />)
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Run once on a worker' }))
+    fireEvent.click(screen.getByRole('radio', { name: 'Git repository' }))
+    fireEvent.change(screen.getByPlaceholderText('https://github.com/your-org/your-repo.git'), { target: { value: 'https://github.com/acme/scripts.git' } })
+    fireEvent.change(screen.getByPlaceholderText('scripts/deploy.sh'), { target: { value: 'deploy' } })
+    const languageField = screen.getByText('Script language').closest('[data-field-id="script-language"]') as HTMLElement
+    fireEvent.mouseDown(within(languageField).getByRole('combobox'))
+    fireEvent.click(await screen.findByText('PowerShell'))
+
+    await act(async () => { await ref.current?.save() })
+
+    expect(propertiesOf(savedStepOf(createDeploymentStep).actions[0].properties)['Squid.Action.Script.Syntax']).toBe('PowerShell')
+  })
+
+  it('leaves the language to the server when Auto-detect is kept', async () => {
+    const ref = createRef<StepEditorHandle>()
+    render(<RunScriptEditor ref={ref} step={gitStep({
+      'Squid.Action.Script.ScriptSource': 'GitRepository',
+      'Squid.Action.Git.RepositoryUrl': 'https://example.com/scripts.git',
+      'Squid.Action.Git.Reference': 'main',
+      'Squid.Action.Script.ScriptPath': 'scripts/deploy.py',
+    })} processId={11} projectId={3} spaceId="1" stepIndex={0} onSave={vi.fn()} />)
+
+    await act(async () => { await ref.current?.save() })
+
+    expect(propertiesOf(savedStepOf(updateDeploymentStep).actions[0].properties)['Squid.Action.Script.Syntax']).toBeUndefined()
+  })
+
+  const unrecognizedLanguageStep = () => gitStep({
+    'Squid.Action.Script.ScriptSource': 'GitRepository',
+    'Squid.Action.Git.RepositoryUrl': 'https://example.com/scripts.git',
+    'Squid.Action.Git.Reference': 'main',
+    'Squid.Action.Script.ScriptPath': 'scripts/deploy',
+    'Squid.Action.Script.Syntax': 'Pwsh',
+  })
+
+  it('keeps an unrecognized stored script language verbatim on save', async () => {
+    const ref = createRef<StepEditorHandle>()
+    render(<RunScriptEditor ref={ref} step={unrecognizedLanguageStep()} processId={11} projectId={3} spaceId="1" stepIndex={0} onSave={vi.fn()} />)
+
+    expect(screen.getAllByText('Pwsh').length).toBeGreaterThan(0)
+
+    await act(async () => { await ref.current?.save() })
+
+    expect(propertiesOf(savedStepOf(updateDeploymentStep).actions[0].properties)['Squid.Action.Script.Syntax']).toBe('Pwsh')
+  })
+
+  it('replaces an unrecognized stored language only after the user picks one', async () => {
+    const ref = createRef<StepEditorHandle>()
+    render(<RunScriptEditor ref={ref} step={unrecognizedLanguageStep()} processId={11} projectId={3} spaceId="1" stepIndex={0} onSave={vi.fn()} />)
+
+    const languageField = screen.getByText('Script language').closest('[data-field-id="script-language"]') as HTMLElement
+    fireEvent.mouseDown(within(languageField).getByRole('combobox'))
+    fireEvent.click(await screen.findByText('Bash'))
+
+    await act(async () => { await ref.current?.save() })
+
+    expect(propertiesOf(savedStepOf(updateDeploymentStep).actions[0].properties)['Squid.Action.Script.Syntax']).toBe('Bash')
+  })
+
+  it('does not search packages in a feed that cannot host an archive', async () => {
+    getExternalFeeds.mockResolvedValue({ count: 1, externalFeeds: [{ id: 15, name: 'Container images', feedType: 'Docker' }] })
+    const step = gitStep({
+      'Squid.Action.Script.ScriptSource': 'Package',
+      'Squid.Action.Package.FeedId': '15',
+      'Squid.Action.Package.PackageId': 'scripts',
+      'Squid.Action.Script.ScriptFileName': 'deploy.sh',
+    })
+    render(<RunScriptEditor ref={createRef<StepEditorHandle>()} step={step} processId={11} projectId={3} spaceId="1" stepIndex={0} onSave={vi.fn()} />)
+
+    await screen.findByText('Container images', { selector: '.ant-select-selection-item' })
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 400)) })
+
+    expect(searchExternalFeedPackages).not.toHaveBeenCalled()
+  })
+
+  it('opens a step with only a stray repository URL as Inline, like the server does', async () => {
+    const step = gitStep({ 'Squid.Action.Git.RepositoryUrl': 'https://example.com/legacy.git' })
+    render(<RunScriptEditor ref={createRef<StepEditorHandle>()} step={step} processId={11} projectId={3} spaceId="1" stepIndex={0} onSave={vi.fn()} />)
+
+    expect(screen.getByText('Inline Source Code')).toBeInTheDocument()
+    expect(screen.queryByPlaceholderText('https://github.com/your-org/your-repo.git')).not.toBeInTheDocument()
   })
 })
