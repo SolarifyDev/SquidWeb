@@ -56,7 +56,7 @@ function TriggerStatus({ trigger }: { trigger: ProjectTriggerSummary }) {
 }
 
 function TriggerActions({
-  scope, trigger, onChanged, onLatest, compact = false, confirmDiscard, canEnable = true,
+  scope, trigger, onChanged, onLatest, compact = false, confirmDiscard, canEnable = true, disabled = false,
 }: {
   scope: ProjectTriggerScope
   trigger: ProjectTriggerSummary
@@ -66,6 +66,8 @@ function TriggerActions({
   confirmDiscard?: () => Promise<boolean>
   /** Enabling re-validates the trigger action and needs ReleaseCreate/FeedView or DeploymentCreate on top of ProjectEdit. */
   canEnable?: boolean
+  /** The page is saving: never start a trigger operation while its revision is being written. */
+  disabled?: boolean
 }) {
   const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState(false)
@@ -78,7 +80,7 @@ function TriggerActions({
   const key = { ...scope, triggerId: trigger.id }
 
   const run = async () => {
-    if (saving) return
+    if (saving || disabled) return
     if (confirmDiscard && !(await confirmDiscard())) return
     setSaving(true)
     try {
@@ -114,7 +116,7 @@ function TriggerActions({
   }
 
   const remove = async () => {
-    if (deleting) return
+    if (deleting || disabled) return
     setDeleting(true)
     setDeleteError('')
     try {
@@ -176,7 +178,7 @@ function TriggerActions({
 
   return (
     <>
-      <Dropdown trigger={['click']} placement="bottomRight" menu={{ items }}>
+      <Dropdown trigger={['click']} placement="bottomRight" disabled={disabled} menu={{ items }}>
         {compact ? (
           <button type="button" className="sq-btn sq-btn-icon" aria-label={`Actions for ${trigger.name}`}>
             <MoreOutlined />
@@ -807,6 +809,10 @@ function TriggerDetail({ scope, basePath, projectLifecycleId, triggerId, edit }:
           onDirtyChange={setDetailDirty}
           onSavingChange={setDetailSaving}
           onSaved={() => setReload((value) => value + 1)}
+          onNotFound={() => {
+            message.warning('The trigger or project is no longer available.')
+            navigate(basePath, { replace: true })
+          }}
         />
       ) : trigger && (
         <>

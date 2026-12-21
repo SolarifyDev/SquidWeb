@@ -1,5 +1,6 @@
 import {
   forwardRef,
+  useCallback,
   useEffect,
   useImperativeHandle,
   useMemo,
@@ -63,11 +64,13 @@ interface ExternalFeedTriggerDetailProps {
   onDirtyChange?: (dirty: boolean) => void
   onSavingChange?: (saving: boolean) => void
   onSaved?: () => void
+  /** The trigger or project disappeared: leave the detail page instead of editing a stale revision. */
+  onNotFound?: () => void
 }
 
 const ExternalFeedTriggerDetail = forwardRef<ExternalFeedTriggerDetailHandle, ExternalFeedTriggerDetailProps>(
   function ExternalFeedTriggerDetail(
-    { trigger, scope, projectLifecycleId, canEdit, configurationWarning, onDirtyChange, onSavingChange, onSaved },
+    { trigger, scope, projectLifecycleId, canEdit, configurationWarning, onDirtyChange, onSavingChange, onSaved, onNotFound },
     ref,
   ) {
     const { space } = useSpace()
@@ -147,7 +150,7 @@ const ExternalFeedTriggerDetail = forwardRef<ExternalFeedTriggerDetailHandle, Ex
     useUnsavedChangesGuard(dirty)
     useUnsavedLeaveWarning(dirty && !saving)
 
-    const reloadRevision = async () => {
+    const reloadRevision = useCallback(async () => {
       try {
         const latest = await getProjectTrigger({ ...scope, triggerId: trigger.id })
         if (!latest.isAvailable) {
@@ -166,12 +169,16 @@ const ExternalFeedTriggerDetail = forwardRef<ExternalFeedTriggerDetailHandle, Ex
         setSaveError(latest.configuration == null
           ? 'The latest configuration is unavailable. Select a channel and package references before saving.'
           : `This trigger was changed elsewhere. Latest revision is ${latest.revision}. Review your changes and save again.`)
-      } catch {
+      } catch (error) {
+        if (triggerErrorCode(error) === 404) {
+          onNotFound?.()
+          return
+        }
         setSaveError('This trigger was changed elsewhere. Reload the latest revision to continue editing.')
       }
-    }
+    }, [scope, trigger.id, nameChanged, descriptionChanged, sourcesChanged, onNotFound])
 
-    const save = async () => {
+    const save = useCallback(async () => {
       if (!canEdit || saving || !dirty) return
       if (reloadRequired) {
         setSaving(true)
@@ -244,13 +251,40 @@ const ExternalFeedTriggerDetail = forwardRef<ExternalFeedTriggerDetailHandle, Ex
         if (triggerErrorCode(error) === 409) {
           setReloadRequired(true)
           await reloadRevision()
+        } else if (triggerErrorCode(error) === 404) {
+          onNotFound?.()
         } else {
           setSaveError(triggerErrorMessage(error, 'Failed to save the trigger.'))
         }
       } finally {
         setSaving(false)
       }
-    }
+    }, [
+      canEdit,
+      saving,
+      dirty,
+      reloadRequired,
+      reloadRevision,
+      trimmedName,
+      channelId,
+      options.loadingReferences,
+      options.loadingFeeds,
+      options.referenceError,
+      options.feedError,
+      options.candidates,
+      sourceRows,
+      selectedKeys,
+      sourceByKey,
+      base.configuration,
+      base.revision,
+      initialRead.channelId,
+      initialRead.sources,
+      scope,
+      trigger.id,
+      trimmedDescription,
+      onSaved,
+      onNotFound,
+    ])
 
     const setAllExpanded = (open: boolean) => {
       setOpenPanels(Object.fromEntries(panelKeys.map((key) => [key, open])))
@@ -271,6 +305,13 @@ const ExternalFeedTriggerDetail = forwardRef<ExternalFeedTriggerDetailHandle, Ex
         ? 'Loading channel…'
         : 'No channel is configured for this trigger'
     const sourcesSummary = `${sourceCount} package${sourceCount === 1 ? '' : 's'} will be watched for updates`
+    // Only warn about missing references once both reads finished cleanly; loading or a failed read proves nothing.
+    const unmatchedWarning = !options.loadingReferences && !options.loadingFeeds && !options.referenceError && !options.feedError
+      && channelId === initialRead.channelId && unmatchedSources.length > 0
+      ? `These stored package references are no longer offered by the deployment process: ${
+        unmatchedSources.map(externalFeedSourceLabel).join(', ')
+      }. Replace or remove them before saving if the process changed.`
+      : undefined
 
     const panel = (
       key: PanelKey,
@@ -370,7 +411,7 @@ const ExternalFeedTriggerDetail = forwardRef<ExternalFeedTriggerDetailHandle, Ex
                 </div>
               )}
             </div>
-          ), !trigger.description)}
+          ), !description)}
 
           <TriggerGroupHeader title="Trigger Action" />
 
@@ -416,11 +457,7 @@ const ExternalFeedTriggerDetail = forwardRef<ExternalFeedTriggerDetailHandle, Ex
                 onReloadReferences={options.reloadReferences}
                 feedError={options.feedError}
                 onReloadFeeds={options.reloadFeeds}
-                unmatchedWarning={channelId === initialRead.channelId && unmatchedSources.length > 0
-                  ? `These stored package references are no longer offered by the deployment process: ${
-                    unmatchedSources.map(externalFeedSourceLabel).join(', ')
-                  }. Replace or remove them before saving if the process changed.`
-                  : undefined}
+                unmatchedWarning={unmatchedWarning}
               />
             ))}
 

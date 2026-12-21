@@ -50,39 +50,6 @@ export function loadExternalFeedTriggerPackageReferences(
     .then((response) => response.packageReferences ?? [])
 }
 
-// Share in-flight requests across summary rows without retaining stale resource data.
-const channelRequests = new Map<number, Promise<ChannelDto[]>>()
-const feedRequests = new Map<number, Promise<ExternalFeedDto[]>>()
-const packageReferenceRequests = new Map<string, Promise<PackageReferenceItem[]>>()
-function cached<T>(cache: Map<string | number, Promise<T>>, key: string | number, load: () => Promise<T>) {
-  const pending = cache.get(key)
-  if (pending) return pending
-  const request = load().finally(() => {
-    cache.delete(key)
-  })
-  cache.set(key, request)
-  return request
-}
-
-export function loadTriggerChannels(projectId: number, config?: RequestConfig) {
-  if (config?.signal) return loadExternalFeedTriggerChannels(projectId, config)
-  return cached(channelRequests, projectId, () => loadExternalFeedTriggerChannels(projectId))
-}
-
-export function loadTriggerFeeds(spaceId: number, config?: RequestConfig) {
-  if (config?.signal) return loadExternalFeedTriggerFeeds(spaceId, config)
-  return cached(feedRequests, spaceId, () => loadExternalFeedTriggerFeeds(spaceId))
-}
-
-export function loadTriggerPackageReferences(projectId: number, channelId: number, config?: RequestConfig) {
-  if (config?.signal) return loadExternalFeedTriggerPackageReferences(projectId, channelId, config)
-  return cached(
-    packageReferenceRequests,
-    `${projectId}:${channelId}`,
-    () => loadExternalFeedTriggerPackageReferences(projectId, channelId),
-  )
-}
-
 export function useExternalFeedTriggerOptions(projectId: number, spaceId: number, channelId: number | null) {
   const [channels, setChannels] = useState<ChannelDto[]>([])
   const [feeds, setFeeds] = useState<ExternalFeedDto[]>([])

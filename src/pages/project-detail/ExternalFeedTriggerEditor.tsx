@@ -250,7 +250,9 @@ export default function ExternalFeedTriggerEditor({
     }
   }
 
+  // Only warn about missing references once both reads finished cleanly; loading or a failed read proves nothing.
   const unmatchedWarning = selectedChannelId === initialRead.channelId && unmatchedSources.length > 0
+    && !options.loadingReferences && !options.loadingFeeds && !options.referenceError && !options.feedError
     ? `These stored package references are no longer offered by the deployment process: ${
       unmatchedSources.map(externalFeedSourceLabel).join(', ')
     }. Replace or remove them before saving if the process changed.`

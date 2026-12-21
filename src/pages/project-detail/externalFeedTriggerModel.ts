@@ -38,12 +38,6 @@ export interface ExternalFeedPackageCandidate extends ExternalFeedSource {
   lastReleaseVersion: string | null
 }
 
-export interface ExternalFeedKindCounts {
-  container: number
-  helm: number
-  unknown: number
-}
-
 // Mirrors the backend's container-registry detection keywords; feed types themselves are not enumerated here.
 const CONTAINER_FEED_KEYWORDS = [
   'docker',
@@ -281,32 +275,4 @@ export function filterExternalFeedSourceRows(rows: ExternalFeedSourceRow[], keyw
     [row.actionName, row.packageReferenceName, row.packageLabel, row.feedName ?? '']
       .some((text) => text.toLowerCase().includes(value))
   ))
-}
-
-export function countExternalFeedSourceKinds(
-  sources: ExternalFeedSource[],
-  candidates: ExternalFeedPackageCandidate[],
-): ExternalFeedKindCounts {
-  const kinds = new Map(candidates.map((candidate) => [externalFeedSourceKey(candidate), candidate.kind]))
-  const counts: ExternalFeedKindCounts = { container: 0, helm: 0, unknown: 0 }
-  for (const source of sources) {
-    const kind = kinds.get(externalFeedSourceKey(source))
-    if (kind) counts[kind] += 1
-    else counts.unknown += 1
-  }
-  return counts
-}
-
-export function describeExternalFeedSourceKinds(counts: ExternalFeedKindCounts) {
-  const parts: string[] = []
-  if (counts.container) {
-    parts.push(`${counts.container} container image${counts.container === 1 ? '' : 's'}`)
-  }
-  if (counts.helm) {
-    parts.push(`${counts.helm} Helm chart${counts.helm === 1 ? '' : 's'}`)
-  }
-  if (counts.unknown) {
-    parts.push(`${counts.unknown} other package${counts.unknown === 1 ? '' : 's'}`)
-  }
-  return parts.join(', ')
 }
