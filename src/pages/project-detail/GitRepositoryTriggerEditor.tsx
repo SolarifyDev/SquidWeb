@@ -665,7 +665,7 @@ export default function GitRepositoryTriggerEditor({
                                       <span>{gitRepositorySourceLabel(source)}</span>
                                       <span className="inline-flex items-center gap-1 rounded-full bg-[var(--sq-bg-subtle)] px-2 py-0.5 text-[11.5px] font-normal text-[var(--sq-text-secondary)]">
                                         <BranchesOutlined aria-hidden />
-                                        {selectedRepository?.branch ?? source.branch}
+                                        {selectedRepository?.branch || source.branch}
                                       </span>
                                     </span>
                                     {source.unsupportedReason && (
@@ -780,7 +780,7 @@ export default function GitRepositoryTriggerEditor({
       <TriggerEditorForm
       form={form}
       initial={initial}
-      title={trigger ? trigger.name : 'Create Git Repository Trigger'}
+      title={current ? current.name : 'Create Git Repository Trigger'}
       backLabel="Triggers"
       editing={!!trigger}
       cancelPath={cancelPath}

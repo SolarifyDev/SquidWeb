@@ -53,7 +53,6 @@ export default function ProjectTriggerHistory({ projectId, spaceId, triggerId, r
   const { projectName = '' } = useParams()
   const { space } = useSpace()
   const { hasPermission } = usePermissions()
-  const { environments, machines } = useTriggerTargets(spaceId, hasPermission('MachineView'))
   const [pageIndex, setPageIndex] = useState(1)
   const [result, setResult] = useState<ProjectTriggerPage<ProjectTriggerRun>>({ totalCount: 0, items: [] })
   const [loading, setLoading] = useState(true)
@@ -61,25 +60,31 @@ export default function ProjectTriggerHistory({ projectId, spaceId, triggerId, r
   const [latestRuns, setLatestRuns] = useState<LatestRuns>({ runs: [], loading: true, error: '' })
   const [reload, setReload] = useState(0)
   const showSummary = !!renderSummary
+  // A CreateRelease summary (Git / external feed) never runs against an environment or machine, so skip both the
+  // Target column and the environment/machine reads it would need.
+  const showTargets = !showSummary
+  const { environments, machines } = useTriggerTargets(spaceId, showTargets && hasPermission('MachineView'), showTargets)
   const projectPath = `/${space.slug}/projects/${encodeURIComponent(projectName)}`
   const environmentNames = useMemo(() => new Map(environments.map(({ id, name }) => [id, name])), [environments])
   const machineNames = useMemo(() => new Map(machines.map(({ id, name }) => [id, name])), [machines])
+  // Only Git runs carry a branch and commit; an empty Commit column would otherwise appear on every summary trigger.
+  const showCommit = result.items.some((run) => run.triggerType === 'GitRepository' || run.gitBranch || run.gitCommit)
   const columns: TableColumnsType<ProjectTriggerRun> = [
     ...(result.items.some((run) => run.triggerType === 'Scheduled' || run.scheduledAt)
       ? [{ title: 'Scheduled', dataIndex: 'scheduledAt', render: formatTriggerDate }] : []),
     ...runColumns,
-    ...(showSummary ? [{
+    ...(showCommit ? [{
       title: 'Commit', render: (_: unknown, run: ProjectTriggerRun) => [run.gitBranch, run.gitCommit?.slice(0, 7)].filter(Boolean).join(' / ') || '—',
     }] : []),
-    {
+    ...(showTargets ? [{
       title: 'Target',
-      render: (_, run) => run.environmentId == null && run.machineId == null ? '—' : (
+      render: (_: unknown, run: ProjectTriggerRun) => run.environmentId == null && run.machineId == null ? '—' : (
         <>
           {run.environmentId != null && <div>{environmentNames.get(run.environmentId) ?? `Environment #${run.environmentId}`}</div>}
           {run.machineId != null && <div>{machineNames.get(run.machineId) ?? `Target #${run.machineId}`}</div>}
         </>
       ),
-    },
+    }] : []),
     {
       title: 'Related records',
       render: (_, run) => (

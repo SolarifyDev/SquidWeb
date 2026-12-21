@@ -196,7 +196,7 @@ it('uses the saved revision for a second inline save and exposes the trigger act
   fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }))
   fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete' }))
   await waitFor(() => expect(changeProjectTrigger).toHaveBeenCalledWith('delete', { ...scope, triggerId: 31, expectedRevision: 4 }))
-  expect(await screen.findByText('No triggers configured.')).toBeInTheDocument()
+  expect(await screen.findByText(/No triggers configured\./)).toBeInTheDocument()
 })
 
 it.each([

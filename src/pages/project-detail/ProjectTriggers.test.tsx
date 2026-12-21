@@ -93,7 +93,7 @@ it('opens project triggers from the sidebar link directly below Releases', async
   expect(link).toHaveAttribute('href', '/Spaces-1/projects/web/triggers')
 
   fireEvent.click(link)
-  expect(await screen.findByText('No triggers configured.')).toBeInTheDocument()
+  expect(await screen.findByText(/No triggers configured\./)).toBeInTheDocument()
   expect(link).toHaveAttribute('aria-current', 'page')
 })
 
