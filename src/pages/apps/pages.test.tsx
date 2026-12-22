@@ -186,6 +186,18 @@ describe('New app', () => {
 })
 
 describe('App page', () => {
+  it('opens the technical log at its end, where the reason stands', async () => {
+    const height = vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(900)
+
+    taskDetails.mockResolvedValue({ task: { state: 'Failed' }, activityLogs: [] })
+    getApp.mockResolvedValue(detail({ status: 'NeedsAttention', problem: { version: '1.0.2', code: 'exited_at_start', detail: '3' } }))
+    open('/Spaces-3/apps/7')
+    fireEvent.click(await screen.findByRole('button', { name: 'Show technical log' }))
+
+    expect(screen.getByRole('log').scrollTop).toBe(900)
+    height.mockRestore()
+  })
+
   it('whilePublishing_ShowsTheSteps_AndNoSecondPublish', async () => {
     getApp.mockResolvedValue(detail({ status: 'Publishing' }))
     open('/Spaces-3/apps/7')
