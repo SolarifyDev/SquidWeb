@@ -3,7 +3,7 @@ import { useRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ServerTaskLogElementDto } from 'pages/apis/serverTask';
 import { BLOCK_LINES, LogLines } from './LogLines';
-import { useFollowEnd } from './useFollowEnd';
+import { SETTLE_MS, useFollowEnd } from './useFollowEnd';
 
 const line = (n: number, more: Partial<ServerTaskLogElementDto> = {}) => ({ id: n, sequenceNumber: n, category: 0, messageText: `line ${n}`, detail: null, source: null, occurredAt: '2026-01-01T00:00:00Z', ...more }) as ServerTaskLogElementDto;
 const log = (count: number) => Array.from({ length: count }, (_, i) => line(i + 1));
@@ -91,7 +91,8 @@ describe('useFollowEnd', () => {
     Object.defineProperty(scroller, 'scrollHeight', { get: () => size.height });
     const scrollTo = (top: number) => act(() => { scroller.scrollTop = top; scroller.dispatchEvent(new Event('scroll')); });
     const add = () => act(() => { size.height += 500; grow(); });
-    return { scroller, scrollTo, add, button: view.getByRole('button') };
+    const setActive = (next: boolean) => view.rerender(<Page active={next} />);
+    return { scroller, scrollTo, add, setActive, button: view.getByRole('button') };
   };
 
   beforeEach(() => {
@@ -99,11 +100,11 @@ describe('useFollowEnd', () => {
     vi.stubGlobal('ResizeObserver', class {
       constructor(private tell: () => void) {}
       observe() { grow = this.tell; }
-      disconnect() {}
+      disconnect() { grow = () => {}; }
     });
   });
 
-  afterEach(() => { vi.unstubAllGlobals(); });
+  afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
   it('keeps the end in sight, stops when the person scrolls up, and goes on at the end', () => {
     const { scroller, scrollTo, add, button } = open();
@@ -130,6 +131,30 @@ describe('useFollowEnd', () => {
     expect(scroller.scrollTop).toBe(0);
     act(() => button.click());
     expect(scroller.scrollTop).toBe(1500);
+  });
+
+  // The last lines are drawn once they are near, and may turn out higher than the place held for them.
+  it('goes to the end once more when the log is over, and leaves it alone when its last lines are drawn', () => {
+    vi.useFakeTimers();
+    const { scroller, add, setActive } = open();
+
+    setActive(false);
+    expect(scroller.scrollTop).toBe(1000);
+    add();
+    expect(scroller.scrollTop).toBe(1500);
+    vi.advanceTimersByTime(SETTLE_MS);
+    add();
+    expect(scroller.scrollTop).toBe(1500);
+  });
+
+  it('stays where the person is reading when the log is over', () => {
+    const { scroller, scrollTo, add, setActive } = open();
+
+    scrollTo(800);
+    scrollTo(300);
+    setActive(false);
+    add();
+    expect(scroller.scrollTop).toBe(300);
   });
 
   it('leaves a finished log alone', () => {
