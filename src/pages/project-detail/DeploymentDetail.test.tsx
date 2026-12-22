@@ -5,6 +5,7 @@ import { getDeployment, type DeploymentDto } from 'pages/apis/deployment';
 import { getServerTaskDetails, getServerTaskInterruptions, type ServerTaskDetailsDto } from 'pages/apis/serverTask';
 import { followLive, type FollowLiveRequest } from 'utils/followLive';
 import DeploymentDetail from './DeploymentDetail';
+import { SETTLE_MS } from './useFollowEnd';
 
 vi.mock('pages/apis/deployment', () => ({ getDeployment: vi.fn() }));
 vi.mock('pages/apis/project', () => ({ getProjects: vi.fn().mockResolvedValue({ projects: [] }) }));
@@ -144,13 +145,13 @@ describe('DeploymentDetail', () => {
     afterEach(() => { vi.unstubAllGlobals(); });
 
     const send = (data: object) => act(async () => stream.onEvent('change', data));
-    const openPage = async () => {
-      const task = { ...details('Executing', false), activityLogs: [{ ...step(1, null, 'Task'), logElements: [], children: [{ ...step(2, 1, 'Build'), logElements: [line(1, 2)], children: [] }] }], lastSequenceNumber: 1 } as unknown as ServerTaskDetailsDto;
+    const openPage = async (state = 'Executing', status = 1) => {
+      const task = { ...details(state, false), activityLogs: [{ ...step(1, null, 'Task', status), logElements: [], children: [{ ...step(2, 1, 'Build'), logElements: [line(1, 2)], children: [] }] }], lastSequenceNumber: 1 } as unknown as ServerTaskDetailsDto;
       vi.mocked(getDeployment).mockResolvedValue({ deployment: { id: 7, taskId: 42, projectId: 1, releaseId: 1, environmentId: 1 } as unknown as DeploymentDto, taskDetails: task });
       vi.mocked(getServerTaskDetails).mockResolvedValue(task);
       vi.mocked(followLive).mockImplementation((request) => { stream = request; return new Promise(() => {}); });
       renderPage();
-      await waitFor(() => expect(followLive).toHaveBeenCalled());
+      if (status === 1) await waitFor(() => expect(followLive).toHaveBeenCalled());
       await screen.findByText('line 1');
     };
 
@@ -165,6 +166,57 @@ describe('DeploymentDetail', () => {
       await send({ state: { state: 'Success' }, steps: [step(3, 1, 'Ship', 2)] });
       expect(screen.getByRole('status').textContent).toBe('Succeeded');
       expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+    });
+
+    describe('in a window that scrolls', () => {
+      const VIEW_PX = 100;
+      let grow: () => void;
+      let scroller: HTMLElement;
+
+      // The browser tells of a new size after the page has drawn and run its effects, and only who still listens.
+      beforeEach(() => {
+        const listening = new Set<() => void>();
+        grow = () => act(() => listening.forEach((tell) => tell()));
+        vi.stubGlobal('ResizeObserver', class {
+          constructor(private tell: () => void) {}
+          observe() { listening.add(this.tell); }
+          disconnect() { listening.delete(this.tell); }
+        });
+        scroller = document.body;
+        scroller.style.overflowY = 'auto';
+        Object.defineProperty(scroller, 'clientHeight', { configurable: true, value: VIEW_PX });
+        Object.defineProperty(scroller, 'scrollHeight', { configurable: true, get: () => VIEW_PX + 24 * scroller.querySelectorAll('.sq-task-line').length });
+        scroller.scrollTop = 0;
+      });
+
+      afterEach(() => {
+        scroller.removeAttribute('style');
+        for (const size of ['clientHeight', 'scrollHeight']) delete (scroller as unknown as Record<string, unknown>)[size];
+      });
+
+      it.each([
+        ['in a later event', SETTLE_MS + 100, [{ state: { state: 'Failed' } }, { lines: [line(2, 1)] }, { steps: [step(1, null, 'Task', 3)] }]],
+        ['with the final state', 0, [{ state: { state: 'Failed' }, lines: [line(2, 1)], steps: [step(1, null, 'Task', 3)] }]],
+      ])('brings the closing line in sight when it comes %s', async (_, between, events) => {
+        await openPage();
+        grow();
+
+        for (const event of events) {
+          await send(event);
+          grow();
+          await act(() => new Promise((next) => setTimeout(next, between)));
+        }
+
+        expect(screen.getByText('line 2')).toBeTruthy();
+        expect(scroller.scrollTop).toBe(scroller.scrollHeight);
+      });
+
+      it.each([['ended', 2], ['never ended its own step, because its server died', 1]])('leaves the log of a task that was over when the page opened at its top: %s', async (_, status) => {
+        await openPage('Success', status);
+        grow();
+
+        expect(scroller.scrollTop).toBe(0);
+      });
     });
 
     it('leaves the steps a person closed closed, and opens a new one', async () => {
