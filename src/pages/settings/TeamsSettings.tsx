@@ -11,14 +11,9 @@ import {
   getTeamMembers,
   getTeamRoles,
   getTeams,
-  removeTeamRole,
   removeTeamMember,
-  giveTeamRole,
   isLimited,
   limitsOf,
-  sameLimits,
-  RoleGivenWithoutLimitsError,
-  updateTeamRoleScope,
   updateTeam,
   type RoleLimits,
   type ScopedUserRoleDto,
@@ -33,6 +28,7 @@ import { getSpaces, type SpaceDto } from 'pages/apis/space'
 import { getUsers, type UserDto } from 'pages/apis/user'
 import { SettingsDetailPanel as DetailPanel } from './components/DetailFormTemplate'
 import { RoleLimitsFields } from './components/RoleLimitsFields'
+import { changesBetween, saveChange, withUnsaved } from './teamRoleChanges'
 
 type TeamDetailTab = 'members' | 'userRoles' | 'settings'
 type TeamRolePermissionTab = 'space' | 'system'
@@ -380,7 +376,7 @@ export function TeamsSettings({
     }
   }, [])
 
-  const loadTeamRoles = useCallback(async (teamId: number) => {
+  const loadTeamRoles = useCallback(async (teamId: number, draftsOf = (held: ScopedUserRoleDto[]) => held) => {
     if (!canView) {
       setTeamRoles([])
       setTeamRoleDrafts([])
@@ -391,10 +387,11 @@ export function TeamsSettings({
       setLoadingTeamRoles(true)
       const result = await getTeamRoles(teamId)
       const nextRoles = result.roles ?? []
+      const nextDrafts = draftsOf(nextRoles)
       setTeamRoles(nextRoles)
-      setTeamRoleDrafts(nextRoles)
+      setTeamRoleDrafts(nextDrafts)
       setLoadedTeamRolesTeamId(teamId)
-      setNextDraftRoleId(-1)
+      setNextDraftRoleId(Math.min(0, ...nextDrafts.map((role) => role.id)) - 1)
     } catch (error: any) {
       message.error(error?.message || 'Failed to load team roles.')
       setTeamRoles([])
@@ -860,43 +857,32 @@ export function TeamsSettings({
       return
     }
 
-    const existingById = new Map(teamRoles.map((role) => [role.id, role]))
-    const draftById = new Map(teamRoleDrafts.filter((role) => role.id > 0).map((role) => [role.id, role]))
-    const rolesToRemove = teamRoles.filter((role) => !draftById.has(role.id))
-    const rolesToCreate = teamRoleDrafts.filter((role) => role.id <= 0)
-    const rolesToUpdate = teamRoleDrafts.filter((role) => {
-      if (role.id <= 0) return false
-      const existing = existingById.get(role.id)
-      if (!existing) return false
-      return !sameLimits(role, existing)
-    })
+    const changes = changesBetween(teamRoles, teamRoleDrafts)
 
-    if (rolesToRemove.length === 0 && rolesToCreate.length === 0 && rolesToUpdate.length === 0) {
+    if (changes.length === 0) {
       message.info('No role changes to save.')
       return
     }
 
+    let saved = 0
+
     try {
       setSavingTeamRoles(true)
 
-      for (const role of rolesToRemove) {
-        await removeTeamRole(activeTeam.id, { scopedUserRoleId: role.id })
-      }
-
-      for (const role of rolesToCreate) {
-        await giveTeamRole(activeTeam.id, role.userRoleId, role.spaceId, role.spaceId == null ? NO_LIMITS : role)
-      }
-
-      for (const role of rolesToUpdate) {
-        if (role.spaceId == null) continue
-        await updateTeamRoleScope(activeTeam.id, role.id, limitsOf(role))
+      for (const change of changes) {
+        await saveChange(activeTeam.id, change)
+        saved += 1
       }
 
       await loadTeamRoles(activeTeam.id)
       message.success('User roles updated.')
     } catch (error: any) {
-      message.error(error?.message || 'Failed to save user role changes.')
-      if (error instanceof RoleGivenWithoutLimitsError) await loadTeamRoles(activeTeam.id)
+      const { role } = changes[saved]
+      const reason = error?.message || 'Failed to save user role changes.'
+      const knownIds = new Set(teamRoles.map((held) => held.id))
+
+      message.error(changes.length > 1 ? `${role.userRoleName} (${getRoleSpaceName(role.spaceId)}): ${reason}` : reason)
+      await loadTeamRoles(activeTeam.id, (held) => withUnsaved(held, knownIds, changes.slice(saved)))
     } finally {
       setSavingTeamRoles(false)
     }
@@ -922,19 +908,7 @@ export function TeamsSettings({
     return allUserRoles.find((role) => role.id === userRoleId)?.description || ''
   }, [allUserRoles])
 
-  const isTeamRolesDirty = useMemo(() => {
-    if (teamRoles.length !== teamRoleDrafts.length) return true
-    const existingById = new Map(teamRoles.map((role) => [role.id, role]))
-    for (const role of teamRoleDrafts) {
-      if (role.id <= 0) return true
-      const existing = existingById.get(role.id)
-      if (!existing) return true
-      if (role.userRoleId !== existing.userRoleId) return true
-      if ((role.spaceId ?? null) !== (existing.spaceId ?? null)) return true
-      if (!sameLimits(role, existing)) return true
-    }
-    return false
-  }, [teamRoleDrafts, teamRoles])
+  const isTeamRolesDirty = useMemo(() => changesBetween(teamRoles, teamRoleDrafts).length > 0, [teamRoleDrafts, teamRoles])
 
   const handleSaveTeamSettings = async () => {
     if (!activeTeam) return

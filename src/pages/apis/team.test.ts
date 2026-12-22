@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { ApiError } from 'utils/request'
 import { envelope, fakeApiServer } from 'utils/fakeApiServer'
-import { addTeamMember, assignTeamRole, createTeam, deleteTeam, getTeam, getTeamMembers, getTeamRoles, getTeams, giveTeamRole, removeTeamMember, removeTeamRole, RoleGivenWithoutLimitsError, updateTeam, updateTeamRoleScope } from './team'
+import { addTeamMember, assignTeamRole, createTeam, deleteTeam, getTeam, getTeamMembers, getTeamRoles, getTeams, giveTeamRole, removeTeamMember, removeTeamRole, updateTeam, updateTeamRoleScope } from './team'
 
 const TEAM = { id: 5, name: 'Ops', description: '', slug: 'ops', spaceId: 1, isBuiltIn: false }
 const ROLE = { id: 8, teamId: 5, userRoleId: 2, userRoleName: 'Deployer', spaceId: 1, projectIds: [], environmentIds: [], projectGroupIds: [] }
@@ -159,7 +159,6 @@ describe('giving a team a role with its limits', () => {
 
     expect(requests()).toEqual(['POST /v2/teams/5/role-assignments', 'PUT /v2/teams/5/role-assignments/8/scope', 'DELETE /v2/teams/5/role-assignments/8'])
     expect(error.message).toBe('The role was not given, because its limits could not be set: Permission denied: TeamEdit')
-    expect(error).not.toBeInstanceOf(RoleGivenWithoutLimitsError)
   })
 
   it('says the team holds the role for the whole space when it cannot be taken away either', async () => {
@@ -167,7 +166,6 @@ describe('giving a team a role with its limits', () => {
 
     const error = await giveTeamRole(5, 2, 1, LIMITS).catch((caught) => caught)
 
-    expect(error).toBeInstanceOf(RoleGivenWithoutLimitsError)
     expect(error.message).toContain('The team now has this role for the whole space')
   })
 

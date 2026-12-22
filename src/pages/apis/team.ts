@@ -254,8 +254,6 @@ export function sameLimits(left: Partial<RoleLimits>, right: Partial<RoleLimits>
 }
 
 /** The role stayed on the team without the limits that were asked for. */
-export class RoleGivenWithoutLimitsError extends Error {}
-
 /**
  * Gives a team a role with its limits at once. A server older than 1.9.16 ignores the limits and gives the role for the whole space, which
  * its answer shows: the limits are then set with a second request, and the role is taken away again when that fails.
@@ -278,7 +276,7 @@ async function takeBack(teamId: number, scopedUserRoleId: number, reason: string
   try {
     await removeTeamRole(teamId, { scopedUserRoleId })
   } catch {
-    throw new RoleGivenWithoutLimitsError(`The team now has this role for the whole space: its limits could not be set (${reason}), and the role could not be removed again. Remove it from the list.`)
+    throw new Error(`The team now has this role for the whole space: its limits could not be set (${reason}), and the role could not be removed again. Save again to set its limits, or remove it from the list.`)
   }
 
   throw new Error(`The role was not given, because its limits could not be set: ${reason}`)

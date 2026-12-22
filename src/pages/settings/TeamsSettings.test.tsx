@@ -9,10 +9,10 @@ import { TeamsSettings } from './TeamsSettings'
 vi.mock('contexts/SpaceContext', () => ({ useSpace: () => ({ space: { id: 1, name: 'Default' } }) }))
 vi.mock('pages/apis/team', async (importOriginal) => {
   const actual = await importOriginal<typeof import('pages/apis/team')>()
-  return { ...actual, getTeams: vi.fn(), getTeam: vi.fn(), getTeamMembers: vi.fn(), getTeamRoles: vi.fn(), giveTeamRole: vi.fn() }
+  return { ...actual, getTeams: vi.fn(), getTeam: vi.fn(), getTeamMembers: vi.fn(), getTeamRoles: vi.fn(), giveTeamRole: vi.fn(), removeTeamRole: vi.fn(), updateTeamRoleScope: vi.fn() }
 })
 vi.mock('pages/apis/user', () => ({ getUsers: vi.fn().mockResolvedValue({ users: [] }) }))
-vi.mock('pages/apis/userRole', () => ({ getUserRoles: vi.fn().mockResolvedValue([{ id: 2, name: 'Deployer', description: '', canApplyAtSpaceLevel: true, canApplyAtSystemLevel: true, permissions: [] }]) }))
+vi.mock('pages/apis/userRole', () => ({ getUserRoles: vi.fn().mockResolvedValue(['Deployer', 'Viewer'].map((name, index) => ({ id: index + 2, name, description: '', canApplyAtSpaceLevel: true, canApplyAtSystemLevel: true, permissions: [] }))) }))
 vi.mock('pages/apis/space', () => ({ getSpaces: vi.fn().mockResolvedValue([{ id: 1, name: 'Default' }, { id: 2, name: 'Other' }]) }))
 vi.mock('pages/apis/project', () => ({ getProjects: vi.fn().mockResolvedValue({ projects: [{ id: 4, name: 'Shop' }] }) }))
 vi.mock('pages/apis/projectGroup', () => ({ getProjectGroups: vi.fn().mockResolvedValue({ projectGroups: [{ id: 3, name: 'Web' }] }) }))
@@ -21,6 +21,8 @@ vi.mock('pages/apis/environment', () => ({ getEnvironments: vi.fn() }))
 const TEAM: team.TeamDto = { id: 5, name: 'Ops', description: '', slug: 'ops', spaceId: 1, isBuiltIn: false }
 const WHOLE_SPACE = /the team gets this role for the whole space: every project and every environment/
 
+const held = (id: number, userRoleId: number, userRoleName: string, projectIds: number[] = []): team.ScopedUserRoleDto => ({ id, teamId: 5, userRoleId, userRoleName, spaceId: 1, projectIds, environmentIds: [], projectGroupIds: [] })
+
 async function openAssignDialog() {
   render(
     <MemoryRouter initialEntries={['/Spaces-1/settings/teams/Teams-5']}>
@@ -28,6 +30,11 @@ async function openAssignDialog() {
     </MemoryRouter>,
   )
   fireEvent.click(await screen.findByText('User Roles'))
+
+  return includeAnother()
+}
+
+async function includeAnother() {
   fireEvent.click(await screen.findByRole('button', { name: 'Include User Role' }))
   const heading = await screen.findByText('Include User Role', { selector: '.ant-modal-title' })
 
@@ -41,8 +48,25 @@ async function choose(box: HTMLElement, option: string) {
 
 async function save(dialog: ReturnType<typeof within>) {
   fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
-  fireEvent.click(await screen.findByRole('button', { name: /^Save/ }))
+  await clickSave()
 }
+
+// The spinning icon of the save before fades out, so it may still be part of the button's name.
+async function clickSave() {
+  const button = await screen.findByRole('button', { name: /Save$/ })
+  await waitFor(() => expect(button).not.toHaveClass('ant-btn-loading'))
+  fireEvent.click(button)
+}
+
+async function removeFromDraft(name: string) {
+  const row = (await screen.findByRole('link', { name })).closest('.rounded-md') as HTMLElement
+  fireEvent.click(within(row).getByRole('button', { name: 'OverflowMenu' }))
+  fireEvent.click(await screen.findByText('Delete', { selector: '.ant-dropdown-menu-title-content' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+  await waitFor(() => expect(screen.queryByRole('link', { name })).toBeNull())
+}
+
+const given = () => vi.mocked(team.giveTeamRole).mock.calls.map(([, userRoleId, , limits]) => [userRoleId, limits.projectIds])
 
 describe('TeamsSettings: giving a role', () => {
   beforeEach(() => {
@@ -92,15 +116,62 @@ describe('TeamsSettings: giving a role', () => {
     expect(dialog.queryByRole('status')).toBeNull()
   })
 
-  it('reads the roles again when one stayed on the team without its limits', async () => {
-    vi.mocked(team.giveTeamRole).mockRejectedValue(new team.RoleGivenWithoutLimitsError('The team now has this role for the whole space'))
+  it('sends only the refused role again when another one was given before it', async () => {
+    vi.mocked(team.giveTeamRole).mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('Not yours to give'))
+    const shown = vi.spyOn(message, 'error')
+    const first = await openAssignDialog()
+    await choose(first.getAllByRole('combobox')[0], 'Deployer')
+    fireEvent.click(first.getByRole('button', { name: 'Apply' }))
+    const second = await includeAnother()
+    await choose(second.getAllByRole('combobox')[0], 'Viewer')
+    await choose(second.getByRole('combobox', { name: 'Select projects' }), 'Shop')
+    vi.mocked(team.getTeamRoles).mockResolvedValue({ roles: [held(8, 2, 'Deployer')] })
+    await save(second)
+
+    await waitFor(() => expect(shown).toHaveBeenCalledWith('Viewer (Default): Not yours to give'))
+    expect(await screen.findByRole('link', { name: 'Deployer' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Viewer' })).toBeInTheDocument()
+
+    await clickSave()
+
+    await waitFor(() => expect(given()).toEqual([[2, []], [3, [4]], [3, [4]]]))
+  })
+
+  it('does not list a removed role again when the role after it is refused', async () => {
+    vi.mocked(team.getTeamRoles).mockResolvedValue({ roles: [held(8, 2, 'Deployer')] })
+    vi.mocked(team.giveTeamRole).mockRejectedValueOnce(new Error('Not yours to give'))
+    const dialog = await openAssignDialog()
+    await choose(dialog.getAllByRole('combobox')[0], 'Viewer')
+    fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
+    await removeFromDraft('Deployer')
+    vi.mocked(team.getTeamRoles).mockResolvedValue({ roles: [] })
+    await clickSave()
+
+    await waitFor(() => expect(team.getTeamRoles).toHaveBeenCalledTimes(2))
+    expect(await screen.findByRole('link', { name: 'Viewer' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Deployer' })).toBeNull()
+
+    await clickSave()
+
+    await waitFor(() => expect(team.giveTeamRole).toHaveBeenCalledTimes(2))
+    expect(team.removeTeamRole).toHaveBeenCalledTimes(1)
+  })
+
+  it('sets only the limits of a role that stayed on the team without them', async () => {
+    vi.mocked(team.giveTeamRole).mockRejectedValueOnce(new Error('The team now has this role for the whole space'))
     const shown = vi.spyOn(message, 'error')
     const dialog = await openAssignDialog()
     await choose(dialog.getAllByRole('combobox')[0], 'Deployer')
-    vi.mocked(team.getTeamRoles).mockResolvedValue({ roles: [{ id: 8, teamId: 5, userRoleId: 2, userRoleName: 'Deployer', spaceId: 1, projectIds: [], environmentIds: [], projectGroupIds: [] }] })
+    await choose(dialog.getByRole('combobox', { name: 'Select projects' }), 'Shop')
+    vi.mocked(team.getTeamRoles).mockResolvedValue({ roles: [held(8, 2, 'Deployer')] })
     await save(dialog)
 
-    await waitFor(() => expect(team.getTeamRoles).toHaveBeenCalledTimes(2))
-    expect(shown).toHaveBeenCalledWith('The team now has this role for the whole space')
+    await waitFor(() => expect(shown).toHaveBeenCalledWith('The team now has this role for the whole space'))
+    expect(await screen.findAllByRole('link', { name: 'Deployer' })).toHaveLength(1)
+
+    await clickSave()
+
+    await waitFor(() => expect(team.updateTeamRoleScope).toHaveBeenCalledWith(5, 8, { projectIds: [4], environmentIds: [], projectGroupIds: [] }))
+    expect(team.giveTeamRole).toHaveBeenCalledTimes(1)
   })
 })
