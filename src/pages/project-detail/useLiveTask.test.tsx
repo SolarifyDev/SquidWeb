@@ -285,6 +285,17 @@ describe('useLiveTask', () => {
     expect(getServerTaskDetails).toHaveBeenCalledTimes(2);
   });
 
+  it('holds no more than the last lines of each step for a page that shows no more', async () => {
+    const { result } = renderHook(() => useLiveTask(42, { tail: 2 }, null, vi.fn(), { keepsOnlyTail: true }));
+    const stream = await opened(1);
+
+    await send(stream, 'change', { lines: [line(3), line(4)] });
+    expect(texts(result.current.held)).toEqual(['line 3', 'line 4']);
+    const { activityLogs } = result.current.held!.details;
+    await send(stream, 'change', { state: { state: 'Paused' } });
+    expect(result.current.held!.details.activityLogs).toBe(activityLogs);
+  });
+
   it('reads again for another number of lines, and leaves with the page', async () => {
     const { rerender, unmount } = follow();
     await opened(1);
