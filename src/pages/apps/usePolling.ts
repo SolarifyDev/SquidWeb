@@ -9,19 +9,22 @@ export function usePolling<T>(load: () => Promise<T>, key: string, every: (data:
   const [error, setError] = useState<unknown>(null)
   const [round, setRound] = useState(0)
   const latest = useRef({ load, every })
+  const last = useRef<{ key: string; data: T } | null>(null)
 
   latest.current = { load, every }
 
   useEffect(() => {
     let stopped = false
     let timer: ReturnType<typeof setTimeout> | undefined
-    let shown: T | null = null
+    let shown = last.current?.key === key ? last.current.data : null
 
     const run = async () => {
       try {
-        shown = await latest.current.load()
+        const answer = await latest.current.load()
         if (stopped) return
 
+        shown = answer
+        last.current = { key, data: answer }
         setData(shown)
         setError(null)
       } catch (failure) {
