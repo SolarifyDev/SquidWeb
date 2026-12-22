@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { Button } from 'antd'
 import {
   ArrowDownOutlined,
@@ -24,6 +24,7 @@ import type { SuggestionChip } from './suggestions'
 import { retryNotice, type ModelRetry } from './retry'
 import { silenceNotice } from './silence'
 import { formatDurationMs, ToolStepGroup } from './ToolStepList'
+import TaskProgressCard from './TaskProgressCard'
 import './assistantMarkdown.css'
 
 export interface EndNote {
@@ -289,7 +290,9 @@ function EndMarker(props: EndMarkerProps) {
 type GroupedItem =
   | { kind: 'single'; entry: Exclude<ThreadEntry, ToolEntry> }
   | { kind: 'tools'; key: string; entries: ToolEntry[] }
+  | { kind: 'task'; key: string; taskId: number }
 
+/** Calls in a row are one group; below the first group that waits for a task comes that task's card, once however often it is waited for. */
 function groupEntries(entries: ThreadEntry[]): GroupedItem[] {
   const result: GroupedItem[] = []
 
@@ -303,7 +306,20 @@ function groupEntries(entries: ThreadEntry[]): GroupedItem[] {
     }
   }
 
-  return result
+  const shown = new Set<number>()
+
+  return result.flatMap((item) => {
+    if (item.kind !== 'tools') return [item]
+
+    const cards = item.entries.flatMap(({ taskId }): GroupedItem[] => {
+      if (taskId == null || shown.has(taskId)) return []
+      shown.add(taskId)
+
+      return [{ kind: 'task', key: `task-${taskId}`, taskId }]
+    })
+
+    return [item, ...cards]
+  })
 }
 
 interface ThreadViewProps {
@@ -372,6 +388,11 @@ function ThreadView({
     end.current?.scrollIntoView?.({ block: 'end' })
   }, [entries, working, endNote, suggestions.length, pinned])
 
+  // A task's card grows by itself, with no new entry in the thread.
+  const keepEndInSight = useCallback(() => {
+    if (pinned) end.current?.scrollIntoView?.({ block: 'end' })
+  }, [pinned])
+
   const grouped = useMemo(() => groupEntries(entries), [entries])
   const lastEntryKey = entries[entries.length - 1]?.key
 
@@ -384,6 +405,7 @@ function ThreadView({
     <div className="flex flex-col gap-2.5" aria-live="polite">
       {grouped.map((item) => {
         if (item.kind === 'tools') return <ToolStepGroup key={item.key} entries={item.entries} now={now} />
+        if (item.kind === 'task') return <TaskProgressCard key={item.key} taskId={item.taskId} onGrow={keepEndInSight} />
 
         const { entry } = item
         if (entry.kind === 'approval') return approvalActions ? <InlineApproval key={entry.key} entry={entry} actions={approvalActions} spaceId={spaceId} now={now} /> : null

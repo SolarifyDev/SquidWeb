@@ -1,5 +1,5 @@
 import type { ServerTaskActivityNodeDto, ServerTaskDetailsDto, ServerTaskLogElementDto, ServerTaskSummaryDto } from 'pages/apis/serverTask';
-import { chronologicalLogs } from './deploymentTaskModel';
+import { chronologicalLogs, isTaskActive } from './deploymentTaskModel';
 
 type LiveStep = Omit<ServerTaskActivityNodeDto, 'logElements' | 'children'>;
 type LiveLine = ServerTaskLogElementDto & { activityNodeId: number | null };
@@ -24,10 +24,8 @@ export interface HeldTask {
   waiting: LiveLine[];
 }
 
-const isActiveState = (state: string) => ['Pending', 'Executing', 'Cancelling', 'Paused', 'Suspended'].includes(state);
-
 /** History imported from Octopus never changes. */
-export const isStillChanging = (task: ServerTaskSummaryDto) => !task.isImported && isActiveState(task.state);
+export const isStillChanging = (task: ServerTaskSummaryDto) => !task.isImported && isTaskActive(task.state);
 
 const inShownOrder = (nodes: ServerTaskActivityNodeDto[]): ServerTaskActivityNodeDto[] =>
   nodes.map((node) => ({ ...node, logElements: chronologicalLogs(node.logElements ?? []), children: inShownOrder(node.children ?? []) }));

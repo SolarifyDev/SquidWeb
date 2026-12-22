@@ -14,8 +14,6 @@ import {
   getServerTaskInterruptions,
   submitInterruption,
   takeInterruptionResponsibility,
-  type DeploymentActivityLogNodeStatusValue,
-  type DeploymentActivityLogNodeTypeValue,
   type InterruptionDto,
   InterruptionType,
   type ServerTaskActivityNodeDto,
@@ -24,7 +22,7 @@ import {
 import { getAuthUser } from 'utils/auth'
 import { resolveActiveProject, useProjectContext } from './ProjectContext'
 import { findReleasesOfVersion } from './releaseLookup'
-import { chronologicalLogs, earliestStart, elapsedSeconds, taskTone } from './deploymentTaskModel'
+import { chronologicalLogs, earliestStart, elapsedSeconds, finalizeNodeStatusForCompletedTask, formatStepDisplayName, isTaskActive, normalizeNodeStatus, normalizeNodeType, sortActivityNodes, summaryNodesOf, taskTone } from './deploymentTaskModel'
 import { ConnectionNote, InterruptionCard, LiveStepRail, LogNode, StepList, TaskActivityBar, TaskAnnouncer, TaskFacts, TaskHeaderMeta, TaskSkeleton, TaskStatusTile, useNow, type InterruptionField, type LogTreeContext } from './deploymentTaskView'
 import { LogLines } from './LogLines'
 import { hold } from './liveTask'
@@ -33,8 +31,6 @@ import { useFollowEnd } from './useFollowEnd'
 import { useLiveTask, type FirstRead } from './useLiveTask'
 
 type ActiveTabKey = 'taskSummary' | 'taskLog'
-type NormalizedNodeStatus = 'Pending' | 'Running' | 'Success' | 'Failed' | 'Unknown'
-type NormalizedNodeType = 'Task' | 'Step' | 'Action' | 'LogEntry' | 'Unknown'
 interface LocationState {
   taskId?: number
   environmentId?: number
@@ -102,14 +98,6 @@ function parseResponsibleTeamIds(rawValue: string | null | undefined): string[] 
     .filter(Boolean)
 }
 
-function isTaskActive(state: string | null | undefined): boolean {
-  return state === 'Pending'
-    || state === 'Executing'
-    || state === 'Cancelling'
-    || state === 'Paused'
-    || state === 'Suspended'
-}
-
 function hasTaskPendingInterruptions(task: ServerTaskDetailsDto['task'] | null | undefined): boolean {
   if (!task) return false
   return Boolean(task.hasPendingInterruptions ?? task.HasPendingInterruptions)
@@ -152,62 +140,6 @@ function uniquePendingInterruptions(items: InterruptionDto[]): InterruptionDto[]
     if (!map.has(item.id)) map.set(item.id, item)
   }
   return Array.from(map.values())
-}
-
-function normalizeNodeStatus(value: DeploymentActivityLogNodeStatusValue): NormalizedNodeStatus {
-  if (value == null) return 'Unknown'
-
-  if (typeof value === 'number') {
-    if (value === 0) return 'Pending'
-    if (value === 1) return 'Running'
-    if (value === 2) return 'Success'
-    if (value === 3) return 'Failed'
-    return 'Unknown'
-  }
-
-  if (value === 'Pending' || value === 'Running' || value === 'Success' || value === 'Failed') return value
-  return 'Unknown'
-}
-
-function finalizeNodeStatusForCompletedTask(
-  nodeStatus: NormalizedNodeStatus,
-  taskState: string | null | undefined,
-): NormalizedNodeStatus {
-  if (isTaskActive(taskState)) return nodeStatus
-  if (nodeStatus !== 'Running' && nodeStatus !== 'Pending') return nodeStatus
-
-  if (taskState === 'Success') return 'Success'
-  if (taskState === 'Failed' || taskState === 'TimedOut' || taskState === 'Cancelled' || taskState === 'Cancelling') {
-    return 'Failed'
-  }
-
-  return nodeStatus
-}
-
-function normalizeNodeType(value: DeploymentActivityLogNodeTypeValue): NormalizedNodeType {
-  if (typeof value === 'number') {
-    if (value === 0) return 'Task'
-    if (value === 1) return 'Step'
-    if (value === 2) return 'Action'
-    if (value === 3) return 'LogEntry'
-    return 'Unknown'
-  }
-
-  if (value === 'Task' || value === 'Step' || value === 'Action' || value === 'LogEntry') return value
-  return 'Unknown'
-}
-
-function sortActivityNodes(nodes: ServerTaskActivityNodeDto[]): ServerTaskActivityNodeDto[] {
-  return [...nodes].sort((a, b) => {
-    if (a.sortOrder !== b.sortOrder) return a.sortOrder - b.sortOrder
-    return a.id - b.id
-  })
-}
-
-function formatStepDisplayName(name: string, sortOrder: number): string {
-  if (!name) return `Step ${sortOrder}`
-  if (/^Step\s+\d+\s*:/i.test(name.trim())) return name
-  return `Step ${sortOrder}: ${name}`
 }
 
 function flattenNodeIds(nodes: ServerTaskActivityNodeDto[]): number[] {
@@ -485,10 +417,7 @@ const DeploymentDetail: React.FC = () => {
 
   const parentMap = useMemo(() => buildParentMap(rootNodes), [rootNodes])
 
-  const summaryNodes = useMemo(() => {
-    if (rootNodes.length === 1 && rootNodes[0].children.length > 0) return sortActivityNodes(rootNodes[0].children)
-    return rootNodes
-  }, [rootNodes])
+  const summaryNodes = useMemo(() => summaryNodesOf(rootNodes), [rootNodes])
 
   useEffect(() => {
     if (!projectName || !decodedVersion || deploymentId == null) {

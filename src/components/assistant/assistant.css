@@ -774,6 +774,27 @@
   color: var(--sq-text-tertiary);
 }
 
+/* ── A task the assistant waits for, live ── */
+
+.sq-asst-task-card {
+  border-radius: 12px;
+  border: 1px solid var(--sq-border-subtle);
+  background: var(--sq-bg-surface);
+  padding: 10px 12px;
+  font-size: 13px;
+  box-shadow: var(--sq-shadow-card);
+}
+
+.sq-asst-task-line {
+  margin-top: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  color: var(--sq-text-tertiary);
+}
+
 /* ── Inline approval card & persistent outcome ── */
 
 .sq-asst-approval-card {
