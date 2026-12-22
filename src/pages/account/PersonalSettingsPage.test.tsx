@@ -1,13 +1,16 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
 import * as apiKeys from 'pages/apis/apiKey'
+import { getAuthToken, setAuthSession } from 'utils/auth'
+import { envelope, fakeApiServer } from 'utils/fakeApiServer'
+import { fakeLocalStorage } from 'utils/fakeLocalStorage'
 import PersonalSettingsPage from './PersonalSettingsPage'
 
-vi.mock('pages/apis/account', () => ({
-  changePassword: vi.fn(),
-  getCurrentUser: vi.fn().mockResolvedValue({ id: 1, userName: 'admin', displayName: 'Admin', isSystem: false }),
-}))
+vi.mock('pages/apis/account', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('pages/apis/account')>()
+  return { ...actual, getCurrentUser: vi.fn().mockResolvedValue({ id: 1, userName: 'admin', displayName: 'Admin', isSystem: false }) }
+})
 
 vi.mock('pages/apis/apiKey', async (importOriginal) => {
   const actual = await importOriginal<typeof import('pages/apis/apiKey')>()
@@ -42,5 +45,33 @@ describe('My API Keys', () => {
     expect(document.querySelector('a[href*="ExternalToolOctoTools"]')).toBeNull()
     expect(screen.getByRole('button', { name: 'New API Key' })).toBeInTheDocument()
     await waitFor(() => expect(apiKeys.listApiKeys).toHaveBeenCalledWith(apiKeys.MY_API_KEYS, { skip: 0, take: 30 }, {}))
+  })
+})
+
+describe('changing the password', () => {
+  let server: ReturnType<typeof fakeApiServer>
+
+  afterEach(() => {
+    server.restore()
+    vi.unstubAllGlobals()
+    document.body.innerHTML = ''
+  })
+
+  it('says when the current password is wrong, and leaves the dialog open and the person signed in', async () => {
+    fakeLocalStorage()
+    setAuthSession('signed-in')
+    server = fakeApiServer({ status: 401, body: envelope(null, 401, 'Current password is incorrect') })
+    render(<MemoryRouter initialEntries={['/users/me']}><PersonalSettingsPage /></MemoryRouter>)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Change password' }))
+    fireEvent.change(await screen.findByPlaceholderText('Enter current password'), { target: { value: 'mistyped' } })
+    fireEvent.change(screen.getByPlaceholderText('At least 6 characters'), { target: { value: 'chosen-1' } })
+    fireEvent.change(screen.getByPlaceholderText('Re-enter new password'), { target: { value: 'chosen-1' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect(await screen.findByText('Current password is incorrect')).toBeInTheDocument()
+    expect(screen.getByPlaceholderText('Enter current password')).toHaveValue('mistyped')
+    expect(server.sent).toMatchObject([{ method: 'POST', url: '/v2/users/1/password' }])
+    expect(getAuthToken()).toBe('signed-in')
   })
 })
