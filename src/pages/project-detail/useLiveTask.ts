@@ -1,20 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getServerTaskDetails, serverTaskEventsPath, type GetServerTaskDetailsParams, type ServerTaskDetailsDto } from 'pages/apis/serverTask';
-import { apiErrorCode } from 'utils/apiErrors';
-import { followLive, pause } from 'utils/followLive';
-import { applyUpdate, hold, isStillChanging, type HeldTask, type TaskUpdate } from './liveTask';
-
-export const POLL_INTERVAL_MS = 3000;
-/** How long a page that has to ask waits before it tries the stream again. */
-export const RETRY_STREAM_MS = 60_000;
-/** A page out of sight gives its connection back after this long: without HTTP/2 a browser has only six for one server. */
-export const HIDDEN_MS = 10_000;
-
-/** `asking`: there is no stream, so the page reads the task every few seconds. `refused`: this person may not read the task any more, or it is gone; the page has stopped. */
-export type LiveConnection = 'live' | 'reconnecting' | 'asking' | 'refused';
-
-/** The same question would get the same answer. */
-const isRefusal = (error: unknown) => [401, 403, 404].includes(apiErrorCode(error) ?? 0);
+import { pause } from 'utils/followLive';
+import { ASK_MS, followWork, isRefusal, whileInSight, type LiveConnection } from 'utils/followWork';
+import { applyAnswer, applyUpdate, hold, isOver, isStillChanging, type HeldTask, type TaskUpdate } from './liveTask';
 
 export interface FollowTask {
   taskId: number;
@@ -28,7 +16,7 @@ export interface FollowTask {
   onLoadFailed: () => void;
 }
 
-/** Follows a task's stream until it is finished. Until the stream brings its first event, and whenever there is none, the task is read every few seconds instead. */
+/** Follows a task until nothing more comes from it. */
 export async function followTask({ taskId, params, held, signal, onHeld, onConnection, onLoadFailed }: FollowTask): Promise<void> {
   const keep = (next: HeldTask) => {
     held = next;
@@ -37,10 +25,10 @@ export async function followTask({ taskId, params, held, signal, onHeld, onConne
 
   let isShown = held != null;
   let hasFailed = false;
-  let isRefused = false;
+  let isDone = false;
 
   const refuse = () => {
-    isRefused = true;
+    isDone = true;
     if (isShown) onConnection('refused');
   };
 
@@ -54,96 +42,55 @@ export async function followTask({ taskId, params, held, signal, onHeld, onConne
       hasFailed = true;
       if (isRefusal(error)) return refuse();
       if (isShown) onConnection('reconnecting');
-      await pause(POLL_INTERVAL_MS, signal);
+      await pause(ASK_MS, signal);
     }
   };
 
-  while (!signal.aborted && !isRefused) {
+  while (!signal.aborted && !isDone) {
     if (!held) {
       await read();
       if (!held) continue;
     }
-    if (!isStillChanging(held.details.task)) return;
+    if (isOver(held.details)) return;
 
     const round = new AbortController();
     const endRound = () => round.abort();
     signal.addEventListener('abort', endRound);
 
-    const ask = () => {
-      const asking = new AbortController();
-      const timer = window.setInterval(() => {
-        getServerTaskDetails(taskId, params, { silentLoading: true })
-          .then((details) => {
-            // An answer that was on its way when the stream took over is older than what the stream brought.
-            if (asking.signal.aborted || round.signal.aborted) return;
-            keep(hold(details));
-            if (!isStillChanging(details.task)) endRound();
-          })
-          .catch((error) => {
-            // Any other failure: the next one may do better.
-            if (asking.signal.aborted || round.signal.aborted || !isRefusal(error)) return;
-            refuse();
-            endRound();
-          });
-      }, POLL_INTERVAL_MS);
-      asking.signal.addEventListener('abort', () => window.clearInterval(timer));
-      round.signal.addEventListener('abort', () => window.clearInterval(timer));
-      return asking;
-    };
-
-    const asking = ask();
-    const outcome = await followLive({
-      path: serverTaskEventsPath(taskId),
-      after: held.cursor,
-      signal: round.signal,
-      onLost: () => { if (asking.signal.aborted) onConnection('reconnecting'); },
-      onEvent: (name, data) => {
-        asking.abort();
-        onConnection('live');
-
-        // The server cannot go on from what is held (its database went back, say): start over.
-        if (name === 'snapshot' && !(data as TaskUpdate).resumed) {
-          held = null;
+    try {
+      const outcome = await followWork({
+        path: serverTaskEventsPath(taskId),
+        after: () => held?.cursor ?? 0,
+        signal: round.signal,
+        onConnection,
+        ask: () => getServerTaskDetails(taskId, params, { silentLoading: true }),
+        onAnswer: (details) => {
+          // The last line is written after the final state: a task that had ended before this answer is complete now.
+          const hadEnded = held != null && !isStillChanging(held.details.task);
+          keep(held ? applyAnswer(held, details, params.tail) : hold(details));
+          if (!hadEnded && !isOver(details)) return;
+          isDone = true;
           endRound();
-        } else if (held) {
-          keep(applyUpdate(held, data as TaskUpdate));
-        }
-      },
-    });
+        },
+        onEvent: (name, data) => {
+          // The server cannot go on from what is held (its database went back, say): start over.
+          if (name === 'snapshot' && !(data as TaskUpdate).resumed) {
+            held = null;
+            endRound();
+          } else if (held) {
+            keep(applyUpdate(held, data as TaskUpdate));
+          }
+        },
+      });
 
-    if (outcome === 'unavailable') {
-      onConnection('asking');
-      if (asking.signal.aborted) ask();
-      await pause(RETRY_STREAM_MS * (0.75 + Math.random() / 2), round.signal);
+      if (outcome === 'finished') return;
+    } catch (error) {
+      if (!isRefusal(error)) throw error;
+      refuse();
+    } finally {
+      signal.removeEventListener('abort', endRound);
     }
-
-    endRound();
-    signal.removeEventListener('abort', endRound);
-    if (outcome === 'finished') return;
   }
-}
-
-/** False once the page has been out of sight for a while; true again at once. */
-function useInSight(): boolean {
-  const [inSight, setInSight] = useState(true);
-
-  useEffect(() => {
-    let timer: number | undefined;
-    const look = () => {
-      window.clearTimeout(timer);
-      if (document.hidden) timer = window.setTimeout(() => setInSight(false), HIDDEN_MS);
-      else setInSight(true);
-    };
-
-    look();
-    document.addEventListener('visibilitychange', look);
-    return () => {
-      window.clearTimeout(timer);
-      document.removeEventListener('visibilitychange', look);
-    };
-  }, []);
-
-  return inSight;
 }
 
 /** A task that came with something else the page read, and what was asked for: it need not be read again. */
@@ -165,7 +112,6 @@ export function useLiveTask(taskId: number | null, { verbose, tail }: GetServerT
   const [held, setHeld] = useState<HeldTask | null>(null);
   const [connection, setConnection] = useState<LiveConnection>('live');
   const [start, setStart] = useState(0);
-  const inSight = useInSight();
   // What is held, and for which question; another question starts from nothing.
   const base = useRef<{ question: string; held: HeldTask | null }>({ question: '', held: null });
   const failed = useRef(onLoadFailed);
@@ -174,7 +120,7 @@ export function useLiveTask(taskId: number | null, { verbose, tail }: GetServerT
   firstRead.current = first;
 
   useEffect(() => {
-    if (taskId == null || !inSight) return;
+    if (taskId == null) return;
 
     const leaving = new AbortController();
     const question = questionOf(taskId, { verbose, tail });
@@ -183,21 +129,21 @@ export function useLiveTask(taskId: number | null, { verbose, tail }: GetServerT
       base.current = { question, held: params && known && questionOf(known.details.task.id, params) === question ? known : null };
     }
 
-    void followTask({
+    void whileInSight(leaving.signal, (signal) => followTask({
       taskId,
       params: { verbose, tail },
       held: base.current.held,
-      signal: leaving.signal,
+      signal,
       onHeld: (next) => {
         base.current.held = next;
         setHeld(next);
       },
       onConnection: (next) => { if (!leaving.signal.aborted) setConnection(next); },
       onLoadFailed: () => failed.current(),
-    });
+    }));
 
     return () => leaving.abort();
-  }, [taskId, verbose, tail, start, inSight]);
+  }, [taskId, verbose, tail, start]);
 
   const refresh = useCallback(async () => {
     if (taskId == null) return null;
@@ -207,7 +153,7 @@ export function useLiveTask(taskId: number | null, { verbose, tail }: GetServerT
     if (base.current.question !== question) return details;
 
     // The stream goes on from this answer: it brings whatever happened since.
-    base.current.held = hold(details);
+    base.current.held = base.current.held ? applyAnswer(base.current.held, details, tail) : hold(details);
     setHeld(base.current.held);
     setStart((n) => n + 1);
     return details;
