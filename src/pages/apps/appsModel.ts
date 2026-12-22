@@ -163,11 +163,11 @@ export function logLines(details: ServerTaskDetailsDto | null) {
 /** The deployment's progress as a person sees it, read from the steps and log lines of its task. */
 export function publishSteps(details: ServerTaskDetailsDto | null): PublishStep[] {
   const nodes = flatten(details?.activityLogs ?? [])
-  const lines = logLines(details).map((line) => line.text)
+  const isLogged = (text: string) => nodes.some((node) => node.logElements?.some((line) => line.messageText.includes(text) && !line.messageText.startsWith('##squid[')))
   const state = details?.task.state
   const builds = nodes.some((node) => node.name.includes('Build and run'))
-  const checking = lines.some((line) => line.includes(CHECK_LINE))
-  const building = lines.some((line) => line.includes(BUILD_LINE)) || nodes.some((node) => node.name.includes('Build and run') && node.status !== 'Pending' && node.status !== null)
+  const checking = isLogged(CHECK_LINE)
+  const building = isLogged(BUILD_LINE) || nodes.some((node) => node.name.includes('Build and run') && node.status !== 'Pending' && node.status !== null)
   const running = checking || building || nodes.some((node) => node.name.includes('Serve site') && node.status !== 'Pending' && node.status !== null)
   const sent = running || nodes.some((node) => node.name.includes(SEND_STEP) && node.status === 'Success')
 

@@ -9,8 +9,8 @@ import Apps from './index'
 import AppPage from './detail'
 import NewApp from './new'
 import { readTar } from 'pages/packages/tarTestReader'
-import { PUBLISH_PERMISSIONS } from './appsModel'
-import { POLL_INTERVAL_MS } from 'pages/project-detail/useLiveTask'
+import { logLines, PUBLISH_PERMISSIONS } from './appsModel'
+import { ASK_MS as POLL_INTERVAL_MS } from 'utils/followWork'
 
 let permissions: string[] = []
 const listApps = vi.fn()
@@ -24,6 +24,10 @@ const recommend = vi.fn()
 const removeVersion = vi.fn()
 const taskDetails = vi.fn()
 
+vi.mock('./appsModel', async (importActual) => {
+  const actual = await importActual<typeof import('./appsModel')>()
+  return { ...actual, logLines: vi.fn(actual.logLines) }
+})
 vi.mock('contexts/PermissionContext', () => ({ usePermissions: () => ({ loaded: true, permissions, hasPermission: (p: string) => permissions.includes(p) }) }))
 vi.mock('contexts/SpaceContext', () => ({ useSpace: () => ({ space: { id: 3, slug: 'Spaces-3', name: 'Default' } }) }))
 vi.mock('pages/apis/apps', () => ({
@@ -48,7 +52,7 @@ const version = (over: object = {}) => ({ releaseId: 2, deploymentId: 20, taskId
 const detail = (over: Partial<AppDetail> = {}): AppDetail => ({ ...app(), lastTaskId: 200, versions: [version(), version({ releaseId: 1, deploymentId: 10, version: '1.0.0', isOnline: false, canGoBackTo: true })], ...over })
 
 const line = (n: number, messageText = `line ${n}`) => ({ id: n, sequenceNumber: n, category: 1, messageText, detail: null, source: null, occurredAt: '2026-01-01T00:00:00Z', activityNodeId: 1 })
-const task = (state: string, lines: object[] = []) => ({ task: { id: 200, state }, activityLogs: [{ id: 1, parentId: null, name: 'Deploy', status: 'Running', children: [], logElements: lines }], lastSequenceNumber: lines.length || undefined })
+const task = (state: string, lines: object[] = []) => ({ task: { id: 200, state }, activityLogs: [{ id: 1, parentId: null, name: 'Deploy', status: state === 'Executing' ? 'Running' : state, children: [], logElements: lines }], lastSequenceNumber: lines.length || undefined })
 const streamUntilLeft = ({ signal }: FollowLiveRequest) => new Promise<LiveOutcome>((resolve) => { signal.addEventListener('abort', () => resolve('aborted')) })
 const send = (name: 'change' | 'finished', data: object) => act(async () => vi.mocked(followLive).mock.lastCall![0].onEvent(name, data))
 
@@ -78,7 +82,9 @@ function pick(name = 'My Shop.zip') {
 }
 
 beforeEach(() => {
+  const actualLogLines = vi.mocked(logLines).getMockImplementation()!
   vi.resetAllMocks()
+  vi.mocked(logLines).mockImplementation(actualLogLines)
   permissions = [...PUBLISH_PERMISSIONS]
   listPackages.mockResolvedValue({ feedId: 1, packages: [], totalCount: 0 })
   push.mockImplementation((_, options) => Promise.resolve({ package: { packageId: options.packageId, version: '1.0.1' }, deduplicated: false }))
@@ -309,14 +315,19 @@ describe('App page', () => {
     }
   })
 
-  it('theTechnicalLog_KeepsTheLast500Lines', async () => {
+  it('theTechnicalLog_KeepsTheLast500Lines_AndIsPutInOrderOnlyWhileOpen', async () => {
     taskDetails.mockResolvedValue(task('Executing', Array.from({ length: 500 }, (_, n) => line(n + 1))))
     getApp.mockResolvedValue(detail({ status: 'Publishing' }))
     open('/Spaces-3/apps/7')
-    fireEvent.click(await screen.findByRole('button', { name: 'Show technical log' }))
+    const button = await screen.findByRole('button', { name: 'Show technical log' })
     await waitFor(() => expect(followLive).toHaveBeenCalled())
 
-    await send('change', { lines: [line(501), line(502)] })
+    await send('change', { steps: [{ id: 2, parentId: 1, name: 'Build', status: 'Running', sortOrder: 1 }], lines: [{ ...line(501), activityNodeId: 2 }] })
+    expect(logLines).not.toHaveBeenCalled()
+    fireEvent.click(button)
+    await send('change', { lines: [line(502)] })
+    const held = vi.mocked(logLines).mock.lastCall![0]!
+    expect(held.activityLogs[0].logElements).toHaveLength(500)
 
     const shown = screen.getByRole('log').children
     expect(shown).toHaveLength(500)

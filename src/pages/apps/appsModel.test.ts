@@ -63,6 +63,7 @@ describe('publishing steps', () => {
     expect(states(task('Pending', node('Step 1: Deploy package', 'Running'), node('Step 2: Build and run', 'Pending')))).toEqual(['now', 'wait', 'wait'])
     expect(states(task('Executing', node('Step 1: Deploy package', 'Success'), node('Step 2: Build and run', 'Running', [line('Building image shop:1')])))).toEqual(['done', 'now', 'wait'])
     expect(states(task('Executing', node('Step 2: Build and run', 'Running', [line('Building image shop:1'), line('Starting the new version on a temporary port')])))).toEqual(['done', 'done', 'now'])
+    expect(states(task('Executing', node('Step 2: Build and run', 'Running', [line("##squid[note 'Starting the new version']")])))).toEqual(['done', 'now', 'wait'])
     expect(states(task('Success', node('Step 2: Build and run', 'Success')))).toEqual(['done', 'done', 'done'])
   })
 
