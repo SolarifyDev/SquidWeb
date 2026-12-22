@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { ApiError } from 'utils/request'
 import { envelope, fakeApiServer } from 'utils/fakeApiServer'
-import { addTeamMember, assignTeamRole, createTeam, deleteTeam, getTeam, getTeamMembers, getTeamRoles, getTeams, removeTeamMember, removeTeamRole, updateTeam, updateTeamRoleScope } from './team'
+import { addTeamMember, assignTeamRole, createTeam, deleteTeam, getTeam, getTeamMembers, getTeamRoles, getTeams, giveTeamRole, removeTeamMember, removeTeamRole, RoleGivenWithoutLimitsError, updateTeam, updateTeamRoleScope } from './team'
 
 const TEAM = { id: 5, name: 'Ops', description: '', slug: 'ops', spaceId: 1, isBuiltIn: false }
 const ROLE = { id: 8, teamId: 5, userRoleId: 2, userRoleName: 'Deployer', spaceId: 1, projectIds: [], environmentIds: [], projectGroupIds: [] }
@@ -110,5 +110,71 @@ describe('team api (canonical routes)', () => {
     server = fakeApiServer({ status: 403, body: envelope(null, 403, 'Permission denied: TeamEdit') })
 
     await expect(addTeamMember(5, { userId: 3 })).rejects.toMatchObject({ code: 403, message: 'Permission denied: TeamEdit' })
+  })
+})
+
+describe('giving a team a role with its limits', () => {
+  let server: ReturnType<typeof fakeApiServer>
+  const NONE = { projectIds: [], environmentIds: [], projectGroupIds: [] }
+  const LIMITS = { projectIds: [4, 1], environmentIds: [], projectGroupIds: [3] }
+  const LIMITED = { ...ROLE, projectIds: [1, 4], projectGroupIds: [3] }
+  const refused = (msg: string) => ({ status: 403, body: envelope(null, 403, msg) })
+  const requests = () => server.sent.map((request) => `${request.method} ${request.url}`)
+
+  afterEach(() => server?.restore())
+
+  it('sends the limits with the role, and nothing after it', async () => {
+    server = fakeApiServer(ok(LIMITED))
+
+    await giveTeamRole(5, 2, 1, LIMITS)
+
+    expect(server.sent).toEqual([{ method: 'POST', url: '/v2/teams/5/role-assignments', params: undefined, data: { userRoleId: 2, spaceId: 1, projectIds: [1, 4], environmentIds: [], projectGroupIds: [3] } }])
+  })
+
+  it('asks as before when nothing is limited', async () => {
+    server = fakeApiServer(ok(ROLE))
+
+    await giveTeamRole(5, 2, null, NONE)
+
+    expect(server.sent.map((request) => request.data)).toEqual([{ userRoleId: 2, spaceId: null }])
+  })
+
+  it.each([
+    ['ignores all limits', ROLE],
+    ['answers without the lists', { id: 8, teamId: 5, userRoleId: 2 }],
+    ['keeps only some of them', { ...ROLE, projectIds: [1, 4] }],
+  ])('sets the limits with a second request when a server %s', async (_, given) => {
+    server = fakeApiServer(ok(given), ok(LIMITED))
+
+    await giveTeamRole(5, 2, 1, LIMITS)
+
+    expect(requests()).toEqual(['POST /v2/teams/5/role-assignments', 'PUT /v2/teams/5/role-assignments/8/scope'])
+    expect(server.sent[1].data).toEqual({ projectIds: [1, 4], environmentIds: [], projectGroupIds: [3] })
+  })
+
+  it('takes the role away again when the limits cannot be set, and says so', async () => {
+    server = fakeApiServer(ok(ROLE), refused('Permission denied: TeamEdit'), ok(null))
+
+    const error = await giveTeamRole(5, 2, 1, LIMITS).catch((caught) => caught)
+
+    expect(requests()).toEqual(['POST /v2/teams/5/role-assignments', 'PUT /v2/teams/5/role-assignments/8/scope', 'DELETE /v2/teams/5/role-assignments/8'])
+    expect(error.message).toBe('The role was not given, because its limits could not be set: Permission denied: TeamEdit')
+    expect(error).not.toBeInstanceOf(RoleGivenWithoutLimitsError)
+  })
+
+  it('says the team holds the role for the whole space when it cannot be taken away either', async () => {
+    server = fakeApiServer(ok(ROLE), refused('No limits'), refused('No removing'))
+
+    const error = await giveTeamRole(5, 2, 1, LIMITS).catch((caught) => caught)
+
+    expect(error).toBeInstanceOf(RoleGivenWithoutLimitsError)
+    expect(error.message).toContain('The team now has this role for the whole space')
+  })
+
+  it('does nothing more when the role is refused', async () => {
+    server = fakeApiServer(refused('Nobody can give more than they hold themselves'))
+
+    await expect(giveTeamRole(5, 2, 1, LIMITS)).rejects.toMatchObject({ message: 'Nobody can give more than they hold themselves' })
+    expect(server.sent).toHaveLength(1)
   })
 })

@@ -71,7 +71,14 @@ export interface GetTeamRolesResponseData {
   roles: ScopedUserRoleDto[]
 }
 
-export interface AssignTeamRoleCommand {
+/** What a role assignment is limited to. An empty list limits nothing. */
+export interface RoleLimits {
+  projectIds: number[]
+  environmentIds: number[]
+  projectGroupIds: number[]
+}
+
+export interface AssignTeamRoleCommand extends Partial<RoleLimits> {
   userRoleId: number
   spaceId: number | null
 }
@@ -80,11 +87,7 @@ export interface RemoveTeamRoleCommand {
   scopedUserRoleId: number
 }
 
-export interface UpdateTeamRoleScopeCommand {
-  projectIds: number[]
-  environmentIds: number[]
-  projectGroupIds: number[]
-}
+export type UpdateTeamRoleScopeCommand = RoleLimits
 
 function mapTeam(raw: any): TeamDto | null {
   const id = Number(raw?.id)
@@ -231,4 +234,56 @@ export function removeTeamRole(teamId: number, command: RemoveTeamRoleCommand) {
 
 export function updateTeamRoleScope(teamId: number, scopedRoleId: number, command: UpdateTeamRoleScopeCommand) {
   return apiV2.put<ScopedUserRoleDto, UpdateTeamRoleScopeCommand>(`/v2/teams/${teamId}/role-assignments/${scopedRoleId}/scope`, command)
+}
+
+function normalizeIds(ids: number[] | undefined) {
+  return Array.from(new Set((ids ?? []).filter((id) => Number.isFinite(id) && id > 0))).sort((a, b) => a - b)
+}
+
+/** The three lists alone, each sorted and without duplicates. */
+export function limitsOf(limits: Partial<RoleLimits>): RoleLimits {
+  return { projectIds: normalizeIds(limits.projectIds), environmentIds: normalizeIds(limits.environmentIds), projectGroupIds: normalizeIds(limits.projectGroupIds) }
+}
+
+export function isLimited(limits: Partial<RoleLimits>) {
+  return Object.values(limitsOf(limits)).some((ids) => ids.length > 0)
+}
+
+export function sameLimits(left: Partial<RoleLimits>, right: Partial<RoleLimits>) {
+  return JSON.stringify(limitsOf(left)) === JSON.stringify(limitsOf(right))
+}
+
+/** The role stayed on the team without the limits that were asked for. */
+export class RoleGivenWithoutLimitsError extends Error {}
+
+/**
+ * Gives a team a role with its limits at once. A server older than 1.9.16 ignores the limits and gives the role for the whole space, which
+ * its answer shows: the limits are then set with a second request, and the role is taken away again when that fails.
+ */
+export async function giveTeamRole(teamId: number, userRoleId: number, spaceId: number | null, limits: RoleLimits) {
+  if (!isLimited(limits)) return void await assignTeamRole(teamId, { userRoleId, spaceId })
+
+  const given = await assignTeamRole(teamId, { userRoleId, spaceId, ...limitsOf(limits) })
+
+  if (sameLimits(given, limits)) return
+
+  try {
+    await updateTeamRoleScope(teamId, given.id, limitsOf(limits))
+  } catch (error) {
+    await takeBack(teamId, given.id, reasonOf(error))
+  }
+}
+
+async function takeBack(teamId: number, scopedUserRoleId: number, reason: string): Promise<never> {
+  try {
+    await removeTeamRole(teamId, { scopedUserRoleId })
+  } catch {
+    throw new RoleGivenWithoutLimitsError(`The team now has this role for the whole space: its limits could not be set (${reason}), and the role could not be removed again. Remove it from the list.`)
+  }
+
+  throw new Error(`The role was not given, because its limits could not be set: ${reason}`)
+}
+
+function reasonOf(error: unknown) {
+  return error instanceof Error && error.message ? error.message : 'the request failed'
 }

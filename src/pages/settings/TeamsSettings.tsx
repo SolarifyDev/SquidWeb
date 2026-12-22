@@ -5,7 +5,6 @@ import { CloseOutlined, FilterOutlined, MoreOutlined, UserOutlined } from '@ant-
 import { useSpace } from 'contexts/SpaceContext'
 import {
   addTeamMember,
-  assignTeamRole,
   createTeam,
   deleteTeam,
   getTeam,
@@ -14,8 +13,14 @@ import {
   getTeams,
   removeTeamRole,
   removeTeamMember,
+  giveTeamRole,
+  isLimited,
+  limitsOf,
+  sameLimits,
+  RoleGivenWithoutLimitsError,
   updateTeamRoleScope,
   updateTeam,
+  type RoleLimits,
   type ScopedUserRoleDto,
   type TeamDto,
   type TeamMemberDto,
@@ -27,6 +32,7 @@ import { getProjectGroups, type ProjectGroupDto } from 'pages/apis/projectGroup'
 import { getSpaces, type SpaceDto } from 'pages/apis/space'
 import { getUsers, type UserDto } from 'pages/apis/user'
 import { SettingsDetailPanel as DetailPanel } from './components/DetailFormTemplate'
+import { RoleLimitsFields } from './components/RoleLimitsFields'
 
 type TeamDetailTab = 'members' | 'userRoles' | 'settings'
 type TeamRolePermissionTab = 'space' | 'system'
@@ -38,6 +44,7 @@ interface TeamFormState {
 }
 
 const EMPTY_FORM: TeamFormState = { name: '', description: '' }
+const NO_LIMITS: RoleLimits = { projectIds: [], environmentIds: [], projectGroupIds: [] }
 const DEFAULT_VISIBLE_MEMBER_COUNT = 12
 const DEFAULT_TEAM_SETTINGS_EXPANDED: Record<TeamSettingsCardKey, boolean> = { name: true, description: true }
 
@@ -105,27 +112,6 @@ function describeRoleScoping(role: ScopedUserRoleDto) {
     ? `${role.environmentIds.length} environment(s)`
     : 'all environments'
   return `Team has permissions for ${projectGroupsText}, ${projectsText}, and ${environmentsText}.`
-}
-
-function normalizeScopeIds(ids: number[]) {
-  return Array.from(new Set(ids.filter((id) => Number.isFinite(id) && id > 0))).sort((a, b) => a - b)
-}
-
-function areScopeIdsEqual(left: number[], right: number[]) {
-  const normalizedLeft = normalizeScopeIds(left)
-  const normalizedRight = normalizeScopeIds(right)
-  if (normalizedLeft.length !== normalizedRight.length) return false
-  for (let index = 0; index < normalizedLeft.length; index += 1) {
-    if (normalizedLeft[index] !== normalizedRight[index]) return false
-  }
-  return true
-}
-
-function hasRoleScopeChanged(left: ScopedUserRoleDto, right: ScopedUserRoleDto) {
-  if (!areScopeIdsEqual(left.projectGroupIds, right.projectGroupIds)) return true
-  if (!areScopeIdsEqual(left.projectIds, right.projectIds)) return true
-  if (!areScopeIdsEqual(left.environmentIds, right.environmentIds)) return true
-  return false
 }
 
 function normalizeTeamSlug(name: string) {
@@ -210,13 +196,12 @@ export function TeamsSettings({
   const [assignRoleDialogOpen, setAssignRoleDialogOpen] = useState(false)
   const [assignRoleUserRoleId, setAssignRoleUserRoleId] = useState<number | null>(null)
   const [assignRoleSpaceId, setAssignRoleSpaceId] = useState<number | null>(numericSpaceId)
+  const [assignRoleLimits, setAssignRoleLimits] = useState<RoleLimits>(NO_LIMITS)
 
   const [editingScopeRole, setEditingScopeRole] = useState<ScopedUserRoleDto | null>(null)
   const [scopeDialogOpen, setScopeDialogOpen] = useState(false)
   const [scopeSubmitting, setScopeSubmitting] = useState(false)
-  const [scopeProjectIds, setScopeProjectIds] = useState<number[]>([])
-  const [scopeEnvironmentIds, setScopeEnvironmentIds] = useState<number[]>([])
-  const [scopeProjectGroupIds, setScopeProjectGroupIds] = useState<number[]>([])
+  const [scopeLimits, setScopeLimits] = useState<RoleLimits>(NO_LIMITS)
 
   const [teamDialogVisible, setTeamDialogVisible] = useState(false)
   const [editingTeam, setEditingTeam] = useState<TeamDto | null>(null)
@@ -459,38 +444,32 @@ export function TeamsSettings({
 
   const loadScopeOptions = useCallback(async () => {
     if (!canView) {
-      setSpaces([])
       setProjects([])
       setEnvironments([])
       setProjectGroups([])
       return
     }
 
-    try {
-      setLoadingScopeOptions(true)
-      const [spacesResult, projectsResult, environmentsResult, projectGroupsResult] = await Promise.all([
-        getSpaces(),
-        getProjects({ pageIndex: 1, pageSize: 1000 }),
-        getEnvironments({ pageIndex: 1, pageSize: 1000, spaceId: numericSpaceId }),
-        getProjectGroups({ pageIndex: 1, pageSize: 1000 }),
-      ])
+    const byName = <T extends { name: string }>(items: T[] | undefined) => [...(items ?? [])].sort((a, b) => a.name.localeCompare(b.name))
 
-      setSpaces([...(spacesResult ?? [])].sort((a, b) => a.name.localeCompare(b.name)))
-      setProjects([...(projectsResult.projects ?? [])].sort((a, b) => a.name.localeCompare(b.name)))
-      setEnvironments([...(environmentsResult.environments ?? [])].sort((a, b) => a.name.localeCompare(b.name)))
-      setProjectGroups([...(projectGroupsResult.projectGroups ?? [])].sort((a, b) => a.name.localeCompare(b.name)))
-    } catch (error: any) {
-      const status = Number(error?.status ?? error?.response?.status ?? 0)
-      if (status !== 404) {
-        message.error(error?.message || 'Failed to load scope options.')
+    // One by one: somebody who may not see the environments can still choose a project.
+    const load = async <T,>(read: Promise<T[]>, set: (items: T[]) => void) => {
+      try {
+        set(await read)
+      } catch (error: any) {
+        const status = Number(error?.status ?? error?.response?.status ?? 0)
+        if (status !== 404) message.error(error?.message || 'Failed to load scope options.')
+        set([])
       }
-      setSpaces([])
-      setProjects([])
-      setEnvironments([])
-      setProjectGroups([])
-    } finally {
-      setLoadingScopeOptions(false)
     }
+
+    setLoadingScopeOptions(true)
+    await Promise.all([
+      load(getProjects({ pageIndex: 1, pageSize: 1000 }).then((result) => byName(result.projects)), setProjects),
+      load(getEnvironments({ pageIndex: 1, pageSize: 1000, spaceId: numericSpaceId }).then((result) => byName(result.environments)), setEnvironments),
+      load(getProjectGroups({ pageIndex: 1, pageSize: 1000 }).then((result) => byName(result.projectGroups)), setProjectGroups),
+    ])
+    setLoadingScopeOptions(false)
   }, [canView, numericSpaceId])
 
   useEffect(() => {
@@ -765,10 +744,19 @@ export function TeamsSettings({
     }
     setAssignRoleUserRoleId(null)
     setAssignRoleSpaceId(rolePermissionTab === 'space' ? numericSpaceId : null)
+    setAssignRoleLimits(NO_LIMITS)
     setAssignRoleDialogOpen(true)
     if (allUserRoles.length === 0) void loadRoleCatalog()
     if (rolePermissionTab === 'space' && spaces.length === 0) void loadRoleSpaces()
+    loadMissingScopeOptions()
   }
+
+  const loadMissingScopeOptions = () => {
+    if (projects.length === 0 || environments.length === 0 || projectGroups.length === 0) void loadScopeOptions()
+  }
+
+  // The projects, groups and environments on offer are those of the space the page is in.
+  const canLimitAssignedRole = rolePermissionTab === 'space' && assignRoleSpaceId === numericSpaceId
 
   const handleAssignRole = () => {
     if (!activeTeam) return
@@ -802,9 +790,7 @@ export function TeamsSettings({
         userRoleId: assignRoleUserRoleId,
         userRoleName: matchedRole?.name || `Role ${assignRoleUserRoleId}`,
         spaceId: nextSpaceId,
-        projectIds: [],
-        environmentIds: [],
-        projectGroupIds: [],
+        ...limitsOf(canLimitAssignedRole ? assignRoleLimits : NO_LIMITS),
       },
     ])
     setNextDraftRoleId((previous) => previous - 1)
@@ -838,14 +824,11 @@ export function TeamsSettings({
       return
     }
     setEditingScopeRole(role)
-    setScopeProjectIds(normalizeScopeIds(role.projectIds ?? []))
-    setScopeEnvironmentIds(normalizeScopeIds(role.environmentIds ?? []))
-    setScopeProjectGroupIds(normalizeScopeIds(role.projectGroupIds ?? []))
+    setScopeLimits(limitsOf(role))
     setScopeDialogOpen(true)
     if (allUserRoles.length === 0) void loadRoleCatalog()
-    if (spaces.length === 0 || projects.length === 0 || environments.length === 0 || projectGroups.length === 0) {
-      void loadScopeOptions()
-    }
+    if (spaces.length === 0) void loadRoleSpaces()
+    loadMissingScopeOptions()
   }
 
   const handleSaveScope = async () => {
@@ -857,17 +840,9 @@ export function TeamsSettings({
 
     try {
       setScopeSubmitting(true)
-      const nextProjectIds = normalizeScopeIds(scopeProjectIds)
-      const nextEnvironmentIds = normalizeScopeIds(scopeEnvironmentIds)
-      const nextProjectGroupIds = normalizeScopeIds(scopeProjectGroupIds)
       setTeamRoleDrafts((previous) => previous.map((role) => (
         role.id === editingScopeRole.id
-          ? {
-            ...role,
-            projectIds: nextProjectIds,
-            environmentIds: nextEnvironmentIds,
-            projectGroupIds: nextProjectGroupIds,
-          }
+          ? { ...role, ...limitsOf(scopeLimits) }
           : role
       )))
       setScopeDialogOpen(false)
@@ -893,7 +868,7 @@ export function TeamsSettings({
       if (role.id <= 0) return false
       const existing = existingById.get(role.id)
       if (!existing) return false
-      return hasRoleScopeChanged(role, existing)
+      return !sameLimits(role, existing)
     })
 
     if (rolesToRemove.length === 0 && rolesToCreate.length === 0 && rolesToUpdate.length === 0) {
@@ -909,35 +884,19 @@ export function TeamsSettings({
       }
 
       for (const role of rolesToCreate) {
-        const createdRole = await assignTeamRole(activeTeam.id, {
-          userRoleId: role.userRoleId,
-          spaceId: role.spaceId,
-        })
-        const hasScopedRestrictions = role.spaceId != null
-          && (role.projectGroupIds.length > 0 || role.projectIds.length > 0 || role.environmentIds.length > 0)
-        const createdRoleId = Number(createdRole?.id ?? 0)
-        if (hasScopedRestrictions && createdRoleId > 0) {
-          await updateTeamRoleScope(activeTeam.id, createdRoleId, {
-            projectIds: normalizeScopeIds(role.projectIds),
-            environmentIds: normalizeScopeIds(role.environmentIds),
-            projectGroupIds: normalizeScopeIds(role.projectGroupIds),
-          })
-        }
+        await giveTeamRole(activeTeam.id, role.userRoleId, role.spaceId, role.spaceId == null ? NO_LIMITS : role)
       }
 
       for (const role of rolesToUpdate) {
         if (role.spaceId == null) continue
-        await updateTeamRoleScope(activeTeam.id, role.id, {
-          projectIds: normalizeScopeIds(role.projectIds),
-          environmentIds: normalizeScopeIds(role.environmentIds),
-          projectGroupIds: normalizeScopeIds(role.projectGroupIds),
-        })
+        await updateTeamRoleScope(activeTeam.id, role.id, limitsOf(role))
       }
 
       await loadTeamRoles(activeTeam.id)
       message.success('User roles updated.')
     } catch (error: any) {
       message.error(error?.message || 'Failed to save user role changes.')
+      if (error instanceof RoleGivenWithoutLimitsError) await loadTeamRoles(activeTeam.id)
     } finally {
       setSavingTeamRoles(false)
     }
@@ -972,7 +931,7 @@ export function TeamsSettings({
       if (!existing) return true
       if (role.userRoleId !== existing.userRoleId) return true
       if ((role.spaceId ?? null) !== (existing.spaceId ?? null)) return true
-      if (hasRoleScopeChanged(role, existing)) return true
+      if (!sameLimits(role, existing)) return true
     }
     return false
   }, [teamRoleDrafts, teamRoles])
@@ -1583,12 +1542,29 @@ export function TeamsSettings({
                 className="w-full"
                 placeholder="Select a space"
                 value={assignRoleSpaceId ?? undefined}
-                onChange={(value) => setAssignRoleSpaceId(value)}
+                onChange={(value) => {
+                  setAssignRoleSpaceId(value)
+                  setAssignRoleLimits(NO_LIMITS)
+                }}
                 options={spaces.map((item) => ({ value: item.id, label: item.name }))}
                 loading={loadingScopeOptions && spaces.length === 0}
                 showSearch
                 optionFilterProp="label"
               />
+            </div>
+          ) : null}
+          {canLimitAssignedRole ? (
+            <>
+              <RoleLimitsFields value={assignRoleLimits} onChange={setAssignRoleLimits} projectGroups={projectGroups} projects={projects} environments={environments} loading={loadingScopeOptions} />
+              <div role="status" className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
+                {isLimited(assignRoleLimits)
+                  ? 'The team gets this role only for what is chosen above.'
+                  : 'Nothing is chosen above, so the team gets this role for the whole space: every project and every environment, also those added later.'}
+              </div>
+            </>
+          ) : rolePermissionTab === 'space' && assignRoleSpaceId != null ? (
+            <div role="status" className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
+              The team gets this role for the whole space. To limit it to projects or environments, open the team settings in that space.
             </div>
           ) : null}
         </div>
@@ -1620,48 +1596,7 @@ export function TeamsSettings({
           <div className="text-xs text-slate-500">
             Leave empty to grant permissions across all project groups, projects and environments.
           </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">Select project groups</label>
-            <Select<number[]>
-              mode="multiple"
-              className="w-full"
-              value={scopeProjectGroupIds}
-              onChange={setScopeProjectGroupIds}
-              options={projectGroups.map((item) => ({ value: item.id, label: item.name }))}
-              loading={loadingScopeOptions}
-              optionFilterProp="label"
-              showSearch
-              placeholder="Unrestricted"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">Select projects</label>
-            <Select<number[]>
-              mode="multiple"
-              className="w-full"
-              value={scopeProjectIds}
-              onChange={setScopeProjectIds}
-              options={projects.map((item) => ({ value: item.id, label: item.name }))}
-              loading={loadingScopeOptions}
-              optionFilterProp="label"
-              showSearch
-              placeholder="Unrestricted"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">Select environments</label>
-            <Select<number[]>
-              mode="multiple"
-              className="w-full"
-              value={scopeEnvironmentIds}
-              onChange={setScopeEnvironmentIds}
-              options={environments.map((item) => ({ value: item.id, label: item.name }))}
-              loading={loadingScopeOptions}
-              optionFilterProp="label"
-              showSearch
-              placeholder="Unrestricted"
-            />
-          </div>
+          <RoleLimitsFields value={scopeLimits} onChange={setScopeLimits} projectGroups={projectGroups} projects={projects} environments={environments} loading={loadingScopeOptions} />
         </div>
       </Modal>
     </>
