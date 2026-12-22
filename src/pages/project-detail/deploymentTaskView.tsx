@@ -100,11 +100,13 @@ export function TaskStatusTile({ tone, celebrate }: { tone: DeploymentStatusTone
 
 // ── Live connection ───────────────────────────────────────────────────────────
 
+const CONNECTION_NOTES = { reconnecting: 'Reconnecting…', asking: 'Updates every few seconds', refused: 'Updates stopped: you can no longer view this task' };
+
 /** Says quietly that the page is behind; a stream that works needs no words. */
 export function ConnectionNote({ connection }: { connection: LiveConnection }) {
   if (connection === 'live') return null;
 
-  return <span className="ml-auto animate-step-enter pr-2 text-xs text-[#71717a]">{connection === 'reconnecting' ? 'Reconnecting…' : 'Updates every few seconds'}</span>;
+  return <span className="ml-auto animate-step-enter pr-2 text-xs text-[#71717a]">{CONNECTION_NOTES[connection]}</span>;
 }
 
 /** Reads the state and the running step to a screen reader; the log itself would never stop talking. */

@@ -2,6 +2,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getServerTaskDetails, type ServerTaskDetailsDto } from 'pages/apis/serverTask';
 import { followLive, pause, type FollowLiveRequest, type LiveOutcome } from 'utils/followLive';
+import { ApiError } from 'utils/request';
 import { hold } from './liveTask';
 import { HIDDEN_MS, POLL_INTERVAL_MS, useLiveTask, type FirstRead } from './useLiveTask';
 
@@ -114,6 +115,18 @@ describe('useLiveTask', () => {
     expect(getServerTaskDetails).toHaveBeenCalledTimes(2);
   });
 
+  it('goes on asking after an answer that failed', async () => {
+    const { result } = follow();
+    const stream = await opened(1);
+    await act(async () => stream.end('unavailable'));
+
+    vi.mocked(getServerTaskDetails).mockRejectedValueOnce(new ApiError('busy', 503)).mockResolvedValue(details('Executing', 5));
+    await act(async () => { await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 2); });
+
+    expect(texts(result.current.held)).toHaveLength(5);
+    expect(result.current.connection).toBe('asking');
+  });
+
   it('drops an answer that was on its way when the stream took over', async () => {
     const { result } = follow();
     const stream = await opened(1);
@@ -149,6 +162,39 @@ describe('useLiveTask', () => {
 
     expect((await opened(2)).request.after).toBe(1);
     expect(texts(result.current.held)).toEqual(['line 1']);
+  });
+
+  it('tries again when the task cannot be read while starting over', async () => {
+    vi.mocked(pause).mockImplementation((_, signal) => (signal.aborted ? Promise.resolve() : new Promise((resolve) => { setTimeout(resolve, POLL_INTERVAL_MS); })));
+    const onLoadFailed = vi.fn();
+    const { result } = follow(onLoadFailed);
+    const stream = await opened(1);
+    vi.mocked(getServerTaskDetails).mockRejectedValueOnce(new ApiError('busy', 503)).mockResolvedValue(details('Executing', 1));
+
+    await send(stream, 'snapshot', { resumed: false });
+    expect(result.current.connection).toBe('reconnecting');
+    expect(texts(result.current.held)).toHaveLength(2);
+    await act(async () => { await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS); });
+
+    expect((await opened(2)).request.after).toBe(1);
+    expect(texts(result.current.held)).toEqual(['line 1']);
+    expect(onLoadFailed).not.toHaveBeenCalled();
+  });
+
+  it.each([['the stream goes', false], ['it starts over', true]])('stops and says so when the task may not be read any more, found out as %s', async (_, startsOver) => {
+    const { result } = follow();
+    const stream = await opened(1);
+    await send(stream, 'snapshot', { resumed: true });
+    vi.mocked(getServerTaskDetails).mockRejectedValue(new ApiError('no', 403));
+
+    if (startsOver) await send(stream, 'snapshot', { resumed: false });
+    else await act(async () => stream.end('unavailable'));
+    await act(async () => { await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 5); });
+
+    expect(result.current.connection).toBe('refused');
+    expect(texts(result.current.held)).toHaveLength(2);
+    expect(getServerTaskDetails).toHaveBeenCalledTimes(2);
+    expect(streams).toHaveLength(1);
   });
 
   it('gives the connection back when out of sight for a while, and goes on from there without reading again', async () => {
@@ -193,12 +239,16 @@ describe('useLiveTask', () => {
     expect(second.request.signal.aborted).toBe(true);
   });
 
-  it('tells when the task could not be read', async () => {
-    vi.mocked(getServerTaskDetails).mockRejectedValue(new Error('no'));
+  it.each([['refused', new ApiError('no', 403), 1], ['not answered', new Error('network'), 3]])('tells once when the first read is %s, and asks again only if that may help', async (_, failure, reads) => {
+    vi.mocked(pause).mockImplementation((_ms, signal) => (signal.aborted ? Promise.resolve() : new Promise((resolve) => { setTimeout(resolve, POLL_INTERVAL_MS); })));
+    vi.mocked(getServerTaskDetails).mockRejectedValue(failure);
     const onLoadFailed = vi.fn();
     follow(onLoadFailed);
 
-    await waitFor(() => expect(onLoadFailed).toHaveBeenCalledTimes(1));
+    await act(async () => { await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 2 + 100); });
+
+    expect(onLoadFailed).toHaveBeenCalledTimes(1);
+    expect(getServerTaskDetails).toHaveBeenCalledTimes(reads);
     expect(streams).toHaveLength(0);
   });
 });
