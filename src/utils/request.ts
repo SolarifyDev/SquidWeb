@@ -226,7 +226,7 @@ instance.interceptors.response.use(
   (error: AxiosError) => {
     if ((error.config as any)?.[COUNTED_FLAG]) notifyRequestSettled()
     if (error.response?.status === 401) {
-      handleUnauthorizedSession()
+      handleUnauthorizedSession((error.config?.headers as any)?.Authorization)
     }
     return Promise.reject(error)
   },

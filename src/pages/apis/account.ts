@@ -1,5 +1,5 @@
 import axios, { AxiosError, type Method } from 'axios'
-import { getAuthToken, handleUnauthorizedSession } from 'utils/auth'
+import { getAuthToken, getAuthUser, handleUnauthorizedSession, setAuthSession } from 'utils/auth'
 import { ApiError, apiV2, type ApiResponse } from 'utils/request'
 import { resolveAuthBaseUrl } from 'utils/apiBase'
 
@@ -36,6 +36,12 @@ export interface ChangePasswordCommand {
   userId: number
   currentPassword?: string | null
   newPassword: string
+}
+
+/** Only the answer to one's own change carries it, and only from a server that ends the sign-ins made before the change. */
+export interface ChangePasswordResponseData {
+  accessToken: string | null
+  expiresAtUtc: string
 }
 
 export interface UpdateUserStatusCommand {
@@ -136,10 +142,14 @@ export async function getCurrentUser(): Promise<CurrentUserDto> {
   return normalizeCurrentUser(data?.userAccount ?? data?.user ?? data)
 }
 
+/** Changes a password. One's own change ends every sign-in made before it, so this browser carries on with the one in the answer. */
 export async function changePassword(command: ChangePasswordCommand): Promise<void> {
   ensureSignedIn()
 
-  await apiV2.post<void, ChangePasswordCommand>(`/v2/users/${command.userId}/password`, command)
+  const user = getAuthUser()
+  const signIn = await apiV2.post<ChangePasswordResponseData | undefined, ChangePasswordCommand>(`/v2/users/${command.userId}/password`, command)
+
+  if (signIn?.accessToken) setAuthSession(signIn.accessToken, user, { expiresAtUtc: signIn.expiresAtUtc })
 }
 
 export async function updateUserStatus(userId: number, command: UpdateUserStatusCommand): Promise<void> {

@@ -1,7 +1,8 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from 'utils/request'
 import { envelope, fakeApiServer } from 'utils/fakeApiServer'
-import { getAuthToken } from 'utils/auth'
+import { fakeLocalStorage } from 'utils/fakeLocalStorage'
+import { AUTH_TOKEN_KEY, getAuthExpiresAt, getAuthToken, getAuthUser, getMustChangePassword, setAuthSession } from 'utils/auth'
 import { changePassword, getCurrentUser, updateUserStatus } from './account'
 
 vi.mock('utils/auth', async (importOriginal) => {
@@ -52,5 +53,57 @@ describe('account api (canonical successors of the signed-in /auth routes)', () 
     expect(error).toBeInstanceOf(ApiError)
     expect(error).toMatchObject({ code: 401, message: 'Not authenticated' })
     expect(server.sent).toHaveLength(0)
+  })
+})
+
+describe('the session after a password change', () => {
+  const USER = { id: 7, userName: 'alice', displayName: 'Alice' }
+  const OLD_EXPIRY = '2099-01-01T00:00:00Z'
+  const NEW_EXPIRY = '2099-01-02T00:00:00Z'
+  const command = { userId: 7, currentPassword: 'old', newPassword: 'new-password' }
+
+  let server: ReturnType<typeof fakeApiServer>
+
+  const storedToken = () => window.localStorage.getItem(AUTH_TOKEN_KEY)
+
+  beforeEach(() => {
+    fakeLocalStorage()
+    setAuthSession('token', USER, { expiresAtUtc: OLD_EXPIRY, mustChangePassword: true })
+  })
+
+  afterEach(() => {
+    server?.restore()
+    vi.unstubAllGlobals()
+  })
+
+  it('is the one the answer carries, for the same person', async () => {
+    server = fakeApiServer({ status: 200, body: envelope({ accessToken: 'renewed', expiresAtUtc: NEW_EXPIRY }) })
+
+    await changePassword(command)
+
+    expect(storedToken()).toBe('renewed')
+    expect(getAuthExpiresAt()).toBe(NEW_EXPIRY)
+    expect(getAuthUser()).toEqual(USER)
+    expect(getMustChangePassword()).toBe(false)
+  })
+
+  it.each([
+    ['an older server, or a reset of somebody else, answers no data', undefined],
+    ['the answer names no token', { accessToken: null, expiresAtUtc: NEW_EXPIRY }],
+  ])('stays as it was when %s', async (_, data) => {
+    server = fakeApiServer({ status: 200, body: envelope(data) })
+
+    await changePassword(command)
+
+    expect(storedToken()).toBe('token')
+    expect(getAuthExpiresAt()).toBe(OLD_EXPIRY)
+  })
+
+  it('stays as it was when the change is refused', async () => {
+    server = fakeApiServer({ status: 400, body: envelope(null, 400, 'New password must be at least 6 characters') })
+
+    await expect(changePassword(command)).rejects.toMatchObject({ code: 400 })
+
+    expect(storedToken()).toBe('token')
   })
 })
