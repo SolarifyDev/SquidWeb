@@ -1,4 +1,5 @@
 import { lazy } from 'react'
+import Home from 'pages/home'
 import { pageLoaders } from './prefetch'
 
 const Apps = lazy(pageLoaders.Apps)
@@ -62,14 +63,15 @@ const routes = [
     children: [
       {
         path: "",
-        redirect: "Spaces-1/projects",
+        redirect: "Spaces-1",
       },
       {
         path: ":spaceId",
         children: [
           {
             path: "",
-            redirect: "projects",
+            component: Home,
+            name: "Home",
           },
           {
             path: "apps",

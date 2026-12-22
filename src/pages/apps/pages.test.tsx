@@ -22,7 +22,7 @@ const recommend = vi.fn()
 const removeVersion = vi.fn()
 const taskDetails = vi.fn()
 
-vi.mock('contexts/PermissionContext', () => ({ usePermissions: () => ({ hasPermission: (p: string) => permissions.includes(p) }) }))
+vi.mock('contexts/PermissionContext', () => ({ usePermissions: () => ({ loaded: true, permissions, hasPermission: (p: string) => permissions.includes(p) }) }))
 vi.mock('contexts/SpaceContext', () => ({ useSpace: () => ({ space: { id: 3, slug: 'Spaces-3', name: 'Default' } }) }))
 vi.mock('pages/apis/apps', () => ({
   listApps: () => listApps(),
@@ -275,11 +275,19 @@ describe('App page', () => {
   })
 
   it('anAppMadeForKubernetes_OffersNoPublishHere', async () => {
+    permissions = [...PUBLISH_PERMISSIONS, 'ProcessView']
     getApp.mockResolvedValue(detail({ canPublish: false, servers: [], address: null }))
     open('/Spaces-3/apps/7')
 
-    expect(await screen.findByRole('link', { name: 'Open project in Deploy' })).toHaveAttribute('href', '/Spaces-3/projects/shop')
+    expect(await screen.findByRole('link', { name: 'View in Deploy' })).toHaveAttribute('href', '/Spaces-3/projects/shop')
     expect(screen.queryByRole('button', { name: 'Publish new version' })).toBeNull()
     expect(screen.queryByRole('tab', { name: 'Settings' })).toBeNull()
+  })
+  it('someoneWithNothingToDoInDeploy_IsNotSentThere', async () => {
+    getApp.mockResolvedValue(detail())
+    open('/Spaces-3/apps/7')
+
+    expect(await screen.findByText('Runs on')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'View in Deploy' })).toBeNull()
   })
 })

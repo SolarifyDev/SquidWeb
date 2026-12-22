@@ -7,9 +7,9 @@ import { clearMustChangePasswordRequirement, getAuthUser } from 'utils/auth'
 function readRedirect(search: string) {
   const params = new URLSearchParams(search)
   const redirect = params.get('redirect')
-  if (!redirect || !redirect.startsWith('/')) return '/Spaces-1/projects'
-  if (redirect.startsWith('/users/sign-in')) return '/Spaces-1/projects'
-  if (redirect.startsWith('/users/change-password')) return '/Spaces-1/projects'
+  if (!redirect || !redirect.startsWith('/')) return '/'
+  if (redirect.startsWith('/users/sign-in')) return '/'
+  if (redirect.startsWith('/users/change-password')) return '/'
   return redirect
 }
 
