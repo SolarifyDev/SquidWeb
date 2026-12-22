@@ -4,13 +4,17 @@ import { scrollerOf } from './LogLines';
 /** This close to the end counts as being there. */
 const NEAR_END_PX = 32;
 
+/** How long the last lines of a log that is over may take to be drawn. */
+export const SETTLE_MS = 1000;
+
 /**
  * Keeps the end of a growing log in sight. Scrolling up stops it, reaching the end starts it again. The log moves at once, not smoothly: with
- * new lines ten times a second a smooth scroll never arrives.
+ * new lines ten times a second a smooth scroll never arrives. When `active` ends with the log still there, its last lines are brought in sight too.
  */
 export function useFollowEnd(log: RefObject<HTMLElement>, active: boolean) {
   const [following, setFollowing] = useState(true);
   const isFollowing = useRef(true);
+  const wasActive = useRef(false);
 
   const set = useCallback((next: boolean) => {
     isFollowing.current = next;
@@ -23,7 +27,10 @@ export function useFollowEnd(log: RefObject<HTMLElement>, active: boolean) {
   }, [log]);
 
   useEffect(() => {
-    const scroller = active ? scrollerOf(log.current) : null;
+    const isEnding = !active && wasActive.current;
+    wasActive.current = active;
+
+    const scroller = active || isEnding ? scrollerOf(log.current) : null;
     if (!scroller || !log.current) return;
 
     let top = scroller.scrollTop;
@@ -38,9 +45,17 @@ export function useFollowEnd(log: RefObject<HTMLElement>, active: boolean) {
 
     scroller.addEventListener('scroll', onScroll, { passive: true });
     growth.observe(log.current);
-    return () => {
+    const stop = () => {
       scroller.removeEventListener('scroll', onScroll);
       growth.disconnect();
+    };
+    if (!isEnding) return stop;
+
+    if (isFollowing.current) toEnd();
+    const settled = setTimeout(stop, SETTLE_MS);
+    return () => {
+      clearTimeout(settled);
+      stop();
     };
   }, [log, active, set, toEnd]);
 
