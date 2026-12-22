@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ServerTaskDetailsDto } from 'pages/apis/serverTask';
-import { applyUpdate, hold, isStillChanging, type TaskUpdate } from './liveTask';
+import { applyAnswer, applyUpdate, hold, isOver, isStillChanging, type TaskUpdate } from './liveTask';
 
 const step = (id: number, parentId: number | null, status = 1) => ({ id, parentId, name: `node ${id}`, nodeType: 1, status, startedAt: '2026-01-01T00:00:00Z', endedAt: null, sortOrder: id });
 const line = (n: number, activityNodeId: number | null) => ({ id: n, sequenceNumber: n, category: 0, messageText: `line ${n}`, detail: null, source: null, occurredAt: `2026-01-01T00:00:${String(n).padStart(2, '0')}Z`, activityNodeId });
@@ -57,6 +57,44 @@ describe('a task that is followed', () => {
     expect(root(held).children[0].logElements.map((l) => l.id)).toEqual([1, 2, 99]);
   });
 
+  it('takes a line once and puts it in its place, also when the times and the numbers of the lines disagree', () => {
+    const early = { ...line(9, 2), occurredAt: '2026-01-01T00:00:00Z' };
+    const read = details();
+    read.activityLogs[0].children[0].logElements.push(early);
+    const sorted = hold(read);
+    expect(root(sorted).children[0].logElements.map((l) => l.id)).toEqual([9, 1, 2]);
+
+    // 9 is held but is not the last one shown; 5 is new and belongs before the lines after it.
+    const next = applyUpdate(sorted, { lines: [{ ...line(5, 2), occurredAt: '2026-01-01T00:00:01.500Z' }, early] } as TaskUpdate);
+    expect(root(next).children[0].logElements.map((l) => l.id)).toEqual([9, 1, 5, 2]);
+  });
+
+  describe('and read again', () => {
+    const answer = (lines: number[], last: number, more: object = {}) => ({ ...details(), task: { id: 42, state: 'Cancelling' }, activityLogs: [{ ...step(1, null), logElements: [], children: [{ ...step(2, 1, 3), logElements: lines.map((n) => line(n, 2)), children: [] }] }], lastSequenceNumber: last, ...more }) as unknown as ServerTaskDetailsDto;
+    const streamed = () => applyUpdate(hold(details()), { lines: [line(3, 2), line(4, 2)] } as TaskUpdate);
+
+    it('keeps the lines it has and takes the steps and the state from the answer', () => {
+      const next = applyAnswer(streamed(), answer([4, 5], 5), 2);
+
+      expect(texts(root(next).children[0])).toEqual(['line 1', 'line 2', 'line 3', 'line 4', 'line 5']);
+      expect(root(next).children[0].status).toBe(3);
+      expect(next.details.task.state).toBe('Cancelling');
+      expect(next.cursor).toBe(5);
+    });
+
+    it.each([['the lines between are missing', 2, 4], ['the answer had room for more', 3, 9]])('goes on from the right line when %s', (_, tail, cursor) => {
+      expect(applyAnswer(streamed(), answer([8, 9], 9), tail).cursor).toBe(cursor);
+    });
+
+    it('keeps the lines of a step the answer does not know yet until the step is seen again', () => {
+      const ahead = applyUpdate(streamed(), { steps: [step(4, 1)], lines: [line(5, 4)] } as unknown as TaskUpdate);
+      const next = applyAnswer(ahead, answer([4], 4), 50);
+
+      expect(root(next).children.map((c) => c.id)).toEqual([2]);
+      expect(texts(root(applyUpdate(next, { steps: [step(4, 1)] } as TaskUpdate)).children[1])).toEqual(['line 5']);
+    });
+  });
+
   it('tells when a person was asked, took it on or answered', () => {
     const keys = [
       { id: 7, isPending: true, lastModifiedDate: 'a' }, { id: 7, isPending: true, lastModifiedDate: 'b' }, { id: 7, isPending: false, lastModifiedDate: 'c' },
@@ -64,6 +102,12 @@ describe('a task that is followed', () => {
 
     expect(new Set(keys).size).toBe(4);
     expect(applyUpdate(hold(details()), {}).interruptionsKey).toBe('');
+  });
+
+  it.each([
+    ['Executing', false, 2, false], ['Success', false, 1, false], ['Success', false, 'Running', false], ['Success', false, 2, true], ['Failed', false, 'Failed', true], ['Executing', true, 1, true],
+  ])('%s (imported: %s) with its own node at %s is over: %s', (state, isImported, status, expected) => {
+    expect(isOver({ task: { state, isImported }, activityLogs: [{ status }] } as never)).toBe(expected);
   });
 
   it.each([['Executing', false, true], ['Paused', false, true], ['Success', false, false], ['TimedOut', false, false], ['Executing', true, false]])('%s (imported: %s) is still changing: %s', (state, isImported, expected) => {
