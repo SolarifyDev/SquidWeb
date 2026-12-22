@@ -1,14 +1,16 @@
 import { StrictMode } from 'react'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { followLive, type FollowLiveRequest, type LiveOutcome } from 'utils/followLive'
 import { ApiError } from 'utils/request'
 import type { AppDetail, AppDto } from 'pages/apis/apps'
 import Apps from './index'
 import AppPage from './detail'
 import NewApp from './new'
 import { readTar } from 'pages/packages/tarTestReader'
-import { PUBLISH_PERMISSIONS } from './appsModel'
+import { logLines, PUBLISH_PERMISSIONS } from './appsModel'
+import { ASK_MS as POLL_INTERVAL_MS } from 'utils/followWork'
 
 let permissions: string[] = []
 const listApps = vi.fn()
@@ -22,6 +24,10 @@ const recommend = vi.fn()
 const removeVersion = vi.fn()
 const taskDetails = vi.fn()
 
+vi.mock('./appsModel', async (importActual) => {
+  const actual = await importActual<typeof import('./appsModel')>()
+  return { ...actual, logLines: vi.fn(actual.logLines) }
+})
 vi.mock('contexts/PermissionContext', () => ({ usePermissions: () => ({ loaded: true, permissions, hasPermission: (p: string) => permissions.includes(p) }) }))
 vi.mock('contexts/SpaceContext', () => ({ useSpace: () => ({ space: { id: 3, slug: 'Spaces-3', name: 'Default' } }) }))
 vi.mock('pages/apis/apps', () => ({
@@ -31,7 +37,8 @@ vi.mock('pages/apis/apps', () => ({
   publishApp: (...args: unknown[]) => publishApp(...args),
   goBackTo: (...args: unknown[]) => goBackTo(...args),
 }))
-vi.mock('pages/apis/serverTask', () => ({ getServerTaskDetails: (...args: unknown[]) => taskDetails(...args) }))
+vi.mock('pages/apis/serverTask', () => ({ getServerTaskDetails: (...args: unknown[]) => taskDetails(...args), serverTaskEventsPath: (id: number) => `/v2/tasks/${id}/events` }))
+vi.mock('utils/followLive', async (importActual) => ({ ...(await importActual<typeof import('utils/followLive')>()), followLive: vi.fn() }))
 vi.mock('pages/apis/builtInPackages', async (importActual) => ({
   ...(await importActual<typeof import('pages/apis/builtInPackages')>()),
   pushBuiltInPackage: (...args: unknown[]) => push(...args),
@@ -43,6 +50,11 @@ vi.mock('pages/apis/builtInPackages', async (importActual) => ({
 const app = (over: Partial<AppDto> = {}): AppDto => ({ projectId: 7, name: 'Shop', slug: 'shop', packageId: 'shop', kind: 'dockerfile', status: 'Online', address: 'http://10.0.0.8:20005', version: '1.0.1', servers: [{ id: 41, name: 'web-1' }], updatedAt: new Date().toISOString(), environmentId: 5, canPublish: true, ...over })
 const version = (over: object = {}) => ({ releaseId: 2, deploymentId: 20, taskId: 200, version: '1.0.1', state: 'Success', at: new Date().toISOString(), isOnline: true, canGoBackTo: false, ...over })
 const detail = (over: Partial<AppDetail> = {}): AppDetail => ({ ...app(), lastTaskId: 200, versions: [version(), version({ releaseId: 1, deploymentId: 10, version: '1.0.0', isOnline: false, canGoBackTo: true })], ...over })
+
+const line = (n: number, messageText = `line ${n}`) => ({ id: n, sequenceNumber: n, category: 1, messageText, detail: null, source: null, occurredAt: '2026-01-01T00:00:00Z', activityNodeId: 1 })
+const task = (state: string, lines: object[] = []) => ({ task: { id: 200, state }, activityLogs: [{ id: 1, parentId: null, name: 'Deploy', status: state === 'Executing' ? 'Running' : state, children: [], logElements: lines }], lastSequenceNumber: lines.length || undefined })
+const streamUntilLeft = ({ signal }: FollowLiveRequest) => new Promise<LiveOutcome>((resolve) => { signal.addEventListener('abort', () => resolve('aborted')) })
+const send = (name: 'change' | 'finished', data: object) => act(async () => vi.mocked(followLive).mock.lastCall![0].onEvent(name, data))
 
 function open(path: string) {
   return render(
@@ -70,7 +82,9 @@ function pick(name = 'My Shop.zip') {
 }
 
 beforeEach(() => {
+  const actualLogLines = vi.mocked(logLines).getMockImplementation()!
   vi.resetAllMocks()
+  vi.mocked(logLines).mockImplementation(actualLogLines)
   permissions = [...PUBLISH_PERMISSIONS]
   listPackages.mockResolvedValue({ feedId: 1, packages: [], totalCount: 0 })
   push.mockImplementation((_, options) => Promise.resolve({ package: { packageId: options.packageId, version: '1.0.1' }, deduplicated: false }))
@@ -79,7 +93,8 @@ beforeEach(() => {
   listAppServers.mockResolvedValue([{ id: 41, name: 'web-1', available: true }, { id: 42, name: 'old', available: false, reason: 'It is turned off' }])
   publishApp.mockResolvedValue({ projectId: 7, environmentId: 5, releaseId: 2, deploymentId: 20, taskId: 200 })
   getApp.mockResolvedValue(detail())
-  taskDetails.mockResolvedValue({ task: { state: 'Executing' }, activityLogs: [] })
+  taskDetails.mockResolvedValue(task('Executing'))
+  vi.mocked(followLive).mockImplementation(streamUntilLeft)
 })
 
 describe('Apps list', () => {
@@ -218,12 +233,14 @@ describe('App page', () => {
   it('opens the technical log at its end, where the reason stands', async () => {
     const height = vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(900)
 
-    taskDetails.mockResolvedValue({ task: { state: 'Failed' }, activityLogs: [] })
+    taskDetails.mockResolvedValue(task('Failed'))
     getApp.mockResolvedValue(detail({ status: 'NeedsAttention', problem: { version: '1.0.2', code: 'exited_at_start', detail: '3' } }))
     open('/Spaces-3/apps/7')
     fireEvent.click(await screen.findByRole('button', { name: 'Show technical log' }))
 
     expect(screen.getByRole('log').scrollTop).toBe(900)
+    // Once for each of StrictMode's two mounts: a publish that was over before is no reason to read the app again.
+    expect(getApp).toHaveBeenCalledTimes(2)
     height.mockRestore()
   })
 
@@ -232,8 +249,90 @@ describe('App page', () => {
     open('/Spaces-3/apps/7')
 
     expect(await screen.findByText('Sending your project to the server')).toBeInTheDocument()
-    expect(taskDetails).toHaveBeenCalledWith(200, { tail: 500 }, expect.anything())
+    expect(taskDetails).toHaveBeenCalledWith(200, { tail: 500 })
     expect(screen.getByRole('button', { name: 'Publish new version' })).toBeDisabled()
+  })
+
+  it('whilePublishing_FollowsTheTask_AndReadsTheAppOnceMoreWhenItEnds', async () => {
+    getApp.mockResolvedValue(detail({ status: 'Publishing', address: null }))
+    open('/Spaces-3/apps/7')
+    fireEvent.click(await screen.findByRole('button', { name: 'Show technical log' }))
+    await waitFor(() => expect(followLive).toHaveBeenCalled())
+    const reads = taskDetails.mock.calls.length
+
+    await send('change', { lines: [line(1, 'pulling the image')] })
+    expect(screen.getByRole('log')).toHaveTextContent('pulling the image')
+
+    const asked = getApp.mock.calls.length
+    getApp.mockResolvedValue(detail())
+    await send('finished', { state: { state: 'Success' } })
+
+    expect(getApp).toHaveBeenCalledTimes(asked + 1)
+    expect(await screen.findByText('10.0.0.8:20005')).toBeInTheDocument()
+    expect(taskDetails).toHaveBeenCalledTimes(reads)
+  })
+
+  it('withoutAStream_AsksAsBefore_UntilThePublishIsOver', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      vi.mocked(followLive).mockResolvedValue('unavailable')
+      getApp.mockResolvedValue(detail({ status: 'NeedsAttention', problem: { version: '1.0.2', code: 'exited_at_start', detail: '3' } }))
+      open('/Spaces-3/apps/7')
+      fireEvent.click(await screen.findByRole('button', { name: 'Show technical log' }))
+
+      taskDetails.mockResolvedValue(task('Executing', [line(1, 'still building')]))
+      await act(async () => { await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS) })
+      expect(screen.getByRole('log')).toHaveTextContent('still building')
+
+      taskDetails.mockResolvedValue(task('Failed', [line(1, 'still building'), line(2, 'it stopped')]))
+      await act(async () => { await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS) })
+      expect(screen.getByRole('log')).toHaveTextContent('it stopped')
+
+      const reads = taskDetails.mock.calls.length
+      await act(async () => { await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 5) })
+      expect(taskDetails).toHaveBeenCalledTimes(reads)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('whoMayNotReadTheTask_SeesTheStepsAlone_AndItIsNotAskedForAgain', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      taskDetails.mockRejectedValue(new ApiError('no', 403))
+      getApp.mockResolvedValue(detail({ status: 'Publishing' }))
+      open('/Spaces-3/apps/7')
+      await screen.findByText('Sending your project to the server')
+
+      const reads = taskDetails.mock.calls.length
+      await act(async () => { await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 5) })
+
+      expect(taskDetails).toHaveBeenCalledTimes(reads)
+      expect(followLive).not.toHaveBeenCalled()
+      expect(screen.queryByRole('alert')).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('theTechnicalLog_KeepsTheLast500Lines_AndIsPutInOrderOnlyWhileOpen', async () => {
+    taskDetails.mockResolvedValue(task('Executing', Array.from({ length: 500 }, (_, n) => line(n + 1))))
+    getApp.mockResolvedValue(detail({ status: 'Publishing' }))
+    open('/Spaces-3/apps/7')
+    const button = await screen.findByRole('button', { name: 'Show technical log' })
+    await waitFor(() => expect(followLive).toHaveBeenCalled())
+
+    await send('change', { steps: [{ id: 2, parentId: 1, name: 'Build', status: 'Running', sortOrder: 1 }], lines: [{ ...line(501), activityNodeId: 2 }] })
+    expect(logLines).not.toHaveBeenCalled()
+    fireEvent.click(button)
+    await send('change', { lines: [line(502)] })
+    const held = vi.mocked(logLines).mock.lastCall![0]!
+    expect(held.activityLogs[0].logElements).toHaveLength(500)
+
+    const shown = screen.getByRole('log').children
+    expect(shown).toHaveLength(500)
+    expect(shown[0]).toHaveTextContent('line 3')
+    expect(shown[499]).toHaveTextContent('line 502')
   })
 
   it('aBrokenVersion_SaysWhatHappened_ThatTheOldOneIsOnline_AndLeadsToTheSetting', async () => {
