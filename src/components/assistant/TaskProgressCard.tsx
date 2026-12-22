@@ -28,7 +28,7 @@ export default function TaskProgressCard({ taskId, onGrow }: { taskId: number; o
   const isInView = useIsInView(place)
   const [isGoingOn, setIsGoingOn] = useState(false)
   const hasStream = useStreamSlot(isInView && isGoingOn)
-  const { held } = useLiveTask(taskId, PARAMS, null, leaveWithoutCard, { pace: !isInView ? 'rest' : hasStream ? 'stream' : 'ask', isAside: true })
+  const { held } = useLiveTask(taskId, PARAMS, null, leaveWithoutCard, { pace: !isInView ? 'rest' : hasStream ? 'stream' : 'ask', isAside: true, keepsOnlyTail: true })
   const task = held?.details.task
   const active = task != null && !task.isImported && isTaskActive(task.state)
   const now = useNow(active && isInView)

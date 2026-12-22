@@ -2,14 +2,16 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { getServerTaskDetails, serverTaskEventsPath, type GetServerTaskDetailsParams, type ServerTaskDetailsDto } from 'pages/apis/serverTask';
 import { pause } from 'utils/followLive';
 import { ASK_MS, followWork, isRefusal, whileInSight, type LiveConnection } from 'utils/followWork';
-import { applyAnswer, applyUpdate, hold, isOver, isStillChanging, type HeldTask, type TaskUpdate } from './liveTask';
+import { applyAnswer, applyUpdate, hold, isOver, isStillChanging, lastLines, type HeldTask, type TaskUpdate } from './liveTask';
 
-/** How closely a task is followed. A page that is about the task leaves this out. */
+/** How a task is followed. A page that is about the task leaves this out. */
 export interface FollowManner {
   /** `ask`: read every ten seconds, without a stream. `rest`: not at all for now; what is held stays. */
   pace?: 'stream' | 'ask' | 'rest';
   /** Shown beside what the person came for: read without the progress bar, and given up after a few failures. */
   isAside?: boolean;
+  /** Holds no more than the last `tail` lines of each step: this page shows no more. */
+  keepsOnlyTail?: boolean;
 }
 
 /** How many failed reads an aside task gets. */
@@ -31,8 +33,8 @@ export interface FollowTask {
 /** Follows a task until nothing more comes from it. */
 export async function followTask({ taskId, params, held, signal, onHeld, onConnection, onLoadFailed, manner }: FollowTask): Promise<void> {
   const keep = (next: HeldTask) => {
-    held = next;
-    if (!signal.aborted) onHeld(next);
+    held = manner.keepsOnlyTail && params.tail ? lastLines(next, params.tail) : next;
+    if (!signal.aborted) onHeld(held);
   };
 
   let isShown = held != null;
@@ -121,7 +123,7 @@ interface LiveTask {
   refresh: () => Promise<ServerTaskDetailsDto | null>;
 }
 
-export function useLiveTask(taskId: number | null, { verbose, tail }: GetServerTaskDetailsParams, first: FirstRead | null, onLoadFailed: () => void, { pace = 'stream', isAside = false }: FollowManner = {}): LiveTask {
+export function useLiveTask(taskId: number | null, { verbose, tail }: GetServerTaskDetailsParams, first: FirstRead | null, onLoadFailed: () => void, { pace = 'stream', isAside = false, keepsOnlyTail = false }: FollowManner = {}): LiveTask {
   const [held, setHeld] = useState<HeldTask | null>(null);
   const [connection, setConnection] = useState<LiveConnection>('live');
   const [start, setStart] = useState(0);
@@ -153,11 +155,11 @@ export function useLiveTask(taskId: number | null, { verbose, tail }: GetServerT
       },
       onConnection: (next) => { if (!leaving.signal.aborted) setConnection(next); },
       onLoadFailed: () => failed.current(),
-      manner: { pace, isAside },
+      manner: { pace, isAside, keepsOnlyTail },
     }));
 
     return () => leaving.abort();
-  }, [taskId, verbose, tail, start, pace, isAside]);
+  }, [taskId, verbose, tail, start, pace, isAside, keepsOnlyTail]);
 
   const refresh = useCallback(async () => {
     if (taskId == null) return null;
