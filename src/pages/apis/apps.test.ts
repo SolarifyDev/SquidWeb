@@ -8,10 +8,10 @@ describe('apps API', () => {
   afterEach(() => server.restore())
 
   it('readsFromTheCanonicalRoutes', async () => {
-    server = fakeApiServer({ status: 200, body: envelope([]) })
-    await listApps()
+    server = fakeApiServer({ status: 200, body: envelope({ items: [{ name: 'one' }], totalCount: 1 }) })
+    expect(await listApps()).toEqual([{ name: 'one' }])
     await getApp(7)
-    await listAppServers()
+    expect(await listAppServers()).toEqual([{ name: 'one' }])
 
     expect(server.sent.map((request) => `${request.method} ${request.url}`)).toEqual(['GET /v2/apps', 'GET /v2/apps/7', 'GET /v2/apps/servers'])
   })

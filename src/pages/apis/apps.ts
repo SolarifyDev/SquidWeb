@@ -1,4 +1,4 @@
-import { apiV2, type RequestConfig } from 'utils/request'
+import { apiV2, getPage, type RequestConfig } from 'utils/request'
 
 export type AppStatus = 'Online' | 'Publishing' | 'NeedsAttention' | 'NotOnline'
 
@@ -82,9 +82,10 @@ export interface PublishAppResult {
 const BASE = '/v2/apps'
 // Status pages ask again and again; an answer kept from before would show an app as it was.
 const FRESH: RequestConfig = { noCache: true, silentLoading: true }
+const ALL = { skip: 0, take: Number.POSITIVE_INFINITY }
 
-export function listApps() {
-  return apiV2.get<AppDto[]>(BASE, FRESH)
+export async function listApps() {
+  return (await getPage<AppDto>(BASE, ALL, {}, FRESH)).items
 }
 
 export function getApp(projectId: number) {
@@ -96,8 +97,8 @@ export function findApp(projectId: number) {
   return apiV2.getOrNull<AppDetail>(`${BASE}/${projectId}`, FRESH)
 }
 
-export function listAppServers() {
-  return apiV2.get<AppServer[]>(`${BASE}/servers`, FRESH)
+export async function listAppServers() {
+  return (await getPage<AppServer>(`${BASE}/servers`, ALL, {}, FRESH)).items
 }
 
 export function publishApp(command: PublishAppCommand) {
