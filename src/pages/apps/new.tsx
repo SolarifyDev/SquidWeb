@@ -14,8 +14,10 @@ import { StepRow } from './StepRow'
 import { discardProject, projectNameOf, uploadProject, type UploadedProject } from './uploadProject'
 import './apps.css'
 
+const BACK_CLASS = 'mb-3 inline-flex items-center gap-1 text-[12.5px] text-[var(--sq-text-tertiary)]'
+
 function BackToApps({ slug }: { slug: string }) {
-  return <Link to={`/${slug}/apps`} className="mb-3 inline-flex items-center gap-1 text-[12.5px] text-[var(--sq-text-tertiary)]"><LeftOutlined style={{ fontSize: 10 }} />Apps</Link>
+  return <Link to={`/${slug}/apps`} className={BACK_CLASS}><LeftOutlined style={{ fontSize: 10 }} />Apps</Link>
 }
 
 function Scanning({ name, percent }: { name: string; percent: number }) {
@@ -119,7 +121,8 @@ function Review({ initialName, finding, project, onPublished, onRestart }: Revie
 
   return (
     <>
-      <ListHeader title="Check and publish" description="Squid filled this in from your project. Nothing goes online until you publish." actions={<button type="button" className="sq-btn sq-btn-neutral" disabled={busy} onClick={onRestart}>Choose another project</button>} />
+      <button type="button" className={`${BACK_CLASS} cursor-pointer border-0 bg-transparent p-0`} disabled={busy} onClick={onRestart}><LeftOutlined style={{ fontSize: 10 }} />Choose another project</button>
+      <ListHeader title="Check and publish" description="Squid filled this in from your project. Nothing goes online until you publish." />
       <div className="apps-review">
         <div className="sq-list-card">
           <div className="apps-field">
@@ -253,7 +256,7 @@ const NewApp = () => {
 
   return (
     <PageContainer>
-      <BackToApps slug={space.slug} />
+      {stage.step === 'review' ? null : <BackToApps slug={space.slug} />}
       {stage.step === 'choose' ? (
         <>
           <ListHeader title="New app" description="Give Squid your project. It works out the rest and shows you before anything goes online." />
