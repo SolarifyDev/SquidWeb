@@ -153,7 +153,7 @@ export function ScopeCell({
     <button
       type="button"
       disabled={disabled}
-      className={`sq-var-scope-trigger ${open ? '!border-[#0071e3] !bg-white !shadow-[0_0_0_3px_rgba(0,113,227,0.12)]' : ''}`}
+      className="sq-var-scope-trigger" data-open={open || undefined}
     >
       {visible.length > 0 ? (
         visible.map((scope, index) => (

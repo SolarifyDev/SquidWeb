@@ -829,7 +829,7 @@ function StepListRow({ index, actionType, name, selected, dimmed = false, draft 
             }}
             aria-label="Step options"
           >
-            <MoreOutlined style={{ fontSize: 13, color: '#71717a' }} />
+            <MoreOutlined style={{ fontSize: 13, color: 'var(--sq-text-tertiary)' }} />
           </button>
         ) : null}
       </div>

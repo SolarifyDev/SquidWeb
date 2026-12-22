@@ -32,7 +32,7 @@ function isSshType(type: string): boolean {
 
 // The icon for a target, from its type label ("Kubernetes API", "Listening Tentacle", "SSH Connection", …).
 export function TargetTypeIcon({ type, disabled = false }: { type: string; disabled?: boolean }) {
-  if (isKubernetesType(type)) return <span style={{ color: disabled ? '#94a3b8' : '#326ce5', display: 'inline-flex' }}><KubernetesGlyph /></span>
+  if (isKubernetesType(type)) return <span className="sq-tone inline-flex" style={{ '--sq-tone': disabled ? '#94a3b8' : '#326ce5' } as React.CSSProperties}><KubernetesGlyph /></span>
   if (isOpenClawType(type)) return <OpenClawGlyph muted={disabled} />
   if (isSshType(type)) return <CodeOutlined />
 

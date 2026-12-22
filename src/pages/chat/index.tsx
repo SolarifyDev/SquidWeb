@@ -573,8 +573,8 @@ const OpenClawDirectChatPage: React.FC = () => {
                     if (item.role === 'user') {
                       return (
                         <div key={item.id} className="flex justify-end">
-                          <div className="max-w-[76%] rounded-2xl rounded-br-md bg-slate-900 text-white px-4 py-3 shadow-sm">
-                            <div className="text-[11px] text-slate-300 mb-1 inline-flex items-center gap-1">
+                          <div className="max-w-[76%] rounded-2xl sq-terminal rounded-br-md px-4 py-3 shadow-sm">
+                            <div className="text-[11px] opacity-80 mb-1 inline-flex items-center gap-1">
                               <UserOutlined /> You
                             </div>
                             <div className="text-sm whitespace-pre-wrap break-words">{item.content}</div>
