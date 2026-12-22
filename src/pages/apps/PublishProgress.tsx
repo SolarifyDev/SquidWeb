@@ -1,24 +1,35 @@
-import { useState } from 'react'
-import { getServerTaskDetails } from 'pages/apis/serverTask'
+import { useEffect, useRef, useState } from 'react'
+import { isStillChanging } from 'pages/project-detail/liveTask'
+import { useLiveTask } from 'pages/project-detail/useLiveTask'
 import { logLines, publishSteps } from './appsModel'
 import { StepRow } from './StepRow'
-import { usePolling } from './usePolling'
 
-const POLL_MS = 2_000
 const LOG_TAIL = 500
+const PARAMS = { tail: LOG_TAIL }
 
-const isOver = (state: string | undefined) => state !== undefined && !['Pending', 'Executing', 'Cancelling', 'Paused'].includes(state)
+/** Who may see the app but not its task sees the steps without their progress. */
+const showStepsOnly = () => {}
 
 /** What went wrong stands at the end of the log, so it opens there. */
 const showEnd = (log: HTMLDivElement | null) => {
   if (log) log.scrollTop = log.scrollHeight
 }
 
-/** The steps of one publish and, on request, its log. */
-export function PublishProgress({ taskId }: { taskId: number }) {
+/** The steps of one publish and, on request, its log. `onOver`: the publish has just ended. */
+export function PublishProgress({ taskId, onOver }: { taskId: number; onOver: () => void }) {
   const [showLog, setShowLog] = useState(false)
-  const { data: details } = usePolling(() => getServerTaskDetails(taskId, { tail: LOG_TAIL }, { noCache: true, silentLoading: true }), String(taskId), (shown) => (isOver(shown?.task.state) ? null : POLL_MS))
-  const lines = logLines(details)
+  const { held } = useLiveTask(taskId, PARAMS, null, showStepsOnly)
+  const details = held?.details ?? null
+  const lines = logLines(details).slice(-LOG_TAIL)
+  const isGoingOn = details !== null && isStillChanging(details.task)
+  const wasGoingOn = useRef(false)
+  const tell = useRef(onOver)
+  tell.current = onOver
+
+  useEffect(() => {
+    if (wasGoingOn.current && !isGoingOn) tell.current()
+    wasGoingOn.current = isGoingOn
+  }, [isGoingOn])
 
   return (
     <div className="sq-list-card mb-4 px-5 py-3">

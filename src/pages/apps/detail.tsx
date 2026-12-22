@@ -185,7 +185,7 @@ const AppPage = () => {
           {showsSuccess ? <div className="apps-banner" data-tone="success" role="status"><CheckCircleOutlined className="apps-banner-icon" aria-hidden /><div className="apps-strong">{app.name} is online</div></div> : null}
           <ProblemBanner app={app} onSettings={canPublish ? () => setTab('settings') : null} />
           {isPublishing ? <p className="apps-muted mb-3 mt-0">You can leave this page, publishing carries on.{app.version ? ` Version ${app.version} stays online until the new one works.` : ''}</p> : null}
-          {app.lastTaskId && (isPublishing || failedNow) ? <PublishProgress key={app.lastTaskId} taskId={app.lastTaskId} /> : null}
+          {app.lastTaskId && (isPublishing || failedNow) ? <PublishProgress key={app.lastTaskId} taskId={app.lastTaskId} onOver={reload} /> : null}
           {app.address ? <div className="mb-4"><Address address={app.address} /></div> : null}
           <div className="grid gap-4 lg:grid-cols-2">
             <section className="sq-list-card">
