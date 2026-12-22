@@ -79,6 +79,7 @@ describe('following long work', () => {
       leaving.abort()
     }
     await watched
+    expect(run.mock.calls[0][0].aborted).toBe(true)
     show(false)
     expect(run).toHaveBeenCalledTimes(1)
   })

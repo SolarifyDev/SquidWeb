@@ -103,7 +103,7 @@ export async function followWork<Answer>({ path, after, signal, onEvent, ask, on
   return 'aborted'
 }
 
-/** Runs `follow` while the page is in sight, and again when it comes back. Its signal ends once the page has been out of sight for a while; it is over when `follow` returns by itself. */
+/** Runs `follow` while the page is in sight, and again when it comes back. Its signal ends once the page has been out of sight for a while, and when `follow` returns by itself: then it is over. */
 export async function whileInSight(signal: AbortSignal, follow: (signal: AbortSignal) => Promise<void>): Promise<void> {
   while (!signal.aborted) {
     const sight = new AbortController()
@@ -117,15 +117,18 @@ export async function whileInSight(signal: AbortSignal, follow: (signal: AbortSi
     look()
     document.addEventListener('visibilitychange', look)
     signal.addEventListener('abort', leave)
+    let isOver = false
     try {
       await follow(sight.signal)
+      isOver = !sight.signal.aborted
     } finally {
+      sight.abort()
       clearTimeout(timer)
       document.removeEventListener('visibilitychange', look)
       signal.removeEventListener('abort', leave)
     }
 
-    if (!sight.signal.aborted) return
+    if (isOver) return
     await untilInSight(signal)
   }
 }
