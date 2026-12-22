@@ -147,7 +147,7 @@ export async function changePassword(command: ChangePasswordCommand): Promise<vo
   ensureSignedIn()
 
   const user = getAuthUser()
-  const signIn = await apiV2.post<ChangePasswordResponseData | undefined, ChangePasswordCommand>(`/v2/users/${command.userId}/password`, command)
+  const signIn = await apiV2.post<ChangePasswordResponseData | undefined, ChangePasswordCommand>(`/v2/users/${command.userId}/password`, command, { checksPassword: true })
 
   if (signIn?.accessToken) setAuthSession(signIn.accessToken, user, { expiresAtUtc: signIn.expiresAtUtc })
 }

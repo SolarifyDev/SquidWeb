@@ -30,12 +30,6 @@ describe('account api (canonical successors of the signed-in /auth routes)', () 
     expect(server.sent[0]).toEqual({ method: 'POST', url: '/v2/users/7/password', params: undefined, data: command })
   })
 
-  it('rejects a wrong current password with the envelope error', async () => {
-    server = fakeApiServer({ status: 400, body: envelope(null, 400, 'Current password is incorrect') })
-
-    await expect(changePassword({ userId: 7, currentPassword: 'x', newPassword: 'y' })).rejects.toMatchObject({ code: 400, message: 'Current password is incorrect' })
-  })
-
   it("updates a user's status with PUT", async () => {
     server = fakeApiServer({ status: 200, body: envelope(null) })
 
@@ -65,14 +59,18 @@ describe('the session after a password change', () => {
   let server: ReturnType<typeof fakeApiServer>
 
   const storedToken = () => window.localStorage.getItem(AUTH_TOKEN_KEY)
+  const assign = vi.fn()
 
   beforeEach(() => {
     fakeLocalStorage()
+    vi.spyOn(window.location, 'assign').mockImplementation(assign)
     setAuthSession('token', USER, { expiresAtUtc: OLD_EXPIRY, mustChangePassword: true })
   })
 
   afterEach(() => {
     server?.restore()
+    assign.mockClear()
+    vi.mocked(window.location.assign).mockRestore()
     vi.unstubAllGlobals()
   })
 
@@ -99,11 +97,24 @@ describe('the session after a password change', () => {
     expect(getAuthExpiresAt()).toBe(OLD_EXPIRY)
   })
 
-  it('stays as it was when the change is refused', async () => {
-    server = fakeApiServer({ status: 400, body: envelope(null, 400, 'New password must be at least 6 characters') })
+  it.each([
+    ['the current password is wrong', 401, 'Current password is incorrect'],
+    ['the new password is too short', 500, 'New password must be at least 6 characters'],
+  ])('stays as it was when %s', async (_, status, msg) => {
+    server = fakeApiServer({ status, body: envelope(null, status, msg) })
 
-    await expect(changePassword(command)).rejects.toMatchObject({ code: 400 })
+    await expect(changePassword(command)).rejects.toMatchObject({ code: status, message: msg })
 
     expect(storedToken()).toBe('token')
+    expect(assign).not.toHaveBeenCalled()
+  })
+
+  it('ends when the server no longer accepts the sign-in, which it says without a body', async () => {
+    server = fakeApiServer({ status: 401, body: '' })
+
+    await expect(changePassword(command)).rejects.toMatchObject({ response: { status: 401 } })
+
+    expect(storedToken()).toBeNull()
+    expect(assign).toHaveBeenCalledWith(expect.stringMatching(/^\/users\/sign-in\?redirect=/))
   })
 })

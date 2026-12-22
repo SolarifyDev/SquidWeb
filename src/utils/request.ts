@@ -217,6 +217,11 @@ instance.interceptors.request.use(
   },
 )
 
+/** Whether a 401 means a wrong password. The route answers that itself, in an envelope; a refused sign-in gets a 401 without one. */
+function isWrongPassword(error: AxiosError) {
+  return (error.config as RequestConfig | undefined)?.checksPassword === true && isEnvelope(error.response?.data)
+}
+
 // 响应拦截：目前只透传错误，你可以在这里做全局错误提示、401 处理等
 instance.interceptors.response.use(
   (response) => {
@@ -225,7 +230,7 @@ instance.interceptors.response.use(
   },
   (error: AxiosError) => {
     if ((error.config as any)?.[COUNTED_FLAG]) notifyRequestSettled()
-    if (error.response?.status === 401) {
+    if (error.response?.status === 401 && !isWrongPassword(error)) {
       handleUnauthorizedSession((error.config?.headers as any)?.Authorization)
     }
     return Promise.reject(error)
@@ -263,6 +268,8 @@ export interface RequestConfig<T = any> extends AxiosRequestConfig<T> {
   skipSpaceIdInjection?: boolean
   // Bypass the short-lived navigation lookup cache & in-flight deduplication.
   noCache?: boolean
+  // The route also answers 401 for a wrong password. That answer goes to the caller and leaves the person signed in.
+  checksPassword?: boolean
 }
 
 // 统一处理后端 { data, msg, code } 的响应
