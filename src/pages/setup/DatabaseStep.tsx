@@ -22,8 +22,8 @@ interface DatabaseStepProps {
 
 const ResultLine = ({ ok, info, children }: { ok: boolean; info?: boolean; children: React.ReactNode }) => {
   const icon = info
-    ? <InfoCircleFilled style={{ color: '#0d80d8' }} />
-    : ok ? <CheckCircleFilled style={{ color: '#00874d' }} /> : <CloseCircleFilled style={{ color: '#ef4444' }} />
+    ? <InfoCircleFilled style={{ color: 'var(--sq-accent)' }} />
+    : ok ? <CheckCircleFilled style={{ color: 'var(--sq-success)' }} /> : <CloseCircleFilled style={{ color: 'var(--sq-danger)' }} />
 
   return (
     <div className="flex items-start gap-2 text-sm text-slate-700" data-testid={ok ? 'result-ok' : 'result-fail'}>

@@ -79,7 +79,7 @@ function ChannelBranchIcon() {
 
 // ── Deployment status cell ────────────────────────────────────────────────────
 
-const ROLE_OPACITY: Record<DeploymentRole, number> = { current: 1, previous: 1, history: 0.45 };
+const ROLE_OPACITY: Record<DeploymentRole, number | string> = { current: 1, previous: 1, history: 'var(--sq-history-opacity)' };
 
 function DeploymentCell({
   deployment,

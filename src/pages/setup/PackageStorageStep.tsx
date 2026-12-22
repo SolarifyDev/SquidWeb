@@ -32,7 +32,7 @@ const sameChoice = (a: PackageStorageChoice, b: PackageStorageChoice) => JSON.st
 const TestResultView = ({ snapshot, stale }: { snapshot: PackageStorageTestSnapshot; stale: boolean }) => (
   <div className="mt-3 space-y-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5" data-testid="package-storage-test-result">
     <div className="flex items-start gap-2 text-sm text-slate-700">
-      <span className="mt-0.5">{snapshot.result.success ? <CheckCircleFilled style={{ color: '#00874d' }} /> : <CloseCircleFilled style={{ color: '#ef4444' }} />}</span>
+      <span className="mt-0.5">{snapshot.result.success ? <CheckCircleFilled style={{ color: 'var(--sq-success)' }} /> : <CloseCircleFilled style={{ color: 'var(--sq-danger)' }} />}</span>
       <span>{snapshot.result.success ? 'Storage OK' : 'Storage check failed'}{snapshot.result.message ? `: ${snapshot.result.message}` : '.'}</span>
     </div>
     {(snapshot.result.warnings ?? []).map((warning) => <Alert key={warning} type="warning" showIcon message={warning} data-testid="package-storage-warning" />)}
