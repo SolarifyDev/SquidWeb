@@ -251,7 +251,7 @@ const SetupWizard = ({ status, onFinished, timings = DEFAULT_POLL_TIMINGS }: Set
   }
 
   return (
-    <div className="min-h-screen w-full flex justify-center p-6 sm:p-10" style={{ background: 'radial-gradient(circle at 12% 10%, #f7fbff 0%, #eef3f9 38%, #e8edf4 100%)' }}>
+    <div className="min-h-screen w-full flex justify-center p-6 sm:p-10" style={{ background: 'var(--sq-page-wash)' }}>
       <div className="w-full max-w-[760px]">
         <div className="mb-6 flex items-center gap-3">
           <div className="h-10 w-10 rounded-xl bg-white shadow-sm border border-slate-200 flex items-center justify-center">

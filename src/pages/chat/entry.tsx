@@ -79,7 +79,7 @@ const ChatEntryPage: React.FC = () => {
                       key={option.key}
                       className="relative border-2 rounded-lg p-6 overflow-hidden transition-all duration-200"
                       style={{
-                        borderColor: hoveredCard === option.key ? '#16a34a' : '#e5e7eb',
+                        borderColor: hoveredCard === option.key ? '#16a34a' : 'var(--sq-border-control)',
                         boxShadow: hoveredCard === option.key ? '0 4px 12px rgba(22,163,74,0.15)' : 'none',
                       }}
                       onMouseEnter={() => setHoveredCard(option.key)}

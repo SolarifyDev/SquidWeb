@@ -254,6 +254,7 @@
 }
 
 .sq-var-value-trigger:focus-visible,
+.sq-var-scope-trigger[data-open],
 .sq-var-scope-trigger:focus-visible {
   outline: none;
   border-color: #0071e3;
