@@ -16,7 +16,7 @@ export interface TaskUpdate {
 /** A task as the page shows it. Lines are kept in the order they are shown; a step that did not change keeps its identity, so only what changed is drawn again. */
 export interface HeldTask {
   details: ServerTaskDetailsDto;
-  /** The last line held; a stream goes on after it. */
+  /** Every line up to this one is held; a stream goes on after it. */
   cursor: number;
   /** Changes whenever a person is asked something, takes it on or answers. */
   interruptionsKey: string;
@@ -28,6 +28,9 @@ const isActiveState = (state: string) => ['Pending', 'Executing', 'Cancelling', 
 
 /** History imported from Octopus never changes. */
 export const isStillChanging = (task: ServerTaskSummaryDto) => !task.isImported && isActiveState(task.state);
+
+/** Nothing more comes: the run writes its last line after the task's state, and ends the task's own node after that line. */
+export const isOver = ({ task, activityLogs }: ServerTaskDetailsDto) => !isStillChanging(task) && (Boolean(task.isImported) || ![1, 'Running'].includes(activityLogs?.[0]?.status as number | string));
 
 const inShownOrder = (nodes: ServerTaskActivityNodeDto[]): ServerTaskActivityNodeDto[] =>
   nodes.map((node) => ({ ...node, logElements: chronologicalLogs(node.logElements ?? []), children: inShownOrder(node.children ?? []) }));
@@ -44,12 +47,39 @@ function interruptionsKey(held: string, changed: TaskUpdate['interruptions']): s
   return [...items.values()].join('|');
 }
 
-// A line stored late has a number below the last one; only then is it worth looking for it among those held.
-function appendLines(held: ServerTaskLogElementDto[], added: LiveLine[]): ServerTaskLogElementDto[] {
-  const last = held.at(-1)?.sequenceNumber ?? 0;
-  const known = added.some((line) => line.sequenceNumber <= last) ? new Set(held.map((line) => line.id)) : null;
+// Lines are held by time, so the last one need not have the highest number. A line with a number below the highest may be held already, or belong further up.
+function addLines(held: ServerTaskLogElementDto[], added: ServerTaskLogElementDto[]): ServerTaskLogElementDto[] {
+  const highest = held.reduce((most, line) => Math.max(most, line.sequenceNumber), 0);
+  if (added.every((line) => line.sequenceNumber > highest)) return held.concat(added);
 
-  return held.concat(known ? added.filter((line) => !known.has(line.id)) : added);
+  const known = new Set(held.map((line) => line.id));
+  const fresh = added.filter((line) => !known.has(line.id));
+  return fresh.length ? chronologicalLogs(held.concat(fresh)) : held;
+}
+
+/** The task as it was just read, with the lines held before: an answer brings only the last `tail` lines of each step. */
+export function applyAnswer(held: HeldTask, details: ServerTaskDetailsDto, tail?: number): HeldTask {
+  const answer = hold(details);
+  const before = new Map<number, ServerTaskLogElementDto[]>();
+  const collect = (nodes: ServerTaskActivityNodeDto[]) => nodes.forEach((node) => { if (node.logElements.length) before.set(node.id, node.logElements); collect(node.children); });
+  collect(held.details.activityLogs);
+
+  // A step whose lines were cut off, none of them held: there may be more between. The stream still has to bring those.
+  let hasGap = tail == null;
+  const withHeld = (nodes: ServerTaskActivityNodeDto[]): ServerTaskActivityNodeDto[] => nodes.map((node) => {
+    const own = before.get(node.id) ?? [];
+    before.delete(node.id);
+    const known = new Set(own.map((line) => line.id));
+    if (tail != null && node.logElements.length >= tail && !node.logElements.some((line) => known.has(line.id))) hasGap = true;
+
+    return { ...node, logElements: addLines(own, node.logElements), children: withHeld(node.children) };
+  });
+  const activityLogs = withHeld(answer.details.activityLogs);
+  // The stream may have brought a step after this answer was written; it brings the step again, but not its lines.
+  const waiting = [...held.waiting, ...[...before].flatMap(([activityNodeId, lines]) => lines.map((line) => ({ ...line, activityNodeId })))];
+  const merged = { ...held, details: { ...answer.details, activityLogs }, cursor: hasGap ? held.cursor : Math.max(held.cursor, answer.cursor), waiting };
+
+  return waiting.length ? applyUpdate(merged, {}) : merged;
 }
 
 export function applyUpdate(held: HeldTask, update: TaskUpdate): HeldTask {
@@ -79,7 +109,7 @@ export function applyUpdate(held: HeldTask, update: TaskUpdate): HeldTask {
       const more = lines.get(node.id);
       const children = grow(node.children, node.id);
 
-      return !step && !more && children === node.children ? node : { ...node, ...step, children, logElements: more ? appendLines(node.logElements, more) : node.logElements };
+      return !step && !more && children === node.children ? node : { ...node, ...step, children, logElements: more ? addLines(node.logElements, more) : node.logElements };
     });
 
     for (const step of added) if ((step.parentId ?? null) === parentId) next.push({ ...step, logElements: lines.get(step.id) ?? [], children: grow([], step.id) });

@@ -2,9 +2,10 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getServerTaskDetails, type ServerTaskDetailsDto } from 'pages/apis/serverTask';
 import { followLive, pause, type FollowLiveRequest, type LiveOutcome } from 'utils/followLive';
+import { ASK_MS as POLL_INTERVAL_MS, HIDDEN_MS, RETRY_STREAM_MS } from 'utils/followWork';
 import { ApiError } from 'utils/request';
 import { hold } from './liveTask';
-import { HIDDEN_MS, POLL_INTERVAL_MS, useLiveTask, type FirstRead } from './useLiveTask';
+import { useLiveTask, type FirstRead } from './useLiveTask';
 
 vi.mock('pages/apis/serverTask', () => ({ getServerTaskDetails: vi.fn(), serverTaskEventsPath: (id: number) => `/v2/tasks/${id}/events` }));
 vi.mock('utils/followLive', () => ({ followLive: vi.fn(), pause: vi.fn() }));
@@ -16,6 +17,18 @@ const details = (state: string, last: number, more: object = {}) => ({
   activityLogs: [{ ...step, children: [], logElements: Array.from({ length: last }, (_, i) => line(i + 1)) }],
   lastSequenceNumber: last || undefined,
 }) as unknown as ServerTaskDetailsDto;
+
+/** With the task's own node ended too: nothing more comes. */
+const ended = (state: string, last: number) => {
+  const read = details(state, last);
+  return { ...read, activityLogs: [{ ...read.activityLogs[0], status: 2 }] };
+};
+
+/** As a read answers it: only the last line of the step. */
+const cut = (state: string, last: number) => {
+  const read = details(state, last);
+  return { ...read, activityLogs: [{ ...read.activityLogs[0], logElements: [line(last)] }] } as unknown as ServerTaskDetailsDto;
+};
 
 /** The streams the page opened; each stays open until the test ends it or the page leaves. */
 let streams: { request: FollowLiveRequest; end: (outcome: LiveOutcome) => void }[];
@@ -78,7 +91,7 @@ describe('useLiveTask', () => {
     expect(vi.mocked(getServerTaskDetails).mock.calls).toEqual([[42, { verbose: false, tail: 200 }]]);
   });
 
-  it.each([['finished', details('Success', 2)], ['imported', details('Executing', 2, { isImported: true })]])('opens no stream for a task that is %s', async (_, task) => {
+  it.each([['finished', ended('Success', 2)], ['imported', details('Executing', 2, { isImported: true })]])('opens no stream for a task that is %s', async (_, task) => {
     vi.mocked(getServerTaskDetails).mockResolvedValue(task);
     const { result } = follow();
 
@@ -92,7 +105,7 @@ describe('useLiveTask', () => {
     const { result } = follow();
     await opened(1);
 
-    vi.mocked(getServerTaskDetails).mockResolvedValue(details('Success', 4));
+    vi.mocked(getServerTaskDetails).mockResolvedValue(ended('Success', 4));
     await act(async () => { await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS); });
     expect(texts(result.current.held)).toHaveLength(4);
 
@@ -109,10 +122,53 @@ describe('useLiveTask', () => {
     await act(async () => stream.end('unavailable'));
     expect(result.current.connection).toBe('asking');
 
-    vi.mocked(getServerTaskDetails).mockResolvedValue(details('Executing', 5));
+    vi.mocked(getServerTaskDetails).mockResolvedValue(cut('Executing', 3));
     await act(async () => { await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS); });
-    expect(texts(result.current.held)).toHaveLength(5);
+    expect(texts(result.current.held)).toEqual(['line 1', 'line 2', 'line 3']);
     expect(getServerTaskDetails).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([['from the first read on', false], ['found out while it is followed', true]])('stays on the stream for the last line, written after the final state (%s)', async (_, isFollowed) => {
+    if (!isFollowed) vi.mocked(getServerTaskDetails).mockResolvedValue(details('Failed', 2));
+    const { result } = follow();
+    const stream = await opened(1);
+    if (isFollowed) await send(stream, 'change', { state: { state: 'Failed' } });
+
+    await send(stream, 'finished', { lines: [line(3)] });
+    await act(async () => stream.end('finished'));
+
+    expect(texts(result.current.held)).toContain('line 3');
+    expect(streams).toHaveLength(1);
+  });
+
+  it('reads once more after the final state when there is no stream, for the last line', async () => {
+    const { result } = follow();
+    await act(async () => (await opened(1)).end('unavailable'));
+
+    vi.mocked(getServerTaskDetails).mockResolvedValueOnce(details('Failed', 2)).mockResolvedValue(details('Failed', 3));
+    await act(async () => { await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 5); });
+
+    expect(texts(result.current.held)).toContain('line 3');
+    expect(getServerTaskDetails).toHaveBeenCalledTimes(3);
+  });
+
+  it('tries the stream again after about a minute, and goes on from what was read meanwhile', async () => {
+    vi.mocked(pause).mockImplementation((ms, signal) => new Promise((resolve) => { setTimeout(resolve, ms); signal.addEventListener('abort', () => resolve()); }));
+    const { result } = follow();
+    await act(async () => (await opened(1)).end('unavailable'));
+    vi.mocked(getServerTaskDetails).mockResolvedValue(details('Executing', 5));
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(RETRY_STREAM_MS * 0.7); });
+    expect(streams).toHaveLength(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(RETRY_STREAM_MS * 0.6); });
+
+    const again = await opened(2);
+    expect(again.request.after).toBe(5);
+    await send(again, 'snapshot', { resumed: true });
+    expect(result.current.connection).toBe('live');
+    const reads = vi.mocked(getServerTaskDetails).mock.calls.length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 5); });
+    expect(getServerTaskDetails).toHaveBeenCalledTimes(reads);
   });
 
   it('goes on asking after an answer that failed', async () => {
@@ -134,10 +190,11 @@ describe('useLiveTask', () => {
     vi.mocked(getServerTaskDetails).mockReturnValue(new Promise((resolve) => { answer = resolve; }));
 
     await act(async () => { await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS); });
-    await send(stream, 'snapshot', { resumed: true, lines: [line(3)] });
+    await send(stream, 'snapshot', { resumed: true, state: { state: 'Paused' }, lines: [line(3)] });
     await act(async () => answer(details('Executing', 2)));
 
     expect(texts(result.current.held)).toHaveLength(3);
+    expect(result.current.held?.details.task.state).toBe('Paused');
   });
 
   it('shows a broken stream only when it had been live', async () => {
@@ -216,11 +273,13 @@ describe('useLiveTask', () => {
   it('reads now when asked to, and the stream goes on from that answer', async () => {
     const { result } = follow();
     await opened(1);
-    vi.mocked(getServerTaskDetails).mockResolvedValue(details('Cancelling', 4));
+    await send(streams[0], 'change', { lines: [line(3)] });
+    vi.mocked(getServerTaskDetails).mockResolvedValue(cut('Cancelling', 4));
 
     await act(async () => { expect((await result.current.refresh())?.task.state).toBe('Cancelling'); });
 
     expect(result.current.held?.details.task.state).toBe('Cancelling');
+    expect(texts(result.current.held)).toEqual(['line 1', 'line 2', 'line 3', 'line 4']);
     expect((await opened(2)).request.after).toBe(4);
     expect(streams[0].request.signal.aborted).toBe(true);
     expect(getServerTaskDetails).toHaveBeenCalledTimes(2);

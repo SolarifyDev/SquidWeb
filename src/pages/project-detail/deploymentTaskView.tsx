@@ -5,7 +5,7 @@ import { DeploymentStatusIcon, deploymentStatusColor, type DeploymentStatusTone 
 import { useDelayedLoading } from 'components/ui/SmoothLoading';
 import type { ServerTaskActivityNodeDto } from 'pages/apis/serverTask';
 import { elapsedSeconds, formatElapsed, interruptionButtonStyle, nodeTone, stepProgress, taskHeadline, type TaskNodeStatus } from './deploymentTaskModel';
-import type { LiveConnection } from './useLiveTask';
+import type { LiveConnection } from 'utils/followWork';
 import './deploymentTask.css';
 
 // ── Live clock ────────────────────────────────────────────────────────────────
