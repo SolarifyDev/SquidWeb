@@ -1,3 +1,13 @@
+import palette from 'tailwindcss/colors'
+
+// Every colour family the app uses, as `rgb(var(--c-slate-500, <light value>) / <alpha>)`. Light mode sets no variables and gets
+// Tailwind's own values; dark-theme.css re-points a whole ramp at once, so hover:, placeholder: and /opacity variants follow.
+const THEMED_FAMILIES = ['slate', 'gray', 'blue', 'sky', 'emerald', 'green', 'amber', 'orange', 'red', 'rose', 'purple']
+
+const channels = (hex) => [1, 3, 5].map((start) => parseInt(hex.slice(start, start + 2), 16)).join(' ')
+const themed = (name, hex) => `rgb(var(--c-${name}, ${channels(hex)}) / <alpha-value>)`
+const themedFamily = (family) => Object.fromEntries(Object.entries(palette[family]).map(([step, hex]) => [step, themed(`${family}-${step}`, hex)]))
+
 /** @type {import('tailwindcss').Config} */
 
 export default {
@@ -5,12 +15,20 @@ export default {
   theme: {
     extend: {
       colors: {
-        'squid-blue': '#0071e3',
+        ...Object.fromEntries(THEMED_FAMILIES.map((family) => [family, themedFamily(family)])),
+        // Only ever used translucent (hairlines, hover washes), so dark mode turns it into a light veil.
+        black: themed('veil', '#000000'),
+        'squid-blue': themed('squid-blue', '#0071e3'),
         'squid-dark': '#111827',
         'squid-green': '#059669',
         'squid-sidebar': '#f8f9fb',
         'squid-canvas': '#f7f8fa',
         'squid-shell': '#f2f4f7',
+      },
+      // Solid fills carry white text, so in dark mode they stay deeper than the same colour used for text.
+      backgroundColor: {
+        'squid-blue': themed('squid-blue-fill', '#0071e3'),
+        'rose-600': themed('rose-fill', palette.rose[600]),
       },
       fontFamily: {
         sans: ['Geist', '-apple-system', 'BlinkMacSystemFont', 'SF Pro Text', 'Segoe UI', 'Roboto', 'Helvetica Neue', 'Arial', 'sans-serif'],

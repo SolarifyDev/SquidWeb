@@ -125,7 +125,7 @@ export function WaitingNote({ timedOut, waiting, timeout }: { timedOut: boolean;
 
   return (
     <div className="flex items-center gap-3 rounded-lg border border-sky-100 bg-sky-50 px-4 py-3 text-[13px] text-slate-700" aria-live="polite">
-      <span className="sq-btn-spinner" style={{ color: '#0d80d8' }} aria-hidden />
+      <span className="sq-btn-spinner" style={{ color: 'var(--sq-accent)' }} aria-hidden />
       {waiting}
     </div>
   )
@@ -138,7 +138,7 @@ export function ScriptBlock({ label, script, onCopy }: { label: React.ReactNode;
         <span className="text-[13px] font-medium text-slate-700">{label}</span>
         <button type="button" className="sq-btn sq-btn-quiet sq-btn-sm" onClick={onCopy} disabled={!script}>Copy</button>
       </div>
-      <pre className="m-0 overflow-x-auto whitespace-pre-wrap break-all bg-slate-900 p-4 text-[13px] leading-relaxed text-slate-100">{script}</pre>
+      <pre className="m-0 overflow-x-auto whitespace-pre-wrap sq-terminal break-all p-4 text-[13px] leading-relaxed">{script}</pre>
     </div>
   )
 }

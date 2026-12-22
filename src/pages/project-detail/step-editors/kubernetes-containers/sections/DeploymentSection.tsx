@@ -982,7 +982,7 @@ export function DeploymentSection({ state, updateField }: DeploymentSectionProps
           <Radio value="enabled">
             <span className="text-sm">
               Check that Kubernetes objects are running successfully{' '}
-              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium ml-1" style={{ backgroundColor: 'rgb(238,250,245)', color: 'rgb(0,106,61)' }}>Recommended</span>
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium ml-1 bg-emerald-50 text-emerald-700">Recommended</span>
             </span>
           </Radio>
           <p className="text-xs text-slate-400 leading-relaxed ml-6 mt-0 mb-3">
@@ -992,7 +992,7 @@ export function DeploymentSection({ state, updateField }: DeploymentSectionProps
           <Radio value="legacyWait">
             <span className="text-sm">
               Check that the rollout was successful{' '}
-              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium ml-1" style={{ backgroundColor: 'rgb(225,225,225)', color: 'rgb(46,46,46)' }}>Legacy</span>
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium ml-1 bg-slate-200 text-slate-700">Legacy</span>
             </span>
           </Radio>
           <p className="text-xs text-slate-400 leading-relaxed ml-6 mt-0 mb-3">

@@ -1301,7 +1301,7 @@ const ReleasesCreate: React.FC = () => {
                 value={versionSearchText}
                 onChange={(event) => setVersionSearchText(event.target.value)}
                 placeholder="Search versions..."
-                prefix={<SearchOutlined style={{ color: '#757575' }} />}
+                prefix={<SearchOutlined style={{ color: 'var(--sq-text-tertiary)' }} />}
               />
             </div>
 

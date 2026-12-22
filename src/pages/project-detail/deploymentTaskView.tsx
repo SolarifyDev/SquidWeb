@@ -77,7 +77,7 @@ export function TaskHeaderMeta({ tone, state, startedAt, completedAt, active, is
 
   return (
     <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[13px] text-[#71717a]">
-      <span className="sq-task-chip" style={{ color: deploymentStatusColor(tone), backgroundColor: `${deploymentStatusColor(tone)}14` }}>
+      <span className="sq-task-chip sq-tone" style={{ '--sq-tone': deploymentStatusColor(tone), backgroundColor: `${deploymentStatusColor(tone)}14` } as React.CSSProperties}>
         {active && tone !== 'paused' ? <span className="sq-live-dot" aria-hidden /> : null}
         {taskHeadline(tone, state)}
       </span>

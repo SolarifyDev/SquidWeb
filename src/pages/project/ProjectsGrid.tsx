@@ -1,4 +1,5 @@
 import React from 'react';
+import { StatusChip } from 'components/listPage/ListPage';
 import { Link } from 'react-router-dom';
 import { Tooltip } from 'antd';
 import { EditOutlined, PlusOutlined, RightOutlined } from '@ant-design/icons';
@@ -145,9 +146,7 @@ function ProjectRow({ row, environments, columns, spaceSlug }: { row: ProjectRow
           <div className="flex items-center gap-2 min-w-0">
             <span className="sq-projects-title truncate" title={row.name}>{row.name}</span>
             {row.isDisabled ? (
-              <span className="sq-chip flex-shrink-0" style={{ background: '#f3f4f6', color: '#6b7280' }}>
-                Disabled
-              </span>
+              <StatusChip tone="neutral" dot={false}>Disabled</StatusChip>
             ) : null}
           </div>
         </div>
