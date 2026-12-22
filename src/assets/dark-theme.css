@@ -116,13 +116,7 @@
 }
 
 [data-theme='dark'] .sq-skeleton {
-  background: linear-gradient(
-    100deg,
-    rgba(148, 163, 184, 0.11) 20%,
-    rgba(148, 163, 184, 0.04) 50%,
-    rgba(148, 163, 184, 0.11) 80%
-  );
-  background-size: 220% 100%;
+  background: rgba(148, 163, 184, 0.11);
 }
 
 /* ── Semantic Buttons in Dark Mode ─────────────────────────────────────── */
@@ -480,11 +474,6 @@
   color: #edf2f7;
 }
 
-[data-theme='dark'] .sq-list-row-desc,
-[data-theme='dark'] .sq-list-row-meta {
-  color: #8ea1b8;
-}
-
 [data-theme='dark'] .sq-search {
   background: #0f1721;
   border-color: rgba(148, 163, 184, 0.2);
@@ -497,22 +486,6 @@
 
 [data-theme='dark'] .sq-search input {
   color: #edf2f7;
-}
-
-[data-theme='dark'] .sq-detail-tabs {
-  border-bottom-color: rgba(148, 163, 184, 0.14);
-}
-
-[data-theme='dark'] .sq-detail-tab {
-  color: #8ea1b8;
-}
-
-[data-theme='dark'] .sq-detail-tab:hover {
-  color: #edf2f7;
-}
-
-[data-theme='dark'] .sq-detail-tab[aria-selected='true'] {
-  color: #6ab9fb;
 }
 
 /* ── Variables Table & Floating Portal Editor ──────────────────────────── */
@@ -769,13 +742,6 @@
 
 [data-theme='dark'] .ant-table-wrapper .ant-table-tbody > tr:hover > td.ant-table-cell-fix-right {
   background: #192534 !important;
-}
-
-[data-theme='dark'] .octo-native-select,
-[data-theme='dark'] .retention-cell {
-  background: #141e29;
-  border-color: rgba(148, 163, 184, 0.22);
-  color: #edf2f7;
 }
 
 [data-theme='dark'] .sq-code-surface,
@@ -1104,20 +1070,6 @@
 [data-theme='dark'] .opacity-45,
 [data-theme='dark'] [aria-hidden='true'].opacity-40 {
   opacity: 1;
-}
-
-[data-theme='dark'] .octo-native-select:hover,
-[data-theme='dark'] .retention-cell:hover {
-  border-color: var(--sq-border-control-hover);
-}
-
-[data-theme='dark'] .octo-native-select:focus,
-[data-theme='dark'] .retention-cell:focus-within {
-  border-color: var(--sq-accent);
-}
-
-[data-theme='dark'] .octo-underline-input.ant-input {
-  border-bottom-color: var(--sq-border-control) !important;
 }
 
 [data-theme='dark'] .ant-dropdown .ant-dropdown-menu .ant-dropdown-menu-item-danger:not(.ant-dropdown-menu-item-disabled),

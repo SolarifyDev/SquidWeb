@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import { Button } from 'antd'
 import { useNavigate } from 'react-router-dom'
+import openClawIcon from 'assets/openclaw-icon.webp'
 import { useSpace } from 'contexts/SpaceContext'
 
 const chatTypes = [{ key: 'OpenClaw', label: 'OpenClaw' }]
@@ -87,7 +88,7 @@ const ChatEntryPage: React.FC = () => {
                     >
                       <div className="flex justify-center mb-4">
                         <div className="w-20 h-20 bg-white border border-emerald-100 rounded-lg flex items-center justify-center">
-                          <img src="/openclaw-icon.png" alt="OpenClaw" className="w-12 h-12 object-contain" />
+                          <img src={openClawIcon} alt="OpenClaw" className="w-12 h-12 object-contain" />
                         </div>
                       </div>
 

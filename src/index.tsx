@@ -1,11 +1,15 @@
 import { createRoot } from 'react-dom/client'
+import 'assets/fonts/fonts.css'
 import 'tailwindcss/tailwind.css'
 import 'assets/design-tokens.css'
 import 'assets/octo-dropdown.css'
 import 'assets/buttons.css'
 import 'assets/dark-theme.css'
 import App from 'components/App'
+import { PageErrorBoundary } from 'components/ui/PageErrorBoundary'
 import SetupGate from 'pages/setup/SetupGate'
+import { prefetchProject, prefetchRoute } from 'routes'
+import { isAuthenticated } from 'utils/auth'
 import { BrowserRouter as Router } from 'react-router-dom'
 import { ConfigProvider, theme as antdTheme, type ThemeConfig } from 'antd'
 import { ThemeProvider, useTheme, type ResolvedTheme } from 'contexts/ThemeContext'
@@ -117,11 +121,19 @@ function ThemedRoot() {
 
   return (
     <ConfigProvider theme={buildSquidTheme(resolvedTheme)}>
-      <SetupGate>
-        <App />
-      </SetupGate>
+      <PageErrorBoundary>
+        <SetupGate>
+          <App />
+        </SetupGate>
+      </PageErrorBoundary>
     </ConfigProvider>
   )
+}
+
+// The page's own code and its project start loading now, not after React has rendered the frame around them.
+if (isAuthenticated()) {
+  prefetchRoute(window.location.pathname)
+  prefetchProject(window.location.pathname)
 }
 
 const container = document.getElementById('root') as HTMLDivElement

@@ -6,7 +6,6 @@ import { getProjects, type ProjectDto } from 'pages/apis/project';
 import { getProjectGroups } from 'pages/apis/projectGroup';
 import { addRecentProject, getRecentProjects, type RecentProject } from 'utils/recentProjects';
 import { fuzzyMatch, pageEntries, rankEntries, type MatchRange, type SearchEntry } from './search/searchModel';
-import { loadResourceEntries } from './search/searchSources';
 import { SearchRow, SectionTitle } from './search/SearchRows';
 import './search/search.css';
 
@@ -59,7 +58,7 @@ function useSearchContext(open: boolean, spaceId: number, spaceSlug: string) {
     let cancelled = false;
     setRecent(getRecentProjects(spaceSlug));
     getProjectGroups({ spaceId, pageSize: 1000 }, { silentLoading: true }).then((res) => { if (!cancelled) setGroupNames(Object.fromEntries((res.projectGroups ?? []).map((group) => [group.id, group.name]))); }).catch(() => {});
-    loadResourceEntries(spaceId, spaceSlug).then((entries) => { if (!cancelled) setResources(entries); });
+    import('./search/searchSources').then((sources) => sources.loadResourceEntries(spaceId, spaceSlug)).then((entries) => { if (!cancelled) setResources(entries); }).catch(() => {});
 
     return () => { cancelled = true; };
   }, [open, spaceId, spaceSlug]);

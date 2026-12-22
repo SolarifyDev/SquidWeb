@@ -125,20 +125,25 @@ body {
 
 /* Single authoritative loading skeleton across the entire app — calm, warm alabaster breath */
 .sq-skeleton {
+  position: relative;
+  overflow: hidden;
   border-radius: 6px;
-  background: linear-gradient(
-    100deg,
-    rgba(24, 24, 27, 0.048) 20%,
-    rgba(24, 24, 27, 0.018) 50%,
-    rgba(24, 24, 27, 0.048) 80%
-  );
-  background-size: 220% 100%;
-  animation: sq-skeleton-shimmer 1.95s ease-in-out infinite;
+  background: rgba(24, 24, 27, 0.048);
+}
+
+/* The highlight is a layer of its own: a moving background would be painted again on every frame, while the page is busy loading. */
+.sq-skeleton::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 20%, var(--sq-bg-surface, #ffffff) 50%, transparent 80%);
+  opacity: 0.62;
+  transform: translateX(-100%);
+  animation: sq-skeleton-shimmer 1.4s ease-in-out infinite;
 }
 
 @keyframes sq-skeleton-shimmer {
-  from { background-position: 200% 0; }
-  to { background-position: -200% 0; }
+  to { transform: translateX(100%); }
 }
 
 /* Whisper-thin luminous hairline gliding along a card edge during genuine waits */
@@ -235,7 +240,7 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .sq-skeleton,
+  .sq-skeleton::after,
   .sq-loading-sheen::after,
   .sq-page-enter,
   .sq-data-enter,

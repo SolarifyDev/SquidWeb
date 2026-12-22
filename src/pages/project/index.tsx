@@ -1,18 +1,23 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ImportOutlined, LeftOutlined, PlusOutlined, ProjectOutlined, RightOutlined } from '@ant-design/icons';
 import PageContainer from 'components/PageContainer';
 import { EmptyState, ListHeader, ListSearch, NoMatches } from 'components/listPage/ListPage';
 import { rangeLabel } from 'components/listPage/listModel';
+import { lazyDialog } from 'components/ui/lazyDialog';
+import { useGradualCount } from 'components/ui/useGradualRows';
 import { useSpace } from 'contexts/SpaceContext';
 import { getProjectSummaries, type GetProjectSummariesResponseData, type ProjectDto } from 'pages/apis/project';
 import type { ProjectGroupDto } from 'pages/apis/projectGroup';
 import { peekViewCache, writeViewCache } from 'utils/readCache';
-import { AddProjectGroupModal } from './AddProjectGroupModal';
-import { AddProjectModal } from './AddProjectModal';
 import { ProjectFilters } from './ProjectFilters';
 import { ProjectsGrid, ProjectsSkeleton } from './ProjectsGrid';
 import { PROJECTS_PAGE_SIZE, buildProjectGroups, hasDeploymentsInFlight, pageGroups, projectCount, type ProjectsFilter } from './projectsModel';
+
+const loadAddProjectModal = () => import('./AddProjectModal').then((m) => m.AddProjectModal);
+const loadAddProjectGroupModal = () => import('./AddProjectGroupModal').then((m) => m.AddProjectGroupModal);
+const AddProjectModal = lazyDialog(loadAddProjectModal);
+const AddProjectGroupModal = lazyDialog(loadAddProjectGroupModal);
 
 const EMPTY_DATA: GetProjectSummariesResponseData = { groups: [], environments: [], items: [] };
 const LIVE_POLL_MS = 5000;
@@ -139,10 +144,12 @@ const Projects: React.FC = () => {
   const [showAddGroup, setShowAddGroup] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
 
-  const filter: ProjectsFilter = { query, ...savedFilter };
-  const allGroups = useMemo(() => buildProjectGroups(data, filter), [data, query, savedFilter]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A typed letter shows at once; the grid follows.
+  const appliedQuery = useDeferredValue(query);
+  const allGroups = useMemo(() => buildProjectGroups(data, { query: appliedQuery, ...savedFilter }), [data, appliedQuery, savedFilter]);
   const total = projectCount(allGroups);
   const visibleGroups = useMemo(() => pageGroups(allGroups, page, PROJECTS_PAGE_SIZE), [allGroups, page]);
+  const shownProjects = useGradualCount(projectCount(visibleGroups));
   const groupOptions = useMemo<ProjectGroupDto[]>(() => (data.groups ?? []).map((group) => ({ id: group.id, name: group.name, description: group.description, slug: group.slug, spaceId: space.id })), [data.groups, space.id]);
   const projectNames = useMemo(() => (data.groups ?? []).flatMap((group) => (group.projects ?? []).map((project) => project.name)), [data.groups]);
   const hasAnyProject = projectNames.length > 0 || (data.groups ?? []).length > 0;
@@ -166,7 +173,7 @@ const Projects: React.FC = () => {
     if (!hasAnyProject) return <div className="sq-list-card"><EmptyState icon={<ProjectOutlined />} title="No projects yet" description="A project is one thing you deploy — a service, a website, a database. Create one, or import projects from Octopus Deploy." action={<div className="flex gap-2"><button type="button" className="sq-btn sq-btn-primary" onClick={() => openAddProject()}><PlusOutlined />Add Project</button><Link to={`/${space.slug}/projects/import`} className="sq-btn sq-btn-neutral no-underline hover:no-underline">Import</Link></div>} /></div>;
     if (visibleGroups.length === 0) return <div className="sq-list-card"><NoMatches query={query || 'these filters'} onClear={() => { setQuery(''); setSavedFilter({ groupIds: [], environmentIds: [] }); }} /></div>;
 
-    return <ProjectsGrid groups={visibleGroups} spaceSlug={space.slug} collapsed={collapsed} onToggleGroup={toggleGroup} onFilterGroup={setQuery} onAddProject={openAddProject} />;
+    return <ProjectsGrid groups={pageGroups(visibleGroups, 1, shownProjects)} spaceSlug={space.slug} collapsed={collapsed} onToggleGroup={toggleGroup} onFilterGroup={setQuery} onAddProject={openAddProject} />;
   };
 
   return (
@@ -176,7 +183,7 @@ const Projects: React.FC = () => {
 
       <div className="mb-4 flex flex-wrap items-center gap-2.5 rounded-[13px] border border-black/[0.075] bg-white px-3.5 py-2.5 shadow-card">
         <ListSearch value={query} onChange={setQuery} placeholder="Search projects or project groups…" />
-        <ProjectFilters filter={filter} groups={groupOptions} environments={data.environments ?? []} onChange={({ groupIds, environmentIds }) => { setSavedFilter({ groupIds, environmentIds }); setPage(1); }} />
+        <ProjectFilters filter={{ query, ...savedFilter }} groups={groupOptions} environments={data.environments ?? []} onChange={({ groupIds, environmentIds }) => { setSavedFilter({ groupIds, environmentIds }); setPage(1); }} />
         {live ? <span className="sq-projects-live" title="Refreshing every few seconds while deployments run"><span className="sq-projects-live-dot" />Live</span> : null}
         <Pager page={page} total={total} onChange={changePage} />
       </div>
