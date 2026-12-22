@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react'
-import { getMachineUpgradeEvents, getMachineUpgradeInfo, type MachineUpgradeEventItem } from 'pages/apis/machine'
+import { getMachineUpgradeEvents, getMachineUpgradeInfo, type MachineUpgradeEventItem, type MachineUpgradeLive } from 'pages/apis/machine'
+import { whileInSight } from 'utils/followWork'
+import { followUpgrade, type UpgradeFeed } from './upgradeFeed'
 import { UPGRADE_EVENTS_POLL_INTERVAL_MS, UPGRADE_EVENTS_STALL_TIMEOUT_MS, UPGRADE_EVENTS_TERMINAL_KINDS } from './upgradeEventsModel'
 
 const LEGACY_MAX_DURATION_MS = 5 * 60 * 1000
@@ -15,9 +17,11 @@ export interface UpgradeEventsState {
   targetVersion: string | null
   lastPolledAt: string | null
   pollCount: number
+  /** The log as the server pushes it; null while the page has to ask for it. */
+  liveLog: string | null
 }
 
-const IDLE: UpgradeEventsState = { events: [], loading: false, error: null, stalled: false, active: false, legacyFallback: false, targetVersion: null, lastPolledAt: null, pollCount: 0 }
+const IDLE: UpgradeEventsState = { events: [], loading: false, error: null, stalled: false, active: false, legacyFallback: false, targetVersion: null, lastPolledAt: null, pollCount: 0, liveLog: null }
 
 type Patch = (patch: Partial<UpgradeEventsState> | ((prev: UpgradeEventsState) => Partial<UpgradeEventsState>)) => void
 
@@ -27,6 +31,7 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 interface StreamRun {
   machineId: number
   signal: AbortSignal
+  feed: UpgradeFeed
   patch: Patch
   targetVersion: () => string | null
   startedAt: number
@@ -54,12 +59,12 @@ function recordPoll(run: StreamRun, events: MachineUpgradeEventItem[]) {
   run.patch({ legacyFallback: run.legacy, loading: false })
 }
 
-async function finishTerminal(run: StreamRun, events: MachineUpgradeEventItem[]) {
+async function finishTerminal(run: StreamRun) {
   await sleep(UPGRADE_EVENTS_POLL_INTERVAL_MS)
   if (run.signal.aborted) return
 
   try {
-    run.patch({ events: (await getMachineUpgradeEvents(run.machineId)).events ?? events })
+    run.patch({ events: await run.feed.latest() })
   } catch { /* keep latest known events */ }
 
   run.patch({ active: false })
@@ -93,16 +98,16 @@ function checkStalled(run: StreamRun): boolean {
 
 // One poll; true when the stream is finished.
 async function pollOnce(run: StreamRun): Promise<boolean> {
-  const events = (await getMachineUpgradeEvents(run.machineId)).events ?? []
+  const events = await run.feed.events()
   recordPoll(run, events)
 
   const lastKind = events[events.length - 1]?.kind
-  if (lastKind && UPGRADE_EVENTS_TERMINAL_KINDS.has(lastKind)) { await finishTerminal(run, events); return true }
+  if (lastKind && UPGRADE_EVENTS_TERMINAL_KINDS.has(lastKind)) { await finishTerminal(run); return true }
 
   if (await checkLegacyOutcome(run)) return true
   if (checkStalled(run)) return true
 
-  await sleep(UPGRADE_EVENTS_POLL_INTERVAL_MS)
+  await run.feed.next(UPGRADE_EVENTS_POLL_INTERVAL_MS)
   return false
 }
 
@@ -150,7 +155,11 @@ export function useUpgradeEvents(machineId: number | null, eventsTabOpen: boolea
     targetVersionRef.current = targetVersion
     setState({ ...IDLE, loading: true, active: true, targetVersion })
 
-    void stream({ machineId: id, signal: controller.signal, patch, targetVersion: () => targetVersionRef.current, startedAt: Date.now(), lastChangeAt: Date.now(), lastEventCount: 0, firstPoll: true, legacy: false, nextLegacyCheckAt: 0 })
+    const run = { machineId: id, patch, targetVersion: () => targetVersionRef.current, startedAt: Date.now(), lastChangeAt: Date.now(), lastEventCount: 0, firstPoll: true, legacy: false, nextLegacyCheckAt: 0 }
+    const onLive = (live: MachineUpgradeLive | null) => patch({ liveLog: live?.log ?? null })
+
+    // `run` is kept while the page is out of sight, so what it knows of the upgrade goes on.
+    void whileInSight(controller.signal, (signal) => stream(Object.assign(run, { signal, feed: followUpgrade(id, signal, onLive) }))).finally(() => controller.abort())
   }, [patch, stop])
 
   useEffect(() => {
