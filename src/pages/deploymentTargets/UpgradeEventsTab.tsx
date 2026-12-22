@@ -43,10 +43,12 @@ export interface UpgradeEventsTabProps {
   pollIntervalMs: number
   lastPolledAt: string | null
   pollCount: number
+  /** What is shown is pushed by the server, not asked for every few seconds. */
+  live: boolean
 }
 
 // The last agent upgrade: verdict banner, stage stepper and the event timeline (live while an upgrade streams).
-export default function UpgradeEventsTab({ machineName, events, loading, active, stalled, error, legacyFallback, targetVersion, pollIntervalMs, lastPolledAt, pollCount }: UpgradeEventsTabProps) {
+export default function UpgradeEventsTab({ machineName, events, loading, active, stalled, error, legacyFallback, targetVersion, pollIntervalMs, lastPolledAt, pollCount, live }: UpgradeEventsTabProps) {
   const lastKind = events[events.length - 1]?.kind ?? ''
   const terminal = lastKind ? UPGRADE_EVENTS_TERMINAL_KINDS.has(lastKind) : false
   const verdict = getUpgradeVerdict(events, active, targetVersion)
@@ -70,7 +72,7 @@ export default function UpgradeEventsTab({ machineName, events, loading, active,
         <h2 className="m-0 text-[15px] font-semibold text-slate-900">Agent upgrades</h2>
         <div className="flex items-center gap-2 flex-wrap justify-end">
           {active ? <StatusChip tone="info">Streaming</StatusChip> : null}
-          {(active || pollCount > 0) ? <StatusChip tone="neutral" dot={false}>Refresh every {pollSeconds}s · Last poll {lastPolledText} · #{pollCount}</StatusChip> : null}
+          {!live && (active || pollCount > 0) ? <StatusChip tone="neutral" dot={false}>Refresh every {pollSeconds}s · Last poll {lastPolledText} · #{pollCount}</StatusChip> : null}
         </div>
       </div>
 

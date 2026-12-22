@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { RUN_EVENT, type RunEvent } from './runEvents'
 import { applyRunEvent, decideLocally, initialStreamState, isAwaitingApproval, liveItems, markPersisted, settleRun, type RunStreamState } from './streamReducer'
+import { liveThread } from './thread'
 
 let seq = 0
 const ev = (kind: string, payload: Record<string, unknown> = {}, at = ++seq): RunEvent => ({ seq: at, kind, payload })
@@ -22,6 +23,14 @@ describe('applyRunEvent', () => {
     const finished = run(started, ev(RUN_EVENT.toolFinished, { id: 't1', name: 'list_projects', isError: false, preview: '3 projects' }))
 
     expect(liveItems(finished)).toEqual([{ kind: 'text', text: 'Checking' }, { kind: 'tool', id: 't1', name: 'list_projects', status: 'ok', preview: '3 projects' }])
+  })
+
+  it('keepsWhichTaskACallWaitsFor_FromItsStartToItsEntryInTheThread', () => {
+    const started = run(initialStreamState(true), ev(RUN_EVENT.toolStarted, { id: 't1', name: 'squid_wait_task', taskId: 42 }))
+    const finished = run(started, ev(RUN_EVENT.toolFinished, { id: 't1', name: 'squid_wait_task', isError: false, preview: 'Success' }))
+
+    expect(liveThread(liveItems(started))[0]).toMatchObject({ status: 'running', taskId: 42 })
+    expect(liveThread(liveItems(finished))[0]).toMatchObject({ status: 'ok', taskId: 42 })
   })
 
   it('marksAFailedToolAsAnError', () => {
