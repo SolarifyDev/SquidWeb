@@ -6,8 +6,8 @@ import { getDeployment, type DeploymentDto } from 'pages/apis/deployment'
 import { getChannels } from 'pages/apis/channel'
 import { getEnvironments, type EnvironmentDto } from 'pages/apis/environment'
 import { getLifecycles, type LifecycleDto } from 'pages/apis/lifecycle'
-import { getProjects, type ProjectDto } from 'pages/apis/project'
-import { getReleases, type ReleaseDto } from 'pages/apis/release'
+import type { ProjectDto } from 'pages/apis/project'
+import type { ReleaseDto } from 'pages/apis/release'
 import { getTeams } from 'pages/apis/team'
 import {
   cancelServerTask,
@@ -25,6 +25,8 @@ import {
   type ServerTaskLogElementDto,
 } from 'pages/apis/serverTask'
 import { getAuthUser } from 'utils/auth'
+import { resolveActiveProject, useProjectContext } from './ProjectContext'
+import { findReleasesOfVersion } from './releaseLookup'
 import { chronologicalLogs, earliestStart, elapsedSeconds, runningPaths, taskTone } from './deploymentTaskModel'
 import { InterruptionCard, LiveStepRail, LogNode, StepList, TaskActivityBar, TaskFacts, TaskHeaderMeta, TaskSkeleton, TaskStatusTile, useNow, type InterruptionField, type LogTreeContext } from './deploymentTaskView'
 
@@ -48,6 +50,31 @@ interface LocationState {
 const POLL_INTERVAL_MS = 3000
 const DEFAULT_TAIL = 50
 const DETAIL_TAIL_OPTIONS = [50, 100, 200, 500]
+
+const logOptionsKey = (verbose: boolean, tail: number) => `${verbose}:${tail}`
+
+/** What the page shows around the log. None of it needs the deployment, so both load at the same time. */
+async function loadSurroundings(projectName: string, version: string, spaceId: number, contextProject: ProjectDto | null) {
+  const projectRequest = resolveActiveProject(projectName, contextProject).catch(() => null)
+
+  const [project, releases, channelRes, environmentRes, lifecycleRes, teamRes] = await Promise.all([
+    projectRequest,
+    projectRequest.then((found) => (found ? findReleasesOfVersion(found.id, version) : [])),
+    projectRequest.then((found) => (found ? getChannels({ projectId: found.id, pageSize: 1000 }) : null)).catch(() => null),
+    getEnvironments({ pageSize: 1000 }).catch(() => null),
+    getLifecycles({ pageSize: 100 }).catch(() => null),
+    getTeams({ spaceId }).catch(() => null),
+  ])
+
+  return {
+    project,
+    releases,
+    channels: channelRes?.channels ?? [],
+    environments: environmentRes?.environments ?? [],
+    lifecycles: lifecycleRes?.lifecycles ?? [],
+    teamNameById: Object.fromEntries((teamRes?.teams ?? []).map((team) => [String(team.id), team.name])),
+  }
+}
 
 function toEnvironmentToken(environmentId: number): string {
   return `Environments-${environmentId}`
@@ -453,6 +480,8 @@ const DeploymentDetail: React.FC = () => {
   const [lifecycle, setLifecycle] = useState<LifecycleDto | null>(null)
   const [deployment, setDeployment] = useState<DeploymentDto | null>(null)
   const [taskDetails, setTaskDetails] = useState<ServerTaskDetailsDto | null>(null)
+  const detailsReadWith = useRef<string | null>(null)
+  const { project: contextProject } = useProjectContext()
   const [environments, setEnvironments] = useState<EnvironmentDto[]>([])
   const [expandedNodeIds, setExpandedNodeIds] = useState<number[]>([])
   const [interruptionsLoading, setInterruptionsLoading] = useState(false)
@@ -621,58 +650,23 @@ const DeploymentDetail: React.FC = () => {
 
     ;(async () => {
       try {
-        const deploymentResult = await getDeployment(deploymentId, { verbose, tail })
+        const [deploymentResult, surroundings] = await Promise.all([
+          getDeployment(deploymentId, { verbose, tail }),
+          loadSurroundings(projectName, decodedVersion, parseSpaceNumericId(spaceId), contextProject),
+        ])
         if (cancelled) return
 
+        const foundRelease = surroundings.releases.find((item) => item.id === deploymentResult.deployment.releaseId) ?? surroundings.releases[0] ?? null
+        const lifecycleId = surroundings.channels.find((item) => item.id === foundRelease?.channelId)?.lifecycleId ?? surroundings.project?.lifecycleId
+
+        detailsReadWith.current = deploymentResult.taskDetails ? logOptionsKey(verbose, tail) : null
         setDeployment(deploymentResult.deployment)
         setTaskDetails(deploymentResult.taskDetails ?? null)
-
-        const [projectRes, environmentRes] = await Promise.all([
-          getProjects({ pageSize: 500 }).catch(() => null),
-          getEnvironments({ pageSize: 1000 }).catch(() => null),
-        ])
-
-        if (cancelled) return
-
-        const foundProject = projectRes?.projects.find((item) => item.id === deploymentResult.deployment.projectId)
-          ?? projectRes?.projects.find((item) => item.slug === projectName || item.name === projectName)
-          ?? null
-
-        setProject(foundProject)
-        setEnvironments(environmentRes?.environments ?? [])
-        const teamRes = await getTeams({ spaceId: parseSpaceNumericId(spaceId) }).catch(() => null)
-        if (cancelled) return
-        const nextTeamMap: Record<string, string> = {}
-        for (const team of teamRes?.teams ?? []) {
-          nextTeamMap[String(team.id)] = team.name
-        }
-        setTeamNameById(nextTeamMap)
-
-        if (foundProject) {
-          const [releaseRes, channelRes, lifecycleRes] = await Promise.all([
-            getReleases({ projectId: foundProject.id, pageSize: 500 }).catch(() => null),
-            getChannels({ projectId: foundProject.id, pageSize: 1000 }).catch(() => null),
-            getLifecycles({ pageSize: 100 }).catch(() => null),
-          ])
-          if (cancelled) return
-
-          const foundRelease = releaseRes?.releases.find((item) => item.id === deploymentResult.deployment.releaseId)
-            ?? releaseRes?.releases.find((item) => item.version === decodedVersion)
-            ?? null
-
-          setRelease(foundRelease)
-
-          const foundChannel = foundRelease
-            ? channelRes?.channels.find((item) => item.id === foundRelease.channelId) ?? null
-            : null
-
-          const effectiveLifecycleId = foundChannel?.lifecycleId ?? foundProject.lifecycleId
-          const foundLifecycle = lifecycleRes?.lifecycles.find((item) => item.id === effectiveLifecycleId) ?? null
-          setLifecycle(foundLifecycle)
-        } else {
-          setRelease(null)
-          setLifecycle(null)
-        }
+        setProject(surroundings.project)
+        setEnvironments(surroundings.environments)
+        setTeamNameById(surroundings.teamNameById)
+        setRelease(foundRelease)
+        setLifecycle(surroundings.lifecycles.find((item) => item.id === lifecycleId) ?? null)
       } catch (error: any) {
         if (!cancelled) message.error(error?.message || 'Failed to load deployment details.')
       } finally {
@@ -686,14 +680,16 @@ const DeploymentDetail: React.FC = () => {
   }, [deploymentId, projectName, decodedVersion, spaceId])
 
   useEffect(() => {
-    if (taskId == null) return
+    if (taskId == null || loading || detailsReadWith.current === logOptionsKey(verbose, tail)) return
 
     let cancelled = false
 
     ;(async () => {
       try {
         const details = await getServerTaskDetails(taskId, { verbose, tail })
-        if (!cancelled) setTaskDetails(details)
+        if (cancelled) return
+        detailsReadWith.current = logOptionsKey(verbose, tail)
+        setTaskDetails(details)
       } catch {
         if (!cancelled) message.error('Failed to load task details.')
       }
@@ -702,7 +698,7 @@ const DeploymentDetail: React.FC = () => {
     return () => {
       cancelled = true
     }
-  }, [taskId, verbose, tail])
+  }, [taskId, loading, verbose, tail])
 
   useEffect(() => {
     if (taskId == null || taskIsImported || !isTaskActive(taskState)) return

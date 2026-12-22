@@ -1,5 +1,6 @@
 import { createContext, useContext } from 'react'
 import { getProjects, type ProjectDto } from 'pages/apis/project'
+import type { RequestConfig } from 'utils/request'
 import type { ProjectGroupDto } from 'pages/apis/projectGroup'
 
 export interface ProjectContextValue {
@@ -14,6 +15,13 @@ export const ProjectContext = createContext<ProjectContextValue>({
 
 export function useProjectContext(): ProjectContextValue {
   return useContext(ProjectContext)
+}
+
+/** The project a URL names, by its slug or its name. Reads only the projects that match, not every project of the space. */
+export async function findProject(projectName: string, config?: RequestConfig): Promise<ProjectDto | null> {
+  const { projects } = await getProjects({ keyword: projectName, pageSize: 500 }, config)
+
+  return projects.find((p) => p.slug === projectName || p.name === projectName) ?? null
 }
 
 /**
@@ -32,9 +40,5 @@ export async function resolveActiveProject(
   ) {
     return contextProject
   }
-  const { projects } = await getProjects(
-    { pageSize: 500 },
-    options?.silentLoading ? { silentLoading: true } : undefined,
-  )
-  return projects.find((p) => p.slug === projectName || p.name === projectName) ?? null
+  return findProject(projectName, options?.silentLoading ? { silentLoading: true } : undefined)
 }

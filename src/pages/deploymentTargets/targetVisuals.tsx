@@ -1,5 +1,6 @@
 import React from 'react'
 import { CodeOutlined, DesktopOutlined } from '@ant-design/icons'
+import openClawIcon from 'assets/openclaw-icon.webp'
 import { StatusChip, type StatusTone } from 'components/listPage/ListPage'
 
 // Icons and health chips shared by the target list, the add picker and the target page.
@@ -15,7 +16,7 @@ export function KubernetesGlyph({ size = 18 }: { size?: number }) {
 }
 
 export function OpenClawGlyph({ size = 20, muted = false }: { size?: number; muted?: boolean }) {
-  return <img src="/openclaw-icon.png" alt="" width={size} height={size} style={{ objectFit: 'contain', filter: muted ? 'grayscale(1)' : 'none', opacity: muted ? 0.65 : 1 }} />
+  return <img src={openClawIcon} alt="" width={size} height={size} style={{ objectFit: 'contain', filter: muted ? 'grayscale(1)' : 'none', opacity: muted ? 0.65 : 1 }} />
 }
 
 function isKubernetesType(type: string): boolean {

@@ -103,6 +103,8 @@ export function scopeSignature(scopes: VariableScopeDto[]): string {
 }
 
 export function areVariablesEquivalent(a: VariableDto, b: VariableDto): boolean {
+  if (a === b) return true;
+
   return (a.name ?? '').trim() === (b.name ?? '').trim()
     && (a.value ?? '') === (b.value ?? '')
     && (a.description ?? '') === (b.description ?? '')

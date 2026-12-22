@@ -41,9 +41,14 @@ function SpaceHome({ slug, spaceId }: { slug: string; spaceId: number }) {
   return side ? <Navigate to={`/${slug}/${PATHS[side]}`} replace /> : <PageFallback />
 }
 
+const spaceIdOf = (slug: string) => Number(/^Spaces-(\d+)$/i.exec(slug)?.[1])
+
+/** Where a space most likely opens, known before the permissions are. Only good for loading that page's code early. */
+export const likelyHomePath = (slug: string) => `/${slug}/${PATHS[getHomeSide(spaceIdOf(slug)) ?? 'deploy']}`
+
 const Home = () => {
   const slug = useParams().spaceId ?? ''
-  const spaceId = Number(/^Spaces-(\d+)$/i.exec(slug)?.[1])
+  const spaceId = spaceIdOf(slug)
 
   // An old link by the space's name: the shell turns the name into the space's own address.
   if (!spaceId) return <Navigate to={`/${slug}/projects`} replace />

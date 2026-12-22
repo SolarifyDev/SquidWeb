@@ -1,15 +1,22 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState, type Dispatch, type SetStateAction } from 'react';
 import { VariableDto } from 'pages/apis/variableSet';
 import { DraftValueRow, RowState, createDraftValueRow, draftRowsToVariables, hasVariableChanges, isDraftRowFilled, nextLocalId, resolveRowState } from './variableModel';
 
 // Editing state for one variable set, shared by Library Variable Sets and Project Variables.
-export interface VariablesEditing {
+export interface VariablesEditing extends VariableRowActions {
   variables: VariableDto[];
   isDirty: boolean;
   modifiedCount: number;
   rowState: (variable: VariableDto) => RowState;
   reset: (serverVariables: VariableDto[]) => void;
   discardAll: () => void;
+  variablesToSave: () => VariableDto[];
+  rowActions: VariableRowActions;
+  draft: DraftEditing;
+}
+
+// What a row can do. The object stays the same while someone types, so that only the row they edit is drawn again.
+export interface VariableRowActions {
   patch: (id: number, patch: Partial<VariableDto>) => void;
   rename: (ids: number[], name: string) => void;
   addValue: (entry: VariableDto) => void;
@@ -17,8 +24,6 @@ export interface VariablesEditing {
   remove: (entry: VariableDto) => void;
   restore: (entry: VariableDto) => void;
   revert: (entry: VariableDto) => void;
-  variablesToSave: () => VariableDto[];
-  draft: DraftEditing;
 }
 
 export interface DraftEditing {
@@ -77,26 +82,8 @@ function useDraft(onCommit: (variables: VariableDto[]) => void, variableSetId: n
   };
 }
 
-export function useVariablesEditing(variableSetId: number): VariablesEditing {
-  const [variables, setVariables] = useState<VariableDto[]>([]);
-  const [original, setOriginal] = useState<VariableDto[]>([]);
-  const [deletedIds, setDeletedIds] = useState<Set<number>>(() => new Set());
-
-  const baseline = useMemo(() => new Map(original.map((item) => [item.id, item])), [original]);
-  const rowState = useCallback((variable: VariableDto) => resolveRowState(variable, baseline, deletedIds), [baseline, deletedIds]);
-  const modifiedCount = useMemo(() => variables.filter((variable) => rowState(variable) !== 'unchanged').length, [variables, rowState]);
-
-  const update = (updater: (prev: VariableDto[]) => VariableDto[]) => setVariables(updater);
-
-  const draft = useDraft((added) => update((prev) => [...prev, ...added]), variableSetId, variables.length);
-
-  const reset = useCallback((serverVariables: VariableDto[]) => {
-    setVariables(serverVariables);
-    setOriginal(serverVariables);
-    setDeletedIds(new Set());
-  }, []);
-
-  const setDeleted = (id: number, deleted: boolean) => setDeletedIds((prev) => {
+function createRowActions(baseline: Map<number, VariableDto>, update: Dispatch<SetStateAction<VariableDto[]>>, updateDeleted: Dispatch<SetStateAction<Set<number>>>): VariableRowActions {
+  const setDeleted = (id: number, deleted: boolean) => updateDeleted((prev) => {
     const next = new Set(prev);
     if (deleted) next.add(id); else next.delete(id);
     return next;
@@ -117,12 +104,6 @@ export function useVariablesEditing(variableSetId: number): VariablesEditing {
   };
 
   return {
-    variables,
-    isDirty: hasVariableChanges(variables, original, deletedIds),
-    modifiedCount,
-    rowState,
-    reset,
-    discardAll: () => reset(original),
     patch: (id, patch) => update((prev) => prev.map((item) => (item.id === id ? { ...item, ...patch } : item))),
     rename: (ids, name) => update((prev) => prev.map((item) => (ids.includes(item.id) ? { ...item, name } : item))),
     addValue: (entry) => update((prev) => insertAfterGroup(prev, entry, cloneVariable(entry, { value: '', description: '', scopes: [] }))),
@@ -130,6 +111,37 @@ export function useVariablesEditing(variableSetId: number): VariablesEditing {
     remove,
     restore: (entry) => setDeleted(entry.id, false),
     revert,
+  };
+}
+
+export function useVariablesEditing(variableSetId: number): VariablesEditing {
+  const [variables, setVariables] = useState<VariableDto[]>([]);
+  const [original, setOriginal] = useState<VariableDto[]>([]);
+  const [deletedIds, setDeletedIds] = useState<Set<number>>(() => new Set());
+
+  const baseline = useMemo(() => new Map(original.map((item) => [item.id, item])), [original]);
+  const rowState = useCallback((variable: VariableDto) => resolveRowState(variable, baseline, deletedIds), [baseline, deletedIds]);
+  const modifiedCount = useMemo(() => variables.filter((variable) => rowState(variable) !== 'unchanged').length, [variables, rowState]);
+
+  const draft = useDraft((added) => setVariables((prev) => [...prev, ...added]), variableSetId, variables.length);
+
+  const reset = useCallback((serverVariables: VariableDto[]) => {
+    setVariables(serverVariables);
+    setOriginal(serverVariables);
+    setDeletedIds(new Set());
+  }, []);
+
+  const rowActions = useMemo(() => createRowActions(baseline, setVariables, setDeletedIds), [baseline]);
+
+  return {
+    ...rowActions,
+    rowActions,
+    variables,
+    isDirty: hasVariableChanges(variables, original, deletedIds),
+    modifiedCount,
+    rowState,
+    reset,
+    discardAll: () => reset(original),
     variablesToSave: () => variables.filter((variable) => !deletedIds.has(variable.id)),
     draft,
   };

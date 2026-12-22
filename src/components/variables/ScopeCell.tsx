@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { Popover, Select } from 'antd';
+import { useOnDemandOverlay } from 'components/ui/useOnDemandOverlay';
 import { VariableScopeDto, VariableScopeType } from 'pages/apis/variableSet';
 import { ScopeDimension, ScopeLabelResolver, selectedValuesFor, withDimensionValues } from './variableModel';
 
@@ -146,14 +147,16 @@ export function ScopeCell({
   disabled = false,
   onChange,
 }: ScopeCellProps) {
-  const [open, setOpen] = useState(false);
+  const { built, overlayProps, triggerProps, close } = useOnDemandOverlay();
   const visible = (scopes ?? []).filter((scope) => (scope.scopeValue ?? '').trim());
 
   const trigger = (
     <button
       type="button"
       disabled={disabled}
-      className="sq-var-scope-trigger" data-open={open || undefined}
+      className="sq-var-scope-trigger"
+      data-open={overlayProps.open || undefined}
+      {...triggerProps}
     >
       {visible.length > 0 ? (
         visible.map((scope, index) => (
@@ -169,12 +172,11 @@ export function ScopeCell({
     </button>
   );
 
-  if (disabled) return trigger;
+  if (disabled || !built) return trigger;
 
   return (
     <Popover
-      open={open}
-      onOpenChange={setOpen}
+      {...overlayProps}
       trigger="click"
       placement="bottomLeft"
       destroyOnHidden
@@ -187,7 +189,7 @@ export function ScopeCell({
           loading={loading}
           variableId={variableId}
           onChange={onChange}
-          onClose={() => setOpen(false)}
+          onClose={close}
         />
       }
     >

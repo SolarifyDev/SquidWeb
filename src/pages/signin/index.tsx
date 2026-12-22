@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { EyeInvisibleOutlined, EyeOutlined, ExclamationCircleFilled } from '@ant-design/icons'
 import { login } from 'pages/apis/account'
 import { setAuthSession } from 'utils/auth'
+import squidLogo from 'assets/squid-logo.webp'
 import { AntigravityCanvas } from './AntigravityCanvas'
 
 function readRedirect(search: string): string {
@@ -74,10 +75,10 @@ const SignInPage = () => {
 
       <main className="relative z-10 w-full max-w-[408px] animate-slide-up">
         <div className="rounded-[24px] border border-black/[0.08] bg-white shadow-[0_1px_2px_rgba(24,24,27,0.04),0_28px_68px_-14px_rgba(24,24,27,0.13)] px-8 py-9 sm:px-9 sm:py-10">
-          {/* Brand emblem & heading (original squid-logo.png untouched) */}
+          {/* Brand emblem & heading */}
           <div className="flex flex-col items-center text-center mb-8">
             <div className="h-[54px] w-[54px] rounded-[15px] bg-white border border-black/[0.07] shadow-[0_4px_14px_rgba(24,24,27,0.07),inset_0_1px_0_rgba(255,255,255,0.9)] flex items-center justify-center mb-5">
-              <img src="/squid-logo.png" alt="Squid Deploy" width="34" height="34" className="h-[34px] w-[34px] object-contain" />
+              <img src={squidLogo} alt="Squid Deploy" width="34" height="34" className="h-[34px] w-[34px] object-contain" />
             </div>
             <h1 className="m-0 text-[24px] font-semibold tracking-[-0.025em] text-[#18181b] leading-tight">
               Sign in to Squid

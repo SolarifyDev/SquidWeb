@@ -1,8 +1,8 @@
 import React, { Suspense, useEffect, useMemo, useState } from "react";
-import { ProjectAvatar } from 'pages/project/ProjectsGrid';
+import { ProjectAvatar } from 'pages/project/ProjectAvatar';
 import { Outlet, useLocation, useParams, Link } from "react-router-dom";
 import { PageFallback } from "components/ui/PageFallback";
-import { getProjects, subscribeProjectUpdated, ProjectDto } from "pages/apis/project";
+import { subscribeProjectUpdated, ProjectDto } from "pages/apis/project";
 import { getProjectGroups, ProjectGroupDto } from "pages/apis/projectGroup";
 import { addRecentProject } from "utils/recentProjects";
 import { isProjectFavorited, subscribeFavoriteProjects, toggleFavoriteProject } from "utils/favoriteProjects";
@@ -10,7 +10,7 @@ import { SidebarDivider, SidebarNavLink } from "components/ui/SidebarNav";
 import { prefetchProjectSiblingRoutes } from "routes/prefetch";
 import { peekViewCache, writeViewCache } from "utils/readCache";
 import { AppPageLink } from "./AppPageLink";
-import { ProjectContext } from "./ProjectContext";
+import { ProjectContext, findProject } from "./ProjectContext";
 
 // ── Monochrome Minimalist Nav Icons (15px, crisp Apple/Octopus line weight) ──
 
@@ -204,21 +204,20 @@ const ProjectDetail: React.FC = () => {
     }
 
     let cancelled = false;
-    getProjects({ pageSize: 500 }, warm ? { silentLoading: true } : undefined)
-      .then((res) => {
-        if (cancelled) return;
-        const found = res.projects.find(
-          (p) => p.slug === projectName || p.name === projectName
-        ) ?? null;
-        if (found) {
-          setProject(found);
-          return getProjectGroups({ pageSize: 1000 }, warm ? { silentLoading: true } : undefined).then((groupRes) => {
-            if (cancelled) return;
-            const group = groupRes.projectGroups.find((g) => g.id === found.projectGroupId) ?? null;
-            setProjectGroup(group);
-            if (projectCacheKey) writeViewCache(projectCacheKey, { project: found, projectGroup: group });
-          });
-        }
+    const config = warm ? { silentLoading: true } : undefined;
+    const groupsRequest = getProjectGroups({ pageSize: 1000 }, config).catch(() => null);
+
+    findProject(projectName, config)
+      .then(async (found) => {
+        if (cancelled || !found) return;
+        setProject(found);
+
+        const groups = await groupsRequest;
+        if (cancelled || !groups) return;
+
+        const group = groups.projectGroups.find((g) => g.id === found.projectGroupId) ?? null;
+        setProjectGroup(group);
+        if (projectCacheKey) writeViewCache(projectCacheKey, { project: found, projectGroup: group });
       })
       .catch(() => {});
 

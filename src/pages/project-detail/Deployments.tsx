@@ -269,7 +269,7 @@ async function loadDeployability(progression: ProjectProgression): Promise<Recor
   const results = await Promise.all(
     candidates.map(async (item) => [
       item.release.id,
-      getDeployableEnvironmentIds((await getReleaseLifecycleProgression(item.release.id).catch(() => null))?.phases),
+      item.deployableEnvironments ?? getDeployableEnvironmentIds((await getReleaseLifecycleProgression(item.release.id).catch(() => null))?.phases),
     ] as const),
   );
 

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { Alert, Button, Descriptions, Form, Input, Modal, Steps } from 'antd'
+import squidLogo from 'assets/squid-logo.webp'
 import { getPackageStorageProviders, httpStatusOf, responseBodyOf, startInstall, type InstallValidationError, type SetupStatus } from './api'
 import { validateProviderForm, type ProviderFormErrors } from 'components/providerForm/providerFormValues'
 import type { PackageStoreProviderDescriptor } from 'pages/apis/packageStore'
@@ -255,7 +256,7 @@ const SetupWizard = ({ status, onFinished, timings = DEFAULT_POLL_TIMINGS }: Set
       <div className="w-full max-w-[760px]">
         <div className="mb-6 flex items-center gap-3">
           <div className="h-10 w-10 rounded-xl bg-white shadow-sm border border-slate-200 flex items-center justify-center">
-            <img src="/squid-logo.png" alt="Squid" width="28" height="28" className="h-7 w-7 object-contain" />
+            <img src={squidLogo} alt="Squid" width="28" height="28" className="h-7 w-7 object-contain" />
           </div>
           <div>
             <div className="text-xs text-slate-500 uppercase tracking-[0.12em]">Squid Deploy</div>

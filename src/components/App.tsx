@@ -1,6 +1,6 @@
 import { Suspense, lazy, useState, useRef, useEffect } from "react";
-import routes from "../routes";
-import { prefetchDeployWorkspaceRoutes, prefetchRoute } from "../routes/prefetch";
+import routes, { prefetchRoute, type RouteConfig } from "../routes";
+import { prefetchDeployWorkspaceRoutes } from "../routes/prefetch";
 import { Link, Route, Routes, useLocation, Navigate, useNavigate, Outlet, matchPath } from "react-router-dom";
 import DeploySidebar from "./DeploySidebar";
 import { useHoverIntent, type HoverIntentHandlers } from "./useHoverIntent";
@@ -9,6 +9,8 @@ import TopProgressBar from "./TopProgressBar";
 import SpaceSwitcherDropdown from "./SpaceSwitcherDropdown";
 import ProjectSearchPalette from "./ProjectSearchPalette";
 import AssistantPanel from "./assistant/AssistantPanel";
+import squidLogo from "assets/squid-logo.webp";
+import { PageErrorBoundary } from "./ui/PageErrorBoundary";
 import { PageFallback } from "./ui/PageFallback";
 import { SpaceContext, SpaceInfo } from "../contexts/SpaceContext";
 import { PermissionProvider, usePermissions } from "../contexts/PermissionContext";
@@ -24,15 +26,6 @@ const ChangePasswordPage = lazy(() => import("pages/account/ChangePasswordPage")
 const SecretSlotPage = lazy(() => import("pages/secrets"));
 const PackageUploadPage = lazy(() => import("pages/uploads"));
 const AddSpaceModal = lazy(() => import("./spaces/AddSpaceModal").then((m) => ({ default: m.AddSpaceModal })));
-
-interface RouteConfig {
-  path: string;
-  component?: React.ComponentType<any>;
-  redirect?: string;
-  name?: string;
-  meta?: any;
-  children?: RouteConfig[];
-}
 
 function renderRoutes(routes: RouteConfig[]): React.ReactNode {
   return routes.map((route) => {
@@ -447,7 +440,7 @@ function App() {
               onClick={() => setShowSpaceSwitcher((p) => !p)}
               className="sq-space-trigger"
             >
-              <span className="sq-space-trigger-logo"><img src="/squid-logo.png" alt="" width="18" height="18" /></span>
+              <span className="sq-space-trigger-logo"><img src={squidLogo} alt="" width="18" height="18" /></span>
               <span className="sq-space-trigger-name">{currentSpace.name}</span>
               <span className="sq-space-trigger-chevron"><ChevronDownIcon className="w-3.5 h-3.5" /></span>
             </button>
@@ -461,14 +454,16 @@ function App() {
               />
             )}
             {showAddSpace ? (
-              <Suspense fallback={null}>
-                <AddSpaceModal
-                  open={showAddSpace}
-                  existingNames={spaces.map((space) => space.name)}
-                  onClose={() => setShowAddSpace(false)}
-                  onCreated={(space) => { setShowAddSpace(false); handleCreateSpaceFromSwitcher(space); }}
-                />
-              </Suspense>
+              <PageErrorBoundary part>
+                <Suspense fallback={null}>
+                  <AddSpaceModal
+                    open={showAddSpace}
+                    existingNames={spaces.map((space) => space.name)}
+                    onClose={() => setShowAddSpace(false)}
+                    onCreated={(space) => { setShowAddSpace(false); handleCreateSpaceFromSwitcher(space); }}
+                  />
+                </Suspense>
+              </PageErrorBoundary>
             ) : null}
           </div>
         </div>
@@ -656,11 +651,13 @@ function App() {
           ].join(" ")}
         >
           <div className="flex-1 min-h-0 overflow-y-auto [scrollbar-gutter:stable]">
-            <Suspense fallback={<PageFallback />}>
-              <Routes>
-                {renderRoutes(routes)}
-              </Routes>
-            </Suspense>
+            <PageErrorBoundary path={location.pathname}>
+              <Suspense fallback={<PageFallback />}>
+                <Routes>
+                  {renderRoutes(routes)}
+                </Routes>
+              </Suspense>
+            </PageErrorBoundary>
           </div>
         </div>
 
