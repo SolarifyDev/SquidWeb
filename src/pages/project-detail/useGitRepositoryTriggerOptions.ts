@@ -222,10 +222,10 @@ export function useGitRepositoryTriggerOptions(
       { signal: controller.signal, silentLoading: true },
     ).then((result) => {
       if (controller.signal.aborted) return
-      // The Engine only supports Basic Auth for Git, and rejects accounts limited to specific environments.
+      // Git credentials must belong to this space and be usable before an environment is chosen.
       setAccounts(result.deploymentAccounts.filter((account) => (
         account.spaceId === scope.spaceId
-        && account.accountType === DeploymentAccountType.UsernamePassword
+        && (account.accountType === DeploymentAccountType.UsernamePassword || account.accountType === DeploymentAccountType.Token)
         && (account.environmentIds?.length ?? 0) === 0
       )))
     }).catch((err: unknown) => {

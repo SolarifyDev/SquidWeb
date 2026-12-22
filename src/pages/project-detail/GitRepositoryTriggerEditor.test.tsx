@@ -18,7 +18,7 @@ vi.mock('contexts/PermissionContext', () => ({
 }))
 vi.mock('pages/apis/channel', () => ({ getChannels: vi.fn() }))
 vi.mock('pages/apis/deploymentAccount', () => ({
-  DeploymentAccountType: { UsernamePassword: 1 },
+  DeploymentAccountType: { UsernamePassword: 1, Token: 3 },
   getDeploymentAccounts: vi.fn(),
 }))
 vi.mock('pages/apis/deploymentProcess', () => ({
@@ -400,8 +400,7 @@ it('submits a branch override and a private-repository credential', async () => 
 
   const credential = screen.getByRole('combobox', { name: 'Credential for repo' })
   fireEvent.mouseDown(credential)
-  fireEvent.keyDown(credential, { key: 'ArrowDown', keyCode: 40 })
-  fireEvent.keyDown(credential, { key: 'Enter', keyCode: 13 })
+  fireEvent.click(await screen.findByText('Git Credentials', { selector: '.ant-select-item-option-content' }))
 
   const save = screen.getByRole('button', { name: 'Create Trigger' })
   await waitFor(() => expect(save).not.toBeDisabled())
@@ -418,17 +417,29 @@ it('submits a branch override and a private-repository credential', async () => 
   })))
 })
 
-it('offers only environment-unrestricted Username/Password accounts as credentials', async () => {
+it('offers and saves a Token credential while hiding environment-restricted accounts', async () => {
   renderEditor()
   expandAll()
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Release with a token' } })
   await selectDefaultChannel()
   await addPrimarySource()
 
   fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Credential for repo' }))
 
   expect(await screen.findByRole('option', { name: 'Git Credentials' })).toBeInTheDocument()
-  expect(screen.queryByRole('option', { name: 'API token' })).not.toBeInTheDocument()
+  expect(screen.getByRole('option', { name: 'API token' })).toBeInTheDocument()
   expect(screen.queryByRole('option', { name: 'Prod only' })).not.toBeInTheDocument()
+  fireEvent.click(screen.getByText('API token', { selector: '.ant-select-item-option-content' }))
+
+  const save = screen.getByRole('button', { name: 'Create Trigger' })
+  await waitFor(() => expect(save).not.toBeDisabled())
+  fireEvent.click(save)
+
+  await waitFor(() => expect(createProjectTrigger).toHaveBeenCalledWith(expect.objectContaining({
+    configuration: expect.objectContaining({
+      repositories: [expect.objectContaining({ accountId: 10 })],
+    }),
+  })))
 })
 
 it.each([

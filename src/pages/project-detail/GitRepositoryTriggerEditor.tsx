@@ -730,8 +730,8 @@ export default function GitRepositoryTriggerEditor({
                                       </div>
                                     </div>
                                     <div className="mt-1.5 text-[11.5px] leading-4 text-[var(--sq-text-tertiary)]">
-                                      The trigger watches this branch. Choose a Username/Password deployment account for
-                                      private repositories; leave it empty for public repositories.
+                                      Choose a Username/Password or Token deployment account for a private repository.
+                                      Leave the credential empty for a public repository.
                                     </div>
                                     {options.accountError && (
                                       <div className="mt-1 text-[11.5px] text-amber-700">
