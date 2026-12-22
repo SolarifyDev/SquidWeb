@@ -48,6 +48,20 @@ describe('inferToolStatus', () => {
 const APPROVAL: RunApproval = { planId: 'p1', toolCallId: 'call-1', expiresAt: '', confirmation: { planId: 'p1', risk: 3, expiresAt: '', operations: [] }, outcome: null }
 const message = (seq: number, role: string, extra: object = {}) => ({ seq, role, text: '', isError: false, createdDate: '', ...extra })
 
+describe('the task a saved call waited for', () => {
+  it.each([
+    ['squid_wait_task', '{"taskId":42,"untilDone":true}', 42],
+    ['squid_get_task', '{"taskId":42}', undefined],
+    ['squid_wait_task', '{"taskId":"42"}', undefined],
+    ['squid_wait_task', 'not json', undefined],
+    ['squid_wait_task', null, undefined],
+  ])('of %s %s is %s', (name, argumentsJson, taskId) => {
+    const [entry] = buildThread([message(1, 'assistant', { toolCalls: [{ id: 'c', name, argumentsJson }] })])
+
+    expect(entry).toMatchObject({ kind: 'tool', taskId })
+  })
+})
+
 describe('withApproval', () => {
   it('putsTheApprovalRightAfterTheCallThatWaited_NotAtTheEndOfLaterText', () => {
     const entries = buildThread([

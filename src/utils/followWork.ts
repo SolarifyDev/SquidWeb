@@ -3,6 +3,8 @@ import { followLive, pause, type LiveEventName } from './followLive'
 
 /** How often the work is read while there is no stream. */
 export const ASK_MS = 3_000
+/** How often it is read by something that may not have a stream. */
+export const SLOW_ASK_MS = 10_000
 /** How long a page that has to ask waits before it tries the stream again. */
 export const RETRY_STREAM_MS = 60_000
 /** A page out of sight gives its connection back after this long: without HTTP/2 a browser has only six for one server. */
@@ -25,13 +27,15 @@ export interface FollowWork<Answer> {
   ask: () => Promise<Answer>
   onAnswer: (answer: Answer) => void
   onConnection: (connection: LiveConnection) => void
+  /** Only reads the work now and then: the browser's few connections are needed elsewhere. */
+  withoutStream?: boolean
 }
 
 /**
  * Follows a piece of long work by its stream until it is finished. Whenever no stream speaks (it has not begun, it broke, there is none) the work
  * is read every few seconds instead, and the stream is tried again after a while. Throws the refusal when the work may not be read any more.
  */
-export async function followWork<Answer>({ path, after, signal, onEvent, ask, onAnswer, onConnection }: FollowWork<Answer>): Promise<'finished' | 'aborted'> {
+export async function followWork<Answer>({ path, after, signal, onEvent, ask, onAnswer, onConnection, withoutStream = false }: FollowWork<Answer>): Promise<'finished' | 'aborted'> {
   const own = new AbortController()
   const leave = () => own.abort()
   signal.addEventListener('abort', leave)
@@ -55,7 +59,7 @@ export async function followWork<Answer>({ path, after, signal, onEvent, ask, on
         refusal = { error }
         leave()
       }).finally(() => { isWaiting = false })
-    }, ASK_MS)
+    }, withoutStream ? SLOW_ASK_MS : ASK_MS)
     turn.signal.addEventListener('abort', () => clearInterval(timer))
   }
   const stopAsking = () => {
@@ -69,6 +73,10 @@ export async function followWork<Answer>({ path, after, signal, onEvent, ask, on
   try {
     while (!own.signal.aborted) {
       startAsking()
+      if (withoutStream) {
+        await pause(RETRY_STREAM_MS, own.signal)
+        continue
+      }
 
       const outcome = await followLive({
         path,

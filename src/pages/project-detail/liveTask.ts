@@ -1,5 +1,5 @@
 import type { ServerTaskActivityNodeDto, ServerTaskDetailsDto, ServerTaskLogElementDto, ServerTaskSummaryDto } from 'pages/apis/serverTask';
-import { chronologicalLogs } from './deploymentTaskModel';
+import { chronologicalLogs, isTaskActive } from './deploymentTaskModel';
 
 type LiveStep = Omit<ServerTaskActivityNodeDto, 'logElements' | 'children'>;
 type LiveLine = ServerTaskLogElementDto & { activityNodeId: number | null };
@@ -24,10 +24,8 @@ export interface HeldTask {
   waiting: LiveLine[];
 }
 
-const isActiveState = (state: string) => ['Pending', 'Executing', 'Cancelling', 'Paused', 'Suspended'].includes(state);
-
 /** History imported from Octopus never changes. */
-export const isStillChanging = (task: ServerTaskSummaryDto) => !task.isImported && isActiveState(task.state);
+export const isStillChanging = (task: ServerTaskSummaryDto) => !task.isImported && isTaskActive(task.state);
 
 /** Nothing more comes: the run writes its last line after the task's state, and ends the task's own node after that line. */
 export const isOver = ({ task, activityLogs }: ServerTaskDetailsDto) => !isStillChanging(task) && (Boolean(task.isImported) || ![1, 'Running'].includes(activityLogs?.[0]?.status as number | string));
