@@ -82,6 +82,20 @@ export function applyAnswer(held: HeldTask, details: ServerTaskDetailsDto, tail?
   return waiting.length ? applyUpdate(merged, {}) : merged;
 }
 
+/** With no more than the last `count` lines of each step, for a page that shows no more. */
+export function lastLines(held: HeldTask, count: number): HeldTask {
+  const cut = (nodes: ServerTaskActivityNodeDto[]): ServerTaskActivityNodeDto[] => {
+    const next = nodes.map((node) => {
+      const children = cut(node.children);
+      const isLong = node.logElements.length > count;
+      return !isLong && children === node.children ? node : { ...node, children, logElements: isLong ? node.logElements.slice(-count) : node.logElements };
+    });
+    return next.every((node, i) => node === nodes[i]) ? nodes : next;
+  };
+
+  return { ...held, details: { ...held.details, activityLogs: cut(held.details.activityLogs) } };
+}
+
 export function applyUpdate(held: HeldTask, update: TaskUpdate): HeldTask {
   const roots = held.details.activityLogs;
   const steps = new Map(update.steps?.map((step) => [step.id, step]));

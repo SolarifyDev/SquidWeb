@@ -2,7 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { getServerTaskDetails, serverTaskEventsPath, type GetServerTaskDetailsParams, type ServerTaskDetailsDto } from 'pages/apis/serverTask';
 import { pause } from 'utils/followLive';
 import { ASK_MS, followWork, isRefusal, whileInSight, type LiveConnection } from 'utils/followWork';
-import { applyAnswer, applyUpdate, hold, isOver, isStillChanging, type HeldTask, type TaskUpdate } from './liveTask';
+import { applyAnswer, applyUpdate, hold, isOver, isStillChanging, lastLines, type HeldTask, type TaskUpdate } from './liveTask';
+
+/** How a task is followed. A page that is about the task leaves this out. */
+export interface FollowManner {
+  /** Holds no more than the last `tail` lines of each step: this page shows no more. */
+  keepsOnlyTail?: boolean;
+}
 
 export interface FollowTask {
   taskId: number;
@@ -14,13 +20,14 @@ export interface FollowTask {
   onConnection: (connection: LiveConnection) => void;
   /** The first read did not work. It is tried again unless it was refused. */
   onLoadFailed: () => void;
+  manner: FollowManner;
 }
 
 /** Follows a task until nothing more comes from it. */
-export async function followTask({ taskId, params, held, signal, onHeld, onConnection, onLoadFailed }: FollowTask): Promise<void> {
+export async function followTask({ taskId, params, held, signal, onHeld, onConnection, onLoadFailed, manner }: FollowTask): Promise<void> {
   const keep = (next: HeldTask) => {
-    held = next;
-    if (!signal.aborted) onHeld(next);
+    held = manner.keepsOnlyTail && params.tail ? lastLines(next, params.tail) : next;
+    if (!signal.aborted) onHeld(held);
   };
 
   let isShown = held != null;
@@ -108,7 +115,7 @@ interface LiveTask {
   refresh: () => Promise<ServerTaskDetailsDto | null>;
 }
 
-export function useLiveTask(taskId: number | null, { verbose, tail }: GetServerTaskDetailsParams, first: FirstRead | null, onLoadFailed: () => void): LiveTask {
+export function useLiveTask(taskId: number | null, { verbose, tail }: GetServerTaskDetailsParams, first: FirstRead | null, onLoadFailed: () => void, { keepsOnlyTail = false }: FollowManner = {}): LiveTask {
   const [held, setHeld] = useState<HeldTask | null>(null);
   const [connection, setConnection] = useState<LiveConnection>('live');
   const [start, setStart] = useState(0);
@@ -140,10 +147,11 @@ export function useLiveTask(taskId: number | null, { verbose, tail }: GetServerT
       },
       onConnection: (next) => { if (!leaving.signal.aborted) setConnection(next); },
       onLoadFailed: () => failed.current(),
+      manner: { keepsOnlyTail },
     }));
 
     return () => leaving.abort();
-  }, [taskId, verbose, tail, start]);
+  }, [taskId, verbose, tail, start, keepsOnlyTail]);
 
   const refresh = useCallback(async () => {
     if (taskId == null) return null;
