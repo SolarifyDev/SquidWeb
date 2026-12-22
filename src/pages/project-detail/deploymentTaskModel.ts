@@ -48,6 +48,11 @@ export function elapsedSeconds(startedAt: string | null | undefined, endedAt: st
   return Number.isFinite(end) && end >= start ? (end - start) / 1000 : null;
 }
 
+// A step cut off by a cancel or a server restart never gets its own end, so once the task is over its time runs to the task's end, not on and on.
+export function stepClock(active: boolean, completedAt: string | null | undefined, now: number): number {
+  return active || !completedAt ? now : Date.parse(completedAt);
+}
+
 export interface StepProgress {
   done: number;
   total: number;

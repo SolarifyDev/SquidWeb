@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { DeploymentStatusIcon } from 'components/deployments/DeploymentStatusIcon'
 import type { ServerTaskActivityNodeDto, ServerTaskLogElementDto } from 'pages/apis/serverTask'
-import { earliestStart, elapsedSeconds, finalizeNodeStatusForCompletedTask, formatElapsed, formatStepDisplayName, isTaskActive, nodeTone, normalizeNodeStatus, summaryNodesOf, taskHeadline, taskTone } from 'pages/project-detail/deploymentTaskModel'
+import { earliestStart, elapsedSeconds, finalizeNodeStatusForCompletedTask, formatElapsed, formatStepDisplayName, isTaskActive, nodeTone, normalizeNodeStatus, stepClock, summaryNodesOf, taskHeadline, taskTone } from 'pages/project-detail/deploymentTaskModel'
 import { TaskAnnouncer, useNow } from 'pages/project-detail/deploymentTaskView'
 import { isOver } from 'pages/project-detail/liveTask'
 import { useLiveTask } from 'pages/project-detail/useLiveTask'
@@ -64,7 +64,7 @@ export default function TaskProgressCard({ taskId, onGrow }: { taskId: number; o
             <ol className="m-0 mt-2 list-none space-y-1 p-0">
               {earlier > 0 ? <li className="pl-[23px] text-xs text-[var(--sq-text-tertiary)]">{earlier} earlier {earlier === 1 ? 'step' : 'steps'}</li> : null}
               {steps.slice(-SHOWN_STEPS).map(({ node, status, name }) => {
-                const seconds = elapsedSeconds(node.startedAt, status === 'Running' ? null : node.endedAt, now)
+                const seconds = elapsedSeconds(node.startedAt, status === 'Running' ? null : node.endedAt, stepClock(active, task.completedTime, now))
 
                 return (
                   <li key={node.id} data-status={status} className="flex items-center gap-2 text-[12.5px] text-[var(--sq-text-secondary)]">

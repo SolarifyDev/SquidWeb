@@ -22,7 +22,7 @@ import {
 import { getAuthUser } from 'utils/auth'
 import { resolveActiveProject, useProjectContext } from './ProjectContext'
 import { findReleasesOfVersion } from './releaseLookup'
-import { chronologicalLogs, earliestStart, elapsedSeconds, finalizeNodeStatusForCompletedTask, formatStepDisplayName, isTaskActive, normalizeNodeStatus, normalizeNodeType, sortActivityNodes, summaryNodesOf, taskTone } from './deploymentTaskModel'
+import { chronologicalLogs, earliestStart, elapsedSeconds, finalizeNodeStatusForCompletedTask, formatStepDisplayName, isTaskActive, normalizeNodeStatus, normalizeNodeType, sortActivityNodes, stepClock, summaryNodesOf, taskTone } from './deploymentTaskModel'
 import { ConnectionNote, InterruptionCard, LiveStepRail, LogNode, StepList, TaskActivityBar, TaskAnnouncer, TaskFacts, TaskHeaderMeta, TaskSkeleton, TaskStatusTile, useNow, type InterruptionField, type LogTreeContext } from './deploymentTaskView'
 import { LogLines } from './LogLines'
 import { hold, isOver } from './liveTask'
@@ -700,6 +700,7 @@ const DeploymentDetail: React.FC = () => {
   const statusOf = (node: ServerTaskActivityNodeDto) => finalizeNodeStatusForCompletedTask(normalizeNodeStatus(node.status), taskState)
   const tone = taskTone(taskState, taskHasPendingInterruptions || hasPendingInterruptionsByList)
   const now = useNow(activeTask)
+  const stepNow = stepClock(activeTask, taskSummary?.completedTime, now)
   const celebrate = useFinishFeedback(taskState)
 
   const issueCount = useMemo(() => countLogIssues(rootNodes), [rootNodes])
@@ -723,7 +724,7 @@ const DeploymentDetail: React.FC = () => {
 
   const logTree: LogTreeContext = {
     expanded: new Set(expandedNodeIds),
-    now,
+    now: stepNow,
     paused: tone === 'paused',
     verbose,
     toggle: toggleNode,
@@ -790,7 +791,7 @@ const DeploymentDetail: React.FC = () => {
       </div>
 
       {/* Persistent live step timeline strip — instant clarity during and after deployment */}
-      <LiveStepRail steps={steps} active={activeTask} paused={tone === 'paused'} tone={tone} now={now} onJump={handleSummaryJump} />
+      <LiveStepRail steps={steps} active={activeTask} paused={tone === 'paused'} tone={tone} now={stepNow} onJump={handleSummaryJump} />
 
       <div className="flex items-center border-b border-black/[0.07] px-4" role="tablist">
         <button type="button" role="tab" aria-selected={activeTab === 'taskLog'} className="sq-task-tab" onClick={() => setActiveTab('taskLog')}>
@@ -832,7 +833,7 @@ const DeploymentDetail: React.FC = () => {
           )}
 
           <TaskFacts environmentName={environmentName} releaseVersion={releaseVersion} startedAt={startedAt} completedAt={taskSummary?.completedTime} active={activeTask} now={now} />
-          <StepList steps={steps} active={activeTask} paused={tone === 'paused'} now={now} onJump={handleSummaryJump} />
+          <StepList steps={steps} active={activeTask} paused={tone === 'paused'} now={stepNow} onJump={handleSummaryJump} />
         </div>
       ) : (
         <div key="log" className="animate-step-enter px-6 py-4">
