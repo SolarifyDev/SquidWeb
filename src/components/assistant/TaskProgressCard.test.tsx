@@ -1,12 +1,15 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getServerTaskDetails, type ServerTaskDetailsDto } from 'pages/apis/serverTask'
 import { followLive, type FollowLiveRequest } from 'utils/followLive'
 import ThreadView from './ThreadView'
 import type { ThreadEntry } from './thread'
+import { MAX_CHAT_STREAMS } from './useStreamSlot'
+import { SLOW_ASK_MS } from 'utils/followWork'
+import { ASIDE_TRIES } from 'pages/project-detail/useLiveTask'
 
 vi.mock('pages/apis/serverTask', () => ({ getServerTaskDetails: vi.fn(), serverTaskEventsPath: (id: number) => `/v2/tasks/${id}/events` }))
-vi.mock('utils/followLive', () => ({ followLive: vi.fn(), pause: () => new Promise(() => {}) }))
+vi.mock('utils/followLive', async (importActual) => ({ ...(await importActual<typeof import('utils/followLive')>()), followLive: vi.fn() }))
 
 const node = (id: number, status: number, more: object = {}) => ({ id, parentId: 1, name: `Step name ${id}`, nodeType: 1, status, startedAt: '2026-01-01T00:00:00Z', endedAt: status === 1 ? null : '2026-01-01T00:00:05Z', sortOrder: id - 1, logElements: [], children: [], ...more })
 const line = (n: number, activityNodeId: number, messageText = `line ${n}`) => ({ id: n, sequenceNumber: n, category: 0, messageText, detail: null, source: null, occurredAt: '2026-01-01T00:00:01Z', activityNodeId })
@@ -21,14 +24,41 @@ const show = (entries: ThreadEntry[]) => render(<ThreadView entries={entries} wo
 const card = () => screen.findByTestId('task-card')
 
 let streams: FollowLiveRequest[]
+const open = () => streams.filter((stream) => !stream.signal.aborted).map((stream) => stream.path.split('/')[3])
+const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+
+/** The places of the cards, top to bottom, and which of them can be seen. */
+let places: { element: Element; look: (isIntersecting: boolean) => void }[]
+let isSeen: boolean
+const look = (index: number, isIntersecting: boolean) => act(async () => { places[index].look(isIntersecting) })
+
+class Observer {
+  constructor(private tell: (entries: { isIntersecting: boolean }[]) => void) {}
+  observe(element: Element) {
+    places.push({ element, look: (isIntersecting) => this.tell([{ isIntersecting }]) })
+    if (isSeen) this.tell([{ isIntersecting: true }])
+  }
+  disconnect() {}
+}
+
 const send = (name: 'change' | 'finished', data: object) => act(async () => streams[0].onEvent(name, data))
 
 describe('TaskProgressCard', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     streams = []
+    places = []
+    isSeen = true
+    vi.stubGlobal('IntersectionObserver', Observer)
     vi.mocked(getServerTaskDetails).mockResolvedValue(details('Executing', [node(2, 2), node(3, 1)]))
-    vi.mocked(followLive).mockImplementation((request) => new Promise(() => { streams.push(request) }))
+    vi.mocked(followLive).mockImplementation((request) => new Promise((resolve) => {
+      streams.push(request)
+      request.signal.addEventListener('abort', () => resolve('aborted'))
+    }))
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
   })
 
   it('follows the task a call waits for, step by step, down to its newest line', async () => {
@@ -112,5 +142,70 @@ describe('TaskProgressCard', () => {
     toEnd.mockClear()
     await send('change', { steps: [node(5, 1)] })
     expect(toEnd).not.toHaveBeenCalled()
+  })
+
+  it('reads and follows a task only while its card can be seen', async () => {
+    isSeen = false
+    show([waitCall('a', 42)])
+    await act(async () => {})
+    expect(getServerTaskDetails).not.toHaveBeenCalled()
+
+    await look(0, true)
+    await card()
+    expect(open()).toEqual(['42'])
+    expect(vi.mocked(getServerTaskDetails).mock.calls).toEqual([[42, { verbose: undefined, tail: 1 }, { silentLoading: true }]])
+
+    await look(0, false)
+    expect(open()).toEqual([])
+    expect(screen.getByTestId('task-card')).toBeInTheDocument()
+
+    await look(0, true)
+    expect(open()).toEqual(['42'])
+    expect(getServerTaskDetails).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps most connections free: the cards without a stream read now and then, and take over a stream that is given back', async () => {
+    vi.useFakeTimers()
+    vi.mocked(getServerTaskDetails).mockImplementation(async (id) => { const read = details('Executing', [node(2, 1)]); return { ...read, task: { ...read.task, id } } })
+    show([waitCall('a', 1), waitCall('b', 2), waitCall('c', 3), waitCall('d', 4)])
+    await pass(0)
+
+    expect(open()).toHaveLength(MAX_CHAT_STREAMS)
+    expect(open()).toEqual(['1', '2'])
+    streams.forEach((stream) => stream.onEvent('snapshot', { resumed: true }))
+    vi.mocked(getServerTaskDetails).mockClear()
+    await pass(SLOW_ASK_MS - 1)
+    expect(getServerTaskDetails).not.toHaveBeenCalled()
+    await pass(1)
+    expect(vi.mocked(getServerTaskDetails).mock.calls.map(([id]) => id)).toEqual([3, 4])
+
+    // One that only waits for a stream leaves the queue; one that has it hands it on; one that is over needs none.
+    await look(2, false)
+    await look(0, false)
+    expect(open()).toEqual(['2', '4'])
+    await look(2, true)
+    await act(async () => streams[1].onEvent('finished', { state: { state: 'Success' }, steps: [{ ...node(1, 2), parentId: null }] }))
+    expect(open()).toEqual(['4', '3'])
+  })
+
+  it('opens no stream for a task that is over', async () => {
+    const over = details('Success', [node(2, 2)])
+    vi.mocked(getServerTaskDetails).mockResolvedValue({ ...over, activityLogs: [{ ...over.activityLogs[0], status: 2 }] })
+    show([waitCall('a', 42)])
+
+    await card()
+    await act(async () => {})
+
+    expect(streams).toHaveLength(0)
+  })
+
+  it('stops reading a task after a few failures', async () => {
+    vi.useFakeTimers()
+    vi.mocked(getServerTaskDetails).mockRejectedValue(new Error('network'))
+    show([waitCall('a', 42)])
+
+    await pass(120_000)
+
+    expect(getServerTaskDetails).toHaveBeenCalledTimes(ASIDE_TRIES)
   })
 })
