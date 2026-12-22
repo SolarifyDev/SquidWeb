@@ -25,7 +25,7 @@ import { findReleasesOfVersion } from './releaseLookup'
 import { chronologicalLogs, earliestStart, elapsedSeconds, finalizeNodeStatusForCompletedTask, formatStepDisplayName, isTaskActive, normalizeNodeStatus, normalizeNodeType, sortActivityNodes, summaryNodesOf, taskTone } from './deploymentTaskModel'
 import { ConnectionNote, InterruptionCard, LiveStepRail, LogNode, StepList, TaskActivityBar, TaskAnnouncer, TaskFacts, TaskHeaderMeta, TaskSkeleton, TaskStatusTile, useNow, type InterruptionField, type LogTreeContext } from './deploymentTaskView'
 import { LogLines } from './LogLines'
-import { hold } from './liveTask'
+import { hold, isOver } from './liveTask'
 import { normalizeLogCategory } from './logLineText'
 import { useFollowEnd } from './useFollowEnd'
 import { useLiveTask, type FirstRead } from './useLiveTask'
@@ -504,7 +504,11 @@ const DeploymentDetail: React.FC = () => {
   }, [taskId, taskState, taskHasPendingInterruptions, taskMayBeWaitingInterruption, held?.interruptionsKey])
 
   const activeTask = isTaskActive(taskState) && !taskIsImported
-  const { following, follow } = useFollowEnd(logRef, activeTask && activeTab === 'taskLog' && !loading)
+  // The last line comes after the final state. A task that was over when the page opened is not followed: its log is read from the top.
+  const followedTaskId = useRef<number | null>(null)
+  if (activeTask) followedTaskId.current = taskId
+  const isFollowed = followedTaskId.current === taskId && taskDetails != null && !isOver(taskDetails)
+  const { following, follow } = useFollowEnd(logRef, isFollowed && activeTab === 'taskLog' && !loading)
 
   // Every step opens when it first appears; after that it is as the person left it.
   const seenNodeIds = useRef(new Set<number>())
