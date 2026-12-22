@@ -7,6 +7,7 @@ import type { AppDetail, AppDto } from 'pages/apis/apps'
 import Apps from './index'
 import AppPage from './detail'
 import NewApp from './new'
+import { readTar } from 'pages/packages/tarTestReader'
 import { PUBLISH_PERMISSIONS } from './appsModel'
 
 let permissions: string[] = []
@@ -53,6 +54,12 @@ function open(path: string) {
       </Routes>
     </MemoryRouter></StrictMode>,
   )
+}
+
+async function gunzip(blob: Blob) {
+  const stream = blob.stream().pipeThrough(new DecompressionStream('gzip') as unknown as ReadableWritablePair<Uint8Array, Uint8Array>)
+
+  return new Uint8Array(await new Response(stream).arrayBuffer())
 }
 
 function pick(name = 'My Shop.zip') {
@@ -134,6 +141,28 @@ describe('New app', () => {
 
     await waitFor(() => expect(publishApp).toHaveBeenCalledWith({ spaceId: 3, name: 'My Shop', machineId: 41, packageId: 'my-shop-2', version: '1.0.1' }))
     expect(await screen.findByText('Shop is online')).toBeInTheDocument()
+    expect(removeVersion).not.toHaveBeenCalled()
+  })
+
+  it.each(['index.html', 'My Page.HTM'])('aSinglePage_%s_IsUploadedAsAWebsite', async (name) => {
+    recommend.mockResolvedValue({ selection: { candidates: [{ kind: 'static-site', score: 80, reasons: [] }] }, facts: { values: {} } })
+    open('/Spaces-3/apps/new')
+    pick(name)
+
+    expect(await screen.findByText('A ready-made website')).toBeInTheDocument()
+    expect((await readTar(await gunzip(push.mock.calls[0][0]))).map((entry) => entry.path)).toEqual(['index.html'])
+  })
+
+  it.each([
+    ['notes.pdf', undefined, 'Drop one folder, one .zip or .tar.gz file, or a single .html page.'],
+    ['shop.zip', 'The archive is protected with a password, so Squid cannot read it. Pack the project again without a password.', undefined],
+  ])('%s_IsRefusedInOneSentence_AndTheDropZoneStays', async (name, refusal, own) => {
+    if (refusal) push.mockRejectedValue(new ApiError(refusal, 400))
+    open('/Spaces-3/apps/new')
+    pick(name)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent((refusal ?? own) as string)
+    expect(screen.getByTestId('app-drop-zone')).toBeInTheDocument()
     expect(removeVersion).not.toHaveBeenCalled()
   })
 

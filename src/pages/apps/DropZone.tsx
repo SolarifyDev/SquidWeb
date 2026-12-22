@@ -6,7 +6,16 @@ import { isSupportedArchiveName } from 'pages/packages/packageUi'
 
 const directoryInputProps = { webkitdirectory: '', directory: '' } as Record<string, string>
 
-export const WRONG_FILE = 'Drop one folder, or one .zip or .tar.gz file.'
+export const WRONG_FILE = 'Drop one folder, one .zip or .tar.gz file, or a single .html page.'
+
+/** One page on its own is a website of one page, whatever the file is called. */
+function asProject(content: DroppedContent): DroppedContent {
+  if (content.kind !== 'archive' || !/\.html?$/i.test(content.file.name)) return content
+
+  const name = content.file.name.replace(/\.html?$/i, '')
+
+  return { kind: 'folder', name, files: [{ path: `${name}/index.html`, file: content.file }] }
+}
 
 interface DropZoneProps {
   onChosen: (content: DroppedContent) => void
@@ -21,7 +30,8 @@ export function DropZone({ onChosen, compact = false }: DropZoneProps) {
   const [reading, setReading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const choose = (content: DroppedContent) => {
+  const choose = (chosen: DroppedContent) => {
+    const content = asProject(chosen)
     const fits = content.kind === 'archive' ? isSupportedArchiveName(content.file.name) : content.files.length > 0
 
     setError(fits ? null : content.kind === 'archive' ? WRONG_FILE : 'That folder has no files in it.')
@@ -53,7 +63,7 @@ export function DropZone({ onChosen, compact = false }: DropZoneProps) {
       >
         <span className="apps-drop-icon" aria-hidden><CloudUploadOutlined /></span>
         <strong>{reading ? 'Reading your files…' : 'Drop your project here'}</strong>
-        <span className="apps-muted">A folder, or a .zip or .tar.gz file. It needs a Dockerfile, or an index.html for a ready-made website.</span>
+        <span className="apps-muted">A folder, a .zip or .tar.gz file, or a single .html page. A folder needs a Dockerfile, or an index.html for a ready-made website.</span>
         <span className="mt-4 flex flex-wrap justify-center gap-2">
           <button type="button" className="sq-btn sq-btn-primary" disabled={reading} onClick={() => folderInput.current?.click()}>Choose a folder</button>
           <button type="button" className="sq-btn sq-btn-neutral" disabled={reading} onClick={() => fileInput.current?.click()}>Choose a file</button>
@@ -64,7 +74,7 @@ export function DropZone({ onChosen, compact = false }: DropZoneProps) {
         ref={fileInput}
         data-testid="app-file-input"
         type="file"
-        accept=".zip,.tar.gz,.tgz"
+        accept=".zip,.tar.gz,.tgz,.html,.htm"
         hidden
         onChange={(event) => {
           const file = event.target.files?.[0]
