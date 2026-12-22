@@ -91,6 +91,11 @@ export function getApp(projectId: number) {
   return apiV2.get<AppDetail>(`${BASE}/${projectId}`, FRESH)
 }
 
+/** The app a project is, or null when it is not one (or the server has no apps yet). */
+export function findApp(projectId: number) {
+  return apiV2.getOrNull<AppDetail>(`${BASE}/${projectId}`, FRESH)
+}
+
 export function listAppServers() {
   return apiV2.get<AppServer[]>(`${BASE}/servers`, FRESH)
 }

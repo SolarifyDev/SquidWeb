@@ -9,6 +9,7 @@ import { isProjectFavorited, subscribeFavoriteProjects, toggleFavoriteProject } 
 import { SidebarDivider, SidebarNavLink } from "components/ui/SidebarNav";
 import { prefetchProjectSiblingRoutes } from "routes/prefetch";
 import { peekViewCache, writeViewCache } from "utils/readCache";
+import { AppPageLink } from "./AppPageLink";
 import { ProjectContext } from "./ProjectContext";
 
 // ── Monochrome Minimalist Nav Icons (15px, crisp Apple/Octopus line weight) ──
@@ -283,7 +284,8 @@ const ProjectDetail: React.FC = () => {
       <div className="flex h-full min-h-0 flex-col bg-[var(--sq-bg-canvas)]">
         {/* ── Classic Octopus × Squid Full-Width Project Banner ─────────────── */}
         <div className="flex-shrink-0 px-5 pt-4 pb-3.5">
-          <nav aria-label="Breadcrumb" className="mb-2">
+          <div className="mb-2 flex items-center justify-between gap-3">
+          <nav aria-label="Breadcrumb" className="min-w-0">
             <ol className="m-0 p-0 list-none flex items-center gap-1.5 text-[12px] text-[var(--sq-text-tertiary)]">
               <li>
                 <Link
@@ -304,6 +306,8 @@ const ProjectDetail: React.FC = () => {
               )}
             </ol>
           </nav>
+            {project ? <AppPageLink key={project.id} spaceSlug={currentSpaceSlug} projectId={project.id} /> : null}
+          </div>
 
           <div className="flex items-center gap-3">
             <Link

@@ -16,6 +16,7 @@ vi.mock('./ApiKeysSettings', () => ({ ApiKeysSettings: ({ canEdit }: { canEdit: 
 function grant(...permissions: string[]) {
   vi.mocked(usePermissions).mockReturnValue({
     loading: false,
+    loaded: true,
     error: null,
     permissions,
     isAdmin: false,

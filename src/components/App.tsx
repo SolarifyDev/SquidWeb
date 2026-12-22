@@ -11,11 +11,13 @@ import ProjectSearchPalette from "./ProjectSearchPalette";
 import AssistantPanel from "./assistant/AssistantPanel";
 import { PageFallback } from "./ui/PageFallback";
 import { SpaceContext, SpaceInfo } from "../contexts/SpaceContext";
-import { PermissionProvider } from "../contexts/PermissionContext";
+import { PermissionProvider, usePermissions } from "../contexts/PermissionContext";
 import { useTheme, type ThemePreference } from "../contexts/ThemeContext";
 import { getSpaces, SpaceDto } from "pages/apis/space";
 import { clearAuthSession, getAuthUser, getMustChangePassword, isAuthenticated as hasAuthSession } from "utils/auth";
 import { clearAllReadCaches } from "utils/readCache";
+import { rememberHomeSide } from "utils/homeSide";
+import { canOpenApps, onlyPublishesApps } from "pages/apps/access";
 
 const SignInPage = lazy(() => import("pages/signin"));
 const ChangePasswordPage = lazy(() => import("pages/account/ChangePasswordPage"));
@@ -178,6 +180,56 @@ function useDeployFlyout(enabled: boolean, pathname: string) {
   return { open: enabled && open, handlers: enabled ? handlers : undefined };
 }
 
+type RailSide = "apps" | "deploy" | "tasks";
+
+// The rail follows the person's permissions; the server still decides what each page may show.
+function RailEntries({ spaceSlug, deployHomePath, active, deployHover }: { spaceSlug: string; deployHomePath: string; active: RailSide | null; deployHover?: HoverIntentHandlers }) {
+  const access = usePermissions();
+  const appsOnly = onlyPublishesApps(access);
+
+  return (
+    <>
+      {canOpenApps(access) ? (
+        <NavItem to={`/${spaceSlug}/apps`} label="Apps" active={active === "apps"}>
+          <AppsIcon className="w-[22px] h-[22px]" />
+        </NavItem>
+      ) : null}
+      {appsOnly ? null : (
+        <>
+          <NavItem to={deployHomePath} label="Deploy" active={active === "deploy"} hover={deployHover}>
+            <DeployIcon className="w-[22px] h-[22px]" />
+          </NavItem>
+          <NavItem to="/tasks" label="Tasks" active={active === "tasks"}>
+            <TasksIcon className="w-[22px] h-[22px]" />
+          </NavItem>
+        </>
+      )}
+    </>
+  );
+}
+
+function SettingsEntry({ to, active }: { to: string; active: boolean }) {
+  if (onlyPublishesApps(usePermissions())) return null;
+
+  return (
+    <Link
+      to={to}
+      title="Settings"
+      aria-label="Settings"
+      onMouseEnter={() => prefetchRoute(to)}
+      onFocus={() => prefetchRoute(to)}
+      className={[
+        "flex items-center justify-center w-10 h-10 rounded-xl transition-all duration-150",
+        active
+          ? "bg-[var(--sq-bg-surface)] text-[var(--sq-accent-text)] shadow-[var(--sq-shadow-xs)] ring-1 ring-[var(--sq-border-hairline)]"
+          : "text-[var(--sq-text-tertiary)] hover:bg-[var(--sq-bg-hover)] hover:text-[var(--sq-text-primary)]",
+      ].join(" ")}
+    >
+      <ConfigIcon className="w-[21px] h-[21px]" />
+    </Link>
+  );
+}
+
 // ── App ──────────────────────────────────────────────────────────────────────
 
 function App() {
@@ -273,7 +325,7 @@ function App() {
   }, [showSpaceSwitcher, showUserMenu]);
 
   const handleSelectSpace = (space: SpaceDto) => {
-    navigate(`/Spaces-${space.id}/projects`);
+    navigate(`/Spaces-${space.id}`);
     setShowSpaceSwitcher(false);
   };
 
@@ -300,11 +352,18 @@ function App() {
   const isSettingsActive = location.pathname.startsWith(settingsBasePath) || location.pathname.startsWith("/configuration");
   const isTasksActive = location.pathname.startsWith("/tasks");
   const isAppsActive = Boolean(matchPath("/:spaceId/apps/*", location.pathname));
+  const isHome = /^\/(Spaces-\d+\/?)?$/i.test(location.pathname);
   const isDeployActive =
+    !isHome &&
     !isPersonalSettingsRoute &&
     !isSettingsActive &&
     !isTasksActive &&
     !isAppsActive;
+
+  const usedSide = isAppsActive ? "apps" : isDeployActive ? "deploy" : null;
+  useEffect(() => {
+    if (isAuthenticated && routeSpaceId && usedSide) rememberHomeSide(routeSpaceId, usedSide);
+  }, [isAuthenticated, routeSpaceId, usedSide]);
 
   const isDeploySection = isDeployActive;
   const isProjectDetailPage =
@@ -346,7 +405,7 @@ function App() {
   }
 
   if (isSignInRoute) {
-    return <Navigate to={mustChangePassword ? "/users/change-password" : deployHomePath} replace />;
+    return <Navigate to={mustChangePassword ? "/users/change-password" : "/"} replace />;
   }
 
   if (isChangePasswordRoute) {
@@ -432,22 +491,7 @@ function App() {
           style={{ width: "64px", height: "100%" }}
         >
           <nav className="flex flex-col pt-1.5">
-            <NavItem to={`/${spaceSlug}/apps`} label="Apps" active={isAppsActive}>
-              <AppsIcon className="w-[22px] h-[22px]" />
-            </NavItem>
-
-            <NavItem
-              to={deployHomePath}
-              label="Deploy"
-              active={isDeployActive}
-              hover={deployFlyout.handlers}
-            >
-              <DeployIcon className="w-[22px] h-[22px]" />
-            </NavItem>
-
-            <NavItem to="/tasks" label="Tasks" active={isTasksActive}>
-              <TasksIcon className="w-[22px] h-[22px]" />
-            </NavItem>
+            <RailEntries spaceSlug={spaceSlug} deployHomePath={deployHomePath} active={isAppsActive ? "apps" : isDeployActive ? "deploy" : isTasksActive ? "tasks" : null} deployHover={deployFlyout.handlers} />
           </nav>
 
           <div className="flex-1" />
@@ -455,21 +499,7 @@ function App() {
           <div className="mx-3 mb-2 h-px bg-[var(--sq-border-hairline)]" />
 
           <div className="flex flex-col items-center pb-3 gap-1.5">
-            <Link
-              to={settingsBasePath}
-              title="Settings"
-              aria-label="Settings"
-              onMouseEnter={() => prefetchRoute(settingsBasePath)}
-              onFocus={() => prefetchRoute(settingsBasePath)}
-              className={[
-                "flex items-center justify-center w-10 h-10 rounded-xl transition-all duration-150",
-                isSettingsActive
-                  ? "bg-[var(--sq-bg-surface)] text-[var(--sq-accent-text)] shadow-[var(--sq-shadow-xs)] ring-1 ring-[var(--sq-border-hairline)]"
-                  : "text-[var(--sq-text-tertiary)] hover:bg-[var(--sq-bg-hover)] hover:text-[var(--sq-text-primary)]",
-              ].join(" ")}
-            >
-              <ConfigIcon className="w-[21px] h-[21px]" />
-            </Link>
+            <SettingsEntry to={settingsBasePath} active={isSettingsActive} />
 
             <div className="relative" ref={userMenuRef}>
               <button

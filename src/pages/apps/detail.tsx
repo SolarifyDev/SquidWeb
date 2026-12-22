@@ -8,6 +8,7 @@ import { usePermissions } from 'contexts/PermissionContext'
 import { useSpace } from 'contexts/SpaceContext'
 import { getApp, goBackTo, publishApp, type AppDetail, type AppVersion } from 'pages/apis/apps'
 import { apiErrorMessage } from 'pages/packages/packageUi'
+import { onlyPublishesApps } from './access'
 import { consequenceOf, describeProblem, displayAddress, portError, PUBLISH_PERMISSIONS, STATUS, timeAgo, whereItRuns } from './appsModel'
 import { NewVersionModal } from './NewVersionModal'
 import { PublishProgress } from './PublishProgress'
@@ -124,7 +125,8 @@ function Settings({ app, spaceId, canPublish, onPublished }: { app: AppDetail; s
 
 const AppPage = () => {
   const { space } = useSpace()
-  const { hasPermission } = usePermissions()
+  const access = usePermissions()
+  const { hasPermission } = access
   const projectId = Number(useParams().projectId)
   const justPublished = Boolean((useLocation().state as { published?: boolean } | null)?.published)
   const [tab, setTab] = useState<Tab>('overview')
@@ -194,7 +196,7 @@ const AppPage = () => {
               <h2 className="apps-heading border-b border-[var(--sq-border-hairline)] px-5 py-3.5">Setup</h2>
               <Fact label="Runs on">{whereItRuns(app)}</Fact>
               <Fact label="Online version">{app.version ?? 'None yet'}</Fact>
-              <Fact label="Everything else"><Link to={`/${space.slug}/projects/${encodeURIComponent(app.slug)}`}>Open project in Deploy</Link></Fact>
+              {onlyPublishesApps(access) ? null : <Fact label="Everything else"><Link to={`/${space.slug}/projects/${encodeURIComponent(app.slug)}`}>View in Deploy</Link></Fact>}
             </section>
           </div>
         </>
