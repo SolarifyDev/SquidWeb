@@ -1,6 +1,9 @@
 import { lazy } from 'react'
 import { pageLoaders } from './prefetch'
 
+const Apps = lazy(pageLoaders.Apps)
+const NewApp = lazy(pageLoaders.NewApp)
+const AppDetail = lazy(pageLoaders.AppDetail)
 const Project = lazy(pageLoaders.Project)
 const ProjectGroupDetail = lazy(pageLoaders.ProjectGroupDetail)
 const ImportProjects = lazy(pageLoaders.ImportProjects)
@@ -67,6 +70,21 @@ const routes = [
           {
             path: "",
             redirect: "projects",
+          },
+          {
+            path: "apps",
+            component: Apps,
+            name: "Apps",
+          },
+          {
+            path: "apps/new",
+            component: NewApp,
+            name: "NewApp",
+          },
+          {
+            path: "apps/:projectId",
+            component: AppDetail,
+            name: "AppDetail",
           },
           {
             path: "projects",
