@@ -5,6 +5,7 @@ import { DeploymentStatusIcon, deploymentStatusColor, type DeploymentStatusTone 
 import { useDelayedLoading } from 'components/ui/SmoothLoading';
 import type { ServerTaskActivityNodeDto } from 'pages/apis/serverTask';
 import { elapsedSeconds, formatElapsed, interruptionButtonStyle, nodeTone, stepProgress, taskHeadline, type TaskNodeStatus } from './deploymentTaskModel';
+import type { LiveConnection } from './useLiveTask';
 import './deploymentTask.css';
 
 // ── Live clock ────────────────────────────────────────────────────────────────
@@ -95,6 +96,22 @@ export function TaskStatusTile({ tone, celebrate }: { tone: DeploymentStatusTone
       <DeploymentStatusIcon tone={tone} size={32} />
     </span>
   );
+}
+
+// ── Live connection ───────────────────────────────────────────────────────────
+
+/** Says quietly that the page is behind; a stream that works needs no words. */
+export function ConnectionNote({ connection }: { connection: LiveConnection }) {
+  if (connection === 'live') return null;
+
+  return <span className="ml-auto animate-step-enter pr-2 text-xs text-[#71717a]">{connection === 'reconnecting' ? 'Reconnecting…' : 'Updates every few seconds'}</span>;
+}
+
+/** Reads the state and the running step to a screen reader; the log itself would never stop talking. */
+export function TaskAnnouncer({ tone, state, steps }: { tone: DeploymentStatusTone; state: string | null | undefined; steps: StepItem[] }) {
+  const running = steps.find((step) => step.status === 'Running');
+
+  return <p className="sr-only" role="status">{taskHeadline(tone, state)}{running ? `, ${running.name}` : ''}</p>;
 }
 
 // ── Live Pipeline Progress Strip ──────────────────────────────────────────────

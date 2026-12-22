@@ -59,15 +59,6 @@ export function stepProgress(statuses: TaskNodeStatus[]): StepProgress {
   return { done, total, percent: total === 0 ? 0 : Math.round((done / total) * 100) };
 }
 
-// Paths (root → node) of every node that is currently running, so a live log keeps the active work open.
-export function runningPaths<T extends { id: number; children: T[] }>(nodes: T[], isRunning: (node: T) => boolean, trail: number[] = []): number[][] {
-  return nodes.flatMap((node) => {
-    const path = [...trail, node.id];
-    const own = isRunning(node) ? [path] : [];
-    return [...own, ...runningPaths(node.children ?? [], isRunning, path)];
-  });
-}
-
 export interface InterruptionButtonStyle {
   className: string;
   tooltip?: string;

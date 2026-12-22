@@ -11,7 +11,6 @@ import type { ReleaseDto } from 'pages/apis/release'
 import { getTeams } from 'pages/apis/team'
 import {
   cancelServerTask,
-  getServerTaskDetails,
   getServerTaskInterruptions,
   submitInterruption,
   takeInterruptionResponsibility,
@@ -21,37 +20,28 @@ import {
   InterruptionType,
   type ServerTaskActivityNodeDto,
   type ServerTaskDetailsDto,
-  type ServerTaskLogCategoryValue,
-  type ServerTaskLogElementDto,
 } from 'pages/apis/serverTask'
 import { getAuthUser } from 'utils/auth'
 import { resolveActiveProject, useProjectContext } from './ProjectContext'
 import { findReleasesOfVersion } from './releaseLookup'
-import { chronologicalLogs, earliestStart, elapsedSeconds, runningPaths, taskTone } from './deploymentTaskModel'
-import { InterruptionCard, LiveStepRail, LogNode, StepList, TaskActivityBar, TaskFacts, TaskHeaderMeta, TaskSkeleton, TaskStatusTile, useNow, type InterruptionField, type LogTreeContext } from './deploymentTaskView'
+import { chronologicalLogs, earliestStart, elapsedSeconds, taskTone } from './deploymentTaskModel'
+import { ConnectionNote, InterruptionCard, LiveStepRail, LogNode, StepList, TaskActivityBar, TaskAnnouncer, TaskFacts, TaskHeaderMeta, TaskSkeleton, TaskStatusTile, useNow, type InterruptionField, type LogTreeContext } from './deploymentTaskView'
+import { LogLines } from './LogLines'
+import { hold } from './liveTask'
+import { normalizeLogCategory } from './logLineText'
+import { useFollowEnd } from './useFollowEnd'
+import { useLiveTask, type FirstRead } from './useLiveTask'
 
 type ActiveTabKey = 'taskSummary' | 'taskLog'
 type NormalizedNodeStatus = 'Pending' | 'Running' | 'Success' | 'Failed' | 'Unknown'
 type NormalizedNodeType = 'Task' | 'Step' | 'Action' | 'LogEntry' | 'Unknown'
-type NormalizedLogCategory = 'Info' | 'Warning' | 'Error' | 'Unknown'
-type HealthCheckEventKind = 'starting' | 'target' | 'completed'
-
-interface FormattedHealthCheckLog {
-  messageText: string
-  detail?: string | null
-  category?: NormalizedLogCategory
-}
-
 interface LocationState {
   taskId?: number
   environmentId?: number
 }
 
-const POLL_INTERVAL_MS = 3000
 const DEFAULT_TAIL = 50
 const DETAIL_TAIL_OPTIONS = [50, 100, 200, 500]
-
-const logOptionsKey = (verbose: boolean, tail: number) => `${verbose}:${tail}`
 
 /** What the page shows around the log. None of it needs the deployment, so both load at the same time. */
 async function loadSurroundings(projectName: string, version: string, spaceId: number, contextProject: ProjectDto | null) {
@@ -207,145 +197,6 @@ function normalizeNodeType(value: DeploymentActivityLogNodeTypeValue): Normalize
   return 'Unknown'
 }
 
-function normalizeLogCategory(value: ServerTaskLogCategoryValue): NormalizedLogCategory {
-  if (typeof value === 'number') {
-    if (value === 0) return 'Info'
-    if (value === 1) return 'Warning'
-    if (value === 2) return 'Error'
-    return 'Unknown'
-  }
-
-  if (value === 'Info' || value === 'Warning' || value === 'Error') return value
-  return 'Unknown'
-}
-
-function parseJsonObject(value: string | null | undefined): Record<string, unknown> | null {
-  if (!value) return null
-  const trimmed = value.trim()
-  if (!trimmed.startsWith('{')) return null
-
-  try {
-    const parsed = JSON.parse(trimmed)
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed as Record<string, unknown>
-  } catch {
-    return null
-  }
-
-  return null
-}
-
-function readStringField(source: Record<string, unknown> | null, names: string[]): string | null {
-  if (!source) return null
-  for (const name of names) {
-    const value = source[name]
-    if (typeof value === 'string' && value.trim()) return value.trim()
-  }
-  return null
-}
-
-function readNumberField(source: Record<string, unknown> | null, names: string[]): number | null {
-  if (!source) return null
-  for (const name of names) {
-    const value = source[name]
-    if (typeof value === 'number' && Number.isFinite(value)) return value
-    if (typeof value === 'string' && value.trim()) {
-      const parsed = Number(value)
-      if (Number.isFinite(parsed)) return parsed
-    }
-  }
-  return null
-}
-
-function readBooleanField(source: Record<string, unknown> | null, names: string[]): boolean | null {
-  if (!source) return null
-  for (const name of names) {
-    const value = source[name]
-    if (typeof value === 'boolean') return value
-    if (typeof value === 'number') return value !== 0
-    if (typeof value === 'string') {
-      const normalized = value.trim().toLowerCase()
-      if (normalized === 'true') return true
-      if (normalized === 'false') return false
-    }
-  }
-  return null
-}
-
-function detectHealthCheckEventKind(log: ServerTaskLogElementDto, payload: Record<string, unknown> | null): HealthCheckEventKind | null {
-  const eventType = readStringField(payload, ['eventType', 'EventType', 'type', 'Type', 'name', 'Name'])
-  if (eventType) {
-    const normalized = eventType.toLowerCase().replace(/\s+/g, '')
-    if (normalized.includes('healthcheckstartingevent')) return 'starting'
-    if (normalized.includes('healthchecktargetresultevent')) return 'target'
-    if (normalized.includes('healthcheckcompletedevent')) return 'completed'
-  }
-
-  const combined = `${log.messageText ?? ''} ${log.detail ?? ''} ${log.source ?? ''}`.toLowerCase()
-  if (combined.includes('healthcheckstartingevent')) return 'starting'
-  if (combined.includes('healthchecktargetresultevent')) return 'target'
-  if (combined.includes('healthcheckcompletedevent')) return 'completed'
-  return null
-}
-
-function parseCountFromText(sourceText: string, pattern: RegExp): number | null {
-  const matched = sourceText.match(pattern)
-  if (!matched || matched.length < 2) return null
-  const parsed = Number(matched[1])
-  return Number.isFinite(parsed) ? parsed : null
-}
-
-function formatHealthCheckLog(log: ServerTaskLogElementDto): FormattedHealthCheckLog | null {
-  const detailObject = parseJsonObject(log.detail)
-  const messageObject = parseJsonObject(log.messageText)
-  const payload = detailObject ?? messageObject
-  const kind = detectHealthCheckEventKind(log, payload)
-  if (!kind) return null
-
-  const sourceText = `${log.messageText ?? ''} ${log.detail ?? ''}`
-
-  if (kind === 'starting') {
-    const targetCount = readNumberField(payload, ['targetCount', 'TargetCount', 'healthCheckTargetCount', 'HealthCheckTargetCount'])
-      ?? parseCountFromText(sourceText, /(\d+)\s+targets?/i)
-    const stepName = readStringField(payload, ['stepName', 'StepName'])
-    const actionName = readStringField(payload, ['actionName', 'ActionName'])
-    const messageText = targetCount != null
-      ? `[Health Check] Starting health check for ${targetCount} target${targetCount === 1 ? '' : 's'}...`
-      : '[Health Check] Starting health check...'
-    const detail = [stepName, actionName].filter(Boolean).join(' / ') || null
-    return { messageText, detail }
-  }
-
-  if (kind === 'target') {
-    const machineName = readStringField(payload, ['machineName', 'MachineName']) ?? 'target'
-    const healthy = readBooleanField(payload, ['healthCheckHealthy', 'HealthCheckHealthy', 'healthy', 'Healthy'])
-    const healthCheckDetail = readStringField(payload, ['healthCheckDetail', 'HealthCheckDetail', 'detail', 'Detail'])
-    const isHealthy = healthy !== false
-    const icon = isHealthy ? '✅' : '❌'
-    const fallback = isHealthy ? 'ok' : 'unhealthy'
-    return {
-      messageText: `${icon} ${machineName}: ${healthCheckDetail || fallback}`,
-      detail: isHealthy ? null : '⚠️ Excluded from remaining steps',
-      category: isHealthy ? 'Info' : 'Warning',
-    }
-  }
-
-  const healthyCount = readNumberField(payload, ['healthCheckHealthyCount', 'HealthCheckHealthyCount', 'healthyCount', 'HealthyCount'])
-    ?? parseCountFromText(sourceText, /(\d+)\s+healthy/i)
-  const unhealthyCount = readNumberField(payload, ['healthCheckUnhealthyCount', 'HealthCheckUnhealthyCount', 'unhealthyCount', 'UnhealthyCount'])
-    ?? parseCountFromText(sourceText, /(\d+)\s+unhealthy/i)
-  const messageText = healthyCount != null && unhealthyCount != null
-    ? `[Health Check] Completed: ${healthyCount} healthy, ${unhealthyCount} unhealthy`
-    : '[Health Check] Completed'
-  const detail = (unhealthyCount ?? 0) > 0
-    ? `⚠️ ${unhealthyCount} unhealthy target${unhealthyCount === 1 ? '' : 's'} excluded from remaining steps`
-    : null
-  return {
-    messageText,
-    detail,
-    category: (unhealthyCount ?? 0) > 0 ? 'Warning' : 'Info',
-  }
-}
-
 function sortActivityNodes(nodes: ServerTaskActivityNodeDto[]): ServerTaskActivityNodeDto[] {
   return [...nodes].sort((a, b) => {
     if (a.sortOrder !== b.sortOrder) return a.sortOrder - b.sortOrder
@@ -472,15 +323,13 @@ const DeploymentDetail: React.FC = () => {
   const [tail, setTail] = useState<number>(DEFAULT_TAIL)
   const [logFilter, setLogFilter] = useState('')
   const [issuesOnly, setIssuesOnly] = useState(false)
-  const [autoFollow, setAutoFollow] = useState(true)
   const [copiedLog, setCopiedLog] = useState(false)
-  const logEndRef = useRef<HTMLDivElement>(null)
+  const logRef = useRef<HTMLDivElement>(null)
   const [project, setProject] = useState<ProjectDto | null>(null)
   const [release, setRelease] = useState<ReleaseDto | null>(null)
   const [lifecycle, setLifecycle] = useState<LifecycleDto | null>(null)
   const [deployment, setDeployment] = useState<DeploymentDto | null>(null)
-  const [taskDetails, setTaskDetails] = useState<ServerTaskDetailsDto | null>(null)
-  const detailsReadWith = useRef<string | null>(null)
+  const [firstRead, setFirstRead] = useState<FirstRead | null>(null)
   const { project: contextProject } = useProjectContext()
   const [environments, setEnvironments] = useState<EnvironmentDto[]>([])
   const [expandedNodeIds, setExpandedNodeIds] = useState<number[]>([])
@@ -511,13 +360,15 @@ const DeploymentDetail: React.FC = () => {
 
   const envMap = useMemo(() => new Map(environments.map((item) => [item.id, item])), [environments])
 
+  const taskId = deployment?.taskId ?? firstRead?.held.details.task.id ?? locationState?.taskId ?? null
+  const { held, connection, refresh } = useLiveTask(loading ? null : taskId, { verbose, tail }, firstRead, () => message.error('Failed to load task details.'))
+  const taskDetails = held?.details ?? firstRead?.held.details ?? null
   const taskSummary = taskDetails?.task ?? null
   const taskState = taskSummary?.state ?? null
   // History imported from Octopus is read-only: no polling, no cancel, no interruption handling.
   const taskIsImported = Boolean(taskSummary?.isImported)
   const taskHasPendingInterruptions = !taskIsImported && hasTaskPendingInterruptions(taskSummary)
   const taskMayBeWaitingInterruption = !taskIsImported && (taskState === 'Paused' || taskState === 'Suspended')
-  const taskId = deployment?.taskId ?? taskSummary?.id ?? locationState?.taskId ?? null
   const environmentId = deployment?.environmentId ?? locationState?.environmentId ?? null
   const pendingInterruptions = useMemo(() => uniquePendingInterruptions(interruptions), [interruptions])
   const hasPendingInterruptionsByList = pendingInterruptions.length > 0
@@ -659,9 +510,8 @@ const DeploymentDetail: React.FC = () => {
         const foundRelease = surroundings.releases.find((item) => item.id === deploymentResult.deployment.releaseId) ?? surroundings.releases[0] ?? null
         const lifecycleId = surroundings.channels.find((item) => item.id === foundRelease?.channelId)?.lifecycleId ?? surroundings.project?.lifecycleId
 
-        detailsReadWith.current = deploymentResult.taskDetails ? logOptionsKey(verbose, tail) : null
         setDeployment(deploymentResult.deployment)
-        setTaskDetails(deploymentResult.taskDetails ?? null)
+        setFirstRead(deploymentResult.taskDetails ? { params: { verbose, tail }, held: hold(deploymentResult.taskDetails) } : null)
         setProject(surroundings.project)
         setEnvironments(surroundings.environments)
         setTeamNameById(surroundings.teamNameById)
@@ -678,48 +528,6 @@ const DeploymentDetail: React.FC = () => {
       cancelled = true
     }
   }, [deploymentId, projectName, decodedVersion, spaceId])
-
-  useEffect(() => {
-    if (taskId == null || loading || detailsReadWith.current === logOptionsKey(verbose, tail)) return
-
-    let cancelled = false
-
-    ;(async () => {
-      try {
-        const details = await getServerTaskDetails(taskId, { verbose, tail })
-        if (cancelled) return
-        detailsReadWith.current = logOptionsKey(verbose, tail)
-        setTaskDetails(details)
-      } catch {
-        if (!cancelled) message.error('Failed to load task details.')
-      }
-    })()
-
-    return () => {
-      cancelled = true
-    }
-  }, [taskId, loading, verbose, tail])
-
-  useEffect(() => {
-    if (taskId == null || taskIsImported || !isTaskActive(taskState)) return
-
-    let cancelled = false
-
-    const timer = window.setInterval(() => {
-      getServerTaskDetails(taskId, { verbose, tail }, { silentLoading: true })
-        .then((details) => {
-          if (!cancelled) setTaskDetails(details)
-        })
-        .catch(() => {
-          // keep polling while active
-        })
-    }, POLL_INTERVAL_MS)
-
-    return () => {
-      cancelled = true
-      window.clearInterval(timer)
-    }
-  }, [taskId, taskState, taskIsImported, verbose, tail])
 
   useEffect(() => {
     const shouldLoadInterruptions = taskHasPendingInterruptions || taskMayBeWaitingInterruption
@@ -764,14 +572,19 @@ const DeploymentDetail: React.FC = () => {
     return () => {
       cancelled = true
     }
-  }, [taskId, taskState, taskHasPendingInterruptions, taskMayBeWaitingInterruption])
+  }, [taskId, taskState, taskHasPendingInterruptions, taskMayBeWaitingInterruption, held?.interruptionsKey])
 
+  const activeTask = isTaskActive(taskState) && !taskIsImported
+  const { following, follow } = useFollowEnd(logRef, activeTask && activeTab === 'taskLog' && !loading)
+
+  // Every step opens when it first appears; after that it is as the person left it.
+  const seenNodeIds = useRef(new Set<number>())
   useEffect(() => {
-    setExpandedNodeIds((prev) => {
-      if (allNodeIds.length === 0) return []
-      if (prev.length === 0) return allNodeIds
-      return prev.filter((id) => allNodeIds.includes(id))
-    })
+    const appeared = allNodeIds.filter((id) => !seenNodeIds.current.has(id))
+    if (appeared.length === 0) return
+
+    appeared.forEach((id) => seenNodeIds.current.add(id))
+    setExpandedNodeIds((prev) => [...prev, ...appeared])
   }, [allNodeIds])
 
   useEffect(() => {
@@ -797,6 +610,7 @@ const DeploymentDetail: React.FC = () => {
     const path = getNodePath(parentMap, nodeId)
     setExpandedNodeIds((prev) => Array.from(new Set([...prev, ...path])))
     setActiveTab('taskLog')
+    follow(false)
 
     window.setTimeout(() => {
       const element = document.getElementById(`task-log-node-${nodeId}`)
@@ -919,10 +733,9 @@ const DeploymentDetail: React.FC = () => {
 
       await submitInterruption(interruption.id, { values })
 
-      const details = await getServerTaskDetails(taskId, { verbose, tail })
-      setTaskDetails(details)
+      const details = await refresh()
 
-      if (hasTaskPendingInterruptions(details.task)) {
+      if (hasTaskPendingInterruptions(details?.task)) {
         await reloadInterruptions(taskId)
       } else {
         setInterruptions([])
@@ -942,8 +755,7 @@ const DeploymentDetail: React.FC = () => {
     try {
       await cancelServerTask(taskId)
       message.success('Cancellation requested.')
-      const details = await getServerTaskDetails(taskId, { verbose, tail }).catch(() => null)
-      if (details) setTaskDetails(details)
+      await refresh().catch(() => null)
     } catch (error: any) {
       message.error(error?.message || 'Failed to cancel deployment task.')
     } finally {
@@ -953,23 +765,11 @@ const DeploymentDetail: React.FC = () => {
 
   const startedAt = earliestStart(rootNodes[0]?.startedAt, taskSummary?.startTime, deployment?.created)
   const statusOf = (node: ServerTaskActivityNodeDto) => finalizeNodeStatusForCompletedTask(normalizeNodeStatus(node.status), taskState)
-  const activeTask = isTaskActive(taskState) && !taskIsImported
   const tone = taskTone(taskState, taskHasPendingInterruptions || hasPendingInterruptionsByList)
   const now = useNow(activeTask)
   const celebrate = useFinishFeedback(taskState)
 
-  useEffect(() => {
-    if (!activeTask) return
-    const running = runningPaths(rootNodes, (node) => statusOf(node) === 'Running').flat()
-    if (running.length > 0) setExpandedNodeIds((prev) => Array.from(new Set([...prev, ...running])))
-  }, [rootNodes, activeTask]) // eslint-disable-line react-hooks/exhaustive-deps
-
   const issueCount = useMemo(() => countLogIssues(rootNodes), [rootNodes])
-
-  useEffect(() => {
-    if (!activeTask || !autoFollow || activeTab !== 'taskLog') return
-    logEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
-  }, [taskDetails, activeTask, autoFollow, activeTab])
 
   const handleCopyAllLogs = async () => {
     try {
@@ -984,27 +784,9 @@ const DeploymentDetail: React.FC = () => {
 
   const normalizedLogQuery = logFilter.trim().toLowerCase()
 
-  const renderLogLines = (node: ServerTaskActivityNodeDto, depth: number) => chronologicalLogs(node.logElements ?? []).map((log, index) => {
-    const healthCheckLog = formatHealthCheckLog(log)
-    const detailText = healthCheckLog?.detail ?? (verbose ? log.detail : null)
-    const category = healthCheckLog?.category ?? normalizeLogCategory(log.category)
-    const text = healthCheckLog?.messageText ?? log.messageText
-
-    if (issuesOnly && category !== 'Warning' && category !== 'Error') return null
-    if (normalizedLogQuery && !text.toLowerCase().includes(normalizedLogQuery) && !(detailText ?? '').toLowerCase().includes(normalizedLogQuery)) {
-      return null
-    }
-
-    return (
-      <div key={`${node.id}-log-${log.id}-${log.sequenceNumber}`} className="sq-task-line" data-category={category} style={{ paddingLeft: depth * 18 + 22 }}>
-        <span className="sq-task-line-no">{index + 1}</span>
-        <div className="min-w-0 whitespace-pre-wrap break-words">
-          {text}
-          {detailText ? <div className="text-[#71717a]">{detailText}</div> : null}
-        </div>
-      </div>
-    )
-  })
+  const renderLogLines = (node: ServerTaskActivityNodeDto, depth: number) => (
+    <LogLines lines={node.logElements ?? []} depth={depth} verbose={verbose} issuesOnly={issuesOnly} query={normalizedLogQuery} />
+  )
 
   const logTree: LogTreeContext = {
     expanded: new Set(expandedNodeIds),
@@ -1077,7 +859,7 @@ const DeploymentDetail: React.FC = () => {
       {/* Persistent live step timeline strip — instant clarity during and after deployment */}
       <LiveStepRail steps={steps} active={activeTask} paused={tone === 'paused'} tone={tone} now={now} onJump={handleSummaryJump} />
 
-      <div className="border-b border-black/[0.07] px-4" role="tablist">
+      <div className="flex items-center border-b border-black/[0.07] px-4" role="tablist">
         <button type="button" role="tab" aria-selected={activeTab === 'taskLog'} className="sq-task-tab" onClick={() => setActiveTab('taskLog')}>
           Live Output
           {activeTask ? <span className="h-1.5 w-1.5 rounded-full bg-squid-blue" aria-hidden /> : null}
@@ -1086,7 +868,9 @@ const DeploymentDetail: React.FC = () => {
           Task Summary
           {shouldShowInterruptionPanel && <span className="h-2 w-2 rounded-full bg-amber-500" aria-label="Needs your attention" />}
         </button>
+        {activeTask ? <ConnectionNote connection={connection} /> : null}
       </div>
+      <TaskAnnouncer tone={tone} state={taskState} steps={steps} />
 
       {activeTab === 'taskSummary' ? (
         <div key="summary" className="animate-step-enter space-y-5 px-6 py-5">
@@ -1155,12 +939,13 @@ const DeploymentDetail: React.FC = () => {
               {activeTask ? (
                 <button
                   type="button"
-                  onClick={() => setAutoFollow((prev) => !prev)}
-                  className={`sq-btn sq-btn-sm ${autoFollow ? 'sq-btn-secondary !border-squid-blue/35 !bg-squid-blue/[0.06] !text-squid-blue' : 'sq-btn-quiet'}`}
+                  aria-pressed={following}
+                  onClick={() => follow(!following)}
+                  className={`sq-btn sq-btn-sm ${following ? 'sq-btn-secondary !border-squid-blue/35 !bg-squid-blue/[0.06] !text-squid-blue' : 'sq-btn-quiet'}`}
                   title="Automatically scroll to newest log output"
                 >
                   <VerticalAlignBottomOutlined />
-                  <span>{autoFollow ? 'Following' : 'Follow'}</span>
+                  <span>{following ? 'Following' : 'Follow'}</span>
                 </button>
               ) : null}
               <label className="mx-1 inline-flex cursor-pointer select-none items-center gap-1.5 text-[12.5px] text-[#52525b]">
@@ -1180,11 +965,10 @@ const DeploymentDetail: React.FC = () => {
             </div>
           </div>
 
-          <div className="sq-task-log-surface rounded-[12px] border border-black/[0.06] bg-[#fafaf9]/65 p-2">
+          <div ref={logRef} className="sq-task-log-surface rounded-[12px] border border-black/[0.06] bg-[#fafaf9]/65 p-2">
             {rootNodes.length === 0
               ? <div className="px-3 py-10 text-center text-[13px] text-[#a1a1aa]">{activeTask ? 'Waiting for live log stream…' : 'This task produced no log output.'}</div>
               : rootNodes.map((node) => <LogNode key={node.id} ctx={logTree} node={node} depth={0} parentSeconds={elapsedSeconds(startedAt, activeTask ? null : taskSummary?.completedTime, now)} />)}
-            <div ref={logEndRef} />
           </div>
         </div>
       )}

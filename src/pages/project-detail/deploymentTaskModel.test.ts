@@ -1,4 +1,4 @@
-import { chronologicalLogs, earliestStart, elapsedSeconds, formatElapsed, interruptionButtonStyle, nodeTone, runningPaths, stepProgress, taskHeadline, taskTone } from './deploymentTaskModel';
+import { chronologicalLogs, earliestStart, elapsedSeconds, formatElapsed, interruptionButtonStyle, nodeTone, stepProgress, taskHeadline, taskTone } from './deploymentTaskModel';
 
 describe('taskTone / taskHeadline', () => {
   it.each([
@@ -51,14 +51,6 @@ describe('stepProgress', () => {
   it('counts finished steps, failed included', () => {
     expect(stepProgress(['Success', 'Failed', 'Running', 'Pending'])).toEqual({ done: 2, total: 4, percent: 50 });
     expect(stepProgress([])).toEqual({ done: 0, total: 0, percent: 0 });
-  });
-});
-
-describe('runningPaths', () => {
-  it('returns the root→node path of every running node', () => {
-    const tree = [{ id: 1, running: true, children: [{ id: 2, running: false, children: [] }, { id: 3, running: true, children: [{ id: 4, running: true, children: [] }] }] }];
-
-    expect(runningPaths(tree, (node) => node.running)).toEqual([[1], [1, 3], [1, 3, 4]]);
   });
 });
 

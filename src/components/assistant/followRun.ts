@@ -3,7 +3,7 @@ import { resolveApiBaseUrl } from 'utils/apiBase'
 import { handleUnauthorizedSession } from 'utils/auth'
 import { assistantEventsPath } from 'pages/apis/assistantConversation'
 import { parseRunEvent, RUN_EVENT, type RunEvent } from './runEvents'
-import { readSseStream } from './sse'
+import { readSseStream } from 'utils/sse'
 
 export type FollowOutcome =
   | { kind: 'finished' }
