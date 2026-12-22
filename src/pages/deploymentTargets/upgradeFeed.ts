@@ -1,45 +1,73 @@
 import { getMachineUpgradeEvents, machineUpgradeProgressPath, type MachineUpgradeEventItem, type MachineUpgradeLive } from 'pages/apis/machine'
-import { followLive } from 'utils/followLive'
+import { followWork } from 'utils/followWork'
 
 export interface UpgradeFeed {
-  /** The events as last pushed; asked for while nothing is pushed (an older server, a blocked or broken stream). */
+  /** The events as last pushed or read. Throws when they cannot be read the first time, or may not be read any more. */
   events: () => Promise<MachineUpgradeEventItem[]>
-  /** Waits for the next push, at most this long. */
+  /** The events as they are now: read again while nothing is pushed. */
+  latest: () => Promise<MachineUpgradeEventItem[]>
+  /** Waits for the next change, at most this long. */
   next: (ms: number) => Promise<void>
 }
 
-/** Follows a target's upgrade until `signal` is aborted. `onLive` gets what is pushed, and null when the page has to ask again. */
+/** Follows a target's upgrade until `signal` is aborted. `onLive` gets what is pushed, and null when nothing is pushed any more. */
 export function followUpgrade(machineId: number, signal: AbortSignal, onLive: (live: MachineUpgradeLive | null) => void): UpgradeFeed {
-  let held: MachineUpgradeLive | null = null
-  let pushed = false
+  let held: MachineUpgradeEventItem[] | null = null
+  let isPushed = false
+  let refusal: { error: unknown } | null = null
+  let hasNews = false
   let wake = () => {}
 
-  const keep = (live: MachineUpgradeLive | null) => {
-    if (signal.aborted) return
-
-    held = live
-    onLive(live)
-    pushed = true
+  const ask = async () => (await getMachineUpgradeEvents(machineId))?.events ?? []
+  const tell = () => {
+    hasNews = true
     wake()
   }
+  const keep = (events: MachineUpgradeEventItem[]) => {
+    held = events
+    tell()
+  }
 
-  void followLive({ path: machineUpgradeProgressPath(machineId), after: 0, signal, onEvent: (_, data) => keep(data as MachineUpgradeLive), onLost: () => keep(null) }).then(() => keep(null))
+  followWork({
+    path: machineUpgradeProgressPath(machineId),
+    after: () => 0,
+    signal,
+    ask,
+    onAnswer: keep,
+    onEvent: (_, data) => {
+      const live = data as MachineUpgradeLive
+      isPushed = true
+      onLive(live)
+      keep(live.events)
+    },
+    onConnection: (connection) => {
+      if (connection === 'live') return
+      isPushed = false
+      onLive(null)
+    },
+  }).catch((error) => {
+    refusal = { error }
+    tell()
+  })
+
+  const events = async () => {
+    if (refusal) throw refusal.error
+    // What came meanwhile is newer than the answer.
+    const asked = held ?? await ask()
+    return held ??= asked
+  }
 
   return {
-    events: async () => {
-      const asked = held ? null : await getMachineUpgradeEvents(machineId)
-
-      // What was pushed meanwhile is newer than the answer.
-      return held?.events ?? asked?.events ?? []
-    },
+    events,
+    latest: async () => (isPushed ? events() : ask()),
     next: async (ms) => {
-      if (!pushed) {
+      if (!hasNews) {
         await new Promise<void>((resolve) => {
           const timer = setTimeout(resolve, ms)
           wake = () => { clearTimeout(timer); resolve() }
         })
       }
-      pushed = false
+      hasNews = false
     },
   }
 }

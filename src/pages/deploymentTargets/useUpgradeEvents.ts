@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react'
-import { getMachineUpgradeEvents, getMachineUpgradeInfo, type MachineUpgradeEventItem } from 'pages/apis/machine'
+import { getMachineUpgradeEvents, getMachineUpgradeInfo, type MachineUpgradeEventItem, type MachineUpgradeLive } from 'pages/apis/machine'
+import { whileInSight } from 'utils/followWork'
 import { followUpgrade, type UpgradeFeed } from './upgradeFeed'
 import { UPGRADE_EVENTS_POLL_INTERVAL_MS, UPGRADE_EVENTS_STALL_TIMEOUT_MS, UPGRADE_EVENTS_TERMINAL_KINDS } from './upgradeEventsModel'
 
@@ -63,7 +64,7 @@ async function finishTerminal(run: StreamRun) {
   if (run.signal.aborted) return
 
   try {
-    run.patch({ events: await run.feed.events() })
+    run.patch({ events: await run.feed.latest() })
   } catch { /* keep latest known events */ }
 
   run.patch({ active: false })
@@ -154,9 +155,11 @@ export function useUpgradeEvents(machineId: number | null, eventsTabOpen: boolea
     targetVersionRef.current = targetVersion
     setState({ ...IDLE, loading: true, active: true, targetVersion })
 
-    const feed = followUpgrade(id, controller.signal, (live) => patch({ liveLog: live?.log ?? null }))
+    const run = { machineId: id, patch, targetVersion: () => targetVersionRef.current, startedAt: Date.now(), lastChangeAt: Date.now(), lastEventCount: 0, firstPoll: true, legacy: false, nextLegacyCheckAt: 0 }
+    const onLive = (live: MachineUpgradeLive | null) => patch({ liveLog: live?.log ?? null })
 
-    void stream({ machineId: id, signal: controller.signal, feed, patch, targetVersion: () => targetVersionRef.current, startedAt: Date.now(), lastChangeAt: Date.now(), lastEventCount: 0, firstPoll: true, legacy: false, nextLegacyCheckAt: 0 }).finally(() => controller.abort())
+    // `run` is kept while the page is out of sight, so what it knows of the upgrade goes on.
+    void whileInSight(controller.signal, (signal) => stream(Object.assign(run, { signal, feed: followUpgrade(id, signal, onLive) }))).finally(() => controller.abort())
   }, [patch, stop])
 
   useEffect(() => {

@@ -2,6 +2,8 @@ import { act, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MachineUpgradeLive } from 'pages/apis/machine'
 import type { FollowLiveRequest, LiveOutcome } from 'utils/followLive'
+import { HIDDEN_MS, RETRY_STREAM_MS } from 'utils/followWork'
+import { ApiError } from 'utils/request'
 import MachineUpgradeLogPanel from './MachineUpgradeLogPanel'
 import UpgradeEventsTab from './UpgradeEventsTab'
 import { useUpgradeEvents } from './useUpgradeEvents'
@@ -19,12 +21,21 @@ vi.mock('pages/apis/machine', async (importActual) => ({
 }))
 vi.mock('utils/followLive', async (importActual) => ({
   ...(await importActual<typeof import('utils/followLive')>()),
-  followLive: (request: FollowLiveRequest) => new Promise<LiveOutcome>((end) => { stream = { ...request, end } }),
+  followLive: (request: FollowLiveRequest) => new Promise<LiveOutcome>((end) => {
+    stream = { ...request, end }
+    request.signal.addEventListener('abort', () => end('aborted'))
+  }),
 }))
 
 const item = (kind: string, message: string) => ({ timestamp: '2026-12-22T10:00:00Z', phase: 'A', kind, message })
 const push = (live: MachineUpgradeLive) => act(async () => { stream.onEvent('snapshot', live); await vi.advanceTimersByTimeAsync(0) })
 const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+
+const hide = (hidden: boolean) => act(async () => {
+  Object.defineProperty(document, 'hidden', { value: hidden, configurable: true })
+  document.dispatchEvent(new Event('visibilitychange'))
+  await vi.advanceTimersByTimeAsync(0)
+})
 
 let hook: ReturnType<typeof useUpgradeEvents>
 
@@ -51,7 +62,7 @@ describe('an agent upgrade, live', () => {
     getInfo.mockReset()
     getLog.mockReset().mockResolvedValue({ machineId: 12, log: 'asked log' })
   })
-  afterEach(() => { vi.useRealTimers() })
+  afterEach(async () => { await hide(false); vi.useRealTimers() })
 
   it('showsWhatIsPushedAtOnce_AndAsksForNothingMeanwhile', async () => {
     await start()
@@ -103,6 +114,64 @@ describe('an agent upgrade, live', () => {
     expect(getLog.mock.calls.length).toBeGreaterThanOrEqual(3)
     expect(screen.getByText('asked log')).toBeInTheDocument()
     expect(screen.getByText(/Refresh every 3s/)).toBeInTheDocument()
+  })
+
+  it('givesTheStreamBackWhileOutOfSight_AndGoesOnWithTheSameUpgrade', async () => {
+    await start()
+    await push({ events: [item('start', 'pushed: started')], log: 'Downloading' })
+    const first = stream
+    getEvents.mockClear()
+
+    await hide(true)
+    await pass(HIDDEN_MS + 120_000)
+    expect(first.signal.aborted).toBe(true)
+    expect(getEvents).not.toHaveBeenCalled()
+    expect(hook).toMatchObject({ active: true, stalled: false })
+
+    getEvents.mockResolvedValue({ machineId: 12, events: [item('start', 'asked: started'), item('restarting', 'asked: restarting')] })
+    await hide(false)
+    expect(stream).not.toBe(first)
+    expect(screen.getByText('asked: restarting')).toBeInTheDocument()
+    expect(hook).toMatchObject({ active: true, stalled: false })
+  })
+
+  it('triesTheStreamAgain_AfterAskingForAWhile', async () => {
+    await start()
+    const first = stream
+    await act(async () => { first.end('unavailable') })
+
+    await pass(RETRY_STREAM_MS * 1.3)
+
+    expect(stream).not.toBe(first)
+    await push({ events: [item('start', 'pushed: started'), item('restarting', 'pushed: restarting')], log: 'Downloading' })
+    expect(screen.getByText('pushed: restarting')).toBeInTheDocument()
+  })
+
+  it.each([
+    ['goesOn', 'theReadFailsOnce', new ApiError('busy', 503), true, null],
+    ['stopsAndSaysSo', 'theTargetMayNotBeReadAnyMore', new ApiError('no', 403), false, /Failed to fetch upgrade events/],
+  ])('%s_When%s', async (_, __, failure, active, error) => {
+    await start()
+    await act(async () => { stream.end('unavailable') })
+    getEvents.mockRejectedValueOnce(failure)
+
+    await pass(7_000)
+
+    expect(hook.active).toBe(active)
+    if (error) expect(hook.error).toMatch(error)
+    else expect(hook.error).toBeNull()
+  })
+
+  it('readsOnceMoreAtTheEnd_WhenThereIsNoStream', async () => {
+    getEvents.mockResolvedValueOnce({ machineId: 12, events: [item('success', 'asked: done')] })
+      .mockReturnValueOnce(new Promise(() => {}))
+      .mockResolvedValue({ machineId: 12, events: [item('success', 'asked: done'), item('note', 'asked: tidied up')] })
+    await start()
+
+    await pass(3_000)
+
+    expect(screen.getByText('asked: tidied up')).toBeInTheDocument()
+    expect(hook.active).toBe(false)
   })
 
   it('leavesTheStream_WhenTheUpgradeIsOver', async () => {
