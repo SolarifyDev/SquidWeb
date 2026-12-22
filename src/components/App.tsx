@@ -63,6 +63,15 @@ const DeployIcon = ({ className }: { className?: string }) => (
   </svg>
 );
 
+const AppsIcon = ({ className }: { className?: string }) => (
+  <svg viewBox="0 0 22 22" fill="none" stroke="currentColor" strokeWidth="1.7" xmlns="http://www.w3.org/2000/svg" className={className}>
+    <rect x="3" y="3" width="6.5" height="6.5" rx="1.8" />
+    <rect x="12.5" y="3" width="6.5" height="6.5" rx="1.8" />
+    <rect x="3" y="12.5" width="6.5" height="6.5" rx="1.8" />
+    <rect x="12.5" y="12.5" width="6.5" height="6.5" rx="1.8" />
+  </svg>
+);
+
 const TasksIcon = ({ className }: { className?: string }) => (
   <svg viewBox="0 0 40 40" xmlns="http://www.w3.org/2000/svg" className={className}>
     <path
@@ -290,10 +299,12 @@ function App() {
   const deployHomePath = `/${spaceSlug}/projects`;
   const isSettingsActive = location.pathname.startsWith(settingsBasePath) || location.pathname.startsWith("/configuration");
   const isTasksActive = location.pathname.startsWith("/tasks");
+  const isAppsActive = Boolean(matchPath("/:spaceId/apps/*", location.pathname));
   const isDeployActive =
     !isPersonalSettingsRoute &&
     !isSettingsActive &&
-    !isTasksActive;
+    !isTasksActive &&
+    !isAppsActive;
 
   const isDeploySection = isDeployActive;
   const isProjectDetailPage =
@@ -421,6 +432,10 @@ function App() {
           style={{ width: "64px", height: "100%" }}
         >
           <nav className="flex flex-col pt-1.5">
+            <NavItem to={`/${spaceSlug}/apps`} label="Apps" active={isAppsActive}>
+              <AppsIcon className="w-[22px] h-[22px]" />
+            </NavItem>
+
             <NavItem
               to={deployHomePath}
               label="Deploy"

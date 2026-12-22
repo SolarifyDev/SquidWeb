@@ -14,6 +14,9 @@ export function triggerPrefetch(loader: Loader | undefined) {
 }
 
 export const pageLoaders = {
+  Apps: () => import('pages/apps'),
+  NewApp: () => import('pages/apps/new'),
+  AppDetail: () => import('pages/apps/detail'),
   Project: () => import('pages/project'),
   ProjectGroupDetail: () => import('pages/project-group-detail'),
   ImportProjects: () => import('pages/project/ImportProjects'),
@@ -63,6 +66,7 @@ export const pageLoaders = {
 } as const
 
 const ROUTE_PREFETCH_PATTERNS: Array<[RegExp, Loader[]]> = [
+  [/^\/[^/]+\/apps\/?$/, [pageLoaders.Apps]],
   [/^\/[^/]+\/projects\/?$/, [pageLoaders.Project]],
   [/^\/[^/]+\/projects\/import/, [pageLoaders.ImportProjects]],
   [/^\/[^/]+\/projects\/[^/]+\/deployments\/process/, [pageLoaders.Process]],
