@@ -67,8 +67,8 @@ export function createSseParser(onMessage: (message: SseMessage) => void): SsePa
   }
 }
 
-/** Reads a response body as server-sent events until the stream ends. */
-export async function readSseStream(body: ReadableStream<Uint8Array>, onMessage: (message: SseMessage) => void): Promise<void> {
+/** Reads a response body as server-sent events until the stream ends. `onBytes` hears everything that arrives, keep-alive comments too. */
+export async function readSseStream(body: ReadableStream<Uint8Array>, onMessage: (message: SseMessage) => void, onBytes?: () => void): Promise<void> {
   const parser = createSseParser(onMessage)
   const decoder = new TextDecoder()
   const reader = body.getReader()
@@ -77,6 +77,7 @@ export async function readSseStream(body: ReadableStream<Uint8Array>, onMessage:
     for (;;) {
       const { done, value } = await reader.read()
       if (done) break
+      onBytes?.()
       parser.push(decoder.decode(value, { stream: true }))
     }
     parser.push(decoder.decode())

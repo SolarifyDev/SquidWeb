@@ -1,10 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Input, Tooltip } from 'antd';
 import { DownOutlined } from '@ant-design/icons';
 import { DeploymentStatusIcon, deploymentStatusColor, type DeploymentStatusTone } from 'components/deployments/DeploymentStatusIcon';
 import { useDelayedLoading } from 'components/ui/SmoothLoading';
 import type { ServerTaskActivityNodeDto } from 'pages/apis/serverTask';
 import { elapsedSeconds, formatElapsed, interruptionButtonStyle, nodeTone, stepProgress, taskHeadline, type TaskNodeStatus } from './deploymentTaskModel';
+import type { LiveConnection } from 'utils/followWork';
 import './deploymentTask.css';
 
 // ── Live clock ────────────────────────────────────────────────────────────────
@@ -97,6 +98,24 @@ export function TaskStatusTile({ tone, celebrate }: { tone: DeploymentStatusTone
   );
 }
 
+// ── Live connection ───────────────────────────────────────────────────────────
+
+const CONNECTION_NOTES = { reconnecting: 'Reconnecting…', asking: 'Updates every few seconds', refused: 'Updates stopped: you can no longer view this task' };
+
+/** Says quietly that the page is behind; a stream that works needs no words. */
+export function ConnectionNote({ connection }: { connection: LiveConnection }) {
+  if (connection === 'live') return null;
+
+  return <span className="ml-auto animate-step-enter pr-2 text-xs text-[#71717a]">{CONNECTION_NOTES[connection]}</span>;
+}
+
+/** Reads the state and the running step to a screen reader; the log itself would never stop talking. */
+export function TaskAnnouncer({ tone, state, steps }: { tone: DeploymentStatusTone; state: string | null | undefined; steps: StepItem[] }) {
+  const running = steps.find((step) => step.status === 'Running');
+
+  return <p className="sr-only" role="status">{taskHeadline(tone, state)}{running ? `, ${running.name}` : ''}</p>;
+}
+
 // ── Live Pipeline Progress Strip ──────────────────────────────────────────────
 
 export interface StepItem {
@@ -129,6 +148,20 @@ export function LiveStepRail({
   now: number;
   onJump: (nodeId: number) => void;
 }) {
+  const strip = useRef<HTMLDivElement>(null);
+  const runningStep = steps.find((s) => s.status === 'Running');
+  const runningId = runningStep?.node.id;
+
+  // More steps than fit: the strip moves (sideways only, never the page) to the one that just started.
+  useEffect(() => {
+    const pill = strip.current?.querySelector('[data-status="Running"]');
+    if (runningId == null || !strip.current || !pill) return;
+
+    const shown = strip.current.getBoundingClientRect();
+    const { left, right } = pill.getBoundingClientRect();
+    if (left < shown.left || right > shown.right) strip.current.scrollLeft += left - shown.left - (shown.width - (right - left)) / 2;
+  }, [runningId]);
+
   if (steps.length === 0) {
     if (!active) return null;
     return (
@@ -142,7 +175,6 @@ export function LiveStepRail({
   }
 
   const progress = stepProgress(steps.map((step) => step.status));
-  const runningStep = steps.find((s) => s.status === 'Running');
   const barColor =
     tone === 'failed'
       ? 'bg-rose-500'
@@ -156,7 +188,7 @@ export function LiveStepRail({
     <div className="border-b border-black/[0.06] bg-[#fafaf9] px-6 py-3">
       <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
         <div className="flex items-center gap-2 text-[12.5px]">
-          <span className="font-semibold text-[#18181b] tabular-nums">
+          <span className="flex-shrink-0 font-semibold text-[#18181b] tabular-nums">
             {progress.done}/{progress.total} {progress.total === 1 ? 'step' : 'steps'}
           </span>
           {runningStep ? (
@@ -178,7 +210,7 @@ export function LiveStepRail({
         </div>
       </div>
 
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+      <div ref={strip} className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
         {steps.map(({ node, status, name }, idx) => {
           const duration = nodeElapsed(node, status, now);
           return (

@@ -349,17 +349,17 @@ const ProjectDetail: React.FC = () => {
         </div>
 
         {/* ── Open Layered Navigation + Unified Elevated Rounded Surface Sheet ── */}
-        <div className="flex flex-1 min-h-0">
+        <div className="flex flex-1 min-h-0 max-md:flex-col">
           {/* 223px + parent 1px border-l = exact 224px alignment with floating DeploySidebar */}
           <aside
             aria-label="Project navigation"
-            className="w-[223px] flex-shrink-0 h-full overflow-y-auto px-3 pb-6 pt-0.5"
+            className="w-[223px] flex-shrink-0 h-full overflow-y-auto px-3 pb-6 pt-0.5 max-md:h-auto max-md:w-full max-md:overflow-x-auto max-md:pb-2"
           >
-            <nav aria-label="Project navigation">
+            <nav aria-label="Project navigation" className="max-md:flex max-md:w-max">
               {navSections.map((section, sectionIdx) => (
                 <React.Fragment key={section.id}>
-                  {sectionIdx > 0 && <SidebarDivider />}
-                  <div>
+                  {sectionIdx > 0 && <div className="max-md:hidden"><SidebarDivider /></div>}
+                  <div className="max-md:flex">
                     {section.items.map((item) => (
                       <SidebarNavLink
                         key={item.path}
