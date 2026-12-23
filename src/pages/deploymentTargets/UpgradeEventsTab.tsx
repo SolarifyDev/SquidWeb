@@ -1,7 +1,7 @@
 import React from 'react'
 import type { MachineUpgradeEventItem } from 'pages/apis/machine'
 import { StatusChip } from 'components/listPage/ListPage'
-import { UPGRADE_EVENTS_TERMINAL_KINDS, UPGRADE_STAGES, computeStageStates, formatUpgradeEventTime, getUpgradeEventVisual, getUpgradeVerdict, phaseLabel, type StageState } from './upgradeEventsModel'
+import { UPGRADE_EVENTS_TERMINAL_KINDS, UPGRADE_STAGES, computeStageStates, formatUpgradeEventTime, getUpgradeEventVisual, getUpgradeVerdict, isFinishedRun, phaseLabel, type StageState } from './upgradeEventsModel'
 
 function UpgradeStepper({ states }: { states: StageState[] }) {
   return (
@@ -56,8 +56,7 @@ export default function UpgradeEventsTab({ machineName, events, loading, active,
   // returns it until the agent reports the new one). Detect that — verdict is
   // "in progress" yet the events already contain a completed terminal — and hide
   // the stale timeline so it doesn't contradict the banner.
-  const staleTimeline =
-    active && verdict?.icon === '⟳' && events.some((e) => UPGRADE_EVENTS_TERMINAL_KINDS.has(e.kind))
+  const staleTimeline = active && verdict?.icon === '⟳' && isFinishedRun(events)
   const stageStates = computeStageStates(events, active, verdict)
   const hasScopeExec = events.some((e) => e.kind === 'scope-exec')
   const hasPhaseB = events.some((e) => String(e.phase).toUpperCase() === 'B')
