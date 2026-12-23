@@ -253,7 +253,6 @@ export function sameLimits(left: Partial<RoleLimits>, right: Partial<RoleLimits>
   return JSON.stringify(limitsOf(left)) === JSON.stringify(limitsOf(right))
 }
 
-/** The role stayed on the team without the limits that were asked for. */
 /**
  * Gives a team a role with its limits at once. A server older than 1.9.16 ignores the limits and gives the role for the whole space, which
  * its answer shows: the limits are then set with a second request, and the role is taken away again when that fails.

@@ -28,6 +28,7 @@ export async function saveChange(teamId: number, { kind, role }: TeamRoleChange)
 /**
  * The drafts after a save that stopped halfway: what the server holds now, with the changes it did not make. A role that was given although
  * the request failed is on the server under an id the page did not know: only its limits are left to set, so it is not given twice.
+ * It is found by role and space alone, because the dialog refuses the same role twice in one space.
  */
 export function withUnsaved(held: ScopedUserRoleDto[], knownIds: Set<number>, unsaved: TeamRoleChange[]): ScopedUserRoleDto[] {
   return unsaved.reduce((drafts, { kind, role }) => {
