@@ -45,6 +45,8 @@ export interface BuiltInPackageVersionDto {
   usedByReleaseCount?: number | null
   /** At most five of those releases. Absent from an older server. */
   usedBy?: PackageVersionUsage[] | null
+  /** A release of a project this person may not see uses the version too. Absent from an older server. */
+  isUsedOutOfSight?: boolean | null
   /** An ephemeral upload: its stored file is removed once its deployments finish. Absent from an older server. */
   deleteAfterDeploy?: boolean | null
   /** When the stored file was removed after its deployments finished; the version and its releases stay. Absent while stored. */
