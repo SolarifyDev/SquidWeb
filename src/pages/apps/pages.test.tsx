@@ -39,7 +39,7 @@ vi.mock('pages/apis/apps', () => ({
   goBackTo: (...args: unknown[]) => goBackTo(...args),
 }))
 vi.mock('pages/apis/projectAccess', () => ({ getMyProjectPermissions: (...args: unknown[]) => mine(...args) }))
-vi.mock('pages/project-access/ProjectAccess', () => ({ ProjectAccess: ({ projectId, decides }: { projectId: number; decides: string }) => <div>Access of {projectId}, {decides}</div> }))
+vi.mock('pages/project-access/ProjectAccess', () => ({ ProjectAccess: ({ projectId, decides, onChanged }: { projectId: number; decides: string; onChanged: () => void }) => <button type="button" onClick={onChanged}>Access of {projectId}, {decides}</button> }))
 vi.mock('pages/apis/serverTask', () => ({ getServerTaskDetails: (...args: unknown[]) => taskDetails(...args), serverTaskEventsPath: (id: number) => `/v2/tasks/${id}/events` }))
 vi.mock('utils/followLive', async (importActual) => ({ ...(await importActual<typeof import('utils/followLive')>()), followLive: vi.fn() }))
 vi.mock('pages/apis/builtInPackages', async (importActual) => ({
@@ -396,6 +396,18 @@ describe('App page', () => {
     fireEvent.click(await screen.findByRole('tab', { name: 'Access' }))
 
     expect(screen.getByText(`Access of 7, ${decides}`)).toBeInTheDocument()
+  })
+
+  it('whoGaveAwayTheirRole_IsBackOnTheOverview', async () => {
+    mine.mockResolvedValueOnce({ projectId: 7, permissions: [{ permission: 'ProjectAccessEdit', allEnvironments: true, environmentIds: [] }], asMember: [] }).mockResolvedValue({ projectId: 7, permissions: [], asMember: [] })
+    getApp.mockResolvedValue(detail())
+    render(<MemoryRouter initialEntries={['/Spaces-3/apps/7']}><Routes><Route path="/:spaceId/apps/:projectId" element={<AppPage />} /></Routes></MemoryRouter>)
+    fireEvent.click(await screen.findByRole('tab', { name: 'Access' }))
+    fireEvent.click(screen.getByText('Access of 7, everywhere'))
+
+    await waitFor(() => expect(screen.queryByRole('tab', { name: 'Access' })).toBeNull())
+    expect(screen.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByText('Runs on')).toBeInTheDocument()
   })
 
   it.each([

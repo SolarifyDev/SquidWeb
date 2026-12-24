@@ -4,10 +4,10 @@ import { RobotOutlined, TeamOutlined, UserOutlined } from '@ant-design/icons'
 import { EmptyState, ListPagination, ListRows, ListSkeleton, ResourceRow, RowMenu, StatusChip } from 'components/listPage/ListPage'
 import { usePolling } from 'pages/apps/usePolling'
 import { getEnvironments } from 'pages/apis/environment'
-import { getAvailableProjectRoles, getProjectAccess, getProjectPeople, getProjectRoles, removeProjectRole, type ProjectAccessSetting, type ProjectPerson, type ProjectRole } from 'pages/apis/projectAccess'
+import { getAvailableProjectRoles, getProjectAccess, getProjectPeople, getProjectRoles, removeProjectRole, type AccessSource, type ProjectAccessSetting, type ProjectPerson, type ProjectRole } from 'pages/apis/projectAccess'
 import { apiErrorMessage } from 'pages/packages/packageUi'
 import { pageWindow } from 'utils/request'
-import { abilitiesOf, SETTINGS, sourceOf, summaryOf, whereIn, type Decides } from './accessModel'
+import { abilitiesOf, labelsOf, SETTINGS, sourceOf, summaryOf, whereIn, type Decides } from './accessModel'
 import { ChangeAccessModal } from './ChangeAccessModal'
 import { ChangeRoleModal } from './ChangeRoleModal'
 import './projectAccess.css'
@@ -15,7 +15,7 @@ import './projectAccess.css'
 const PAGE_SIZE = 25
 const never = () => null
 
-const labelsOf = (held: Pick<ProjectPerson, 'roles' | 'asMember'>) => abilitiesOf(held).map(({ label }) => label).join(' · ') || 'Nothing on this project'
+const allowedBy = (role: AccessSource) => abilitiesOf({ roles: [role], asMember: [] }).map(({ label }) => label).join(' · ') || 'Nothing listed here'
 
 type Names = Map<number, string>
 
@@ -132,13 +132,13 @@ function Person({ person, names }: { person: ProjectPerson; names: Names }) {
         {person.roles.map((role) => (
           <li key={role.id}>
             <span className="access-strong">{role.userRoleName}</span> {sourceOf(role)}, in {whereIn(role, names)}
-            <span className="access-muted block">{labelsOf({ roles: [role], asMember: [] })}</span>
+            <span className="access-muted block">{allowedBy(role)}</span>
           </li>
         ))}
         {person.asMember.length > 0 ? (
           <li>
-            <span className="access-strong">Member of the space</span>, which this project is open to
-            <span className="access-muted block">{labelsOf({ roles: [], asMember: person.asMember })}</span>
+            <span className="access-strong">Member of the space</span>, which this project is open to, in all environments
+            <span className="access-muted block">{labelsOf(person.asMember)}</span>
           </li>
         ) : null}
       </ul>
@@ -163,12 +163,12 @@ function People({ projectId, names, version }: { projectId: number; names: Names
 }
 
 /** Who gets into a project, and why: the same on the page of an app and on its project. Shown to whoever decides about it, at least in some environments. */
-export function ProjectAccess({ projectId, projectName, decides }: { projectId: number; projectName: string; decides: Exclude<Decides, 'no'> }) {
+export function ProjectAccess({ projectId, projectName, decides, onChanged }: { projectId: number; projectName: string; decides: Exclude<Decides, 'no'>; onChanged: () => void }) {
   const [version, setVersion] = useState(0)
   const { data: environments } = usePolling(() => getEnvironments(), 'environments', never)
   const names = useMemo(() => new Map(environments?.environments.map((environment) => [environment.id, environment.name])), [environments])
   const mayChange = decides === 'everywhere'
-  const changed = () => { message.success('Saved'); setVersion((value) => value + 1) }
+  const changed = () => { message.success('Saved'); setVersion((value) => value + 1); onChanged() }
 
   return (
     <div className="grid gap-4">

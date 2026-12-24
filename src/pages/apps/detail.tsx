@@ -132,10 +132,12 @@ const AppPage = () => {
   const { hasPermission } = access
   const projectId = Number(useParams().projectId)
   const justPublished = Boolean((useLocation().state as { published?: boolean } | null)?.published)
-  const [tab, setTab] = useState<Tab>('overview')
+  const [chosenTab, setTab] = useState<Tab>('overview')
   const [publishing, setPublishing] = useState(false)
   const [goingBack, setGoingBack] = useState(false)
-  const decides = decidesOf(useMyProjectPermissions(projectId))
+  const { mine, reload: reloadMine } = useMyProjectPermissions(projectId)
+  const decides = decidesOf(mine)
+  const tab = chosenTab === 'access' && decides === 'no' ? 'overview' : chosenTab
   const { data: app, error, reload } = usePolling(() => getApp(projectId), `${space.id}/${projectId}`, (shown) => (shown?.status === 'Publishing' ? PUBLISHING_POLL_MS : IDLE_POLL_MS))
 
   if (error) return <PageContainer><div className="sq-list-card"><EmptyState icon={<AppstoreOutlined />} title="This app could not be loaded" description={apiErrorMessage(error, 'Try again in a moment.')} action={<Link className="sq-btn sq-btn-neutral" to={`/${space.slug}/apps`}>All apps</Link>} /></div></PageContainer>
@@ -207,7 +209,7 @@ const AppPage = () => {
       ) : null}
       {tab === 'versions' ? <div className="sq-list-card">{renderVersions(app.versions)}</div> : null}
       {tab === 'settings' ? <Settings key={app.lastTaskId ?? 0} app={app} spaceId={space.id} canPublish={canPublish} onPublished={refresh} /> : null}
-      {tab === 'access' && decides !== 'no' ? <ProjectAccess key={app.projectId} projectId={app.projectId} projectName={app.name} decides={decides} /> : null}
+      {tab === 'access' && decides !== 'no' ? <ProjectAccess key={app.projectId} projectId={app.projectId} projectName={app.name} decides={decides} onChanged={reloadMine} /> : null}
       <NewVersionModal app={app} spaceId={space.id} open={publishing} onClose={() => setPublishing(false)} onPublished={() => { setPublishing(false); refresh() }} />
     </PageContainer>
   )

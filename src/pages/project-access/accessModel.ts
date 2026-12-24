@@ -9,6 +9,8 @@ export const SETTINGS: Array<{ value: ProjectAccessSetting; label: string; descr
 /** What people do with a project, in plain words, and the permission that allows it. */
 const ABILITIES: Array<{ label: string; permission: string }> = [
   { label: 'See it', permission: 'ProjectView' },
+  { label: 'See its releases', permission: 'ReleaseView' },
+  { label: 'See what runs where', permission: 'DeploymentView' },
   { label: 'Deploy', permission: 'DeploymentCreate' },
   { label: 'Make releases', permission: 'ReleaseCreate' },
   { label: 'Change its steps', permission: 'ProcessEdit' },
@@ -18,6 +20,11 @@ const ABILITIES: Array<{ label: string; permission: string }> = [
 ]
 
 const EVERYTHING = 'AdministerSystem'
+
+/** Permissions in plain words, as members of the space of an open project hold them. One without words is named, not left out. */
+export function labelsOf(permissions: string[]): string {
+  return permissions.map((permission) => ABILITIES.find((ability) => ability.permission === permission)?.label ?? permission).join(' · ')
+}
 
 export type Decides = 'everywhere' | 'somewhere' | 'no'
 
@@ -59,12 +66,13 @@ export function abilitiesOf(person: Pick<ProjectPerson, 'roles' | 'asMember'>): 
 }
 
 export function summaryOf(person: Pick<ProjectPerson, 'roles' | 'asMember'>, names: Map<number, string>): string {
-  if (person.roles.length === 0) return 'See it, as a member of the space'
+  if (person.roles.length === 0) return `${labelsOf(person.asMember)}, as a member of the space`
 
   const abilities = abilitiesOf(person).map(({ label, limits }) => ({ label, where: whereIn(limits, names) }))
   const everywhereTheSame = abilities.every(({ where }) => where === abilities[0].where)
 
-  if (everywhereTheSame) return `${abilities.map(({ label }) => label).join(' · ')}, in ${abilities[0]?.where}`
+  if (abilities.length === 0) return 'Nothing listed here'
+  if (everywhereTheSame) return `${abilities.length === ABILITIES.length ? 'Everything' : abilities.map(({ label }) => label).join(' · ')}, in ${abilities[0].where}`
 
   return abilities.map(({ label, where }) => `${label} in ${where}`).join(' · ')
 }
@@ -80,12 +88,14 @@ export function effectOf(change: ProjectAccessChange): Effect {
 export const EFFECTS: Record<Effect, string> = { gains: 'Will see it', loses: 'Can no longer see it', changes: 'Still sees it' }
 
 export function describeChange(change: ProjectAccessChange): string {
+  // Membership counts in every environment, also for somebody whose own role is limited to some.
+  const asMember = (permissions: string[]) => `as a member of the space: ${labelsOf(permissions)}, in all environments`
   const roles = (list: AccessSource[]) => list.map((role) => `${role.userRoleName} ${sourceOf(role)}`).join(' and ')
 
   return [
     change.lostRoles.length > 0 ? `Loses ${roles(change.lostRoles)}` : '',
     change.gainedRoles.length > 0 ? `Gains ${roles(change.gainedRoles)}` : '',
-    change.lostAsMember.length > 0 ? 'No longer sees it as a member of the space' : '',
-    change.gainedAsMember.length > 0 ? 'Sees it as a member of the space' : '',
+    change.lostAsMember.length > 0 ? `Loses ${asMember(change.lostAsMember)}` : '',
+    change.gainedAsMember.length > 0 ? `Gains ${asMember(change.gainedAsMember)}` : '',
   ].filter(Boolean).join('. ')
 }

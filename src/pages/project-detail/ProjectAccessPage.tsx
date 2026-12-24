@@ -5,7 +5,7 @@ import { useProjectContext } from './ProjectContext'
 import { ProjectPageHeader } from './ProjectPageHeader'
 
 const ProjectAccessPage = () => {
-  const { project, mine } = useProjectContext()
+  const { project, mine, reloadMine } = useProjectContext()
   const decides = decidesOf(mine)
 
   const content = () => {
@@ -13,7 +13,7 @@ const ProjectAccessPage = () => {
     if (!project) return <EmptyState title="This project could not be found" description="It may be gone, or you may not see it." />
     if (decides === 'no') return <EmptyState title="You do not decide who gets into this project" description="An owner of the project or of the space does." />
 
-    return <ProjectAccess key={project.id} projectId={project.id} projectName={project.name} decides={decides} />
+    return <ProjectAccess key={project.id} projectId={project.id} projectName={project.name} decides={decides} onChanged={() => reloadMine?.()} />
   }
 
   return (

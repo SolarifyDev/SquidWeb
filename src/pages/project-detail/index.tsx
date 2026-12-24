@@ -241,12 +241,12 @@ const ProjectDetail: React.FC = () => {
     };
   }, [projectName, projectCacheKey]);
 
-  const held = useMyProjectPermissions(project?.id);
+  const { mine: held, reload: reloadMine } = useMyProjectPermissions(project?.id);
   const mine = missing ? null : held;
   const showsAccess = decidesOf(mine) !== "no";
   const projectContextValue = useMemo(
-    () => ({ project, projectGroup, mine }),
-    [project, projectGroup, mine],
+    () => ({ project, projectGroup, mine, reloadMine }),
+    [project, projectGroup, mine, reloadMine],
   );
 
   useEffect(() => {

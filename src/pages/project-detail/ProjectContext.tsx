@@ -9,6 +9,8 @@ export interface ProjectContextValue {
   projectGroup: ProjectGroupDto | null
   /** What the caller may do with it: undefined until it is read, null when the server cannot tell or there is no such project. */
   mine?: MyProjectPermissions | null
+  /** Reads `mine` again, after a change that may have changed it. */
+  reloadMine?: () => void
 }
 
 export const ProjectContext = createContext<ProjectContextValue>({

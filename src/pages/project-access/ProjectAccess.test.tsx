@@ -23,7 +23,8 @@ const held = (over: Partial<ProjectRole> = {}): ProjectRole => ({ id: 31, userId
 const offer = (over: Partial<AvailableProjectRole> = {}): AvailableProjectRole => ({ userRoleId: 9, name: 'Project Viewer', description: 'Can look', isBuiltIn: true, permissions: ['ProjectView'], allEnvironments: true, environmentIds: [], ...over })
 const page = <T,>(...items: T[]) => ({ items, totalCount: items.length })
 
-const show = (decides: 'everywhere' | 'somewhere' = 'everywhere') => render(<ProjectAccess projectId={7} projectName="Shop" decides={decides} />)
+const onChanged = vi.fn()
+const show = (decides: 'everywhere' | 'somewhere' = 'everywhere') => render(<ProjectAccess projectId={7} projectName="Shop" decides={decides} onChanged={onChanged} />)
 
 async function choose(action: string) {
   fireEvent.click(await screen.findByRole('button', { name: 'Change what Amy may do' }))
@@ -56,6 +57,14 @@ describe('ProjectAccess', () => {
     expect(screen.getByRole('radio', { name: /Follows the space/ })).toBeChecked()
   })
 
+  it('saysWhatMembershipAdds_BesideARoleThatOnlyShowsTheProject', async () => {
+    api.getProjectPeople.mockResolvedValue(page({ userId: 1, name: 'Cleo', isService: false, roles: [source()], asMember: ['ReleaseView', 'DeploymentView'] }))
+    show()
+
+    expect(await screen.findByText('See its releases · See what runs where')).toBeInTheDocument()
+    expect(screen.getByText(/which this project is open to/)).toHaveTextContent('Member of the space, which this project is open to, in all environments')
+  })
+
   it('namesWhoAnotherSettingAffects_BeforeItIsSet', async () => {
     show()
     fireEvent.click(await screen.findByRole('radio', { name: /Private/ }))
@@ -72,6 +81,7 @@ describe('ProjectAccess', () => {
     await waitFor(() => expect(screen.getByRole('radio', { name: /Private/ })).toBeChecked())
     expect(api.setProjectAccess).toHaveBeenCalledWith(7, 'Private')
     expect(api.getProjectPeople).toHaveBeenCalledTimes(2)
+    expect(onChanged).toHaveBeenCalledTimes(1)
   })
 
   it('isNotSet_WhileWhoItAffectsIsUnknown', async () => {
@@ -98,6 +108,7 @@ describe('ProjectAccess', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 
     await waitFor(() => expect(api.updateProjectRole).toHaveBeenCalledWith(7, 31, { userRoleId: 12, allEnvironments: false, environmentIds: [5] }))
+    await waitFor(() => expect(onChanged).toHaveBeenCalled())
   })
 
   it('removes_AndSaysWhyTheServerRefuses', async () => {
@@ -109,6 +120,7 @@ describe('ProjectAccess', () => {
     expect(await screen.findByText('The project needs an owner')).toBeInTheDocument()
     expect(api.removeProjectRole).toHaveBeenCalledWith(7, 31)
     expect(screen.getByText('Project Viewer, in all environments')).toBeInTheDocument()
+    expect(onChanged).not.toHaveBeenCalled()
   })
 
   it('withAServerThatCannotTellTheRoles_StillRemoves', async () => {

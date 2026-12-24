@@ -1,20 +1,37 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import { useSpace } from 'contexts/SpaceContext'
 import { getMyProjectPermissions, type MyProjectPermissions } from 'pages/apis/projectAccess'
+import { ApiError } from 'utils/request'
 
-/** What the caller may do with the project: undefined until it is read, null when it cannot be read (a server older than the question). */
-export function useMyProjectPermissions(projectId: number | null | undefined): MyProjectPermissions | null | undefined {
-  const [answer, setAnswer] = useState<{ projectId: number; mine: MyProjectPermissions | null } | null>(null)
+interface MyPermissions {
+  /** Undefined until it is read, null when it cannot be read: the project is not theirs to see, or the server is older than the question. */
+  mine: MyProjectPermissions | null | undefined
+  /** Reads it again; what is shown stays until the answer is there. */
+  reload: () => void
+}
+
+const isRefused = (error: unknown) => error instanceof ApiError && (error.status === 403 || error.status === 404)
+
+/** What the caller may do with the project in the current space. */
+export function useMyProjectPermissions(projectId: number | null | undefined): MyPermissions {
+  const { space } = useSpace()
+  const key = `${space.id}/${projectId}`
+  const [answer, setAnswer] = useState<{ key: string; mine: MyProjectPermissions | null } | null>(null)
+  const [round, setRound] = useState(0)
+  const reload = useCallback(() => setRound((value) => value + 1), [])
 
   useEffect(() => {
     if (!projectId) return
 
     let stopped = false
-    const show = (mine: MyProjectPermissions | null) => { if (!stopped) setAnswer({ projectId, mine }) }
 
-    getMyProjectPermissions(projectId).then(show, () => show(null))
+    getMyProjectPermissions(projectId).then(
+      (mine) => { if (!stopped) setAnswer({ key, mine }) },
+      (error) => { if (!stopped) setAnswer((shown) => (shown?.key === key && !isRefused(error) ? shown : { key, mine: null })) },
+    )
 
     return () => { stopped = true }
-  }, [projectId])
+  }, [projectId, key, round])
 
-  return answer?.projectId === projectId ? answer?.mine : undefined
+  return { mine: answer?.key === key ? answer.mine : undefined, reload }
 }
