@@ -11,8 +11,8 @@ import { apiErrorMessage } from 'pages/packages/packageUi'
 import { decidesOf } from 'pages/project-access/accessModel'
 import { ProjectAccess } from 'pages/project-access/ProjectAccess'
 import { useMyProjectPermissions } from 'pages/project-access/useMyProjectPermissions'
-import { onlyPublishesApps } from './access'
-import { consequenceOf, describeProblem, displayAddress, portError, PUBLISH_PERMISSIONS, STATUS, timeAgo, whereItRuns } from './appsModel'
+import { canDeployApp, canPublishVersion, onlyPublishesApps } from './access'
+import { consequenceOf, describeProblem, displayAddress, portError, STATUS, timeAgo, whereItRuns } from './appsModel'
 import { NewVersionModal } from './NewVersionModal'
 import { PublishProgress } from './PublishProgress'
 import { usePolling } from './usePolling'
@@ -129,7 +129,6 @@ function Settings({ app, spaceId, canPublish, onPublished }: { app: AppDetail; s
 const AppPage = () => {
   const { space } = useSpace()
   const access = usePermissions()
-  const { hasPermission } = access
   const projectId = Number(useParams().projectId)
   const justPublished = Boolean((useLocation().state as { published?: boolean } | null)?.published)
   const [chosenTab, setTab] = useState<Tab>('overview')
@@ -144,7 +143,7 @@ const AppPage = () => {
   if (!app) return <PageContainer><div className="sq-list-card"><ListSkeleton /></div></PageContainer>
 
   const status = STATUS[app.status]
-  const canPublish = app.canPublish && PUBLISH_PERMISSIONS.every(hasPermission)
+  const canPublish = app.canPublish && canPublishVersion(mine, app.environmentId, access)
   const isPublishing = app.status === 'Publishing'
   const failedNow = Boolean(app.problem && app.problem.code !== 'server_unreachable')
   const showsSuccess = justPublished && app.status === 'Online'
@@ -171,7 +170,7 @@ const AppPage = () => {
     })
   }
 
-  const onGoBack = hasPermission('DeploymentCreate') ? goBack : null
+  const onGoBack = canDeployApp(mine, app.environmentId, access) ? goBack : null
 
   const renderVersions = (versions: AppVersion[]) => <ListRows>{versions.map((version) => <VersionRow key={version.deploymentId} version={version} busy={isPublishing || goingBack} onGoBack={onGoBack} />)}</ListRows>
 

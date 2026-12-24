@@ -377,6 +377,63 @@ describe('App page', () => {
     expect(listPackages).not.toHaveBeenCalled()
   })
 
+  describe('whatIsOffered_FollowsWhatTheyMayDoWithThisApp', () => {
+    const NEW_VERSION = PUBLISH_PERMISSIONS.filter((permission) => permission !== 'ProjectCreate')
+    const onApp = (held: string[], deploysIn: number[] = []) => mine.mockResolvedValue({ projectId: 7, permissions: held.map((permission) => ({ permission, allEnvironments: permission !== 'DeploymentCreate' || deploysIn.length === 0, environmentIds: permission === 'DeploymentCreate' ? deploysIn : [] })), asMember: [] })
+
+    it.each<[string, string[], number[], boolean, boolean]>([
+      ['all of it, and making projects nowhere', NEW_VERSION, [], true, true],
+      ['deploying where the app runs only', NEW_VERSION, [5], true, true],
+      ['deploying elsewhere only', NEW_VERSION, [6], false, false],
+      ['deploying alone', ['DeploymentCreate'], [], false, true],
+      ['nothing', [], [], false, false],
+      ...NEW_VERSION.filter((permission) => permission !== 'DeploymentCreate').map((missing): [string, string[], number[], boolean, boolean] => [`all but ${missing}`, NEW_VERSION.filter((permission) => permission !== missing), [], false, true]),
+    ])('%s', async (_, held, deploysIn, publishes, goesBack) => {
+      permissions = publishes ? [] : [...PUBLISH_PERMISSIONS]
+      onApp(held, deploysIn)
+      getApp.mockResolvedValue(detail())
+      open('/Spaces-3/apps/7')
+      await screen.findByRole('tab', { name: 'Settings' })
+      await act(async () => {})
+
+      expect(screen.queryByRole('button', { name: 'Publish new version' }) !== null).toBe(publishes)
+      expect(screen.queryByRole('button', { name: 'Go back to this' }) !== null).toBe(goesBack)
+
+      fireEvent.click(screen.getByRole('tab', { name: 'Settings' }))
+      expect(screen.queryByRole('button', { name: 'Save and publish again' }) !== null).toBe(publishes)
+    })
+
+    it('anOlderServer_StillAsksForMakingProjects', async () => {
+      permissions = NEW_VERSION
+      getApp.mockResolvedValue(detail())
+      open('/Spaces-3/apps/7')
+      await screen.findByRole('tab', { name: 'Settings' })
+      await act(async () => {})
+
+      expect(screen.queryByRole('button', { name: 'Publish new version' })).toBeNull()
+    })
+
+    it.each([[[], true], [[5], false]])('anAppThatRunsWhereTheyDoNotSee_TakesARoleForAllEnvironments: deploys in %s', async (deploysIn, publishes) => {
+      onApp(NEW_VERSION, deploysIn)
+      getApp.mockResolvedValue(detail({ environmentId: null, versions: [] }))
+      open('/Spaces-3/apps/7')
+      await screen.findByRole('tab', { name: 'Settings' })
+      await act(async () => {})
+
+      expect(screen.queryByRole('button', { name: 'Publish new version' }) !== null).toBe(publishes)
+    })
+
+    it('nothingIsOffered_BeforeItIsKnown', async () => {
+      mine.mockReturnValue(new Promise(() => {}))
+      getApp.mockResolvedValue(detail())
+      open('/Spaces-3/apps/7')
+      await screen.findByRole('tab', { name: 'Settings' })
+
+      expect(screen.queryByRole('button', { name: 'Publish new version' })).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Go back to this' })).toBeNull()
+    })
+  })
+
   it('anAppMadeForKubernetes_OffersNoPublishHere', async () => {
     permissions = [...PUBLISH_PERMISSIONS, 'ProcessView']
     getApp.mockResolvedValue(detail({ canPublish: false, servers: [], address: null }))
