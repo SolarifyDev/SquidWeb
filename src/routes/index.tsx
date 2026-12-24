@@ -61,6 +61,7 @@ const DeploymentDetail = lazyPage(pageLoaders.DeploymentDetail)
 const LegacyProjectDetailRedirect = lazyPage(pageLoaders.LegacyProjectDetailRedirect)
 const ProjectSettings = lazyPage(pageLoaders.ProjectSettings)
 const DeploymentSettings = lazyPage(pageLoaders.DeploymentSettings)
+const ProjectAccessPage = lazyPage(pageLoaders.ProjectAccessPage)
 const ProjectVersionControl = lazyPage(pageLoaders.ProjectVersionControl)
 const SettingsPage = lazyPage(pageLoaders.SettingsPage)
 const PersonalSettingsPage = lazyPage(pageLoaders.PersonalSettingsPage)
@@ -338,6 +339,11 @@ const routes: RouteConfig[] = [
                 path: "settings",
                 component: ProjectSettings,
                 name: "ProjectSettings",
+              },
+              {
+                path: "access",
+                component: ProjectAccessPage,
+                name: "ProjectAccess",
               },
               {
                 path: "settings/versioncontrol",

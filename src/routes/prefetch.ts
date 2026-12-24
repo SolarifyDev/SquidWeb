@@ -62,6 +62,7 @@ export const pageLoaders = {
   LegacyProjectDetailRedirect: () => import('pages/project-detail/LegacyProjectDetailRedirect'),
   ProjectSettings: () => import('pages/project-detail/ProjectSettings'),
   DeploymentSettings: () => import('pages/project-detail/DeploymentSettings'),
+  ProjectAccessPage: () => import('pages/project-detail/ProjectAccessPage'),
   ProjectVersionControl: () => import('pages/project-detail/ProjectVersionControl'),
   SettingsPage: () => import('pages/settings'),
   PersonalSettingsPage: () => import('pages/account/PersonalSettingsPage'),

@@ -23,6 +23,7 @@ const listPackages = vi.fn()
 const recommend = vi.fn()
 const removeVersion = vi.fn()
 const taskDetails = vi.fn()
+const mine = vi.fn()
 
 vi.mock('./appsModel', async (importActual) => {
   const actual = await importActual<typeof import('./appsModel')>()
@@ -37,6 +38,8 @@ vi.mock('pages/apis/apps', () => ({
   publishApp: (...args: unknown[]) => publishApp(...args),
   goBackTo: (...args: unknown[]) => goBackTo(...args),
 }))
+vi.mock('pages/apis/projectAccess', () => ({ getMyProjectPermissions: (...args: unknown[]) => mine(...args) }))
+vi.mock('pages/project-access/ProjectAccess', () => ({ ProjectAccess: ({ projectId, decides, onChanged }: { projectId: number; decides: string; onChanged: () => void }) => <button type="button" onClick={onChanged}>Access of {projectId}, {decides}</button> }))
 vi.mock('pages/apis/serverTask', () => ({ getServerTaskDetails: (...args: unknown[]) => taskDetails(...args), serverTaskEventsPath: (id: number) => `/v2/tasks/${id}/events` }))
 vi.mock('utils/followLive', async (importActual) => ({ ...(await importActual<typeof import('utils/followLive')>()), followLive: vi.fn() }))
 vi.mock('pages/apis/builtInPackages', async (importActual) => ({
@@ -86,6 +89,7 @@ beforeEach(() => {
   vi.resetAllMocks()
   vi.mocked(logLines).mockImplementation(actualLogLines)
   permissions = [...PUBLISH_PERMISSIONS]
+  mine.mockRejectedValue(new ApiError('Not found', 404, 404))
   listPackages.mockResolvedValue({ feedId: 1, packages: [], totalCount: 0 })
   push.mockImplementation((_, options) => Promise.resolve({ package: { packageId: options.packageId, version: '1.0.1' }, deduplicated: false }))
   recommend.mockResolvedValue({ selection: { candidates: [{ kind: 'dockerfile', score: 80, reasons: [] }] }, facts: { values: { 'dockerfile.expose.port': '3000' } } })
@@ -382,6 +386,44 @@ describe('App page', () => {
     expect(screen.queryByRole('button', { name: 'Publish new version' })).toBeNull()
     expect(screen.queryByRole('tab', { name: 'Settings' })).toBeNull()
   })
+  it.each([
+    ['everywhere', true],
+    ['somewhere', false],
+  ])('whoDecidesWhoGetsIn_%s_HasTheAccessTab', async (decides, allEnvironments) => {
+    mine.mockResolvedValue({ projectId: 7, permissions: [{ permission: 'ProjectAccessEdit', allEnvironments, environmentIds: allEnvironments ? [] : [5] }], asMember: [] })
+    getApp.mockResolvedValue(detail())
+    open('/Spaces-3/apps/7')
+    fireEvent.click(await screen.findByRole('tab', { name: 'Access' }))
+
+    expect(screen.getByText(`Access of 7, ${decides}`)).toBeInTheDocument()
+  })
+
+  it('whoGaveAwayTheirRole_IsBackOnTheOverview', async () => {
+    mine.mockResolvedValueOnce({ projectId: 7, permissions: [{ permission: 'ProjectAccessEdit', allEnvironments: true, environmentIds: [] }], asMember: [] }).mockResolvedValue({ projectId: 7, permissions: [], asMember: [] })
+    getApp.mockResolvedValue(detail())
+    render(<MemoryRouter initialEntries={['/Spaces-3/apps/7']}><Routes><Route path="/:spaceId/apps/:projectId" element={<AppPage />} /></Routes></MemoryRouter>)
+    fireEvent.click(await screen.findByRole('tab', { name: 'Access' }))
+    fireEvent.click(screen.getByText('Access of 7, everywhere'))
+
+    await waitFor(() => expect(screen.queryByRole('tab', { name: 'Access' })).toBeNull())
+    expect(screen.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByText('Runs on')).toBeInTheDocument()
+  })
+
+  it.each([
+    ['holds no role for it', () => mine.mockResolvedValue({ projectId: 7, permissions: [{ permission: 'ProjectView', allEnvironments: true, environmentIds: [] }], asMember: [] })],
+    ['uses a server that cannot tell', () => mine.mockRejectedValue(new ApiError('Not found', 404, 404))],
+  ])('whoever_%s_HasNoAccessTab', async (_, answer) => {
+    answer()
+    getApp.mockResolvedValue(detail())
+    open('/Spaces-3/apps/7')
+
+    expect(await screen.findByRole('tab', { name: 'Versions' })).toBeInTheDocument()
+    await waitFor(() => expect(mine).toHaveBeenCalledWith(7))
+    await act(async () => {})
+    expect(screen.queryByRole('tab', { name: 'Access' })).toBeNull()
+  })
+
   it('someoneWithNothingToDoInDeploy_IsNotSentThere', async () => {
     getApp.mockResolvedValue(detail())
     open('/Spaces-3/apps/7')
