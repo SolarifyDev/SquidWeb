@@ -5,11 +5,12 @@ import ProjectDetail from './index'
 import ProjectAccessPage from './ProjectAccessPage'
 
 const mine = vi.fn()
+const find = vi.fn()
 
 vi.mock('pages/apis/projectAccess', () => ({ getMyProjectPermissions: (...args: unknown[]) => mine(...args) }))
 vi.mock('pages/project-access/ProjectAccess', () => ({ ProjectAccess: ({ projectName, decides }: { projectName: string; decides: string }) => <div>Access of {projectName}, {decides}</div> }))
 vi.mock('./AppPageLink', () => ({ AppPageLink: () => null }))
-vi.mock('./ProjectContext', async (importActual) => ({ ...(await importActual<typeof import('./ProjectContext')>()), findProject: () => Promise.resolve({ id: 7, name: 'Shop', slug: 'shop', projectGroupId: 1 }) }))
+vi.mock('./ProjectContext', async (importActual) => ({ ...(await importActual<typeof import('./ProjectContext')>()), findProject: () => find() }))
 vi.mock('pages/apis/projectGroup', () => ({ getProjectGroups: () => Promise.resolve({ count: 0, projectGroups: [] }) }))
 
 const holding = (...permissions: string[]) => ({ projectId: 7, permissions: permissions.map((permission) => ({ permission, allEnvironments: true, environmentIds: [] })), asMember: [] })
@@ -20,7 +21,10 @@ const open = () => render(
   </MemoryRouter>,
 )
 
-beforeEach(() => { vi.clearAllMocks() })
+beforeEach(() => {
+  vi.clearAllMocks()
+  find.mockResolvedValue({ id: 7, name: 'Shop', slug: 'shop', projectGroupId: 1 })
+})
 
 describe('Access of a project', () => {
   it('isInTheNavigation_OfWhoeverDecides', async () => {
@@ -38,5 +42,13 @@ describe('Access of a project', () => {
     expect(await screen.findByText('You do not decide who gets into this project')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Project Settings' })).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Access' })).toBeNull()
+  })
+
+  it('saysSo_WhenThereIsNoSuchProject', async () => {
+    find.mockResolvedValue(null)
+    open()
+
+    expect(await screen.findByText('This project could not be found')).toBeInTheDocument()
+    expect(mine).not.toHaveBeenCalled()
   })
 })

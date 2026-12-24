@@ -7,7 +7,7 @@ import type { ProjectGroupDto } from 'pages/apis/projectGroup'
 export interface ProjectContextValue {
   project: ProjectDto | null
   projectGroup: ProjectGroupDto | null
-  /** What the caller may do with it: undefined until it is read, null when the server cannot tell. */
+  /** What the caller may do with it: undefined until it is read, null when the server cannot tell or there is no such project. */
   mine?: MyProjectPermissions | null
 }
 

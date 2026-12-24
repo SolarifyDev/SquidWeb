@@ -193,6 +193,7 @@ const ProjectDetail: React.FC = () => {
     : undefined;
   const [project, setProject] = useState<ProjectDto | null>(() => cachedShell?.project ?? null);
   const [projectGroup, setProjectGroup] = useState<ProjectGroupDto | null>(() => cachedShell?.projectGroup ?? null);
+  const [missing, setMissing] = useState(false);
   const projectKey = project?.slug || projectName || "";
 
   const [isFavorite, setIsFavorite] = useState(() => isProjectFavorited(currentSpaceSlug, projectKey));
@@ -216,12 +217,14 @@ const ProjectDetail: React.FC = () => {
     }
 
     let cancelled = false;
+    setMissing(false);
     const config = warm ? { silentLoading: true } : undefined;
     const groupsRequest = getProjectGroups({ pageSize: 1000 }, config).catch(() => null);
 
     findProject(projectName, config)
       .then(async (found) => {
-        if (cancelled || !found) return;
+        if (cancelled) return;
+        if (!found) return setMissing(true);
         setProject(found);
 
         const groups = await groupsRequest;
@@ -238,7 +241,8 @@ const ProjectDetail: React.FC = () => {
     };
   }, [projectName, projectCacheKey]);
 
-  const mine = useMyProjectPermissions(project?.id);
+  const held = useMyProjectPermissions(project?.id);
+  const mine = missing ? null : held;
   const showsAccess = decidesOf(mine) !== "no";
   const projectContextValue = useMemo(
     () => ({ project, projectGroup, mine }),

@@ -49,9 +49,10 @@ describe('ProjectAccess', () => {
     api.getProjectPeople.mockResolvedValue(page({ userId: 1, name: 'Cleo', isService: false, roles: [source({ teamName: 'Ops', namesTheProject: false, allEnvironments: false, environmentIds: [5] })], asMember: [] }))
     show()
 
-    expect(await screen.findByText('Project Viewer, all environments')).toBeInTheDocument()
+    expect(await screen.findByText('Project Viewer, in all environments')).toBeInTheDocument()
     expect(await screen.findByText('1 person can see it')).toBeInTheDocument()
-    expect(await screen.findByText('Project Viewer through Ops, on the space or a group, only Test')).toBeInTheDocument()
+    expect(await screen.findByText('See it, in Test only')).toBeInTheDocument()
+    expect(screen.getByText(/through Ops, on the space or a group, in Test only/)).toHaveTextContent('Project Viewer through Ops')
     expect(screen.getByRole('radio', { name: /Follows the space/ })).toBeChecked()
   })
 
@@ -62,7 +63,7 @@ describe('ProjectAccess', () => {
     const dialog = await screen.findByRole('dialog')
     expect(await within(dialog).findByText('Ben')).toBeInTheDocument()
     expect(within(dialog).getByText('Can no longer see it')).toBeInTheDocument()
-    expect(within(dialog).getByText('No longer counts: Project Viewer through Ops, on the space or a group')).toBeInTheDocument()
+    expect(within(dialog).getByText('Loses Project Viewer through Ops, on the space or a group')).toBeInTheDocument()
     expect(api.setProjectAccess).not.toHaveBeenCalled()
 
     api.getProjectAccess.mockResolvedValue('Private')
@@ -107,7 +108,7 @@ describe('ProjectAccess', () => {
 
     expect(await screen.findByText('The project needs an owner')).toBeInTheDocument()
     expect(api.removeProjectRole).toHaveBeenCalledWith(7, 31)
-    expect(screen.getByText('Project Viewer, all environments')).toBeInTheDocument()
+    expect(screen.getByText('Project Viewer, in all environments')).toBeInTheDocument()
   })
 
   it('withAServerThatCannotTellTheRoles_StillRemoves', async () => {
@@ -123,7 +124,7 @@ describe('ProjectAccess', () => {
     show('somewhere')
 
     expect(await screen.findByText(/A space owner can change it for you/)).toBeInTheDocument()
-    expect(await screen.findByText('Project Viewer, all environments')).toBeInTheDocument()
+    expect(await screen.findByText('Project Viewer, in all environments')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Change what Amy may do' })).toBeNull()
     expect(await screen.findByRole('radio', { name: /Private/ })).toBeDisabled()
     expect(api.getAvailableProjectRoles).not.toHaveBeenCalled()

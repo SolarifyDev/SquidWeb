@@ -20,7 +20,7 @@ describe('who gets into a project', () => {
 
   it('namesTheEnvironments_AlsoOnesItCannotRead', () => {
     expect(whereIn({ allEnvironments: true, environmentIds: [] }, names)).toBe('all environments')
-    expect(whereIn({ allEnvironments: false, environmentIds: [6, 8] }, names)).toBe('only Production, environment 8')
+    expect(whereIn({ allEnvironments: false, environmentIds: [6, 8] }, names)).toBe('Production and environment 8 only')
   })
 
   it.each([
@@ -35,14 +35,15 @@ describe('who gets into a project', () => {
     const person = { roles: [role(), role({ id: 2, allEnvironments: false, environmentIds: [5], permissions: ['ProjectView', 'DeploymentCreate'] }), role({ id: 3, allEnvironments: false, environmentIds: [6, 5], permissions: ['DeploymentCreate'] })], asMember: [] }
 
     expect(abilitiesOf(person)).toEqual([{ label: 'See it', limits: { allEnvironments: true, environmentIds: [] } }, { label: 'Deploy', limits: { allEnvironments: false, environmentIds: [5, 6] } }])
-    expect(summaryOf(person, names)).toBe('See it · Deploy (only Test, Production)')
+    expect(summaryOf(person, names)).toBe('See it in all environments · Deploy in Test and Production only')
   })
 
   it('membershipAddsTheOtherEnvironments', () => {
     const person = { roles: [role({ allEnvironments: false, environmentIds: [5] })], asMember: ['ProjectView'] }
 
     expect(abilitiesOf(person)).toEqual([{ label: 'See it', limits: { allEnvironments: true, environmentIds: [] } }])
-    expect(summaryOf({ roles: [], asMember: ['ProjectView'] }, names)).toBe('Can see it, as a member of the space')
+    expect(summaryOf(person, names)).toBe('See it, in all environments')
+    expect(summaryOf({ roles: [], asMember: ['ProjectView'] }, names)).toBe('See it, as a member of the space')
   })
 
   it('aSystemAdministrator_MayDoEverything', () => {
@@ -58,7 +59,7 @@ describe('who gets into a project', () => {
   })
 
   it('saysWhatAChangeTakesAndGives', () => {
-    expect(describeChange(change({ lostRoles: [role({ teamName: 'Ops', namesTheProject: false })], lostAsMember: ['ProjectView'] }))).toBe('No longer counts: Project Viewer through Ops, on the space or a group. No longer sees it as a member of the space')
-    expect(describeChange(change({ gainedRoles: [role()], gainedAsMember: ['ProjectView'] }))).toBe('Counts: Project Viewer given to them. Sees it as a member of the space')
+    expect(describeChange(change({ lostRoles: [role({ teamName: 'Ops', namesTheProject: false })], lostAsMember: ['ProjectView'] }))).toBe('Loses Project Viewer through Ops, on the space or a group. No longer sees it as a member of the space')
+    expect(describeChange(change({ gainedRoles: [role()], gainedAsMember: ['ProjectView'] }))).toBe('Gains Project Viewer given to them. Sees it as a member of the space')
   })
 })

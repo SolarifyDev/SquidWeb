@@ -31,7 +31,7 @@ export function decidesOf(mine: MyProjectPermissions | null | undefined): Decide
 }
 
 export function whereIn(limits: EnvironmentLimits, names: Map<number, string>): string {
-  return limits.allEnvironments ? 'all environments' : `only ${limits.environmentIds.map((id) => names.get(id) ?? `environment ${id}`).join(', ')}`
+  return limits.allEnvironments ? 'all environments' : `${limits.environmentIds.map((id) => names.get(id) ?? `environment ${id}`).join(' and ')} only`
 }
 
 /** Where a role comes from, so that whoever reads it knows where to change it. */
@@ -59,9 +59,14 @@ export function abilitiesOf(person: Pick<ProjectPerson, 'roles' | 'asMember'>): 
 }
 
 export function summaryOf(person: Pick<ProjectPerson, 'roles' | 'asMember'>, names: Map<number, string>): string {
-  if (person.roles.length === 0) return 'Can see it, as a member of the space'
+  if (person.roles.length === 0) return 'See it, as a member of the space'
 
-  return abilitiesOf(person).map(({ label, limits }) => (limits.allEnvironments ? label : `${label} (${whereIn(limits, names)})`)).join(' · ')
+  const abilities = abilitiesOf(person).map(({ label, limits }) => ({ label, where: whereIn(limits, names) }))
+  const everywhereTheSame = abilities.every(({ where }) => where === abilities[0].where)
+
+  if (everywhereTheSame) return `${abilities.map(({ label }) => label).join(' · ')}, in ${abilities[0]?.where}`
+
+  return abilities.map(({ label, where }) => `${label} in ${where}`).join(' · ')
 }
 
 export type Effect = 'gains' | 'loses' | 'changes'
@@ -78,8 +83,8 @@ export function describeChange(change: ProjectAccessChange): string {
   const roles = (list: AccessSource[]) => list.map((role) => `${role.userRoleName} ${sourceOf(role)}`).join(' and ')
 
   return [
-    change.lostRoles.length > 0 ? `No longer counts: ${roles(change.lostRoles)}` : '',
-    change.gainedRoles.length > 0 ? `Counts: ${roles(change.gainedRoles)}` : '',
+    change.lostRoles.length > 0 ? `Loses ${roles(change.lostRoles)}` : '',
+    change.gainedRoles.length > 0 ? `Gains ${roles(change.gainedRoles)}` : '',
     change.lostAsMember.length > 0 ? 'No longer sees it as a member of the space' : '',
     change.gainedAsMember.length > 0 ? 'Sees it as a member of the space' : '',
   ].filter(Boolean).join('. ')

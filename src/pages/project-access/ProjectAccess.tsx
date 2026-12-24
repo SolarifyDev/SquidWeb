@@ -15,6 +15,8 @@ import './projectAccess.css'
 const PAGE_SIZE = 25
 const never = () => null
 
+const labelsOf = (held: Pick<ProjectPerson, 'roles' | 'asMember'>) => abilitiesOf(held).map(({ label }) => label).join(' · ') || 'Nothing on this project'
+
 type Names = Map<number, string>
 
 function Section({ title, description, children }: { title: string; description?: string; children: React.ReactNode }) {
@@ -75,18 +77,18 @@ function Roles({ projectId, projectName, names, version, decides, onChanged }: {
   return (
     <>
       {data.totalCount === 0 ? <EmptyState title="Nobody was added to this project" description="Whoever sees it does so through a role on the space or its project group." /> : (
-        <ListRows>
+        <div className="access-roles"><ListRows>
           {data.items.map((role) => (
             <ResourceRow
               key={role.id}
               icon={role.teamId ? <TeamOutlined aria-hidden /> : <UserOutlined aria-hidden />}
               title={role.holderName}
               badges={role.teamId ? <StatusChip tone="neutral" dot={false}>Team</StatusChip> : null}
-              description={`${role.userRoleName}, ${whereIn(role, names)}`}
+              description={`${role.userRoleName}, in ${whereIn(role, names)}`}
               actions={decides ? actionsOf(role) : undefined}
             />
           ))}
-        </ListRows>
+        </ListRows></div>
       )}
       <ListPagination page={page} pageSize={PAGE_SIZE} total={data.totalCount} onChange={setPage} />
       {changing && available ? <ChangeRoleModal projectId={projectId} role={changing} available={available} names={names} onClose={() => setChanging(null)} onChanged={() => { setChanging(null); onChanged() }} /> : null}
@@ -126,16 +128,20 @@ function Person({ person, names }: { person: ProjectPerson; names: Names }) {
           <span className="access-muted block">{summaryOf(person, names)}</span>
         </span>
       </summary>
-      <div className="access-why">
-        <dl>
-          {abilitiesOf(person).map(({ label, limits }) => <div key={label}><dt>{label}</dt><dd>{whereIn(limits, names)}</dd></div>)}
-        </dl>
-        <div className="access-strong">Why</div>
-        <ul>
-          {person.roles.map((role) => <li key={role.id}>{role.userRoleName} {sourceOf(role)}, {whereIn(role, names)}</li>)}
-          {person.asMember.length > 0 ? <li>Member of the space, which this project is open to</li> : null}
-        </ul>
-      </div>
+      <ul className="access-why">
+        {person.roles.map((role) => (
+          <li key={role.id}>
+            <span className="access-strong">{role.userRoleName}</span> {sourceOf(role)}, in {whereIn(role, names)}
+            <span className="access-muted block">{labelsOf({ roles: [role], asMember: [] })}</span>
+          </li>
+        ))}
+        {person.asMember.length > 0 ? (
+          <li>
+            <span className="access-strong">Member of the space</span>, which this project is open to
+            <span className="access-muted block">{labelsOf({ roles: [], asMember: person.asMember })}</span>
+          </li>
+        ) : null}
+      </ul>
     </details>
   )
 }
@@ -169,7 +175,7 @@ export function ProjectAccess({ projectId, projectName, decides }: { projectId: 
       {mayChange ? null : <p className="access-note" role="note">Who gets in is decided for the whole project, and your role is limited to some environments. A space owner can change it for you.</p>}
       <Section title="Added to this project" description="People and teams with a role on this project alone."><Roles projectId={projectId} projectName={projectName} names={names} version={version} decides={mayChange} onChanged={changed} /></Section>
       <Section title="Who else can see it"><Setting projectId={projectId} version={version} decides={mayChange} onChanged={changed} /></Section>
-      <Section title="Everybody who can see it" description="Open a name to see what they may do, and why."><People projectId={projectId} names={names} version={version} /></Section>
+      <Section title="Everybody who can see it" description="Open a name to see where it comes from."><People projectId={projectId} names={names} version={version} /></Section>
     </div>
   )
 }
