@@ -1,11 +1,14 @@
 import { createContext, useContext } from 'react'
 import { getProjects, type ProjectDto } from 'pages/apis/project'
+import type { MyProjectPermissions } from 'pages/apis/projectAccess'
 import type { RequestConfig } from 'utils/request'
 import type { ProjectGroupDto } from 'pages/apis/projectGroup'
 
 export interface ProjectContextValue {
   project: ProjectDto | null
   projectGroup: ProjectGroupDto | null
+  /** What the caller may do with it: undefined until it is read, null when the server cannot tell. */
+  mine?: MyProjectPermissions | null
 }
 
 export const ProjectContext = createContext<ProjectContextValue>({

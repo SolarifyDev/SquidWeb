@@ -8,6 +8,9 @@ import { usePermissions } from 'contexts/PermissionContext'
 import { useSpace } from 'contexts/SpaceContext'
 import { getApp, goBackTo, publishApp, type AppDetail, type AppVersion } from 'pages/apis/apps'
 import { apiErrorMessage } from 'pages/packages/packageUi'
+import { decidesOf } from 'pages/project-access/accessModel'
+import { ProjectAccess } from 'pages/project-access/ProjectAccess'
+import { useMyProjectPermissions } from 'pages/project-access/useMyProjectPermissions'
 import { onlyPublishesApps } from './access'
 import { consequenceOf, describeProblem, displayAddress, portError, PUBLISH_PERMISSIONS, STATUS, timeAgo, whereItRuns } from './appsModel'
 import { NewVersionModal } from './NewVersionModal'
@@ -18,7 +21,7 @@ import './apps.css'
 const PUBLISHING_POLL_MS = 2_000
 const IDLE_POLL_MS = 30_000
 
-type Tab = 'overview' | 'versions' | 'settings'
+type Tab = 'overview' | 'versions' | 'settings' | 'access'
 
 function Address({ address }: { address: string }) {
   const copy = () => navigator.clipboard.writeText(address).then(() => message.success('Address copied'), () => message.error('Copy it by hand: the browser did not allow it.'))
@@ -132,6 +135,7 @@ const AppPage = () => {
   const [tab, setTab] = useState<Tab>('overview')
   const [publishing, setPublishing] = useState(false)
   const [goingBack, setGoingBack] = useState(false)
+  const decides = decidesOf(useMyProjectPermissions(projectId))
   const { data: app, error, reload } = usePolling(() => getApp(projectId), `${space.id}/${projectId}`, (shown) => (shown?.status === 'Publishing' ? PUBLISHING_POLL_MS : IDLE_POLL_MS))
 
   if (error) return <PageContainer><div className="sq-list-card"><EmptyState icon={<AppstoreOutlined />} title="This app could not be loaded" description={apiErrorMessage(error, 'Try again in a moment.')} action={<Link className="sq-btn sq-btn-neutral" to={`/${space.slug}/apps`}>All apps</Link>} /></div></PageContainer>
@@ -178,7 +182,7 @@ const AppPage = () => {
         badges={<StatusChip tone={status.tone}>{status.label}</StatusChip>}
         extra={canPublish ? <button type="button" className="sq-btn sq-btn-primary" disabled={isPublishing} onClick={() => setPublishing(true)}>Publish new version</button> : undefined}
       />
-      <DetailTabs<Tab> tabs={[{ key: 'overview', label: 'Overview' }, { key: 'versions', label: 'Versions' }, ...(app.canPublish ? [{ key: 'settings' as const, label: 'Settings' }] : [])]} active={tab} onChange={setTab} />
+      <DetailTabs<Tab> tabs={[{ key: 'overview', label: 'Overview' }, { key: 'versions', label: 'Versions' }, ...(app.canPublish ? [{ key: 'settings' as const, label: 'Settings' }] : []), ...(decides !== 'no' ? [{ key: 'access' as const, label: 'Access' }] : [])]} active={tab} onChange={setTab} />
 
       {tab === 'overview' ? (
         <>
@@ -203,6 +207,7 @@ const AppPage = () => {
       ) : null}
       {tab === 'versions' ? <div className="sq-list-card">{renderVersions(app.versions)}</div> : null}
       {tab === 'settings' ? <Settings key={app.lastTaskId ?? 0} app={app} spaceId={space.id} canPublish={canPublish} onPublished={refresh} /> : null}
+      {tab === 'access' && decides !== 'no' ? <ProjectAccess key={app.projectId} projectId={app.projectId} projectName={app.name} decides={decides} /> : null}
       <NewVersionModal app={app} spaceId={space.id} open={publishing} onClose={() => setPublishing(false)} onPublished={() => { setPublishing(false); refresh() }} />
     </PageContainer>
   )

@@ -9,6 +9,8 @@ import { isProjectFavorited, subscribeFavoriteProjects, toggleFavoriteProject } 
 import { SidebarDivider, SidebarNavLink } from "components/ui/SidebarNav";
 import { prefetchProjectSiblingRoutes } from "routes/prefetch";
 import { peekViewCache, writeViewCache } from "utils/readCache";
+import { decidesOf } from "pages/project-access/accessModel";
+import { useMyProjectPermissions } from "pages/project-access/useMyProjectPermissions";
 import { AppPageLink } from "./AppPageLink";
 import { ProjectContext, findProject } from "./ProjectContext";
 
@@ -118,6 +120,13 @@ const GearIcon = () => (
   </NavSvg>
 );
 
+const PeopleIcon = () => (
+  <NavSvg>
+    <circle cx="7.5" cy="7" r="2.6" />
+    <path d="M2.8 16c.3-2.6 2.2-4.2 4.7-4.2s4.4 1.6 4.7 4.2M13 4.6a2.6 2.6 0 0 1 0 4.8M14.6 12.2c1.6.6 2.5 1.9 2.7 3.8" />
+  </NavSvg>
+);
+
 const GitBranchIcon = () => (
   <NavSvg>
     <circle cx="6" cy="5" r="2" />
@@ -133,6 +142,8 @@ interface NavSectionDef {
   id: string;
   items: Array<{ label: string; path: string; icon: React.ReactNode }>;
 }
+
+const ACCESS_PATH = "access";
 
 const navSections: NavSectionDef[] = [
   {
@@ -164,6 +175,7 @@ const navSections: NavSectionDef[] = [
     id: "settings",
     items: [
       { label: "Project Settings", path: "settings", icon: <GearIcon /> },
+      { label: "Access", path: ACCESS_PATH, icon: <PeopleIcon /> },
       { label: "Version Control", path: "settings/versioncontrol", icon: <GitBranchIcon /> },
     ],
   },
@@ -226,9 +238,11 @@ const ProjectDetail: React.FC = () => {
     };
   }, [projectName, projectCacheKey]);
 
+  const mine = useMyProjectPermissions(project?.id);
+  const showsAccess = decidesOf(mine) !== "no";
   const projectContextValue = useMemo(
-    () => ({ project, projectGroup }),
-    [project, projectGroup],
+    () => ({ project, projectGroup, mine }),
+    [project, projectGroup, mine],
   );
 
   useEffect(() => {
@@ -360,7 +374,7 @@ const ProjectDetail: React.FC = () => {
                 <React.Fragment key={section.id}>
                   {sectionIdx > 0 && <div className="max-md:hidden"><SidebarDivider /></div>}
                   <div className="max-md:flex">
-                    {section.items.map((item) => (
+                    {section.items.filter((item) => item.path !== ACCESS_PATH || showsAccess).map((item) => (
                       <SidebarNavLink
                         key={item.path}
                         to={`${base}/${item.path}`}
