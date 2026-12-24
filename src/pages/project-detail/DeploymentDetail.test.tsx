@@ -219,6 +219,21 @@ describe('DeploymentDetail', () => {
       });
     });
 
+    it('counts a step that never got its own end up to the end of the task', async () => {
+      const task = { ...details('Cancelled', false), activityLogs: [{ ...step(1, null, 'Task', 3), logElements: [], children: [{ ...step(2, 1, 'Build'), logElements: [], children: [] }] }] } as unknown as ServerTaskDetailsDto;
+      task.task.completedTime = '2026-01-01T00:00:12Z';
+      vi.mocked(getDeployment).mockResolvedValue({ deployment: { id: 7, taskId: 42, projectId: 1, releaseId: 1, environmentId: 1 } as unknown as DeploymentDto, taskDetails: task });
+      vi.mocked(getServerTaskDetails).mockResolvedValue(task);
+      renderPage();
+      const times = () => screen.queryAllByText(/^\d+(:\d\d)+$/).map((time) => time.textContent);
+
+      await waitFor(() => expect(times().length).toBeGreaterThan(2));
+      expect(new Set(times())).toEqual(new Set(['0:12']));
+
+      fireEvent.click(screen.getByRole('tab', { name: 'Task Summary' }));
+      expect(new Set(times())).toEqual(new Set(['0:12']));
+    });
+
     it('leaves the steps a person closed closed, and opens a new one', async () => {
       await openPage();
       fireEvent.click(screen.getByRole('button', { name: 'Collapse all' }));

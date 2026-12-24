@@ -1,4 +1,4 @@
-import { chronologicalLogs, earliestStart, elapsedSeconds, formatElapsed, interruptionButtonStyle, nodeTone, stepProgress, taskHeadline, taskTone } from './deploymentTaskModel';
+import { chronologicalLogs, earliestStart, elapsedSeconds, formatElapsed, interruptionButtonStyle, nodeTone, stepClock, stepProgress, taskHeadline, taskTone } from './deploymentTaskModel';
 
 describe('taskTone / taskHeadline', () => {
   it.each([
@@ -44,6 +44,20 @@ describe('elapsedSeconds', () => {
     ['2026-11-29T10:00:00Z', '2026-11-29T09:00:00Z', null],
   ])('start=%s end=%s → %s', (start, end, expected) => {
     expect(elapsedSeconds(start, end, now)).toBe(expected);
+  });
+});
+
+describe('stepClock', () => {
+  const now = Date.parse('2026-11-29T10:00:30Z');
+  const end = '2026-11-29T10:00:12Z';
+
+  it.each([
+    ['running', true, null, now],
+    ['resumed, with the end of the run before', true, end, now],
+    ['over', false, end, Date.parse(end)],
+    ['over, with no end told', false, null, now],
+  ])('of a task that is %s', (_, active, completedAt, expected) => {
+    expect(stepClock(active, completedAt, now)).toBe(expected);
   });
 });
 

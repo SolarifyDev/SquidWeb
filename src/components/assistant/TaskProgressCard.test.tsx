@@ -90,6 +90,7 @@ describe('TaskProgressCard', () => {
     await send('finished', { state: { state: 'Failed', completedTime: '2026-01-01T00:00:09Z' } })
 
     expect(within(shown).getAllByRole('listitem').map((item) => item.dataset.status)).toEqual(['Success', 'Failed'])
+    expect(within(shown).getAllByRole('listitem').map((item) => item.textContent)).toEqual([expect.stringContaining('0:05'), expect.stringContaining('0:09')])
   })
 
   it('shows a task once, however often it is waited for, and no card for a call that waits for none', async () => {
