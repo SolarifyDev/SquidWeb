@@ -96,6 +96,16 @@ export function getProjectPeople(projectId: number, page: PageWindow): Promise<P
   return getPage(`${pathOf(projectId)}/access/people`, page)
 }
 
+/** One person on the project; undefined when they do not see it. */
+export async function getProjectPerson(projectId: number, userId: number): Promise<ProjectPerson | undefined> {
+  return (await getPage<ProjectPerson>(`${pathOf(projectId)}/access/people`, { skip: 0, take: 1 }, { userId })).items.find((person) => person.userId === userId)
+}
+
+/** What the setting would change for one person; undefined when nothing. */
+export async function getProjectAccessChange(projectId: number, access: ProjectAccessSetting, userId: number): Promise<ProjectAccessChange | undefined> {
+  return (await getPage<ProjectAccessChange>(`${pathOf(projectId)}/access/changes`, { skip: 0, take: 1 }, { access, userId })).items.find((change) => change.userId === userId)
+}
+
 export function getProjectRoles(projectId: number, page: PageWindow): Promise<PagedResult<ProjectRole>> {
   return getPage(`${pathOf(projectId)}/access/roles`, page)
 }
@@ -103,6 +113,10 @@ export function getProjectRoles(projectId: number, page: PageWindow): Promise<Pa
 /** Null when the server is older than the question. */
 export async function getAvailableProjectRoles(projectId: number): Promise<AvailableProjectRole[] | null> {
   return (await apiV2.getOrNull<{ roles: AvailableProjectRole[] }>(`${pathOf(projectId)}/access/available-roles`))?.roles ?? null
+}
+
+export function addProjectRole(projectId: number, holder: Pick<ProjectRole, 'userId' | 'teamId'>, settings: ProjectRoleSettings) {
+  return apiV2.post(`${pathOf(projectId)}/access/roles`, { userIds: holder.userId ? [holder.userId] : [], teamIds: holder.teamId ? [holder.teamId] : [], ...settings })
 }
 
 export function updateProjectRole(projectId: number, roleId: number, settings: ProjectRoleSettings) {

@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { Modal, Select } from 'antd'
-import { updateProjectRole, type AvailableProjectRole, type ProjectRole } from 'pages/apis/projectAccess'
+import { updateProjectRole, type AvailableProjectRole, type ProjectPerson, type ProjectRole } from 'pages/apis/projectAccess'
 import { apiErrorMessage } from 'pages/packages/packageUi'
+import { decidesThrough, OWN_LOSS } from './accessModel'
 
 interface ChangeRoleModalProps {
   projectId: number
@@ -9,11 +10,12 @@ interface ChangeRoleModalProps {
   /** Only roles the caller may give, each where they may give it. */
   available: AvailableProjectRole[]
   names: Map<number, string>
+  me: ProjectPerson | undefined
   onClose: () => void
   onChanged: () => void
 }
 
-export function ChangeRoleModal({ projectId, role, available, names, onClose, onChanged }: ChangeRoleModalProps) {
+export function ChangeRoleModal({ projectId, role, available, names, me, onClose, onChanged }: ChangeRoleModalProps) {
   const [userRoleId, setUserRoleId] = useState<number | null>(available.some((option) => option.userRoleId === role.userRoleId) ? role.userRoleId : null)
   const [everywhere, setEverywhere] = useState(role.allEnvironments)
   const [environmentIds, setEnvironmentIds] = useState(role.environmentIds)
@@ -27,6 +29,8 @@ export function ChangeRoleModal({ projectId, role, available, names, onClose, on
   const picked = environmentIds.filter((id) => offered.includes(id))
   const unchanged = userRoleId === role.userRoleId && inAll === role.allEnvironments && (inAll || (picked.length === role.environmentIds.length && picked.every((id) => role.environmentIds.includes(id))))
   const complete = userRoleId !== null && (inAll || picked.length > 0)
+
+  const losesIt = !!me && !!chosen && decidesThrough(me.roles) && !decidesThrough(me.roles.map((held) => (held.id === role.id ? { permissions: chosen.permissions, allEnvironments: inAll } : held)))
 
   const save = async () => {
     setSaving(true)
@@ -55,6 +59,7 @@ export function ChangeRoleModal({ projectId, role, available, names, onClose, on
         {inAll ? null : <Select mode="multiple" aria-label="Environments" className="w-full" value={picked} placeholder="Choose environments" options={offered.map((id) => ({ value: id, label: names.get(id) ?? `Environment ${id}` }))} optionFilterProp="label" onChange={setEnvironmentIds} />}
         {mayBeEverywhere ? null : <p className="access-muted m-0">You hold this role in these environments only, so you can give it nowhere else.</p>}
       </fieldset>
+      {losesIt ? <p className="access-note access-loss" role="note">{OWN_LOSS}</p> : null}
       {failure ? <p className="access-error" role="alert">{failure}</p> : null}
     </Modal>
   )
