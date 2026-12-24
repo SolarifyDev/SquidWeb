@@ -378,7 +378,7 @@ describe('App page', () => {
   })
 
   describe('whatIsOffered_FollowsWhatTheyMayDoWithThisApp', () => {
-    const NEW_VERSION = PUBLISH_PERMISSIONS.filter((permission) => permission !== 'ProjectCreate')
+    const NEW_VERSION = PUBLISH_PERMISSIONS.filter((permission) => permission !== 'ProjectCreate' && permission !== 'FeedEdit')
     const onApp = (held: string[], deploysIn: number[] = []) => mine.mockResolvedValue({ projectId: 7, permissions: held.map((permission) => ({ permission, allEnvironments: permission !== 'DeploymentCreate' || deploysIn.length === 0, environmentIds: permission === 'DeploymentCreate' ? deploysIn : [] })), asMember: [] })
 
     it.each<[string, string[], number[], boolean, boolean]>([
@@ -389,7 +389,7 @@ describe('App page', () => {
       ['nothing', [], [], false, false],
       ...NEW_VERSION.filter((permission) => permission !== 'DeploymentCreate').map((missing): [string, string[], number[], boolean, boolean] => [`all but ${missing}`, NEW_VERSION.filter((permission) => permission !== missing), [], false, true]),
     ])('%s', async (_, held, deploysIn, publishes, goesBack) => {
-      permissions = publishes ? [] : [...PUBLISH_PERMISSIONS]
+      permissions = publishes ? ['FeedEdit'] : [...PUBLISH_PERMISSIONS]
       onApp(held, deploysIn)
       getApp.mockResolvedValue(detail())
       open('/Spaces-3/apps/7')
@@ -403,8 +403,18 @@ describe('App page', () => {
       expect(screen.queryByRole('button', { name: 'Save and publish again' }) !== null).toBe(publishes)
     })
 
+    it.each([[['FeedEdit'], true], [[], false]])('uploading_IsAskedOfTheSpace: holds %s in it', async (inTheSpace, publishes) => {
+      permissions = inTheSpace
+      onApp(publishes ? NEW_VERSION : [...NEW_VERSION, 'FeedEdit'])
+      getApp.mockResolvedValue(detail())
+      open('/Spaces-3/apps/7')
+
+      expect(await screen.findByRole('button', { name: 'Go back to this' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Publish new version' }) !== null).toBe(publishes)
+    })
+
     it('anOlderServer_StillAsksForMakingProjects', async () => {
-      permissions = NEW_VERSION
+      permissions = [...NEW_VERSION, 'FeedEdit']
       getApp.mockResolvedValue(detail())
       open('/Spaces-3/apps/7')
       await screen.findByRole('tab', { name: 'Settings' })
@@ -414,6 +424,7 @@ describe('App page', () => {
     })
 
     it.each([[[], true], [[5], false]])('anAppThatRunsWhereTheyDoNotSee_TakesARoleForAllEnvironments: deploys in %s', async (deploysIn, publishes) => {
+      permissions = ['FeedEdit']
       onApp(NEW_VERSION, deploysIn)
       getApp.mockResolvedValue(detail({ environmentId: null, versions: [] }))
       open('/Spaces-3/apps/7')

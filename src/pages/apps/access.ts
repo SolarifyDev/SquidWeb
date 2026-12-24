@@ -19,8 +19,11 @@ export function canOpenApps({ loaded, hasPermission }: Access) {
   return !loaded || VIEW_PERMISSIONS.every(hasPermission)
 }
 
-/** A new version makes no project. */
-const NEW_VERSION_PERMISSIONS = PUBLISH_PERMISSIONS.filter((permission) => permission !== 'ProjectCreate')
+/** Uploading is asked of the space, not of one app: a role for anything in it will do. */
+const UPLOAD_PERMISSION = 'FeedEdit'
+
+/** What publishing a new version asks for on the app itself. It makes no project. */
+const NEW_VERSION_PERMISSIONS = PUBLISH_PERMISSIONS.filter((permission) => permission !== 'ProjectCreate' && permission !== UPLOAD_PERMISSION)
 
 /** Whether the caller may deploy the app where it runs. Without an environment it runs in one they do not see, or nowhere yet, so only a role for all of them will do. A server that cannot tell what they may do with one app is asked what they may do anywhere. */
 export function canDeployApp(mine: MyProjectPermissions | null | undefined, environmentId: number | null | undefined, { hasPermission }: Access) {
@@ -34,7 +37,7 @@ export function canDeployApp(mine: MyProjectPermissions | null | undefined, envi
 export function canPublishVersion(mine: MyProjectPermissions | null | undefined, environmentId: number | null | undefined, access: Access) {
   if (mine === null) return PUBLISH_PERMISSIONS.every(access.hasPermission)
 
-  return canDeployApp(mine, environmentId, access) && NEW_VERSION_PERMISSIONS.every((permission) => mine?.permissions.some((held) => held.permission === permission))
+  return access.hasPermission(UPLOAD_PERMISSION) && canDeployApp(mine, environmentId, access) && NEW_VERSION_PERMISSIONS.every((permission) => mine?.permissions.some((held) => held.permission === permission))
 }
 
 /** Can publish apps and has no permission beyond that, so the other pages hold nothing for them. Any other permission keeps every entry. */
