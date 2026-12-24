@@ -10,7 +10,7 @@ interface MyPermissions {
   reload: () => void
 }
 
-const isRefused = (error: unknown) => error instanceof ApiError && (error.status === 403 || error.status === 404)
+// Any answer that is no list counts as a refusal: somebody without a role in the space is answered 500, not 403. Without an answer nothing is known, so what is shown stays.
 
 /** What the caller may do with the project in the current space. */
 export function useMyProjectPermissions(projectId: number | null | undefined): MyPermissions {
@@ -27,7 +27,7 @@ export function useMyProjectPermissions(projectId: number | null | undefined): M
 
     getMyProjectPermissions(projectId).then(
       (mine) => { if (!stopped) setAnswer({ key, mine }) },
-      (error) => { if (!stopped) setAnswer((shown) => (shown?.key === key && !isRefused(error) ? shown : { key, mine: null })) },
+      (error) => { if (!stopped) setAnswer((shown) => (shown?.key === key && !(error instanceof ApiError) ? shown : { key, mine: null })) },
     )
 
     return () => { stopped = true }

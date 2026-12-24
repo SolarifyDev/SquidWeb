@@ -37,9 +37,9 @@ describe('useMyProjectPermissions', () => {
   it.each([
     [refusal(403), null],
     [refusal(404), null],
-    [refusal(500), answer],
+    [refusal(500), null],
     [new Error('Network Error'), answer],
-  ])('readAgain_ForgetsItOnlyWhenRefused_%#', async (failure, expected) => {
+  ])('readAgain_ForgetsItUnlessThereIsNoAnswer_%#', async (failure, expected) => {
     read.mockResolvedValueOnce(answer)
     const { result } = start()
     await waitFor(() => expect(result.current.mine).toEqual(answer))
