@@ -4,10 +4,11 @@ import { RobotOutlined, TeamOutlined, UserOutlined } from '@ant-design/icons'
 import { EmptyState, ListPagination, ListRows, ListSkeleton, ResourceRow, RowMenu, StatusChip } from 'components/listPage/ListPage'
 import { usePolling } from 'pages/apps/usePolling'
 import { getEnvironments } from 'pages/apis/environment'
-import { getAvailableProjectRoles, getProjectAccess, getProjectPeople, getProjectRoles, removeProjectRole, type AccessSource, type ProjectAccessSetting, type ProjectPerson, type ProjectRole } from 'pages/apis/projectAccess'
+import { addProjectRole, getAvailableProjectRoles, getProjectAccess, getProjectPeople, getProjectPerson, getProjectRoles, removeProjectRole, setProjectAccess, updateProjectRole, type AccessSource, type ProjectAccessSetting, type ProjectPerson, type ProjectRole } from 'pages/apis/projectAccess'
 import { apiErrorMessage } from 'pages/packages/packageUi'
+import { getAuthUser } from 'utils/auth'
 import { pageWindow } from 'utils/request'
-import { abilitiesOf, labelsOf, SETTINGS, sourceOf, summaryOf, whereIn, type Decides } from './accessModel'
+import { abilitiesOf, decidesThrough, labelsOf, mayGive, OWN_LOSS, SETTINGS, sourceOf, summaryOf, whereIn, type Decides } from './accessModel'
 import { ChangeAccessModal } from './ChangeAccessModal'
 import { ChangeRoleModal } from './ChangeRoleModal'
 import './projectAccess.css'
@@ -18,6 +19,12 @@ const never = () => null
 const allowedBy = (role: AccessSource) => abilitiesOf({ roles: [role], asMember: [] }).map(({ label }) => label).join(' · ') || 'Nothing listed here'
 
 type Names = Map<number, string>
+
+/** What was changed last, and how to put it back; nothing to run when the caller may not. */
+interface Change {
+  text: string
+  undo?: () => Promise<unknown>
+}
 
 function Section({ title, description, children }: { title: string; description?: string; children: React.ReactNode }) {
   return (
@@ -35,19 +42,29 @@ function Failed({ error, onRetry }: { error: unknown; onRetry: () => void }) {
   return <EmptyState title="This could not be loaded" description={apiErrorMessage(error, 'Try again in a moment.')} action={<button type="button" className="sq-btn sq-btn-neutral" onClick={onRetry}>Try again</button>} />
 }
 
-function Roles({ projectId, projectName, names, version, decides, onChanged }: { projectId: number; projectName: string; names: Names; version: number; decides: boolean; onChanged: () => void }) {
+function Roles({ projectId, projectName, names, version, decides, me, onChanged }: { projectId: number; projectName: string; names: Names; version: number; decides: boolean; me: ProjectPerson | undefined; onChanged: (change: Change) => void }) {
   const [page, setPage] = useState(1)
   const [changing, setChanging] = useState<ProjectRole | null>(null)
   const { data, error, reload } = usePolling(() => getProjectRoles(projectId, pageWindow(page, PAGE_SIZE)), `${page}/${version}`, never)
-  const { data: available } = usePolling(() => (decides ? getAvailableProjectRoles(projectId) : Promise.resolve(null)), String(decides), never)
+  const { data: available } = usePolling(() => (decides ? getAvailableProjectRoles(projectId) : Promise.resolve(null)), `${decides}/${version}`, never)
 
   if (error) return <Failed error={error} onRetry={reload} />
   if (!data) return <ListSkeleton rows={2} />
 
+  const settingsOf = ({ userRoleId, allEnvironments, environmentIds }: ProjectRole) => ({ userRoleId, allEnvironments, environmentIds })
+  const undoWith = (role: ProjectRole, undo: () => Promise<unknown>) => (mayGive(available, role) ? undo : undefined)
+
   const remove = (role: ProjectRole) => {
+    const losesIt = !!me && decidesThrough(me.roles) && !decidesThrough(me.roles.filter((held) => held.id !== role.id))
+
     Modal.confirm({
       title: `Remove ${role.holderName}?`,
-      content: `${role.teamId ? 'The team' : 'They'} will no longer be ${role.userRoleName} on ${projectName}. Any other role that reaches it stays.`,
+      content: (
+        <>
+          <p className="m-0">{`${role.teamId ? 'The team' : 'They'} will no longer be ${role.userRoleName} on ${projectName}. Any other role that reaches it stays.`}</p>
+          {losesIt ? <p className="access-note access-loss" role="note">{OWN_LOSS}</p> : null}
+        </>
+      ),
       okText: 'Remove',
       okButtonProps: { danger: true },
       centered: true,
@@ -56,7 +73,7 @@ function Roles({ projectId, projectName, names, version, decides, onChanged }: {
         try {
           await removeProjectRole(projectId, role.id)
           if (data.items.length === 1 && page > 1) setPage(page - 1)
-          onChanged()
+          onChanged({ text: `${role.holderName} was removed.`, undo: undoWith(role, () => addProjectRole(projectId, role, settingsOf(role))) })
         } catch (failure) {
           message.error(apiErrorMessage(failure, 'The role could not be removed.'))
         }
@@ -91,12 +108,12 @@ function Roles({ projectId, projectName, names, version, decides, onChanged }: {
         </ListRows></div>
       )}
       <ListPagination page={page} pageSize={PAGE_SIZE} total={data.totalCount} onChange={setPage} />
-      {changing && available ? <ChangeRoleModal projectId={projectId} role={changing} available={available} names={names} onClose={() => setChanging(null)} onChanged={() => { setChanging(null); onChanged() }} /> : null}
+      {changing && available ? <ChangeRoleModal projectId={projectId} role={changing} available={available} names={names} me={me} onClose={() => setChanging(null)} onChanged={() => { setChanging(null); onChanged({ text: `What ${changing.holderName} may do was changed.`, undo: undoWith(changing, () => updateProjectRole(projectId, changing.id, settingsOf(changing))) }) }} /> : null}
     </>
   )
 }
 
-function Setting({ projectId, version, decides, onChanged }: { projectId: number; version: number; decides: boolean; onChanged: () => void }) {
+function Setting({ projectId, version, decides, me, onChanged }: { projectId: number; version: number; decides: boolean; me: ProjectPerson | undefined; onChanged: (change: Change) => void }) {
   const [next, setNext] = useState<ProjectAccessSetting | null>(null)
   const { data: current, error, reload } = usePolling(() => getProjectAccess(projectId), String(version), never)
 
@@ -112,7 +129,7 @@ function Setting({ projectId, version, decides, onChanged }: { projectId: number
           <span><span className="access-strong">{setting.label}</span><span className="access-muted block">{setting.description}</span></span>
         </label>
       ))}
-      {next ? <ChangeAccessModal projectId={projectId} next={next} onClose={() => setNext(null)} onChanged={() => { setNext(null); onChanged() }} /> : null}
+      {next ? <ChangeAccessModal projectId={projectId} next={next} me={me} onClose={() => setNext(null)} onChanged={() => { setNext(null); onChanged({ text: `It is now: ${SETTINGS.find(({ value }) => value === next)!.label}.`, undo: () => setProjectAccess(projectId, current) }) }} /> : null}
     </fieldset>
   )
 }
@@ -162,19 +179,48 @@ function People({ projectId, names, version }: { projectId: number; names: Names
   )
 }
 
+function LastChange({ change, onUndone }: { change: Change; onUndone: () => void }) {
+  const [undoing, setUndoing] = useState(false)
+
+  const undo = async () => {
+    setUndoing(true)
+
+    try {
+      await change.undo!()
+      onUndone()
+    } catch (failure) {
+      message.error(apiErrorMessage(failure, 'It could not be put back.'))
+      setUndoing(false)
+    }
+  }
+
+  return (
+    <div className="access-note flex flex-wrap items-center gap-3" role="status">
+      <span>{change.text}</span>
+      {change.undo ? <button type="button" className="sq-btn sq-btn-neutral" disabled={undoing} onClick={() => void undo()}>Undo</button> : null}
+    </div>
+  )
+}
+
 /** Who gets into a project, and why: the same on the page of an app and on its project. Shown to whoever decides about it, at least in some environments. */
 export function ProjectAccess({ projectId, projectName, decides, onChanged }: { projectId: number; projectName: string; decides: Exclude<Decides, 'no'>; onChanged: () => void }) {
   const [version, setVersion] = useState(0)
+  const [last, setLast] = useState<Change | null>(null)
   const { data: environments } = usePolling(() => getEnvironments(), 'environments', never)
   const names = useMemo(() => new Map(environments?.environments.map((environment) => [environment.id, environment.name])), [environments])
   const mayChange = decides === 'everywhere'
-  const changed = () => { message.success('Saved'); setVersion((value) => value + 1); onChanged() }
+  const myId = getAuthUser()?.id
+  const { data: mine, error: mineError } = usePolling(async () => ({ person: mayChange && myId ? await getProjectPerson(projectId, myId) : undefined }), `${mayChange}/${version}`, never)
+  // Nothing is changed before it is known what the change would take from the caller.
+  const isReady = mayChange && (mine !== null || mineError !== null)
+  const changed = (change: Change) => { setLast(change); setVersion((value) => value + 1); onChanged() }
 
   return (
     <div className="grid gap-4">
       {mayChange ? null : <p className="access-note" role="note">Who gets in is decided for the whole project, and your role is limited to some environments. A space owner can change it for you.</p>}
-      <Section title="Added to this project" description="People and teams with a role on this project alone."><Roles projectId={projectId} projectName={projectName} names={names} version={version} decides={mayChange} onChanged={changed} /></Section>
-      <Section title="Who else can see it"><Setting projectId={projectId} version={version} decides={mayChange} onChanged={changed} /></Section>
+      {last ? <LastChange key={version} change={mayChange ? last : { text: last.text }} onUndone={() => changed({ text: 'It was put back.' })} /> : null}
+      <Section title="Added to this project" description="People and teams with a role on this project alone."><Roles projectId={projectId} projectName={projectName} names={names} version={version} decides={isReady} me={mine?.person} onChanged={changed} /></Section>
+      <Section title="Who else can see it"><Setting projectId={projectId} version={version} decides={isReady} me={mine?.person} onChanged={changed} /></Section>
       <Section title="Everybody who can see it" description="Open a name to see where it comes from."><People projectId={projectId} names={names} version={version} /></Section>
     </div>
   )

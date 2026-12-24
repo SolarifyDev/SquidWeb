@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { envelope, fakeApiServer } from 'utils/fakeApiServer'
-import { getAvailableProjectRoles, getMyProjectPermissions, getProjectAccess, getProjectAccessChanges, getProjectPeople, getProjectRoles, removeProjectRole, setProjectAccess, updateProjectRole } from './projectAccess'
+import { addProjectRole, getAvailableProjectRoles, getMyProjectPermissions, getProjectAccess, getProjectAccessChange, getProjectAccessChanges, getProjectPeople, getProjectPerson, getProjectRoles, removeProjectRole, setProjectAccess, updateProjectRole } from './projectAccess'
 
 describe('project access API', () => {
   let server: ReturnType<typeof fakeApiServer>
@@ -25,6 +25,25 @@ describe('project access API', () => {
     server = fakeApiServer({ status: 404, body: envelope(null, 404) })
 
     expect(await getAvailableProjectRoles(7)).toBeNull()
+  })
+
+  it('readsOnePerson_AndNeverTakesAnotherForThem', async () => {
+    server = fakeApiServer({ status: 200, body: envelope({ items: [{ userId: 5 }], totalCount: 1 }) })
+
+    expect(await getProjectPerson(7, 5)).toEqual({ userId: 5 })
+    expect(await getProjectPerson(7, 6)).toBeUndefined()
+    expect(await getProjectAccessChange(7, 'Private', 5)).toEqual({ userId: 5 })
+    expect(await getProjectAccessChange(7, 'Private', 6)).toBeUndefined()
+    expect(server.sent[0].params).toMatchObject({ userId: 5, skip: 0 })
+    expect(server.sent[2].params).toMatchObject({ userId: 5, access: 'Private' })
+  })
+
+  it.each([[{ userId: 5 }, [5], []], [{ teamId: 4 }, [], [4]]])('givesARole to %o', async (holder, userIds, teamIds) => {
+    server = fakeApiServer({ status: 200, body: envelope([]) })
+
+    await addProjectRole(7, holder, { userRoleId: 9, allEnvironments: true, environmentIds: [] })
+
+    expect(server.sent[0]).toMatchObject({ method: 'POST', url: '/v2/projects/7/access/roles', data: { userIds, teamIds, userRoleId: 9, allEnvironments: true, environmentIds: [] } })
   })
 
   it('changes', async () => {

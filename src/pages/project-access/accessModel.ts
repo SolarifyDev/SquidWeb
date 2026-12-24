@@ -1,4 +1,4 @@
-import type { AccessSource, EnvironmentLimits, MyProjectPermissions, ProjectAccessChange, ProjectAccessSetting, ProjectPerson } from 'pages/apis/projectAccess'
+import type { AccessSource, AvailableProjectRole, EnvironmentLimits, MyProjectPermissions, ProjectAccessChange, ProjectAccessSetting, ProjectPerson } from 'pages/apis/projectAccess'
 
 export const SETTINGS: Array<{ value: ProjectAccessSetting; label: string; description: string; confirm: string }> = [
   { value: 'Private', label: 'Private', description: 'Only the people and teams added here, and space owners.', confirm: 'Make it private' },
@@ -35,6 +35,21 @@ export function decidesOf(mine: MyProjectPermissions | null | undefined): Decide
   if (!held) return 'no'
 
   return held.allEnvironments ? 'everywhere' : 'somewhere'
+}
+
+/** Said before a change after which the caller could not take it back. */
+export const OWN_LOSS = 'You will no longer decide who gets into this project. You cannot take this back yourself: somebody who still decides has to.'
+
+/** Whether somebody with these roles decides who gets in. Being a member of the space never adds that. */
+export function decidesThrough(roles: Array<Pick<AccessSource, 'permissions' | 'allEnvironments'>>): boolean {
+  return roles.some((role) => role.allEnvironments && (role.permissions.includes('ProjectAccessEdit') || role.permissions.includes(EVERYTHING)))
+}
+
+/** Whether the caller may give the role where it is held, so that a change of it can be undone. */
+export function mayGive(available: AvailableProjectRole[] | null | undefined, role: EnvironmentLimits & { userRoleId: number }): boolean {
+  const offered = available?.find((option) => option.userRoleId === role.userRoleId)
+
+  return !!offered && (offered.allEnvironments || (!role.allEnvironments && role.environmentIds.every((id) => offered.environmentIds.includes(id))))
 }
 
 export function whereIn(limits: EnvironmentLimits, names: Map<number, string>): string {

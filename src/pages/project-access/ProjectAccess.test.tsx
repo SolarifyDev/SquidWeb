@@ -1,7 +1,9 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { Modal } from 'antd'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from 'utils/request'
 import type { AccessSource, AvailableProjectRole, ProjectRole } from 'pages/apis/projectAccess'
+import { OWN_LOSS } from './accessModel'
 import { ProjectAccess } from './ProjectAccess'
 
 const api = vi.hoisted(() => ({
@@ -9,6 +11,9 @@ const api = vi.hoisted(() => ({
   setProjectAccess: vi.fn(),
   getProjectAccessChanges: vi.fn(),
   getProjectPeople: vi.fn(),
+  getProjectPerson: vi.fn(),
+  getProjectAccessChange: vi.fn(),
+  addProjectRole: vi.fn(),
   getProjectRoles: vi.fn(),
   getAvailableProjectRoles: vi.fn(),
   updateProjectRole: vi.fn(),
@@ -16,6 +21,7 @@ const api = vi.hoisted(() => ({
 }))
 
 vi.mock('pages/apis/projectAccess', () => api)
+vi.mock('utils/auth', () => ({ getAuthUser: () => ({ id: 1 }) }))
 vi.mock('pages/apis/environment', () => ({ getEnvironments: () => Promise.resolve({ count: 2, environments: [{ id: 5, name: 'Test' }, { id: 6, name: 'Production' }] }) }))
 
 const source = (over: Partial<AccessSource> = {}): AccessSource => ({ id: 31, userRoleId: 9, userRoleName: 'Project Viewer', teamId: null, teamName: null, namesTheProject: true, allEnvironments: true, environmentIds: [], permissions: ['ProjectView'], ...over })
@@ -31,6 +37,11 @@ async function choose(action: string) {
   fireEvent.click(await screen.findByRole('menuitem', { name: action }))
 }
 
+async function clickSetting(name: RegExp) {
+  await waitFor(() => expect(screen.getByRole('radio', { name })).toBeEnabled())
+  fireEvent.click(screen.getByRole('radio', { name }))
+}
+
 async function pickRole(name: string) {
   fireEvent.mouseDown(await screen.findByRole('combobox', { name: 'Role' }))
   fireEvent.click(await screen.findByTitle(name))
@@ -43,6 +54,13 @@ beforeEach(() => {
   api.getProjectPeople.mockResolvedValue(page({ userId: 1, name: 'Amy', isService: false, roles: [source()], asMember: [] }))
   api.getAvailableProjectRoles.mockResolvedValue([offer(), offer({ userRoleId: 12, name: 'Project Publisher', permissions: ['ProjectView', 'DeploymentCreate'], allEnvironments: false, environmentIds: [5] })])
   api.getProjectAccessChanges.mockResolvedValue(page({ userId: 2, name: 'Ben', isService: false, seesItNow: true, wouldSeeIt: false, lostRoles: [source({ teamName: 'Ops', namesTheProject: false })], gainedRoles: [], lostAsMember: [], gainedAsMember: [] }))
+})
+
+// A dialog is drawn outside the page and goes with an animation that never ends here, so it would still be there in the next test.
+afterEach(async () => {
+  cleanup()
+  await act(async () => { Modal.destroyAll() })
+  document.querySelectorAll('.ant-modal-root').forEach((dialog) => dialog.remove())
 })
 
 describe('ProjectAccess', () => {
@@ -67,7 +85,7 @@ describe('ProjectAccess', () => {
 
   it('namesWhoAnotherSettingAffects_BeforeItIsSet', async () => {
     show()
-    fireEvent.click(await screen.findByRole('radio', { name: /Private/ }))
+    await clickSetting(/Private/)
 
     const dialog = await screen.findByRole('dialog')
     expect(await within(dialog).findByText('Ben')).toBeInTheDocument()
@@ -87,7 +105,7 @@ describe('ProjectAccess', () => {
   it('isNotSet_WhileWhoItAffectsIsUnknown', async () => {
     api.getProjectAccessChanges.mockRejectedValue(new ApiError('Busy', 500, 500))
     show()
-    fireEvent.click(await screen.findByRole('radio', { name: /Private/ }))
+    await clickSetting(/Private/)
 
     expect(await screen.findByText('Who this affects could not be loaded')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Make it private' })).toBeDisabled()
@@ -140,5 +158,147 @@ describe('ProjectAccess', () => {
     expect(screen.queryByRole('button', { name: 'Change what Amy may do' })).toBeNull()
     expect(await screen.findByRole('radio', { name: /Private/ })).toBeDisabled()
     expect(api.getAvailableProjectRoles).not.toHaveBeenCalled()
+  })
+
+  describe('whatItTakesFromTheCaller', () => {
+    const OWNS = ['ProjectView', 'ProjectAccessEdit']
+    const me = (...roles: AccessSource[]) => api.getProjectPerson.mockResolvedValue({ userId: 1, name: 'Amy', isService: false, roles, asMember: [] })
+    const other = (over: Partial<AccessSource> = {}) => source({ id: 40, permissions: OWNS, teamName: 'Owners', namesTheProject: false, ...over })
+
+    it.each([
+      ['their only role that decides', [source({ permissions: OWNS })], true],
+      ['one of two', [source({ permissions: OWNS }), other()], false],
+      ['the other one decides in some environments only', [source({ permissions: OWNS }), other({ allEnvironments: false, environmentIds: [5] })], true],
+      ['an administrator', [source({ permissions: OWNS }), other({ permissions: ['AdministerSystem'] })], false],
+      ['somebody else', [other()], false],
+    ])('isSaidBeforeARoleIsRemoved: %s', async (_, roles, warned) => {
+      me(...roles)
+      show()
+      await choose('Remove')
+      await screen.findByText(/will no longer be Project Viewer on Shop/)
+
+      expect(screen.queryByText(OWN_LOSS) !== null).toBe(warned)
+      expect(api.getProjectPerson).toHaveBeenCalledWith(7, 1)
+    })
+
+    it('isSaidBeforeARoleIsChanged', async () => {
+      me(source({ permissions: OWNS }))
+      api.getAvailableProjectRoles.mockResolvedValue([offer({ permissions: OWNS }), offer({ userRoleId: 12, name: 'Project Publisher' })])
+      show()
+      await choose('Change role')
+
+      expect(screen.queryByText(OWN_LOSS)).toBeNull()
+      fireEvent.click(await screen.findByRole('radio', { name: 'Only these' }))
+      expect(screen.getByText(OWN_LOSS)).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('radio', { name: 'All environments' }))
+      expect(screen.queryByText(OWN_LOSS)).toBeNull()
+
+      await pickRole('Project Publisher')
+      expect(screen.getByText(OWN_LOSS)).toBeInTheDocument()
+    })
+
+    it.each([[[40], true], [[], false]])('isSaidBeforeTheSettingIsChanged: loses %s', async (lost, warned) => {
+      me(other())
+      api.getProjectAccessChange.mockResolvedValue({ userId: 1, name: 'Amy', isService: false, seesItNow: true, wouldSeeIt: false, lostRoles: lost.map((id) => other({ id })), gainedRoles: [], lostAsMember: [], gainedAsMember: [] })
+      show()
+      await clickSetting(/Private/)
+      const dialog = await screen.findByRole('dialog')
+      await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Make it private' })).toBeEnabled())
+
+      expect(within(dialog).queryByText(OWN_LOSS) !== null).toBe(warned)
+      expect(api.getProjectAccessChange).toHaveBeenCalledWith(7, 'Private', 1)
+    })
+
+    it('mustBeKnown_BeforeTheSettingCanBeChanged', async () => {
+      me(other())
+      api.getProjectAccessChange.mockRejectedValue(new ApiError('Busy', 500, 500))
+      show()
+      await clickSetting(/Private/)
+
+      expect(await screen.findByText('Who this affects could not be loaded')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Make it private' })).toBeDisabled()
+    })
+
+    it('mustBeKnown_BeforeAnythingCanBeChanged', async () => {
+      api.getProjectPerson.mockReturnValue(new Promise(() => {}))
+      show()
+      await screen.findByText('Project Viewer, in all environments')
+
+      expect(screen.queryByRole('button', { name: 'Change what Amy may do' })).toBeNull()
+      expect(await screen.findByRole('radio', { name: /Private/ })).toBeDisabled()
+    })
+  })
+
+  describe('undo', () => {
+    const undo = async () => fireEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+
+    it('givesARemovedRoleBack', async () => {
+      const team = held({ userId: null, teamId: 4, holderName: 'Amy', allEnvironments: false, environmentIds: [5] })
+      api.getProjectRoles.mockResolvedValue(page(team))
+      show()
+      await choose('Remove')
+      fireEvent.click(await screen.findByRole('button', { name: 'Remove' }))
+      expect(await screen.findByText('Amy was removed.')).toBeInTheDocument()
+
+      await undo()
+
+      expect(await screen.findByText('It was put back.')).toBeInTheDocument()
+      expect(api.addProjectRole).toHaveBeenCalledWith(7, team, { userRoleId: 9, allEnvironments: false, environmentIds: [5] })
+      expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
+      expect(onChanged).toHaveBeenCalledTimes(2)
+    })
+
+    it('givesAChangedRoleBack', async () => {
+      api.getAvailableProjectRoles.mockResolvedValue([offer(), offer({ userRoleId: 12, name: 'Project Publisher' })])
+      show()
+      await choose('Change role')
+      await pickRole('Project Publisher')
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+      await undo()
+
+      await waitFor(() => expect(api.updateProjectRole).toHaveBeenLastCalledWith(7, 31, { userRoleId: 9, allEnvironments: true, environmentIds: [] }))
+    })
+
+    it('putsTheSettingBack_AndSaysWhyItCannot', async () => {
+      show()
+      await clickSetting(/Private/)
+      const button = await screen.findByRole('button', { name: 'Make it private' })
+      await waitFor(() => expect(button).toBeEnabled())
+      fireEvent.click(button)
+      expect(await screen.findByText('It is now: Private.')).toBeInTheDocument()
+
+      api.setProjectAccess.mockRejectedValue(new ApiError('Not any more', 403, 403))
+      await undo()
+
+      expect(await screen.findByText('Not any more')).toBeInTheDocument()
+      expect(api.setProjectAccess).toHaveBeenLastCalledWith(7, 'FollowsSpace')
+      expect(screen.getByRole('button', { name: 'Undo' })).toBeEnabled()
+    })
+
+    it.each([
+      ['a role they cannot give', [offer({ userRoleId: 12 })]],
+      ['a role they can give in some environments only', [offer({ allEnvironments: false, environmentIds: [5] })]],
+      ['an older server', null],
+    ])('isNotOffered_ForWhatWouldBeRefused: %s', async (_, available) => {
+      api.getAvailableProjectRoles.mockResolvedValue(available)
+      show()
+      await choose('Remove')
+      fireEvent.click(await screen.findByRole('button', { name: 'Remove' }))
+
+      expect(await screen.findByText('Amy was removed.')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
+    })
+
+    it('isNotOffered_ToWhoNoLongerDecidesEverywhere', async () => {
+      const { rerender } = show()
+      await choose('Remove')
+      fireEvent.click(await screen.findByRole('button', { name: 'Remove' }))
+      expect(await screen.findByRole('button', { name: 'Undo' })).toBeInTheDocument()
+
+      rerender(<ProjectAccess projectId={7} projectName="Shop" decides="somewhere" onChanged={onChanged} />)
+
+      expect(screen.getByText('Amy was removed.')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
+    })
   })
 })
