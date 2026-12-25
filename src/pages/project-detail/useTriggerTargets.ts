@@ -50,13 +50,19 @@ export function loadTriggerChannelNames(projectId: number) {
   return request
 }
 
-export function useTriggerTargets(spaceId: number, includeMachines: boolean) {
+export function useTriggerTargets(spaceId: number, includeMachines: boolean, enabled = true) {
   const [environments, setEnvironments] = useState<EnvironmentDto[]>([])
   const [machines, setMachines] = useState<MachineDto[]>([])
   const [loadingEnvironments, setLoadingEnvironments] = useState(true)
   const [environmentError, setEnvironmentError] = useState('')
 
   useEffect(() => {
+    if (!enabled) {
+      setEnvironments([])
+      setEnvironmentError('')
+      setLoadingEnvironments(false)
+      return
+    }
     const controller = new AbortController()
     setLoadingEnvironments(true)
     setEnvironmentError('')
@@ -68,11 +74,11 @@ export function useTriggerTargets(spaceId: number, includeMachines: boolean) {
       })
       .finally(() => { if (!controller.signal.aborted) setLoadingEnvironments(false) })
     return () => controller.abort()
-  }, [spaceId])
+  }, [spaceId, enabled])
 
   useEffect(() => {
     setMachines([])
-    if (!includeMachines) return
+    if (!enabled || !includeMachines) return
     const controller = new AbortController()
     loadPages(async (pageIndex, pageSize) => {
       const { count, machines } = await getMachines({ spaceId, pageIndex, pageSize }, { signal: controller.signal })
@@ -81,7 +87,7 @@ export function useTriggerTargets(spaceId: number, includeMachines: boolean) {
       .then((items) => { if (!controller.signal.aborted) setMachines(items) })
       .catch(() => {})
     return () => controller.abort()
-  }, [spaceId, includeMachines])
+  }, [spaceId, includeMachines, enabled])
 
   return { environments, machines, loadingEnvironments, environmentError }
 }

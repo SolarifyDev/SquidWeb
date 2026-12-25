@@ -306,7 +306,7 @@ it('returns to the trigger list after deleting from the details page', async () 
   fireEvent.click(within(confirmation).getByRole('button', { name: 'Delete' }))
 
   expect(await screen.findByRole('heading', { name: 'Triggers' })).toBeInTheDocument()
-  expect(await screen.findByText('No triggers configured.')).toBeInTheDocument()
+  expect(await screen.findByText(/No triggers configured\./)).toBeInTheDocument()
   expect(changeProjectTrigger).toHaveBeenCalledWith('delete', { projectId: 17, spaceId: 1, triggerId: 31, expectedRevision: 2 })
   expect(getProjectTriggers).toHaveBeenCalledWith(
     { projectId: 17, spaceId: 1, pageIndex: 1, pageSize: 20 }, expect.anything(),
