@@ -83,7 +83,6 @@ const ExternalFeedTriggerDetail = forwardRef<ExternalFeedTriggerDetailHandle, Ex
     const [description, setDescription] = useState(trigger.description ?? '')
     const [channelId, setChannelId] = useState<number | null>(initialRead.channelId)
     const [selectedKeys, setSelectedKeys] = useState<string[]>(initialRead.sources.map(externalFeedSourceKey))
-    const [showMarkdownControls, setShowMarkdownControls] = useState(false)
     const [saving, setSaving] = useState(false)
     const [saveError, setSaveError] = useState('')
     const [reloadRequired, setReloadRequired] = useState(false)
@@ -381,35 +380,6 @@ const ExternalFeedTriggerDetail = forwardRef<ExternalFeedTriggerDetailHandle, Ex
                 disabled={!canEdit}
                 onChange={(event) => setDescription(event.target.value)}
               />
-              {canEdit && (
-                <button
-                  type="button"
-                  className="block text-[13px] text-[var(--sq-accent-text)] hover:underline"
-                  onClick={() => setShowMarkdownControls((value) => !value)}
-                >
-                  {showMarkdownControls ? 'Hide markdown controls' : 'Show markdown controls'}
-                </button>
-              )}
-              {showMarkdownControls && (
-                <div className="flex flex-wrap gap-1.5 pt-1">
-                  {[
-                    ['Bold', '**bold**'],
-                    ['Italic', '*italic*'],
-                    ['Code', '`code`'],
-                    ['Link', '[text](url)'],
-                    ['List', '- item'],
-                  ].map(([label, token]) => (
-                    <button
-                      key={label}
-                      type="button"
-                      className="rounded border border-[var(--sq-border-hairline)] px-2 py-1 text-[12px] text-[var(--sq-text-secondary)] hover:bg-[var(--sq-bg-hover)]"
-                      onClick={() => setDescription((value) => `${value}${value ? ' ' : ''}${token}`)}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              )}
             </div>
           ), !description)}
 
