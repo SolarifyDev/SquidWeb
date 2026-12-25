@@ -18,6 +18,11 @@ export interface TriggerEditorSection {
   content: ReactNode
 }
 
+export interface TriggerSectionExpansion {
+  isOpen: (title: string) => boolean
+  toggle: (title: string) => void
+}
+
 interface TriggerEditorFormProps<T extends object> {
   form: FormInstance<T>
   initial: T
@@ -40,8 +45,8 @@ interface TriggerEditorFormProps<T extends object> {
   onFinish: (values: T) => void
   sections: TriggerEditorSection[]
   children?: ReactNode
-  /** Rendered after the collapsible sections, e.g. the read-only History block. */
-  afterSections?: ReactNode
+  /** Extra sections that participate in Expand all / Collapse all. */
+  afterSections?: (expansion: TriggerSectionExpansion) => ReactNode
 }
 
 export default function TriggerEditorForm<T extends object>({
@@ -50,6 +55,7 @@ export default function TriggerEditorForm<T extends object>({
 }: TriggerEditorFormProps<T>) {
   const formId = useId()
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
+  const [afterSectionsOpen, setAfterSectionsOpen] = useState(true)
   const [localDirty, setLocalDirty] = useState(false)
   const dirty = externalDirty ?? localDirty
   const submitDisabled = saveDisabled || saving || (requireDirty && !dirty)
@@ -58,6 +64,7 @@ export default function TriggerEditorForm<T extends object>({
 
   const handleExpandChange = (open: boolean) => {
     setExpanded(Object.fromEntries(sections.map((section) => [section.title, open])))
+    setAfterSectionsOpen(open)
   }
 
   useSaveShortcut(!submitDisabled ? () => form.submit() : undefined)
@@ -171,7 +178,10 @@ export default function TriggerEditorForm<T extends object>({
           )
         })}
       </Form>
-      {afterSections}
+      {afterSections?.({
+        isOpen: (title) => expanded[title] ?? afterSectionsOpen,
+        toggle: (title) => setExpanded((current) => ({ ...current, [title]: !(current[title] ?? afterSectionsOpen) })),
+      })}
     </div>
   )
 }

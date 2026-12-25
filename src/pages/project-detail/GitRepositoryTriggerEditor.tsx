@@ -33,14 +33,6 @@ interface Values extends GitRepositoryConfiguration {
 
 const MAX_REPOSITORIES = 10
 const MAX_PATH_FILTERS = 100
-const markdownTools = [
-  { label: 'Bold', before: '**', after: '**', placeholder: 'bold text' },
-  { label: 'Italic', before: '*', after: '*', placeholder: 'italic text' },
-  { label: 'Link', before: '[', after: '](https://example.com)', placeholder: 'link text' },
-  { label: 'Inline code', before: '`', after: '`', placeholder: 'code' },
-  { label: 'Bullet list', before: '- ', after: '', placeholder: 'list item' },
-] as const
-
 /** Octopus accepts a comma-separated list; new lines are a friendlier alternative for longer rules. */
 function parsePathFilters(value: string) {
   return [...new Set(String(value ?? '').split(/[\n,]+/).map((pattern) => pattern.trim()).filter(Boolean))]
@@ -121,7 +113,6 @@ export default function GitRepositoryTriggerEditor({
   const [conflict, setConflict] = useState('')
   const [error, setError] = useState('')
   const [search, setSearch] = useState('')
-  const [showMarkdown, setShowMarkdown] = useState(false)
   const [filterRepositoryId, setFilterRepositoryId] = useState<string | null>(null)
   const [filterInclude, setFilterInclude] = useState('')
   const [filterExclude, setFilterExclude] = useState('')
@@ -303,20 +294,6 @@ export default function GitRepositoryTriggerEditor({
     })
   }
 
-  const insertMarkdown = (before: string, after: string, placeholder: string) => {
-    const textarea = document.getElementById('description') as HTMLTextAreaElement | null
-    const value = String(form.getFieldValue('description') ?? '')
-    const start = textarea?.selectionStart ?? value.length
-    const end = textarea?.selectionEnd ?? value.length
-    const selected = value.slice(start, end) || placeholder
-    const next = `${value.slice(0, start)}${before}${selected}${after}${value.slice(end)}`
-    form.setFieldValue('description', next)
-    requestAnimationFrame(() => {
-      textarea?.focus()
-      textarea?.setSelectionRange(start + before.length, start + before.length + selected.length)
-    })
-  }
-
   const save = async (values: Values) => {
     if (saving || refreshRequired || !canUpdate || !dirty) return
     const trimmedName = values.name.trim()
@@ -445,38 +422,13 @@ export default function GitRepositoryTriggerEditor({
       expandedHint: 'Enter a description for your trigger.',
       defaultOpen: true,
       content: (
-        <>
-          <Form.Item name="description" className="mb-2">
-            <Input.TextArea
-              placeholder="Trigger description"
-              aria-label="Description"
-              autoSize={{ minRows: 2, maxRows: 8 }}
-            />
-          </Form.Item>
-          <button
-            type="button"
-            className="sq-link text-[12.5px]"
-            aria-expanded={showMarkdown}
-            onClick={() => setShowMarkdown((value) => !value)}
-          >
-            {showMarkdown ? 'Hide markdown controls' : 'Show markdown controls'}
-          </button>
-          {showMarkdown && (
-            <div role="toolbar" aria-label="Markdown controls" className="mt-2 flex flex-wrap items-center gap-1">
-              {markdownTools.map(({ label, before, after, placeholder }) => (
-                <button
-                  key={label}
-                  type="button"
-                  className="sq-btn sq-btn-neutral sq-btn-sm"
-                  aria-label={label}
-                  onClick={() => insertMarkdown(before, after, placeholder)}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          )}
-        </>
+        <Form.Item name="description">
+          <Input.TextArea
+            placeholder="Trigger description"
+            aria-label="Description"
+            autoSize={{ minRows: 2, maxRows: 8 }}
+          />
+        </Form.Item>
       ),
     },
     {
@@ -793,7 +745,7 @@ export default function GitRepositoryTriggerEditor({
       headerActions={current && renderActions?.(current, dirty, saving || refreshRequired)}
       onFinish={save}
       sections={sections}
-      afterSections={current && <GitRepositoryTriggerHistory scope={scope} trigger={current} />}
+      afterSections={current && ((expansion) => <GitRepositoryTriggerHistory scope={scope} trigger={current} expansion={expansion} />)}
     >
       {conflict && (
         <Alert

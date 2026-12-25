@@ -221,7 +221,7 @@ it.each([
 
   expect(await screen.findByText('a1b2c3d')).toBeInTheDocument()
   expect(screen.getByRole('link', { name: /Release #42 on/ })).toHaveAttribute('href', '/Spaces-1/projects/web/releases/by-id/42')
-  expect(screen.getByRole('region', { name: 'Run history' })).toBeInTheDocument()
+  expect(screen.queryByRole('region', { name: 'Run history' })).not.toBeInTheDocument()
   expect(getProjectTriggerHistory).toHaveBeenCalledTimes(1)
 })
 
@@ -303,6 +303,29 @@ it('starts with every section expanded and can collapse them', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Collapse all' }))
   expect(screen.getByRole('button', { name: 'Expand Name' })).toHaveAttribute('aria-expanded', 'false')
   expect(screen.getByText('Please enter a name for your release trigger')).toBeInTheDocument()
+})
+
+it('collapses and expands the history panels with the Git trigger detail form', async () => {
+  vi.mocked(getProjectTrigger).mockResolvedValue({ ...trigger, lastReleaseId: 42, lastReleaseVersion: '1.0.1' })
+  renderTriggerDetail()
+
+  expect(await screen.findByRole('link', { name: /Release 1\.0\.1 on/ })).toBeInTheDocument()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Collapse all' }))
+  expect(screen.getByRole('button', { name: 'Expand Name' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Expand Last Trigger Execution' })).toBeInTheDocument()
+  const releaseToggle = screen.getByRole('button', { name: 'Expand Last Release Created' })
+  expect(screen.queryByRole('link', { name: /Release 1\.0\.1 on/ })).not.toBeInTheDocument()
+
+  fireEvent.click(releaseToggle)
+  expect(screen.getByRole('link', { name: /Release 1\.0\.1 on/ })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Expand Last Trigger Execution' })).toBeInTheDocument()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Expand all' }))
+  expect(screen.getByRole('button', { name: 'Collapse Name' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Collapse Last Trigger Execution' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Collapse Last Release Created' })).toBeInTheDocument()
+  expect(getProjectTriggerHistory).toHaveBeenCalledTimes(1)
 })
 
 it('creates a trigger from a searched deployment-process repository', async () => {
@@ -706,17 +729,18 @@ it('keeps the draft after a 409 and saves against the reloaded revision', async 
   })))
 })
 
-it('inserts markdown formatting from the description controls', async () => {
-  renderEditor()
-  expandAll()
-  fireEvent.click(screen.getByRole('button', { name: 'Show markdown controls' }))
+it.each([
+  { page: 'create', existing: undefined },
+  { page: 'detail', existing: trigger },
+])('shows an editable description without formatting controls on the $page page', async ({ existing }) => {
+  renderEditor(existing)
+  await selectDefaultChannel()
 
-  expect(screen.getByRole('toolbar', { name: 'Markdown controls' })).toBeInTheDocument()
-  fireEvent.click(screen.getByRole('button', { name: 'Bold' }))
-  expect(screen.getByLabelText('Description')).toHaveValue('**bold text**')
-
-  fireEvent.click(screen.getByRole('button', { name: 'Hide markdown controls' }))
-  expect(screen.queryByRole('toolbar', { name: 'Markdown controls' })).not.toBeInTheDocument()
+  const description = screen.getByRole('textbox', { name: 'Description' })
+  expect(description).toHaveValue(existing?.description ?? '')
+  fireEvent.change(description, { target: { value: 'Updated description' } })
+  expect(description).toHaveValue('Updated description')
+  expect(screen.queryByRole('button', { name: /markdown controls/i })).not.toBeInTheDocument()
 })
 
 it('summarizes the selected channel, repositories and path filters', () => {

@@ -10,10 +10,10 @@ import {
 } from '@ant-design/icons'
 import { useSpace } from 'contexts/SpaceContext'
 import { getRelease } from 'pages/apis/release'
-import type { ProjectTriggerDetail, ProjectTriggerRun, ProjectTriggerScope } from 'pages/apis/projectTrigger'
+import { getProjectTriggerHistory, type ProjectTriggerDetail, type ProjectTriggerRun, type ProjectTriggerScope } from 'pages/apis/projectTrigger'
 import { SettingsDetailPanel } from 'pages/settings/components/DetailFormTemplate'
-import ProjectTriggerHistory from './ProjectTriggerHistory'
-import { triggerErrorMessage } from './projectTriggerUi'
+import type { TriggerSectionExpansion } from './TriggerEditorForm'
+import { triggerErrorMessage, TRIGGER_PAGE_SIZE } from './projectTriggerUi'
 
 const runOutcomes: Record<string, { label: string; icon: 'success' | 'danger' | 'neutral' }> = {
   Pending: { label: 'Pending', icon: 'neutral' },
@@ -86,22 +86,13 @@ function DetailRow({ label, children }: { label: string; children: ReactNode }) 
 }
 
 export default function GitRepositoryTriggerHistory({
-  scope, trigger,
-}: { scope: ProjectTriggerScope; trigger: ProjectTriggerDetail }) {
-  return (
-    <ProjectTriggerHistory
-      {...scope}
-      triggerId={trigger.id}
-      renderSummary={(history) => <GitRepositoryTriggerHistorySummary {...history} trigger={trigger} />}
-    />
-  )
-}
-
-function GitRepositoryTriggerHistorySummary({
-  trigger, runs, loading, error,
-}: { trigger: ProjectTriggerDetail; runs: ProjectTriggerRun[]; loading: boolean; error: string }) {
+  scope: { projectId, spaceId }, trigger, expansion,
+}: { scope: ProjectTriggerScope; trigger: ProjectTriggerDetail; expansion?: TriggerSectionExpansion }) {
   const { projectName = '' } = useParams()
   const { space } = useSpace()
+  const [runs, setRuns] = useState<ProjectTriggerRun[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
   const projectPath = `/${space.slug}/projects/${encodeURIComponent(projectName)}`
   const latestRun = runs[0]
   const latestReleaseId = trigger.lastReleaseId ?? runs.find((run) => (
@@ -112,6 +103,28 @@ function GitRepositoryTriggerHistorySummary({
   const [releaseError, setReleaseError] = useState('')
   const [openExecution, setOpenExecution] = useState(true)
   const [openRelease, setOpenRelease] = useState(true)
+  const executionTitle = 'Last Trigger Execution'
+  const releaseTitle = 'Last Release Created'
+  const executionOpen = expansion?.isOpen(executionTitle) ?? openExecution
+  const releaseOpen = expansion?.isOpen(releaseTitle) ?? openRelease
+
+  useEffect(() => {
+    const controller = new AbortController()
+    setLoading(true)
+    setError('')
+    setRuns([])
+    getProjectTriggerHistory(
+      { projectId, spaceId, triggerId: trigger.id, pageIndex: 1, pageSize: TRIGGER_PAGE_SIZE },
+      { signal: controller.signal },
+    ).then(({ items }) => {
+      if (!controller.signal.aborted) setRuns(items)
+    }).catch((err: unknown) => {
+      if (!controller.signal.aborted) setError(triggerErrorMessage(err, 'Failed to load trigger history.'))
+    }).finally(() => {
+      if (!controller.signal.aborted) setLoading(false)
+    })
+    return () => controller.abort()
+  }, [projectId, spaceId, trigger.id])
 
   useEffect(() => {
     if (hasDetailReleaseFields) {
@@ -147,13 +160,13 @@ function GitRepositoryTriggerHistorySummary({
         History
       </div>
       <SettingsDetailPanel
-        title="Last Trigger Execution"
+        title={executionTitle}
         subtitle="See details about the most recent trigger execution."
-        isOpen={openExecution}
-        onToggle={() => setOpenExecution((value) => !value)}
+        isOpen={executionOpen}
+        onToggle={() => expansion ? expansion.toggle(executionTitle) : setOpenExecution((value) => !value)}
         hasBorder
       >
-        <div className="max-w-[640px]">
+        <div className="max-w-[640px]" aria-hidden={!executionOpen} ref={(node) => { if (node) node.inert = !executionOpen }}>
           {error ? (
             <Alert type="error" showIcon message={error} />
           ) : loading ? (
@@ -173,13 +186,13 @@ function GitRepositoryTriggerHistorySummary({
         </div>
       </SettingsDetailPanel>
       <SettingsDetailPanel
-        title="Last Release Created"
+        title={releaseTitle}
         subtitle="See details about the most recent trigger execution that resulted in a new release."
-        isOpen={openRelease}
-        onToggle={() => setOpenRelease((value) => !value)}
+        isOpen={releaseOpen}
+        onToggle={() => expansion ? expansion.toggle(releaseTitle) : setOpenRelease((value) => !value)}
         hasBorder={false}
       >
-        <div className="max-w-[640px]">
+        <div className="max-w-[640px]" aria-hidden={!releaseOpen} ref={(node) => { if (node) node.inert = !releaseOpen }}>
           {latestReleaseId == null ? (
             <p className="m-0 text-[13.5px] leading-6 text-[var(--sq-text-secondary)]">
               This trigger hasn&apos;t created a release yet.

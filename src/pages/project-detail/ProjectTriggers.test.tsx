@@ -122,14 +122,19 @@ it('does not offer a type if the server reports a different action', async () =>
 it('uses the registered summary as the action and falls back to the action name', async () => {
   vi.mocked(getProjectTriggers).mockResolvedValueOnce({
     totalCount: 2,
-    items: [trigger, { ...trigger, id: 32, name: 'Deployment targets', triggerType: 'DeploymentTarget', actionType: 'AutoDeploy' }],
+    items: [
+      { ...trigger, channelId: 12, channelName: 'Production' },
+      { ...trigger, id: 32, name: 'Deployment targets', triggerType: 'DeploymentTarget', actionType: 'AutoDeploy' },
+    ],
   })
   renderPage()
 
   expect(await screen.findByRole('columnheader', { name: 'Trigger action' })).toBeInTheDocument()
+  expect(screen.getByRole('columnheader', { name: 'Channel' })).toBeInTheDocument()
   const configured = await screen.findByRole('row', { name: /Web targets/ })
   expect(within(configured).getByRole('cell', { name: 'Example' })).toBeInTheDocument()
   expect(within(configured).getByRole('cell', { name: 'Configured for Web targets' })).toBeInTheDocument()
+  expect(within(configured).getByRole('cell', { name: 'Production' })).toBeInTheDocument()
 
   const deploymentTargets = screen.getByRole('row', { name: /Deployment targets/ })
   expect(within(deploymentTargets).getByRole('cell', { name: 'Deployment target' })).toBeInTheDocument()
@@ -151,6 +156,10 @@ it('opens confirmation from the row actions menu before changing a trigger', asy
 
   expect(await screen.findByText('Disabled')).toBeInTheDocument()
   expect(changeProjectTrigger).toHaveBeenCalledWith('disable', { projectId: 17, spaceId: 1, triggerId: 31, expectedRevision: 2 })
+
+  fireEvent.click(screen.getByRole('button', { name: 'Actions for Web targets' }))
+  expect(await screen.findByRole('menuitem', { name: 'Enable' })).toBeInTheDocument()
+  expect(screen.queryByRole('menuitem', { name: 'Delete' })).not.toBeInTheDocument()
 })
 
 it('filters by name across list pages and restores the unfiltered list when cleared', async () => {
@@ -166,7 +175,7 @@ it('filters by name across list pages and restores the unfiltered list when clea
 
   renderPage()
   expect(await screen.findByRole('link', { name: 'Web targets 1' })).toBeInTheDocument()
-  const filter = screen.getByRole('textbox', { name: 'Filter by name' })
+  const filter = screen.getByRole('searchbox', { name: 'Filter by name' })
   fireEvent.change(filter, { target: { value: '  PrOdUcT  ' } })
 
   expect(await screen.findByRole('link', { name: 'Production workers' })).toBeInTheDocument()
@@ -194,4 +203,31 @@ it('filters by name across list pages and restores the unfiltered list when clea
   expect(getProjectTriggers).toHaveBeenLastCalledWith(
     { projectId: 17, spaceId: 1, pageIndex: 1, pageSize: 50 }, expect.anything(),
   )
+})
+
+it('combines advanced filters and loads matches beyond the first API page', async () => {
+  const rows = {
+    totalCount: 101,
+    items: [trigger, { ...trigger, id: 2, name: 'Other type', triggerType: 'Scheduled', isDisabled: true }],
+  }
+  const disabled = { ...trigger, id: 101, name: 'Disabled example', isDisabled: true }
+  vi.mocked(getProjectTriggers)
+    .mockResolvedValueOnce(rows)
+    .mockResolvedValueOnce(rows)
+    .mockResolvedValueOnce({ totalCount: 101, items: [disabled] })
+    .mockResolvedValueOnce(rows)
+
+  renderPage()
+  await screen.findByRole('link', { name: 'Web targets' })
+  fireEvent.click(screen.getByRole('button', { name: 'Show advanced filters' }))
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Filter by trigger type' }))
+  fireEvent.click(await screen.findByText('Example trigger', { selector: '.ant-select-item-option-content' }))
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Filter by trigger status' }))
+  fireEvent.click(await screen.findByText('Disabled', { selector: '.ant-select-item-option-content' }))
+  expect(await screen.findByRole('link', { name: 'Disabled example' })).toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: 'Web targets' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: 'Other type' })).not.toBeInTheDocument()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+  expect(await screen.findByRole('link', { name: 'Web targets' })).toBeInTheDocument()
 })
