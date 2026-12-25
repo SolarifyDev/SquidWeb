@@ -17,8 +17,9 @@ import {
 } from 'pages/apis/projectTrigger'
 import ProjectTriggers from './ProjectTriggers'
 
+const { hasPermission } = vi.hoisted(() => ({ hasPermission: vi.fn<[string], boolean>() }))
 vi.mock('contexts/PermissionContext', () => ({
-  usePermissions: () => ({ hasPermission: (permission: string) => ['ProjectEdit', 'ReleaseCreate', 'FeedView', 'DeploymentCreate'].includes(permission), loading: false }),
+  usePermissions: () => ({ hasPermission, loading: false }),
 }))
 vi.mock('pages/apis/project', () => ({
   getProjects: vi.fn().mockResolvedValue({ projects: [{ id: 17, spaceId: 1, slug: 'web' }] }),
@@ -89,6 +90,7 @@ function renderAt(path: string) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  hasPermission.mockImplementation((permission) => ['ProjectEdit', 'ReleaseCreate', 'FeedView', 'DeploymentCreate'].includes(permission))
   vi.mocked(getProjectTriggerTypes).mockResolvedValue([{ triggerType: 'ExternalFeed', actionType: 'CreateRelease' }])
   vi.mocked(getProjectTriggers).mockResolvedValue({ totalCount: 1, items: [summary] })
   vi.mocked(getProjectTrigger).mockResolvedValue(detail)
@@ -120,6 +122,49 @@ it('offers a single External Feed creation entry', async () => {
 
   fireEvent.click(screen.getByRole('link', { name: /Configure trigger/ }))
   expect(await screen.findByRole('heading', { name: /Create External Feed trigger/ })).toBeInTheDocument()
+})
+
+it('shows why External Feed cannot be configured when the Engine does not advertise it', async () => {
+  vi.mocked(getProjectTriggerTypes).mockResolvedValue([])
+  renderAt('new')
+
+  expect(await screen.findByRole('radio', { name: /External feed/i })).toBeInTheDocument()
+  expect(screen.getByText('External Feed triggers are unavailable on the connected Squid Engine.')).toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: /Configure trigger/ })).not.toBeInTheDocument()
+})
+
+it.each([true, false])('shows a single Unavailable status with isDisabled=%s', async (isDisabled) => {
+  vi.mocked(getProjectTriggers).mockResolvedValue({ totalCount: 1, items: [{ ...summary, isAvailable: false, isDisabled }] })
+  renderAt('')
+
+  const row = within(await screen.findByRole('row', { name: /Release monitor/ }))
+  expect(row.getByText('Unavailable')).toBeInTheDocument()
+  expect(row.queryByText(/^(Enabled|Disabled)$/)).not.toBeInTheDocument()
+  expect(row.getByRole('button', { name: 'Actions for Release monitor' })).toBeInTheDocument()
+})
+
+it.each([true, false])('keeps row actions after disabling with FeedView=%s', async (canViewFeed) => {
+  hasPermission.mockImplementation((permission) => ['ProjectEdit', 'ReleaseCreate'].includes(permission) || (canViewFeed && permission === 'FeedView'))
+  vi.mocked(changeProjectTrigger).mockResolvedValueOnce({ id: 31, revision: 3, executionUserId: 8, isDisabled: true, isDeleted: false })
+  renderAt('')
+
+  const actions = await screen.findByRole('button', { name: 'Actions for Release monitor' })
+  fireEvent.click(actions)
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Disable' }))
+  expect(await screen.findByText('Disabled')).toBeInTheDocument()
+  expect(getProjectTriggers).toHaveBeenCalledTimes(1)
+  fireEvent.click(actions)
+  const enable = await screen.findByRole('menuitem', { name: /^Enable/ })
+  if (!canViewFeed) {
+    expect(enable).toHaveAttribute('aria-disabled', 'true')
+    expect(enable).toHaveTextContent('Enabling requires FeedView.')
+    return
+  }
+
+  vi.mocked(changeProjectTrigger).mockResolvedValueOnce({ id: 31, revision: 4, executionUserId: 8, isDisabled: false, isDeleted: false })
+  fireEvent.click(enable)
+  expect(await screen.findByText('Enabled')).toBeInTheDocument()
+  expect(changeProjectTrigger).toHaveBeenLastCalledWith('enable', { projectId: 17, spaceId: 1, triggerId: 31, expectedRevision: 3 })
 })
 
 it('summarizes the trigger action in the list', async () => {
@@ -175,6 +220,17 @@ it('keeps unavailable triggers read-only', async () => {
   expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull()
   expect(screen.queryByRole('button', { name: 'Enable' })).toBeNull()
   expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
+})
+
+it('allows expanding the External Feed detail without edit permissions', async () => {
+  hasPermission.mockReturnValue(false)
+  renderAt('31')
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Expand all' }))
+  expect(screen.getByRole('button', { name: 'Collapse Channel' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Collapse all' }))
+  expect(screen.getByRole('button', { name: 'Expand Channel' })).toBeInTheDocument()
 })
 
 it('preserves the inline draft and takes untouched fields from the latest revision after a 409', async () => {
@@ -313,14 +369,7 @@ it('renders discovered packages and the last release from history', async () => 
   expect(await screen.findByRole('link', { name: 'Release 1.0.3' }))
     .toHaveAttribute('href', '/Spaces-1/projects/web/releases/by-id/301')
   expect(getProjectTriggerHistory).toHaveBeenCalledTimes(1)
-
-  vi.mocked(getProjectTriggerHistory).mockResolvedValueOnce({
-    totalCount: 1,
-    items: [{ ...history.items[0], id: 1002, releaseId: 302, observedAt: '2026-12-07T02:01:00Z' }],
-  })
-  fireEvent.click(screen.getByRole('button', { name: 'Refresh history' }))
-  await waitFor(() => expect(screen.getAllByRole('link', { name: 'Release #302' })).toHaveLength(2))
-  expect(getProjectTriggerHistory).toHaveBeenCalledTimes(2)
+  expect(screen.queryByRole('region', { name: 'Run history' })).not.toBeInTheDocument()
 })
 
 it('shows the stored package references on the trigger detail page', async () => {

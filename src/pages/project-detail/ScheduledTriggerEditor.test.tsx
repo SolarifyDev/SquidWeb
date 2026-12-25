@@ -121,7 +121,6 @@ it('shows the saved schedule on the details page and opens it for editing', asyn
 it('creates a scheduled deployment with first-phase targets and clears an invalid target on channel change', async () => {
   openPage('new')
   expect(await screen.findByRole('radio', { name: 'Scheduled' })).toBeChecked()
-  expect(screen.getAllByRole('radio')).toHaveLength(1)
   fireEvent.click(screen.getByRole('link', { name: 'Configure trigger' }))
   const submit = await screen.findByRole('button', { name: 'Create Trigger' })
   await waitFor(() => expect(submit).toBeEnabled())

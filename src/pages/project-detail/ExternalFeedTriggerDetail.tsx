@@ -464,6 +464,7 @@ const ExternalFeedTriggerDetail = forwardRef<ExternalFeedTriggerDetailHandle, Ex
           <ProjectTriggerHistory
             {...scope}
             triggerId={trigger.id}
+            showRunHistory={false}
             renderSummary={(summary) => (
               <CreateReleaseTriggerHistory
                 {...summary}

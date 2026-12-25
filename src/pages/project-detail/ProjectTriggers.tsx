@@ -47,16 +47,15 @@ function TriggerPage({ title, children }: { title: string; children: ReactNode }
 function TriggerStatus({ trigger }: { trigger: ProjectTriggerSummary }) {
   return (
     <span className="inline-flex flex-wrap items-center gap-1.5">
-      <StatusChip tone={trigger.isDisabled ? 'neutral' : 'success'}>
-        {trigger.isDisabled ? 'Disabled' : 'Enabled'}
+      <StatusChip tone={!trigger.isAvailable ? 'warning' : trigger.isDisabled ? 'neutral' : 'success'}>
+        {!trigger.isAvailable ? 'Unavailable' : trigger.isDisabled ? 'Disabled' : 'Enabled'}
       </StatusChip>
-      {!trigger.isAvailable && <StatusChip tone="warning">Unavailable</StatusChip>}
     </span>
   )
 }
 
 function TriggerActions({
-  scope, trigger, onChanged, onLatest, compact = false, confirmDiscard, canEnable = true, disabled = false,
+  scope, trigger, onChanged, onLatest, compact = false, confirmDiscard, missingPermissions, disabled = false,
 }: {
   scope: ProjectTriggerScope
   trigger: ProjectTriggerSummary
@@ -64,8 +63,7 @@ function TriggerActions({
   onLatest: (latest: ProjectTriggerDetail | null) => void
   compact?: boolean
   confirmDiscard?: () => Promise<boolean>
-  /** Enabling re-validates the trigger action and needs ReleaseCreate/FeedView or DeploymentCreate on top of ProjectEdit. */
-  canEnable?: boolean
+  missingPermissions: string[]
   /** The page is saving: never start a trigger operation while its revision is being written. */
   disabled?: boolean
 }) {
@@ -74,16 +72,19 @@ function TriggerActions({
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [deleteError, setDeleteError] = useState('')
   const toggle: ProjectTriggerAction = trigger.isDisabled ? 'enable' : 'disable'
-  const canToggle = !trigger.isDisabled || (trigger.isAvailable && canEnable)
+  const enableBlockedReason = !trigger.isAvailable
+    ? trigger.unavailableReason || 'This trigger type or action is unavailable on the connected Squid Engine.'
+    : missingPermissions.length > 0 ? 'Enabling requires ' + missingPermissions.join(' and ') + '.' : undefined
+  const toggleBlocked = toggle === 'enable' && !!enableBlockedReason
   // Deleting is intentionally limited to the detail page; the list only offers enable/disable.
   const canDelete = !compact
   const key = { ...scope, triggerId: trigger.id }
 
   const run = async () => {
-    if (saving || disabled) return
-    if (confirmDiscard && !(await confirmDiscard())) return
+    if (saving || deleting || disabled || toggleBlocked) return
     setSaving(true)
     try {
+      if (confirmDiscard && !(await confirmDiscard())) return
       const change = await changeProjectTrigger(toggle, { ...key, expectedRevision: trigger.revision })
       message.success(`Trigger ${toggle === 'enable' ? 'enabled' : 'disabled'}.`)
       onChanged(change)
@@ -155,14 +156,16 @@ function TriggerActions({
     }
   }
 
-  const items: NonNullable<MenuProps['items']> = []
-  if (canToggle) {
-    items.push({
-      key: toggle,
-      label: toggle === 'enable' ? 'Enable' : 'Disable',
-      onClick: () => void run(),
-    })
-  }
+  const items: NonNullable<MenuProps['items']> = [{
+    key: toggle,
+    label: toggleBlocked ? (
+      <span className="block max-w-[260px] whitespace-normal">
+        Enable <span className="block text-xs">{enableBlockedReason}</span>
+      </span>
+    ) : toggle === 'enable' ? 'Enable' : 'Disable',
+    disabled: toggleBlocked,
+    onClick: () => void run(),
+  }]
   if (canDelete) {
     items.push({
       key: 'delete',
@@ -174,11 +177,9 @@ function TriggerActions({
       },
     })
   }
-  if (items.length === 0) return null
-
   return (
     <>
-      <Dropdown trigger={['click']} placement="bottomRight" disabled={disabled} menu={{ items }}>
+      <Dropdown trigger={['click']} placement="bottomRight" disabled={disabled || saving || deleting} menu={{ items }}>
         {compact ? (
           <button type="button" className="sq-btn sq-btn-icon" aria-label={`Actions for ${trigger.name}`}>
             <MoreOutlined />
@@ -268,10 +269,10 @@ function TriggerList({ scope, basePath }: TriggerPageProps) {
 
   const onChanged = (trigger: ProjectTriggerSummary, change: ProjectTriggerChange) => {
     if (change.isDeleted) {
-      navigate(`${basePath}/${trigger.id}`)
+      setReload((value) => value + 1)
       return
     }
-    setReload((value) => value + 1)
+    if (trigger.triggerType !== externalFeedCreateRelease.triggerType) setReload((value) => value + 1)
     setResult((current) => ({
       ...current,
       items: current.items.map((item) => item.id === change.id ? { ...item, ...change } : item),
@@ -395,7 +396,7 @@ function TriggerList({ scope, basePath }: TriggerPageProps) {
               <tbody className="text-[13px] text-[var(--sq-text-secondary)] [&_td]:py-3.5 [&_td]:align-top">
                 {visibleItems.map((trigger) => {
                   const ActionSummary = findProjectTriggerType(trigger)?.ActionSummary
-                  const canEnable = missingTriggerActionPermissions(hasPermission, trigger.actionType).length === 0
+                  const missingPermissions = missingTriggerActionPermissions(hasPermission, trigger.actionType)
                   return (
                     <tr key={trigger.id} className="border-b border-[var(--sq-border-hairline)] last:border-b-0 transition-colors hover:bg-[var(--sq-bg-hover)]">
                       <td className="break-words pl-6 pr-2">
@@ -409,7 +410,7 @@ function TriggerList({ scope, basePath }: TriggerPageProps) {
                       <td className="px-3"><TriggerStatus trigger={trigger} /></td>
                       {canEdit && (
                         <td className="pl-2 pr-6 text-right">
-                          <TriggerActions compact scope={scope} trigger={trigger} canEnable={canEnable} onChanged={(change) => onChanged(trigger, change)} onLatest={onLatest} />
+                          <TriggerActions compact scope={scope} trigger={trigger} missingPermissions={missingPermissions} onChanged={(change) => onChanged(trigger, change)} onLatest={onLatest} />
                         </td>
                       )}
                     </tr>
@@ -460,7 +461,9 @@ function NewTrigger({ scope, basePath, projectLifecycleId }: TriggerPageProps) {
   }, [scope, canEdit, reload])
 
   const supported = new Set(types?.map(findProjectTriggerType))
-  const available = projectTriggerTypes.filter((type) => supported.has(type))
+  const available = projectTriggerTypes.filter((type) => (
+    supported.has(type) || type.triggerType === externalFeedCreateRelease.triggerType
+  ))
   const choices = available.map((type) => ({
     id: type.id,
     label: type.label,
@@ -469,14 +472,15 @@ function NewTrigger({ scope, basePath, projectLifecycleId }: TriggerPageProps) {
     triggerType: type.triggerType,
     Icon: type.Icon,
     registration: type,
+    supported: supported.has(type),
   }))
-  const preview = choices.find((choice) => choice.id === previewId) ?? choices[0]
+  const preview = choices.find((choice) => choice.id === previewId) ?? choices.find((choice) => choice.supported) ?? choices[0]
   const selected = choices.find((choice) => choice.id === typeId)
   const selectedRequirements = selected
     ? Array.from(new Set(selected.registration.actionTypes.flatMap(triggerActionPermissions)))
     : []
   const selectedMissing = selectedRequirements.filter((permission) => !hasPermission(permission))
-  if (selected && canEdit && selectedMissing.length === 0) {
+  if (selected?.supported && canEdit && !loadingPermissions && selectedMissing.length === 0) {
     return (
       <selected.registration.Editor
         key={selected.id}
@@ -512,7 +516,7 @@ function NewTrigger({ scope, basePath, projectLifecycleId }: TriggerPageProps) {
     )
   } else if (types == null) {
     notice = <CalmLoadingPlaceholder rows={3} minHeight={176} label="Loading trigger types" variant="detail" />
-  } else if (selected && canEdit && selectedMissing.length > 0) {
+  } else if (selected?.supported && selectedMissing.length > 0) {
     notice = (
       <Alert
         type="warning"
@@ -520,7 +524,7 @@ function NewTrigger({ scope, basePath, projectLifecycleId }: TriggerPageProps) {
         message={`Creating this trigger needs ${selectedMissing.join(' and ')} in addition to ProjectEdit.`}
       />
     )
-  } else if (typeId) {
+  } else if (typeId && !selected) {
     notice = <Alert type="warning" showIcon message="This trigger type is unavailable." action={<Link to={`${basePath}/new`} className="text-[var(--sq-accent-text)] hover:underline">Choose a type</Link>} />
   } else if (choices.length === 0) {
     notice = <Alert type="info" showIcon message="No trigger types are available to create." />
@@ -569,9 +573,13 @@ function NewTrigger({ scope, basePath, projectLifecycleId }: TriggerPageProps) {
                 </ol>
               </div>
             </div>
-            <Link to={`${basePath}/new/${preview.id}`} className="sq-btn sq-btn-primary no-underline hover:no-underline">
-              Configure trigger <ArrowRightOutlined aria-hidden />
-            </Link>
+            {preview.supported ? (
+              <Link to={`${basePath}/new/${preview.id}`} className="sq-btn sq-btn-primary no-underline hover:no-underline">
+                Configure trigger <ArrowRightOutlined aria-hidden />
+              </Link>
+            ) : (
+              <Alert type="warning" showIcon message="External Feed triggers are unavailable on the connected Squid Engine." />
+            )}
           </section>
         </div>
       )}
@@ -699,46 +707,45 @@ function TriggerDetail({ scope, basePath, projectLifecycleId, triggerId, edit }:
           </span>
         )}
         description={trigger && projectTriggerTypeLabel(trigger)}
-        actions={!busy && canEdit && trigger && (
+        actions={!busy && !error && trigger && (isExternalFeed || canEdit) && (
           <>
             {isExternalFeed ? (
-              registration ? (
-                <>
-                  <div className="mr-1 inline-flex items-center rounded-lg border border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)] p-0.5">
-                    <button
-                      type="button"
-                      className="cursor-pointer rounded-[6px] border-0 bg-transparent px-2.5 py-1 text-[11.5px] font-medium text-[var(--sq-text-secondary)] transition-colors hover:bg-[var(--sq-bg-surface)] hover:text-[var(--sq-text-primary)]"
-                      onClick={() => detailRef.current?.expandAll()}
-                    >
-                      Expand all
-                    </button>
-                    <span className="h-3 w-px bg-[var(--sq-border-hairline)]" aria-hidden />
-                    <button
-                      type="button"
-                      className="cursor-pointer rounded-[6px] border-0 bg-transparent px-2.5 py-1 text-[11.5px] font-medium text-[var(--sq-text-secondary)] transition-colors hover:bg-[var(--sq-bg-surface)] hover:text-[var(--sq-text-primary)]"
-                      onClick={() => detailRef.current?.collapseAll()}
-                    >
-                      Collapse all
-                    </button>
-                  </div>
+              <>
+                <div className="mr-1 inline-flex items-center rounded-lg border border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)] p-0.5">
                   <button
                     type="button"
-                    className="sq-btn sq-btn-primary min-w-[76px]"
-                    disabled={!detailDirty || detailSaving || !canEnable}
-                    aria-busy={detailSaving}
-                    onClick={() => { void detailRef.current?.save() }}
+                    className="cursor-pointer rounded-[6px] border-0 bg-transparent px-2.5 py-1 text-[11.5px] font-medium text-[var(--sq-text-secondary)] transition-colors hover:bg-[var(--sq-bg-surface)] hover:text-[var(--sq-text-primary)]"
+                    onClick={() => detailRef.current?.expandAll()}
                   >
-                    {detailSaving ? <><span className="sq-btn-spinner" aria-hidden />Saving…</> : 'Save'}
+                    Expand all
                   </button>
-                </>
-              ) : null
+                  <span className="h-3 w-px bg-[var(--sq-border-hairline)]" aria-hidden />
+                  <button
+                    type="button"
+                    className="cursor-pointer rounded-[6px] border-0 bg-transparent px-2.5 py-1 text-[11.5px] font-medium text-[var(--sq-text-secondary)] transition-colors hover:bg-[var(--sq-bg-surface)] hover:text-[var(--sq-text-primary)]"
+                    onClick={() => detailRef.current?.collapseAll()}
+                  >
+                    Collapse all
+                  </button>
+                </div>
+                {canEdit && registration && <button
+                  type="button"
+                  className="sq-btn sq-btn-primary min-w-[76px]"
+                  disabled={!detailDirty || detailSaving || !canEnable}
+                  aria-busy={detailSaving}
+                  onClick={() => { void detailRef.current?.save() }}
+                >
+                  {detailSaving ? <><span className="sq-btn-spinner" aria-hidden />Saving…</> : 'Save'}
+                </button>}
+              </>
             ) : !edit && registration && canEnable && (
               <button type="button" className="sq-btn sq-btn-primary" onClick={() => navigate(`${detailPath}/edit`)}>Edit</button>
             )}
-            <TriggerActions
+            {canEdit && <TriggerActions
               scope={scope}
               trigger={trigger}
-              canEnable={canEnable}
+              missingPermissions={missingActionPermissions}
+              disabled={detailSaving}
               confirmDiscard={detailDirty ? () => new Promise<boolean>((resolve) => {
                 Modal.confirm({
                   title: 'Discard unsaved changes?',
@@ -762,7 +769,7 @@ function TriggerDetail({ scope, basePath, projectLifecycleId, triggerId, edit }:
                 if (latest) setTrigger(latest)
                 else navigate(basePath, { replace: true })
               }}
-            />
+            />}
           </>
         )}
       />

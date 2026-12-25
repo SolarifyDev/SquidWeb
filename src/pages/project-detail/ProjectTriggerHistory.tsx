@@ -40,8 +40,9 @@ interface RunHistorySummary {
   error: string
 }
 
-export default function ProjectTriggerHistory({ projectId, spaceId, triggerId, renderSummary }: ProjectTriggerKey & {
+export default function ProjectTriggerHistory({ projectId, spaceId, triggerId, renderSummary, showRunHistory = true }: ProjectTriggerKey & {
   renderSummary?: (summary: RunHistorySummary) => ReactNode
+  showRunHistory?: boolean
 }) {
   const { projectName = '' } = useParams()
   const { space } = useSpace()
@@ -118,6 +119,8 @@ export default function ProjectTriggerHistory({ projectId, spaceId, triggerId, r
       })
     return () => controller.abort()
   }, [projectId, spaceId, triggerId, pageIndex, reload, showSummary])
+
+  if (!showRunHistory) return <>{renderSummary?.(summary)}</>
 
   return (
     <>
