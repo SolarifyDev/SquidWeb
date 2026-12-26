@@ -1,6 +1,6 @@
 import React from 'react';
 import { AppstoreOutlined, BranchesOutlined, CloudDownloadOutlined, CloudServerOutlined, ClusterOutlined, KeyOutlined, ProfileOutlined, SafetyCertificateOutlined, SafetyOutlined } from '@ant-design/icons';
-import { ProjectAvatar } from 'pages/project/ProjectsGrid';
+import { ProjectAvatar } from 'pages/project/ProjectAvatar';
 import { highlightSegments, type MatchRange, type SearchKind } from './searchModel';
 
 const KIND_ICON: Record<Exclude<SearchKind, 'project'>, React.ReactNode> = {

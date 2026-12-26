@@ -58,6 +58,8 @@ export interface ServerTaskDetailsDto {
   activityLogs: ServerTaskActivityNodeDto[]
   physicalLogSize: number
   progress: ServerTaskProgressDto
+  /** The number of the last log line; a live stream goes on after it. Missing while the task has no line, and from older servers. */
+  lastSequenceNumber?: number
 }
 
 export enum InterruptionType {
@@ -182,6 +184,9 @@ export function getServerTask(taskId: number) {
 export function getServerTaskDetails(taskId: number, params?: GetServerTaskDetailsParams, config?: RequestConfig) {
   return apiV2.get<ServerTaskDetailsDto>(`/v2/tasks/${taskId}/details`, { params, ...config })
 }
+
+/** Its progress as server-sent events; see `followLive`. */
+export const serverTaskEventsPath = (taskId: number) => `/v2/tasks/${taskId}/events`
 
 export function getServerTaskLogs(taskId: number, params?: GetServerTaskLogsParams) {
   return apiV2.get<ServerTaskLogPageDto>(`/v2/tasks/${taskId}/logs`, { params })

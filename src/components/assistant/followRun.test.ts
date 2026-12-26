@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { setAuthSession, clearAuthSession } from 'utils/auth'
+import { setAuthSession, clearAuthSession, handleUnauthorizedSession } from 'utils/auth'
 import { followRun } from './followRun'
 import type { RunEvent } from './runEvents'
 
@@ -116,6 +116,13 @@ describe('followRun', () => {
 
     expect(await done).toEqual({ kind: 'failed', status: 404 })
     expect(fetchImpl).toHaveBeenCalledTimes(1)
+  })
+
+  it('namesTheSignInItWasRefusedWith_SoOneAPasswordChangeReplacedEndsNothing', async () => {
+    const { done } = run([status(401)])
+
+    expect(await done).toEqual({ kind: 'failed', status: 401 })
+    expect(handleUnauthorizedSession).toHaveBeenCalledWith('Bearer token-123')
   })
 
   it('retriesAServerError_ThenGivesUpAfterTooManyInARow', async () => {

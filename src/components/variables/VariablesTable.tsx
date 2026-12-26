@@ -1,11 +1,13 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { memo, useDeferredValue, useMemo, useRef, useState } from 'react';
 import { Dropdown, Input, Select, Switch, Tooltip, type MenuProps } from 'antd';
 import { MoreOutlined, PlusOutlined, SearchOutlined, UndoOutlined } from '@ant-design/icons';
 import { CalmLoadingPlaceholder } from 'components/ui/SmoothLoading';
+import { useGradualRows } from 'components/ui/useGradualRows';
+import { useOnDemandOverlay } from 'components/ui/useOnDemandOverlay';
 import { VariableDto, VariableScopeType } from 'pages/apis/variableSet';
 import { ScopeCell } from './ScopeCell';
 import VariableValueCell from './VariableValueCell';
-import { VariablesEditing } from './useVariablesEditing';
+import { DraftEditing, VariableRowActions, VariablesEditing } from './useVariablesEditing';
 import {
   DraftValueRow,
   RowState,
@@ -28,8 +30,9 @@ interface VariablesTableProps {
   loading: boolean;
 }
 
+// Everything here stays the same while someone types, which lets a row skip drawing when another one changes.
 interface RowContext {
-  editing: VariablesEditing;
+  actions: VariableRowActions;
   dimensions: ScopeDimension[];
   scopeOptionsLoading: boolean;
   resolveLabel: ScopeLabelResolver;
@@ -59,14 +62,14 @@ function toDraftPatch({ value, description, type, isSensitive, scopes }: Partial
   );
 }
 
-function runRowAction(editing: VariablesEditing, entry: VariableDto, key: string) {
-  const actions: Record<string, (entry: VariableDto) => void> = {
-    'add-value': editing.addValue,
-    duplicate: editing.duplicate,
-    revert: editing.revert,
-    delete: editing.remove,
+function runRowAction(actions: VariableRowActions, entry: VariableDto, key: string) {
+  const actionByKey: Record<string, (entry: VariableDto) => void> = {
+    'add-value': actions.addValue,
+    duplicate: actions.duplicate,
+    revert: actions.revert,
+    delete: actions.remove,
   };
-  actions[key]?.(entry);
+  actionByKey[key]?.(entry);
 }
 
 // ── Pieces ────────────────────────────────────────────────────────────────────
@@ -100,20 +103,38 @@ function NameInput({
   );
 }
 
+function RowMenu({ items, onSelect }: { items: MenuProps['items']; onSelect: (key: string) => void }) {
+  const { built, overlayProps, triggerProps } = useOnDemandOverlay();
+
+  const trigger = (
+    <button type="button" className="sq-btn sq-btn-icon sq-var-row-action-reveal" aria-label="Variable actions" {...triggerProps}>
+      <MoreOutlined />
+    </button>
+  );
+
+  if (!built) return trigger;
+
+  return (
+    <Dropdown {...overlayProps} trigger={['click']} placement="bottomRight" menu={{ items, onClick: ({ key }) => onSelect(String(key)) }}>
+      {trigger}
+    </Dropdown>
+  );
+}
+
 function RowActions({
-  editing,
+  actions,
   entry,
   state,
   allowAddValue,
 }: {
-  editing: VariablesEditing;
+  actions: VariableRowActions;
   entry: VariableDto;
   state: RowState;
   allowAddValue: boolean;
 }) {
   if (state === 'deleted') {
     return (
-      <button type="button" className="sq-btn sq-btn-quiet sq-btn-sm" onClick={() => editing.restore(entry)}>
+      <button type="button" className="sq-btn sq-btn-quiet sq-btn-sm" onClick={() => actions.restore(entry)}>
         <UndoOutlined />
         <span>Undo</span>
       </button>
@@ -128,28 +149,13 @@ function RowActions({
             type="button"
             className="sq-btn sq-btn-icon sq-var-row-action-reveal"
             aria-label="Add scoped value"
-            onClick={() => editing.addValue(entry)}
+            onClick={() => actions.addValue(entry)}
           >
             <PlusOutlined className="text-[12px]" />
           </button>
         </Tooltip>
       ) : null}
-      <Dropdown
-        trigger={['click']}
-        placement="bottomRight"
-        menu={{
-          items: rowMenuItems(state, allowAddValue),
-          onClick: ({ key }) => runRowAction(editing, entry, String(key)),
-        }}
-      >
-        <button
-          type="button"
-          className="sq-btn sq-btn-icon sq-var-row-action-reveal"
-          aria-label="Variable actions"
-        >
-          <MoreOutlined />
-        </button>
-      </Dropdown>
+      <RowMenu items={rowMenuItems(state, allowAddValue)} onSelect={(key) => runRowAction(actions, entry, key)} />
     </>
   );
 }
@@ -165,7 +171,7 @@ function ValueAndScope({ ctx, entry, state }: { ctx: RowContext; entry: Variable
           dimensions={ctx.dimensions}
           scopeOptionsLoading={ctx.scopeOptionsLoading}
           disabled={deleted}
-          onPatch={(patch) => ctx.editing.patch(entry.id, patch)}
+          onPatch={(patch) => ctx.actions.patch(entry.id, patch)}
         />
       </div>
       <div className="sq-var-cell">
@@ -176,36 +182,48 @@ function ValueAndScope({ ctx, entry, state }: { ctx: RowContext; entry: Variable
           variableId={entry.id}
           resolveLabel={ctx.resolveLabel}
           disabled={deleted}
-          onChange={(scopes) => ctx.editing.patch(entry.id, { scopes })}
+          onChange={(scopes) => ctx.actions.patch(entry.id, { scopes })}
         />
       </div>
     </>
   );
 }
 
-function SingleRow({ ctx, entry }: { ctx: RowContext; entry: VariableDto }) {
-  const state = ctx.editing.rowState(entry);
-
+const SingleRow = memo(function SingleRow({ ctx, entry, state }: { ctx: RowContext; entry: VariableDto; state: RowState }) {
   return (
     <div className="sq-var-row" data-state={state} title={STATE_LABEL[state] || undefined}>
       <div className="sq-var-cell">
         <NameInput
           value={entry.name}
           disabled={state === 'deleted'}
-          onChange={(name) => ctx.editing.rename([entry.id], name)}
+          onChange={(name) => ctx.actions.rename([entry.id], name)}
         />
       </div>
       <ValueAndScope ctx={ctx} entry={entry} state={state} />
       <div className="sq-var-cell sq-var-actions">
-        <RowActions editing={ctx.editing} entry={entry} state={state} allowAddValue />
+        <RowActions actions={ctx.actions} entry={entry} state={state} allowAddValue />
       </div>
     </div>
   );
-}
+});
 
-function GroupRows({ ctx, group }: { ctx: RowContext; group: VariableGroup }) {
+const ChildRow = memo(function ChildRow({ ctx, entry, state }: { ctx: RowContext; entry: VariableDto; state: RowState }) {
+  return (
+    <div className="sq-var-row sq-var-child" data-state={state} title={STATE_LABEL[state] || undefined}>
+      <div className="sq-var-cell">
+        <span className="sq-var-guide" />
+      </div>
+      <ValueAndScope ctx={ctx} entry={entry} state={state} />
+      <div className="sq-var-cell sq-var-actions">
+        <RowActions actions={ctx.actions} entry={entry} state={state} allowAddValue={false} />
+      </div>
+    </div>
+  );
+});
+
+function GroupRows({ ctx, group, rowState }: { ctx: RowContext; group: VariableGroup; rowState: VariablesEditing['rowState'] }) {
   const first = group.entries[0];
-  const groupState = ctx.editing.rowState(first);
+  const groupState = rowState(first);
   const scopedCount = group.entries.filter((entry) => (entry.scopes ?? []).length > 0).length;
 
   return (
@@ -218,7 +236,7 @@ function GroupRows({ ctx, group }: { ctx: RowContext; group: VariableGroup }) {
           <NameInput
             value={group.name}
             onChange={(name) =>
-              ctx.editing.rename(
+              ctx.actions.rename(
                 group.entries.map((entry) => entry.id),
                 name,
               )
@@ -237,7 +255,7 @@ function GroupRows({ ctx, group }: { ctx: RowContext; group: VariableGroup }) {
           <button
             type="button"
             className="sq-btn sq-btn-quiet sq-btn-sm"
-            onClick={() => ctx.editing.addValue(first)}
+            onClick={() => ctx.actions.addValue(first)}
           >
             <PlusOutlined />
             <span>Value</span>
@@ -245,31 +263,12 @@ function GroupRows({ ctx, group }: { ctx: RowContext; group: VariableGroup }) {
         </div>
       </div>
 
-      {group.entries.map((entry) => {
-        const state = ctx.editing.rowState(entry);
-        return (
-          <div
-            key={entry.id}
-            className="sq-var-row sq-var-child"
-            data-state={state}
-            title={STATE_LABEL[state] || undefined}
-          >
-            <div className="sq-var-cell">
-              <span className="sq-var-guide" />
-            </div>
-            <ValueAndScope ctx={ctx} entry={entry} state={state} />
-            <div className="sq-var-cell sq-var-actions">
-              <RowActions editing={ctx.editing} entry={entry} state={state} allowAddValue={false} />
-            </div>
-          </div>
-        );
-      })}
+      {group.entries.map((entry) => <ChildRow key={entry.id} ctx={ctx} entry={entry} state={rowState(entry)} />)}
     </div>
   );
 }
 
-function DraftArea({ ctx }: { ctx: RowContext }) {
-  const { draft } = ctx.editing;
+function DraftArea({ ctx, draft }: { ctx: RowContext; draft: DraftEditing }) {
   const nameRef = useRef<HTMLInputElement>(null);
   const hasDraftInput =
     draft.name.trim().length > 0 ||
@@ -477,8 +476,10 @@ export function VariablesTable({ editing, dimensions, scopeOptionsLoading, loadi
   );
 
   const resolveLabel = useMemo(() => createScopeLabelResolver(dimensions), [dimensions]);
+  // A typed letter shows at once; the list follows.
+  const appliedFilter = useDeferredValue(filter);
   const filtered = useMemo(() => {
-    const base = filterVariables(editing.variables, filter, resolveLabel, editing.rowState);
+    const base = filterVariables(editing.variables, appliedFilter, resolveLabel, editing.rowState);
     return base.filter((variable) => {
       if (kindFilter !== 'all' && toValueKind(variable) !== kindFilter) return false;
       if (selectedEnv && envDimension) {
@@ -487,11 +488,13 @@ export function VariablesTable({ editing, dimensions, scopeOptionsLoading, loadi
       }
       return true;
     });
-  }, [editing.variables, editing.rowState, filter, resolveLabel, kindFilter, selectedEnv, envDimension]);
+  }, [editing.variables, editing.rowState, appliedFilter, resolveLabel, kindFilter, selectedEnv, envDimension]);
 
   const groups = useMemo(() => groupVariables(filtered), [filtered]);
+  const shownGroups = useGradualRows(groups);
 
-  const ctx: RowContext = { editing, dimensions, scopeOptionsLoading, resolveLabel };
+  const { rowActions, rowState } = editing;
+  const ctx = useMemo<RowContext>(() => ({ actions: rowActions, dimensions, scopeOptionsLoading, resolveLabel }), [rowActions, dimensions, scopeOptionsLoading, resolveLabel]);
   const isFiltering =
     filter.text.trim().length > 0 ||
     filter.modifiedOnly ||
@@ -529,17 +532,17 @@ export function VariablesTable({ editing, dimensions, scopeOptionsLoading, loadi
           <div className="sq-var-cell" />
         </div>
 
-        <DraftArea ctx={ctx} />
+        <DraftArea ctx={ctx} draft={editing.draft} />
 
         {loading ? (
           <LoadingRows />
         ) : (
           <div className="sq-data-enter">
-            {groups.map((group) =>
+            {shownGroups.map((group) =>
               group.entries.length === 1 ? (
-                <SingleRow key={group.entries[0].id} ctx={ctx} entry={group.entries[0]} />
+                <SingleRow key={group.entries[0].id} ctx={ctx} entry={group.entries[0]} state={rowState(group.entries[0])} />
               ) : (
-                <GroupRows key={`group-${group.entries[0].id}`} ctx={ctx} group={group} />
+                <GroupRows key={`group-${group.entries[0].id}`} ctx={ctx} group={group} rowState={rowState} />
               ),
             )}
           </div>

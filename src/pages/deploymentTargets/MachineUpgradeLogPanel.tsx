@@ -11,6 +11,8 @@ interface Props {
    * in real time (the structured Events timeline above is coarser).
    */
   active?: boolean
+  /** The log as the server pushes it: shown as it is, and not asked for. */
+  liveLog?: string | null
 }
 
 const POLL_MS = 3_000
@@ -21,12 +23,19 @@ const POLL_MS = 3_000
  * reflects the agent's log line-by-line as the upgrade runs. Reads
  * GET /machines/{id}/upgrade-log.
  */
-export default function MachineUpgradeLogPanel({ machineId, active = false }: Props) {
+export default function MachineUpgradeLogPanel({ machineId, active = false, liveLog = null }: Props) {
   const [open, setOpen] = useState(false)
   const [log, setLog] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [loaded, setLoaded] = useState(false)
+  const isPushed = liveLog != null
+
+  useEffect(() => {
+    if (liveLog == null) return
+    setLog(liveLog)
+    setLoaded(true)
+  }, [liveLog])
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -44,12 +53,15 @@ export default function MachineUpgradeLogPanel({ machineId, active = false }: Pr
 
   // While an upgrade is active: auto-open + poll so the raw log is real-time.
   useEffect(() => {
-    if (!active) return
-    setOpen(true)
+    if (active) setOpen(true)
+  }, [active])
+
+  useEffect(() => {
+    if (!active || isPushed) return
     void load()
     const id = setInterval(() => void load(), POLL_MS)
     return () => clearInterval(id)
-  }, [active, load])
+  }, [active, isPushed, load])
 
   // When the active upgrade ends, do one final fetch so the last lines land.
   const prevActive = useRef(active)

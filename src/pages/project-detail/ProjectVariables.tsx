@@ -4,20 +4,14 @@ import { message } from 'antd';
 import { useSpace } from 'contexts/SpaceContext';
 import { VARIABLES_TABS, VariablesTab, VariablesWorkspace } from 'components/variables/VariablesWorkspace';
 import { ScopeDimension, ScopeOption, uniqueScopeOptions } from 'components/variables/variableModel';
-import { useProjectContext } from './ProjectContext';
+import { findProject, useProjectContext } from './ProjectContext';
 import { getChannels } from 'pages/apis/channel';
 import { getEnvironments } from 'pages/apis/environment';
 import { getDeploymentSteps } from 'pages/apis/deploymentProcess';
 import { getMachines } from 'pages/apis/machine';
+import type { ProjectDto } from 'pages/apis/project';
 import { getTargetTags } from 'pages/apis/targetTag';
 import { VariableScopeType } from 'pages/apis/variableSet';
-
-interface ProjectScopeContext {
-  id: number;
-  name: string;
-  variableSetId: number;
-  deploymentProcessId: number;
-}
 
 interface ProjectScopeOptions {
   environments: ScopeOption[];
@@ -44,7 +38,7 @@ function preferScoped<T>(items: T[], inScope: (item: T) => boolean): T[] {
   return scoped.length > 0 ? scoped : items;
 }
 
-async function loadScopeOptions(spaceId: number, project: ProjectScopeContext): Promise<ProjectScopeOptions> {
+async function loadScopeOptions(spaceId: number, project: ProjectDto): Promise<ProjectScopeOptions> {
   const [envRes, tagRes, machineRes, channelRes, stepRes] = await Promise.all([
     getEnvironments({ pageIndex: 1, pageSize: 1000, spaceId }),
     getTargetTags(),
@@ -74,54 +68,32 @@ function buildDimensions(options: ProjectScopeOptions): ScopeDimension[] {
   ];
 }
 
-function useProjectScope(projectName: string | undefined): ProjectScopeContext | null {
+function useProject(projectName: string | undefined): ProjectDto | null {
   const { project: contextProject } = useProjectContext();
-  const [project, setProject] = useState<ProjectScopeContext | null>(() => {
-    if (contextProject && projectName && (contextProject.slug === projectName || contextProject.name === projectName)) {
-      return {
-        id: contextProject.id,
-        name: contextProject.name,
-        variableSetId: contextProject.variableSetId,
-        deploymentProcessId: contextProject.deploymentProcessId,
-      };
-    }
-    return null;
-  });
+  const [found, setFound] = useState<ProjectDto | null>(null);
+  const inContext = Boolean(contextProject && (contextProject.slug === projectName || contextProject.name === projectName));
 
   useEffect(() => {
-    if (!projectName) return;
-    if (contextProject && (contextProject.slug === projectName || contextProject.name === projectName)) {
-      setProject({
-        id: contextProject.id,
-        name: contextProject.name,
-        variableSetId: contextProject.variableSetId,
-        deploymentProcessId: contextProject.deploymentProcessId,
-      });
-      return;
-    }
+    if (!projectName || inContext) return undefined;
 
     let cancelled = false;
-    import('pages/apis/project').then(({ getProjects }) =>
-      getProjects({ pageSize: 500 }).then((res) => {
-        if (cancelled) return;
-        const match = res.projects.find((p) => p.slug === projectName || p.name === projectName);
-        setProject(match ? { id: match.id, name: match.name, variableSetId: match.variableSetId, deploymentProcessId: match.deploymentProcessId } : null);
-      }),
-    ).catch(() => { if (!cancelled) setProject(null); });
+    findProject(projectName)
+      .then((match) => { if (!cancelled) setFound(match); })
+      .catch(() => { if (!cancelled) setFound(null); });
 
     return () => {
       cancelled = true;
     };
-  }, [projectName, contextProject]);
+  }, [projectName, inContext]);
 
-  return project;
+  return inContext ? contextProject : found;
 }
 
 const ProjectVariables: React.FC = () => {
   const { projectName, tab } = useParams<{ projectName: string; tab?: string }>();
   const navigate = useNavigate();
   const { space } = useSpace();
-  const project = useProjectScope(projectName);
+  const project = useProject(projectName);
   const [options, setOptions] = useState<ProjectScopeOptions>(EMPTY_OPTIONS);
   const [optionsLoading, setOptionsLoading] = useState(false);
 
@@ -130,7 +102,7 @@ const ProjectVariables: React.FC = () => {
 
     setOptionsLoading(true);
     loadScopeOptions(space.id, project).then(setOptions).catch(() => message.error('Failed to load scope options')).finally(() => setOptionsLoading(false));
-  }, [space.id, project]);
+  }, [space.id, project?.id]);
 
   const dimensions = useMemo(() => buildDimensions(options), [options]);
   const activeTab: VariablesTab = VARIABLES_TABS.includes(tab as VariablesTab) ? (tab as VariablesTab) : 'variables';

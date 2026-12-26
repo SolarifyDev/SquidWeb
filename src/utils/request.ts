@@ -7,10 +7,10 @@ import axios, {
 import type { LoadingStats } from './loadingProgress'
 import {
   buildGetCacheKey,
+  clearAllReadCaches,
   clearInFlightGet,
   getInFlightGet,
   getLookupCache,
-  invalidateMutationCaches,
   isCacheableLookupPath,
   isReadCacheEnabled,
   setInFlightGet,
@@ -217,16 +217,28 @@ instance.interceptors.request.use(
   },
 )
 
+/** Whether a 401 means a wrong password. The route answers that itself, in an envelope; a refused sign-in gets a 401 without one. */
+function isWrongPassword(error: AxiosError) {
+  return (error.config as RequestConfig | undefined)?.checksPassword === true && isEnvelope(error.response?.data)
+}
+
+/** A write that failed may still have reached the server, so it drops the cached reads too. */
+function dropReadsAfterWrite(config?: AxiosRequestConfig) {
+  if (config && String(config.method ?? 'get').toLowerCase() !== 'get') clearAllReadCaches()
+}
+
 // 响应拦截：目前只透传错误，你可以在这里做全局错误提示、401 处理等
 instance.interceptors.response.use(
   (response) => {
     if ((response.config as any)?.[COUNTED_FLAG]) notifyRequestSettled()
+    dropReadsAfterWrite(response.config)
     return response
   },
   (error: AxiosError) => {
     if ((error.config as any)?.[COUNTED_FLAG]) notifyRequestSettled()
-    if (error.response?.status === 401) {
-      handleUnauthorizedSession()
+    dropReadsAfterWrite(error.config)
+    if (error.response?.status === 401 && !isWrongPassword(error)) {
+      handleUnauthorizedSession((error.config?.headers as any)?.Authorization)
     }
     return Promise.reject(error)
   },
@@ -263,6 +275,8 @@ export interface RequestConfig<T = any> extends AxiosRequestConfig<T> {
   skipSpaceIdInjection?: boolean
   // Bypass the short-lived navigation lookup cache & in-flight deduplication.
   noCache?: boolean
+  // The route also answers 401 for a wrong password. That answer goes to the caller and leaves the person signed in.
+  checksPassword?: boolean
 }
 
 // 统一处理后端 { data, msg, code } 的响应
@@ -276,39 +290,33 @@ function handleBusinessResponse<T>(
   return body.data
 }
 
+/** Reads once for everyone who asks for the same thing at the same time, and keeps the shared lists for a moment. */
+async function readShared<T>(url: string, config: RequestConfig | undefined, read: () => Promise<T>): Promise<T> {
+  if (!isReadCacheEnabled() || config?.noCache || config?.signal || config?.adapter) return read()
+
+  const key = buildGetCacheKey(getCurrentSpaceId(), url, config?.params)
+  const known = getLookupCache<T>(key) ?? getInFlightGet<T>(key)
+
+  if (known !== undefined) return known
+
+  const request: Promise<T> = read()
+    .then((data) => {
+      // A write in the meantime has dropped this read, whose answer may be older than the write.
+      if (isCacheableLookupPath(normalizeApiPath(url)) && getInFlightGet(key) === request) setLookupCache(key, data)
+      return data
+    })
+    .finally(() => clearInFlightGet(key, request))
+
+  setInFlightGet(key, request)
+  return request
+}
+
 // 下面这些方法会返回后端真正的 data（而不是 AxiosResponse 或 {data,msg,code}）
 export async function get<T = any>(
   url: string,
   config?: RequestConfig,
 ): Promise<T> {
-  const canUseCache = isReadCacheEnabled() && !config?.noCache && !config?.signal && !config?.adapter
-  const normalizedPath = normalizeApiPath(url)
-  const cacheableLookup = canUseCache && isCacheableLookupPath(normalizedPath)
-  const cacheKey = canUseCache ? buildGetCacheKey(getCurrentSpaceId(), normalizedPath, config?.params) : ''
-
-  if (cacheableLookup) {
-    const cached = getLookupCache<T>(cacheKey)
-    if (cached !== undefined) return cached
-  }
-
-  if (canUseCache) {
-    const pending = getInFlightGet<T>(cacheKey)
-    if (pending) return pending
-  }
-
-  const requestPromise = instance
-    .get<ApiResponse<T>>(url, config)
-    .then((res) => {
-      const data = handleBusinessResponse(res)
-      if (cacheableLookup) setLookupCache(cacheKey, data)
-      return data
-    })
-    .finally(() => {
-      if (canUseCache) clearInFlightGet(cacheKey)
-    })
-
-  if (canUseCache) setInFlightGet(cacheKey, requestPromise)
-  return requestPromise
+  return readShared(url, config, async () => handleBusinessResponse(await instance.get<ApiResponse<T>>(url, config)))
 }
 
 export async function post<T = any, D = any>(
@@ -317,9 +325,7 @@ export async function post<T = any, D = any>(
   config?: RequestConfig<D>,
 ): Promise<T> {
   const res: AxiosResponse<ApiResponse<T>> = await instance.post(url, data, config)
-  const result = handleBusinessResponse(res)
-  invalidateMutationCaches()
-  return result
+  return handleBusinessResponse(res)
 }
 
 export async function put<T = any, D = any>(
@@ -328,9 +334,7 @@ export async function put<T = any, D = any>(
   config?: RequestConfig<D>,
 ): Promise<T> {
   const res: AxiosResponse<ApiResponse<T>> = await instance.put(url, data, config)
-  const result = handleBusinessResponse(res)
-  invalidateMutationCaches()
-  return result
+  return handleBusinessResponse(res)
 }
 
 export async function del<T = any>(
@@ -338,9 +342,7 @@ export async function del<T = any>(
   config?: RequestConfig,
 ): Promise<T> {
   const res: AxiosResponse<ApiResponse<T>> = await instance.delete(url, config)
-  const result = handleBusinessResponse(res)
-  invalidateMutationCaches()
-  return result
+  return handleBusinessResponse(res)
 }
 
 /** One page of a list endpoint: the rows asked for, plus how many rows match in all. */
@@ -399,41 +401,12 @@ export function isNotFound(error: unknown): boolean {
  * handle both kinds of route identically. Paths are relative to the `/api` base: `apiV2.get('/v2/api-keys')`.
  * `getOrNull` reads one resource whose missing answer (404) the legacy route gave as empty data, so callers still see `null`.
  */
-async function canonicalGet<T>(url: string, config?: RequestConfig): Promise<T> {
-  const canUseCache = isReadCacheEnabled() && !config?.noCache && !config?.signal && !config?.adapter
-  const normalizedPath = normalizeApiPath(url)
-  const cacheableLookup = canUseCache && isCacheableLookupPath(normalizedPath)
-  const cacheKey = canUseCache ? buildGetCacheKey(getCurrentSpaceId(), normalizedPath, config?.params) : ''
-
-  if (cacheableLookup) {
-    const cached = getLookupCache<T>(cacheKey)
-    if (cached !== undefined) return cached
-  }
-
-  if (canUseCache) {
-    const pending = getInFlightGet<T>(cacheKey)
-    if (pending) return pending
-  }
-
-  const requestPromise = canonical<T>(() => instance.get(url, config))
-    .then((data) => {
-      if (cacheableLookup) setLookupCache(cacheKey, data)
-      return data
-    })
-    .finally(() => {
-      if (canUseCache) clearInFlightGet(cacheKey)
-    })
-
-  if (canUseCache) setInFlightGet(cacheKey, requestPromise)
-  return requestPromise
-}
-
 export const apiV2 = {
-  get: <T = any>(url: string, config?: RequestConfig) => canonicalGet<T>(url, config),
-  getOrNull: <T = any>(url: string, config?: RequestConfig) => canonical<T>(() => instance.get(url, config)).catch((error) => { if (isNotFound(error)) return null; throw error }),
-  post: <T = any, D = any>(url: string, data?: D, config?: RequestConfig<D>) => canonical<T>(() => instance.post(url, data, config)).then((res) => { invalidateMutationCaches(); return res }),
-  put: <T = any, D = any>(url: string, data?: D, config?: RequestConfig<D>) => canonical<T>(() => instance.put(url, data, config)).then((res) => { invalidateMutationCaches(); return res }),
-  delete: <T = any>(url: string, config?: RequestConfig) => canonical<T>(() => instance.delete(url, config)).then((res) => { invalidateMutationCaches(); return res }),
+  get: <T = any>(url: string, config?: RequestConfig) => readShared(url, config, () => canonical<T>(() => instance.get(url, config))),
+  getOrNull: <T = any>(url: string, config?: RequestConfig) => apiV2.get<T>(url, config).catch((error) => { if (isNotFound(error)) return null; throw error }),
+  post: <T = any, D = any>(url: string, data?: D, config?: RequestConfig<D>) => canonical<T>(() => instance.post(url, data, config)),
+  put: <T = any, D = any>(url: string, data?: D, config?: RequestConfig<D>) => canonical<T>(() => instance.put(url, data, config)),
+  delete: <T = any>(url: string, config?: RequestConfig) => canonical<T>(() => instance.delete(url, config)),
 }
 
 /** The most rows one canonical list request may ask for (`take`); the server refuses more with a 400. */

@@ -2,6 +2,7 @@ import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo
 import { AutoComplete, Checkbox, Input, Modal, Radio, Select, message } from 'antd'
 import { CopyOutlined, FullscreenExitOutlined, FullscreenOutlined, ReloadOutlined } from '@ant-design/icons'
 import CodeMirror from '@uiw/react-codemirror'
+import { useTheme } from 'contexts/ThemeContext'
 import {
   createDeploymentStep,
   getTargetRoles,
@@ -403,6 +404,7 @@ function buildStepProperties(
 
 export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
   function RunScriptEditor({ step, processId, projectId, spaceId, stepIndex, onSave, onStepNameChange }, ref) {
+    const { resolvedTheme } = useTheme()
     const action = step?.actions[0]
     const includeEnvironments = action?.environments ?? []
     const excludeEnvironments = action?.excludedEnvironments ?? []
@@ -1037,6 +1039,7 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
                     </div>
                     <div className="min-h-[340px]">
                       <CodeMirror
+                        theme={resolvedTheme}
                         value={inlineScript}
                         onChange={(value) => {
                           setInlineScript(value)
@@ -1380,6 +1383,7 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
         >
           <div className="overflow-hidden rounded-[12px] border border-black/[0.09]">
             <CodeMirror
+              theme={resolvedTheme}
               value={inlineScript}
               onChange={(value) => setInlineScript(value)}
               basicSetup={{
@@ -1410,9 +1414,9 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
             padding: 10px 14px !important;
           }
           .script-inline-codemirror .cm-gutters {
-            border-right: 1px solid rgba(24, 24, 27, 0.07) !important;
-            background: #fafaf9 !important;
-            color: #a1a1aa !important;
+            border-right: 1px solid var(--sq-border-hairline) !important;
+            background: var(--sq-code-gutter) !important;
+            color: var(--sq-text-quaternary) !important;
           }
           .script-inline-codemirror .cm-focused {
             outline: none !important;

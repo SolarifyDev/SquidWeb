@@ -1,0 +1,189 @@
+import type { StatusTone } from 'components/listPage/ListPage'
+import type { AppDto, AppProblem, AppStatus } from 'pages/apis/apps'
+import type { PackageFacts, RecipeRecommendations } from 'pages/apis/builtInPackages'
+import type { ServerTaskActivityNodeDto, ServerTaskDetailsDto } from 'pages/apis/serverTask'
+
+export const PUBLISH_PERMISSIONS = ['FeedView', 'FeedEdit', 'MachineView', 'ProjectCreate', 'ProcessEdit', 'ReleaseCreate', 'ReleaseEdit', 'DeploymentCreate']
+
+export const STATUS: Record<AppStatus, { tone: StatusTone; label: string }> = {
+  Online: { tone: 'success', label: 'Online' },
+  Publishing: { tone: 'info', label: 'Publishing' },
+  NeedsAttention: { tone: 'warning', label: 'Needs attention' },
+  NotOnline: { tone: 'danger', label: 'Not online yet' },
+}
+
+export interface ProblemText {
+  title: string
+  help: string
+  /** Changing the port or the health check page is what fixes it. */
+  fixInSettings?: boolean
+}
+
+type ProblemWriter = (detail: string | null) => ProblemText
+
+const PROBLEMS: Record<string, ProblemWriter> = {
+  no_docker: () => ({ title: 'The server has no Docker', help: 'Apps run in Docker. Install it on the server, then publish again.' }),
+  docker_unreachable: () => ({ title: 'Docker on the server is not answering', help: 'Start Docker, or allow the account Squid uses there to use it, then publish again.' }),
+  build_failed: () => ({ title: 'Your app could not be built', help: 'The technical log shows the line in your Dockerfile that failed. Fix it and publish a new version.' }),
+  exited_at_start: (detail) => ({ title: 'Your app stopped right after it started', help: `${detail && detail !== '0' ? `It ended with exit code ${detail}. ` : ''}The end of the technical log shows what it said before it stopped.` }),
+  port_mismatch: (detail) => ({ title: 'Your app started, but on a different port than expected', help: `Your app is listening on port ${detail ?? 'another one'}. Set that port and publish again.`, fixInSettings: true }),
+  localhost_only: () => ({ title: 'Your app only accepts connections from inside itself', help: 'It listens on localhost (127.0.0.1). Make it listen on 0.0.0.0, then publish a new version.' }),
+  error_status: (detail) => ({ title: `Your app answered with an error${detail ? ` (${detail})` : ''}`, help: 'Squid opens one page to check the app. If it has no page there, choose another one, such as /health.', fixInSettings: true }),
+  no_answer: () => ({ title: 'Your app started, but did not answer', help: 'Squid waited a minute. Check that the port is right and that the app finishes starting.', fixInSettings: true }),
+  port_taken: (detail) => ({ title: `Port ${detail ?? ''} on the server is already used`.replace('  ', ' '), help: 'Something else on the server is using it. Stop that, then publish again.' }),
+  server_unreachable: () => ({ title: 'Squid cannot reach the server', help: 'Your app may still be running. Check that the server is on and connected.' }),
+  waiting: () => ({ title: 'Publishing is waiting for someone', help: 'Open the project in Deploy to let it continue.' }),
+  cancelled: () => ({ title: 'Publishing was stopped', help: 'Publish again when you are ready.' }),
+  timed_out: () => ({ title: 'Publishing took too long', help: 'Publish again; if it keeps happening, the technical log shows where it waits.' }),
+}
+
+export function describeProblem(problem: AppProblem): ProblemText {
+  return PROBLEMS[problem.code]?.(problem.detail ?? null) ?? { title: 'Publishing did not finish', help: 'The technical log shows what happened.' }
+}
+
+/** What the app's visitors get while there is a problem. */
+export function consequenceOf(app: AppDto): string {
+  if (app.problem?.code === 'server_unreachable') return ''
+
+  return app.version ? `Version ${app.version} is still online, visitors notice nothing.` : 'Nothing is online yet.'
+}
+
+export function displayAddress(address: string) {
+  return address.replace(/^https?:\/\//, '')
+}
+
+export function whereItRuns(app: AppDto) {
+  if (app.servers.length === 0) return app.canPublish ? 'Several servers' : 'Kubernetes'
+
+  return app.servers.map((server) => server.name).join(', ')
+}
+
+const RELATIVE = new Intl.RelativeTimeFormat('en', { numeric: 'auto' })
+const UNITS: Array<[Intl.RelativeTimeFormatUnit, number]> = [['day', 86_400_000], ['hour', 3_600_000], ['minute', 60_000]]
+
+export function timeAgo(value: string | null | undefined, now = Date.now()) {
+  if (!value) return ''
+
+  const elapsed = new Date(value).getTime() - now
+
+  if (Number.isNaN(elapsed)) return ''
+  if (Math.abs(elapsed) > 30 * 86_400_000) return new Date(value).toLocaleDateString()
+
+  const unit = UNITS.find(([, size]) => Math.abs(elapsed) >= size)
+
+  return unit ? RELATIVE.format(Math.round(elapsed / unit[1]), unit[0]) : 'just now'
+}
+
+// ── What was dropped ─────────────────────────────────────────────────────────
+
+/** A package id the server takes, from a file or folder name: letters, digits, dots, dashes and underscores. */
+export function packageIdFrom(name: string) {
+  const id = name.trim().toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, '').slice(0, 60)
+
+  return id || 'app'
+}
+
+/** The first of `app`, `app-2`, `app-3`… no package has yet: a new app must never become a new version of somebody else's package. */
+export function freePackageId(wanted: string, taken: string[]) {
+  const used = new Set(taken.map((id) => id.toLowerCase()))
+  let candidate = wanted
+
+  for (let n = 2; used.has(candidate); n++) candidate = `${wanted}-${n}`
+
+  return candidate
+}
+
+export interface Finding {
+  kind: 'dockerfile' | 'static-site'
+  title: string
+  detail: string
+  /** The port its package declares; null when it declares none and the person has to say it. */
+  port: number | null
+  needsPort: boolean
+  healthPath: string
+}
+
+function declaredPort(facts: PackageFacts | null | undefined) {
+  const port = Number(facts?.values['squid.run.port'] ?? facts?.values['dockerfile.expose.port'])
+
+  return Number.isInteger(port) && port > 0 ? port : null
+}
+
+/** What kind of app the package is, or null when it is none that can be published from here. */
+export function findingOf(recommendations: RecipeRecommendations): Finding | null {
+  const best = recommendations.selection.candidates.find((candidate) => candidate.kind === 'dockerfile' || candidate.kind === 'static-site')
+  const healthPath = recommendations.facts?.values['squid.health.path'] ?? '/'
+
+  if (best?.kind === 'dockerfile') {
+    const port = declaredPort(recommendations.facts)
+
+    return { kind: 'dockerfile', title: 'An app with a Dockerfile', detail: port ? `It listens on port ${port}` : 'It does not say which port it listens on', port, needsPort: port === null, healthPath }
+  }
+
+  if (best?.kind === 'static-site') return { kind: 'static-site', title: 'A ready-made website', detail: 'Its files are served as they are', port: null, needsPort: false, healthPath }
+
+  return null
+}
+
+export function portError(value: string, required: boolean) {
+  const text = value.trim()
+
+  if (!text) return required ? 'Say which port your app listens on.' : null
+
+  return /^\d{1,5}$/.test(text) && Number(text) >= 1 && Number(text) <= 65535 ? null : 'Use a number between 1 and 65535.'
+}
+
+// ── Publishing ───────────────────────────────────────────────────────────────
+
+export type StepState = 'done' | 'now' | 'wait' | 'failed'
+
+export interface PublishStep {
+  title: string
+  detail: string
+  state: StepState
+}
+
+const SEND_STEP = 'Deploy package'
+const BUILD_LINE = 'Building image'
+const CHECK_LINE = 'Starting the new version'
+
+function flatten(nodes: ServerTaskActivityNodeDto[]): ServerTaskActivityNodeDto[] {
+  return nodes.flatMap((node) => [node, ...flatten(node.children ?? [])])
+}
+
+export function logLines(details: ServerTaskDetailsDto | null) {
+  return flatten(details?.activityLogs ?? [])
+    .flatMap((node) => node.logElements ?? [])
+    .sort((a, b) => a.sequenceNumber - b.sequenceNumber)
+    .map((line) => ({ id: line.id, text: line.messageText, error: line.category === 'Error' || line.category === 3 }))
+    // Service messages are for Squid itself.
+    .filter((line) => !line.text.startsWith('##squid['))
+}
+
+/** The deployment's progress as a person sees it, read from the steps and log lines of its task. */
+export function publishSteps(details: ServerTaskDetailsDto | null): PublishStep[] {
+  const nodes = flatten(details?.activityLogs ?? [])
+  const isLogged = (text: string) => nodes.some((node) => node.logElements?.some((line) => line.messageText.includes(text) && !line.messageText.startsWith('##squid[')))
+  const state = details?.task.state
+  const builds = nodes.some((node) => node.name.includes('Build and run'))
+  const checking = isLogged(CHECK_LINE)
+  const building = isLogged(BUILD_LINE) || nodes.some((node) => node.name.includes('Build and run') && node.status !== 'Pending' && node.status !== null)
+  const running = checking || building || nodes.some((node) => node.name.includes('Serve site') && node.status !== 'Pending' && node.status !== null)
+  const sent = running || nodes.some((node) => node.name.includes(SEND_STEP) && node.status === 'Success')
+
+  const steps = [
+    { title: 'Sending your project to the server', detail: 'Secret files were left out', reached: true, passed: sent },
+    ...(builds ? [{ title: 'Building your app', detail: 'This can take a few minutes the first time', reached: sent, passed: checking }] : []),
+    { title: 'Starting it and checking that it works', detail: 'A version that is online stays online until this one answers', reached: builds ? checking : sent, passed: false },
+  ]
+  const current = steps.reduce((last, step, index) => (step.reached ? index : last), 0)
+
+  return steps.map((step, index) => ({ title: step.title, detail: step.detail, state: stateOf(step.passed || index < current, index === current, state) }))
+}
+
+function stateOf(passed: boolean, isCurrent: boolean, taskState: string | undefined): StepState {
+  if (taskState === 'Success' || passed) return 'done'
+  if (!isCurrent) return 'wait'
+
+  return taskState && !['Pending', 'Executing', 'Cancelling'].includes(taskState) ? 'failed' : 'now'
+}

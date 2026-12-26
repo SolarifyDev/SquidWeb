@@ -5,8 +5,8 @@ import { resolveActiveProject, useProjectContext } from './ProjectContext'
 import { ReloadOutlined, SearchOutlined } from '@ant-design/icons'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { SettingsDetailPanel } from 'pages/settings/components/DetailFormTemplate'
-import { getProjects, type ProjectDto } from 'pages/apis/project'
-import { getChannel, getChannelVersionRules, getChannels, type ChannelDto } from 'pages/apis/channel'
+import type { ProjectDto } from 'pages/apis/project'
+import { getChannels, type ChannelDto } from 'pages/apis/channel'
 import {
   getActionProperty,
   getDeploymentSteps,
@@ -391,10 +391,10 @@ const ReleasesCreate: React.FC = () => {
   const [loading, setLoading] = useState(false)
   const [project, setProject] = useState<ProjectDto | null>(null)
   const [channels, setChannels] = useState<ChannelDto[]>([])
-  const [selectedChannelWithRules, setSelectedChannelWithRules] = useState<ChannelDto | null>(null)
   const [selectedChannelId, setSelectedChannelId] = useState<number | null>(null)
-  const [channelReleases, setChannelReleases] = useState<ReleaseDto[]>([])
-  const [packageReferences, setPackageReferences] = useState<PackageReferenceItem[]>([])
+  // null while they load, so that the form shows neither a wrong next version nor "no packages" for a moment.
+  const [channelReleases, setChannelReleases] = useState<ReleaseDto[] | null>(null)
+  const [packageReferences, setPackageReferences] = useState<PackageReferenceItem[] | null>(null)
   const [defaultPackageVersionByKey, setDefaultPackageVersionByKey] = useState<Record<string, string>>({})
   const [defaultPackageVersionsLoaded, setDefaultPackageVersionsLoaded] = useState(false)
   const [version, setVersion] = useState('')
@@ -429,12 +429,7 @@ const ReleasesCreate: React.FC = () => {
 
     ;(async () => {
       try {
-        const findProject = (items: ProjectDto[]) => items.find((p) => p.slug === projectName || p.name === projectName)
-        let foundProject = await resolveActiveProject(projectName, contextProject)
-        if (!foundProject) {
-          const fallbackRes = await getProjects({ pageSize: 100, keyword: projectName }).catch(() => null)
-          foundProject = fallbackRes ? findProject(fallbackRes.projects) ?? null : null
-        }
+        const foundProject = await resolveActiveProject(projectName, contextProject)
         setProject(foundProject)
 
         if (!foundProject) {
@@ -442,13 +437,7 @@ const ReleasesCreate: React.FC = () => {
           return
         }
 
-        const [channelRes, pkgRefRes] = await Promise.all([
-          getChannels({ projectId: foundProject.id, pageSize: 1000 }),
-          getPackageReferences(foundProject.id).catch(() => ({ packageReferences: [] })),
-        ])
-
-        setPackageReferences(pkgRefRes.packageReferences ?? [])
-
+        const channelRes = await getChannels({ projectId: foundProject.id, pageSize: 1000 })
         const projectChannels = channelRes.channels.sort((a, b) => {
           if (a.isDefault && !b.isDefault) return -1
           if (!a.isDefault && b.isDefault) return 1
@@ -466,7 +455,7 @@ const ReleasesCreate: React.FC = () => {
   }, [projectName])
 
   useEffect(() => {
-    if (!project?.id) return
+    if (!project?.id || loading) return
 
     let cancelled = false
     ;(async () => {
@@ -486,7 +475,7 @@ const ReleasesCreate: React.FC = () => {
     return () => {
       cancelled = true
     }
-  }, [project?.id, selectedChannelId])
+  }, [project?.id, loading, selectedChannelId])
 
   useEffect(() => {
     if (!project?.deploymentProcessId) {
@@ -524,7 +513,9 @@ const ReleasesCreate: React.FC = () => {
   }, [project?.deploymentProcessId])
 
   useEffect(() => {
-    if (!project?.id || !selectedChannelId) {
+    if (!project?.id || loading) return
+
+    if (!selectedChannelId) {
       setChannelReleases([])
       return
     }
@@ -545,57 +536,22 @@ const ReleasesCreate: React.FC = () => {
         setChannelReleases([])
       }
     })()
-  }, [project?.id, selectedChannelId])
+  }, [project?.id, loading, selectedChannelId])
 
   useEffect(() => {
     setIgnoreChannelRules(false)
   }, [project?.id, selectedChannelId])
 
-  useEffect(() => {
-    if (!selectedChannelId) {
-      setSelectedChannelWithRules(null)
-      return
-    }
-
-    let cancelled = false
-    const fallbackChannel = channels.find((channel) => channel.id === selectedChannelId) ?? null
-    setSelectedChannelWithRules(fallbackChannel)
-
-    ;(async () => {
-      try {
-        const detail = await getChannel(selectedChannelId)
-        if (!cancelled && (!Array.isArray(detail.versionRules) || detail.versionRules.length === 0)) {
-          const rules = await getChannelVersionRules(selectedChannelId)
-          if (!cancelled && rules.length > 0) {
-            setSelectedChannelWithRules({ ...detail, versionRules: rules })
-            return
-          }
-        }
-        if (!cancelled) {
-          setSelectedChannelWithRules(detail)
-        }
-      } catch {
-        if (!cancelled) {
-          setSelectedChannelWithRules(fallbackChannel)
-        }
-      }
-    })()
-
-    return () => {
-      cancelled = true
-    }
-  }, [channels, selectedChannelId])
-
-  const latestRelease = channelReleases[0]
+  const latestRelease = channelReleases?.[0]
   const latestReleaseVersionLabel = latestRelease?.version ?? ''
 
   useEffect(() => {
-    if (versionTouched) return
+    if (versionTouched || !channelReleases) return
     setVersion(nextVersionFromLatest(latestReleaseVersionLabel))
-  }, [latestReleaseVersionLabel, versionTouched])
+  }, [channelReleases, latestReleaseVersionLabel, versionTouched])
 
   const packageTargets = useMemo<PackageTarget[]>(() => {
-    return packageReferences.map((ref, index) => {
+    return (packageReferences ?? []).map((ref, index) => {
       const packageReferenceName = normalizePackageReferenceName(ref.packageReferenceName, ref.packageId)
       const base = {
         key: `${ref.actionName}-${packageReferenceName}-${ref.feedId}-${index}`,
@@ -744,7 +700,6 @@ const ReleasesCreate: React.FC = () => {
     () => channels.find((channel) => channel.id === selectedChannelId) ?? null,
     [channels, selectedChannelId],
   )
-  const channelForRules = selectedChannelWithRules ?? selectedChannel
   const selectedChannelLabel = selectedChannel?.name ?? ''
 
   const selectedPackages = useMemo<PackageSelection[]>(
@@ -785,8 +740,8 @@ const ReleasesCreate: React.FC = () => {
   )
 
   const channelVersionRules = useMemo(
-    () => normalizeChannelVersionRules(channelForRules),
-    [channelForRules],
+    () => normalizeChannelVersionRules(selectedChannel),
+    [selectedChannel],
   )
   const versionRuleViolations = useMemo(
     () => findVersionRuleViolations(selectedPackages, channelVersionRules),
@@ -1042,7 +997,9 @@ const ReleasesCreate: React.FC = () => {
               isOpen={expanded.packages}
               onToggle={() => setExpanded((p) => ({ ...p, packages: !p.packages }))}
             >
-              {packageTargets.length === 0 ? (
+              {!packageReferences ? (
+                <CalmLoadingPlaceholder rows={2} minHeight={120} label="Loading packages" variant="grid" />
+              ) : packageTargets.length === 0 ? (
                 <div className="text-sm text-slate-400 py-4">No package steps found.</div>
               ) : (
                 <div>
@@ -1301,7 +1258,7 @@ const ReleasesCreate: React.FC = () => {
                 value={versionSearchText}
                 onChange={(event) => setVersionSearchText(event.target.value)}
                 placeholder="Search versions..."
-                prefix={<SearchOutlined style={{ color: '#757575' }} />}
+                prefix={<SearchOutlined style={{ color: 'var(--sq-text-tertiary)' }} />}
               />
             </div>
 

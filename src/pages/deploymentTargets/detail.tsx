@@ -221,8 +221,8 @@ const DeploymentTargetDetailPage: React.FC = () => {
             <h2 className="m-0 mb-3 text-[15px] font-semibold text-slate-900">Change history</h2>
             <DocumentChangeHistory key={historyVersion} loadPage={loadMachineHistoryPage} emptyText="No changes to this target have been recorded yet." />
           </section>
-          <UpgradeEventsTab machineName={machine.name} events={events.events} loading={events.loading} active={events.active} stalled={events.stalled} error={events.error} legacyFallback={events.legacyFallback} targetVersion={events.targetVersion} pollIntervalMs={UPGRADE_EVENTS_POLL_INTERVAL_MS} lastPolledAt={events.lastPolledAt} pollCount={events.pollCount} />
-          <MachineUpgradeLogPanel machineId={machine.id} active={events.active} />
+          <UpgradeEventsTab machineName={machine.name} events={events.events} loading={events.loading} active={events.active} stalled={events.stalled} error={events.error} legacyFallback={events.legacyFallback} targetVersion={events.targetVersion} pollIntervalMs={UPGRADE_EVENTS_POLL_INTERVAL_MS} lastPolledAt={events.lastPolledAt} pollCount={events.pollCount} live={events.liveLog != null} />
+          <MachineUpgradeLogPanel machineId={machine.id} active={events.active} liveLog={events.liveLog} />
         </div>
       )}
     </PageContainer>

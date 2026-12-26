@@ -2,11 +2,12 @@ import React, { useState, useEffect, useRef } from 'react'
 import { useParams, useBeforeUnload, useLocation, useNavigate } from 'react-router-dom'
 import { Dropdown, Modal, Select, message, type MenuProps } from 'antd'
 import { ArrowLeftOutlined, MenuFoldOutlined, MenuUnfoldOutlined, MoreOutlined, PlusOutlined, RightOutlined, SearchOutlined, SwapOutlined } from '@ant-design/icons'
+import openClawIcon from 'assets/openclaw-icon.webp'
 import { useSaveShortcut } from 'components/ui/useSaveShortcut'
 import { CalmLoadingPlaceholder } from 'components/ui/SmoothLoading'
 import { peekViewCache, writeViewCache } from 'utils/readCache'
 import { resolveActiveProject, useProjectContext } from './ProjectContext'
-import { getProjects, updateProject, type ProjectDto } from 'pages/apis/project'
+import { updateProject, type ProjectDto } from 'pages/apis/project'
 import { getLifecycles, LifecycleDto } from 'pages/apis/lifecycle'
 import { getProjectProgression } from 'pages/apis/projectProgression'
 import {
@@ -16,64 +17,11 @@ import {
   reorderDeploymentSteps,
   DeploymentStepDto,
 } from 'pages/apis/deploymentProcess'
-import { KubernetesContainersEditor, type KubernetesContainersEditorHandle } from './step-editors/kubernetes-containers/KubernetesContainersEditor'
-import { KubernetesIngressEditor } from './step-editors/kubernetes-ingress/KubernetesIngressEditor'
-import { KubernetesServiceEditor } from './step-editors/kubernetes-service/KubernetesServiceEditor'
-import { KubernetesConfigMapEditor } from './step-editors/kubernetes-configmap/KubernetesConfigMapEditor'
-import { KubernetesSecretEditor } from './step-editors/kubernetes-secret/KubernetesSecretEditor'
-import { KubernetesRawYamlEditor } from './step-editors/kubernetes-raw-yaml/KubernetesRawYamlEditor'
-import { ManualInterventionEditor } from './step-editors/manual/ManualInterventionEditor'
-import { HealthCheckEditor } from './step-editors/health-check/HealthCheckEditor'
-import { HelmChartUpgradeEditor } from './step-editors/helm-chart/HelmChartUpgradeEditor'
-import { DeployToIisEditor } from './step-editors/iis/DeployToIisEditor'
-import { DeployPackageEditor } from './step-editors/deploy-package/DeployPackageEditor'
-import { RunScriptEditor } from './step-editors/run-script/RunScriptEditor'
-import { WindowsServiceEditor } from './step-editors/windows-service/WindowsServiceEditor'
-import { KustomizeEditor } from './step-editors/kustomize/KustomizeEditor'
-import {
-  OpenClawInvokeToolEditor,
-  OpenClawChatCompletionEditor,
-  OpenClawRunAgentEditor,
-  OpenClawWakeEditor,
-  OpenClawWaitSessionEditor,
-  OpenClawAssertEditor,
-  OpenClawFetchResultEditor,
-} from './step-editors/openclaw/OpenClawActionEditor'
-import type { StepEditorHandle, StepEditorProps } from './step-editors/shared/StepEditorTypes'
+import { prefetchWhenQuiet, triggerPrefetch } from 'routes/prefetch'
+import { STEP_EDITOR_LOADERS, STEP_EDITOR_MAP } from './step-editors/registry'
+import type { StepEditorHandle } from './step-editors/shared/StepEditorTypes'
 import { StepIcon } from './step-editors/shared/StepIcon'
 import { CollapseByDefaultContext } from './step-editors/shared/CollapsibleSection'
-
-// ── Step editor registry ───────────────────────────────────────────────────────
-
-type StepEditorComponent = React.ForwardRefExoticComponent<StepEditorProps & React.RefAttributes<StepEditorHandle>>
-
-const STEP_EDITOR_MAP: Record<string, StepEditorComponent> = {
-  'Squid.KubernetesDeployContainers': KubernetesContainersEditor as StepEditorComponent,
-  'Squid.KubernetesDeployIngress':    KubernetesIngressEditor,
-  'Squid.KubernetesDeployService':    KubernetesServiceEditor,
-  'Squid.KubernetesDeployConfigMap':  KubernetesConfigMapEditor,
-  'Squid.KubernetesDeploySecret':     KubernetesSecretEditor,
-  'Squid.KubernetesDeployRawYaml':    KubernetesRawYamlEditor,
-  'Squid.HelmChartUpgrade':           HelmChartUpgradeEditor,
-  'Squid.KubernetesKustomize':        KustomizeEditor,
-  'Squid.Kubernetes.Kustomize':       KustomizeEditor,
-  'Squid.Script':                     RunScriptEditor,
-  'Squid.Manual':                     ManualInterventionEditor,
-  'Squid.ManualIntervention':         ManualInterventionEditor,
-  'Squid.HealthCheck':                HealthCheckEditor,
-  'Squid.DeployToIISWebSite':         DeployToIisEditor,
-  'Squid.IIS':                        DeployToIisEditor,
-  'Squid.TentaclePackage':            DeployPackageEditor,
-  'Squid.DeployWindowsService':       WindowsServiceEditor,
-  'Squid.WindowsService':             WindowsServiceEditor,
-  'Squid.OpenClaw.InvokeTool':        OpenClawInvokeToolEditor,
-  'Squid.OpenClaw.ChatCompletion':    OpenClawChatCompletionEditor,
-  'Squid.OpenClaw.RunAgent':          OpenClawRunAgentEditor,
-  'Squid.OpenClaw.Wake':              OpenClawWakeEditor,
-  'Squid.OpenClaw.WaitSession':       OpenClawWaitSessionEditor,
-  'Squid.OpenClaw.Assert':            OpenClawAssertEditor,
-  'Squid.OpenClaw.FetchResult':       OpenClawFetchResultEditor,
-}
 
 // ── Action type → summary ─────────────────────────────────────────────────────
 
@@ -150,7 +98,7 @@ function ScriptSvg() {
 
 function OpenClawSvg() {
   return (
-    <img src="/openclaw-icon.png" alt="OpenClaw" width="28" height="28" className="object-contain" />
+    <img src={openClawIcon} alt="OpenClaw" width="28" height="28" className="object-contain" />
   )
 }
 
@@ -699,6 +647,7 @@ function AddStepPanel({ onTemplateSelected }: { spaceId: string; onTemplateSelec
                   <li key={tpl.id}>
                     <button
                       type="button"
+                      onMouseEnter={() => triggerPrefetch(STEP_EDITOR_LOADERS[tpl.actionType])}
                       onClick={() => onTemplateSelected?.(tpl.actionType)}
                       className="group flex h-full w-full flex-col rounded-[14px] border border-black/[0.08] bg-white p-4 text-left shadow-[0_1px_2px_rgba(24,24,27,0.03)] transition-all duration-150 hover:-translate-y-[1px] hover:border-black/[0.18] hover:shadow-[0_10px_26px_-10px_rgba(24,24,27,0.12)] active:translate-y-0 cursor-pointer"
                     >
@@ -829,7 +778,7 @@ function StepListRow({ index, actionType, name, selected, dimmed = false, draft 
             }}
             aria-label="Step options"
           >
-            <MoreOutlined style={{ fontSize: 13, color: '#71717a' }} />
+            <MoreOutlined style={{ fontSize: 13, color: 'var(--sq-text-tertiary)' }} />
           </button>
         ) : null}
       </div>
@@ -1405,11 +1354,7 @@ const Process: React.FC = () => {
 
     ;(async () => {
       try {
-        let project = await resolveActiveProject(projectName, contextProject, { silentLoading: silent })
-        if (!project) {
-          const fallbackRes = await getProjects({ pageSize: 100, keyword: projectName }, silent ? { silentLoading: true } : undefined).catch(() => null)
-          project = fallbackRes?.projects.find((p) => p.slug === projectName || p.name === projectName) ?? null
-        }
+        const project = await resolveActiveProject(projectName, contextProject, { silentLoading: silent })
         if (cancelled || !project) return
         setProjectDetail(project)
         setProjectId(project.id)
@@ -1423,7 +1368,7 @@ const Process: React.FC = () => {
         if (cancelled) return
 
         const normalizedSteps = normalizeSteps([...stepsRes.steps])
-        const lc = lifecyclesRes.lifecycles.find((l) => l.id === project!.lifecycleId) ?? null
+        const lc = lifecyclesRes.lifecycles.find((l) => l.id === project.lifecycleId) ?? null
         const map: Record<number, string> = {}
         for (const env of progressionRes.environments) {
           map[env.id] = env.name
@@ -1453,6 +1398,10 @@ const Process: React.FC = () => {
       cancelled = true
     }
   }, [projectName, processCacheKey, contextProject?.id])
+
+  // Have the forms of this process's own steps ready, so that opening one is instant.
+  const usedActionTypes = [...new Set(steps.flatMap((step) => step.actions.map((action) => action.actionType)))].sort().join(' ')
+  useEffect(() => prefetchWhenQuiet(usedActionTypes.split(' ').map((actionType) => STEP_EDITOR_LOADERS[actionType])), [usedActionTypes])
 
   const handleLifecycleChange = async (nextLifecycleId: number) => {
     if (!projectDetail) return

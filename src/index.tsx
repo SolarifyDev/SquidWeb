@@ -1,11 +1,15 @@
 import { createRoot } from 'react-dom/client'
+import 'assets/fonts/fonts.css'
 import 'tailwindcss/tailwind.css'
 import 'assets/design-tokens.css'
 import 'assets/octo-dropdown.css'
 import 'assets/buttons.css'
 import 'assets/dark-theme.css'
 import App from 'components/App'
+import { PageErrorBoundary } from 'components/ui/PageErrorBoundary'
 import SetupGate from 'pages/setup/SetupGate'
+import { prefetchProject, prefetchRoute } from 'routes'
+import { isAuthenticated } from 'utils/auth'
 import { BrowserRouter as Router } from 'react-router-dom'
 import { ConfigProvider, theme as antdTheme, type ThemeConfig } from 'antd'
 import { ThemeProvider, useTheme, type ResolvedTheme } from 'contexts/ThemeContext'
@@ -23,10 +27,11 @@ function buildSquidTheme(resolved: ResolvedTheme): ThemeConfig {
       colorInfo: isDark ? '#3898ff' : '#0071e3',
       colorSuccess: isDark ? '#16a360' : '#058a54',
       colorWarning: isDark ? '#f59e0b' : '#d97706',
-      colorError: isDark ? '#ef4444' : '#d92d20',
+      colorError: isDark ? '#f87171' : '#d92d20',
       colorLink: isDark ? '#59aef7' : '#0066cc',
       colorLinkHover: isDark ? '#82c4fc' : '#0055b3',
       colorTextBase: isDark ? '#edf2f7' : '#18181b',
+      ...(isDark ? { colorTextPlaceholder: '#8a9eb5', colorTextDisabled: '#8a9eb5', colorTextDescription: '#9fb0c4', colorTextTertiary: '#95a8bd', colorBgLayout: '#0f1721', colorIcon: '#95a8bd' } : {}),
       colorBgContainer: isDark ? '#141e29' : '#ffffff',
       colorBgElevated: isDark ? '#1b2736' : '#ffffff',
       colorBorder: isDark ? 'rgba(148, 163, 184, 0.22)' : 'rgba(24, 24, 27, 0.15)',
@@ -41,13 +46,14 @@ function buildSquidTheme(resolved: ResolvedTheme): ThemeConfig {
     components: {
       Button: {
         colorPrimary: isDark ? '#00874d' : '#058a54',
-        colorPrimaryHover: isDark ? '#009c59' : '#047144',
-        colorPrimaryActive: isDark ? '#007040' : '#035c37',
+        colorPrimaryHover: isDark ? '#007a45' : '#047144',
+        colorPrimaryActive: isDark ? '#006a3c' : '#035c37',
         defaultColor: isDark ? '#d5e0ec' : '#3f3f46',
         defaultBorderColor: isDark ? 'rgba(148, 163, 184, 0.22)' : 'rgba(24, 24, 27, 0.16)',
         defaultHoverColor: isDark ? '#6ab9fb' : '#0066cc',
         defaultHoverBorderColor: isDark ? 'rgba(89, 174, 247, 0.5)' : 'rgba(0, 113, 227, 0.45)',
         defaultHoverBg: isDark ? 'rgba(56, 152, 255, 0.12)' : 'rgba(0, 113, 227, 0.045)',
+        ...(isDark ? { colorError: '#d32f2f', colorErrorHover: '#b92626', colorErrorActive: '#9f1f1f' } : {}),
         borderRadius: 9,
         controlHeight: 36,
         controlHeightSM: 30,
@@ -71,6 +77,9 @@ function buildSquidTheme(resolved: ResolvedTheme): ThemeConfig {
         hoverBorderColor: isDark ? 'rgba(148, 163, 184, 0.36)' : 'rgba(15, 23, 42, 0.28)',
         activeBorderColor: isDark ? '#3898ff' : '#0071e3',
       },
+      ...(isDark ? { Segmented: { itemSelectedBg: '#2a3a4e', itemSelectedColor: '#edf2f7' } } : {}),
+      // The app's 8px small radius turns a 16px box into a circle, which reads as a radio button.
+      Checkbox: { borderRadiusSM: 4 },
       Select: {
         borderRadius: 9,
         controlHeight: 36,
@@ -112,11 +121,19 @@ function ThemedRoot() {
 
   return (
     <ConfigProvider theme={buildSquidTheme(resolvedTheme)}>
-      <SetupGate>
-        <App />
-      </SetupGate>
+      <PageErrorBoundary>
+        <SetupGate>
+          <App />
+        </SetupGate>
+      </PageErrorBoundary>
     </ConfigProvider>
   )
+}
+
+// The page's own code and its project start loading now, not after React has rendered the frame around them.
+if (isAuthenticated()) {
+  prefetchRoute(window.location.pathname)
+  prefetchProject(window.location.pathname)
 }
 
 const container = document.getElementById('root') as HTMLDivElement

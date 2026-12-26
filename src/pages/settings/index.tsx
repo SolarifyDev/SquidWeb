@@ -1,18 +1,32 @@
-import { useEffect, useMemo } from 'react'
+import { Suspense, lazy, useEffect, useMemo } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useSpace } from 'contexts/SpaceContext'
 import { usePermissions } from 'contexts/PermissionContext'
+import { PageFallback } from 'components/ui/PageFallback'
 import { SidebarGroupLabel, SidebarNavButton, SidebarShell } from 'components/ui/SidebarNav'
-import { SpacesSettings } from './SpacesSettings'
-import { TeamsSettings } from './TeamsSettings'
-import { UsersSettings } from './UsersSettings'
-import { UserRolesSettings } from './UserRolesSettings'
-import { PackageStorageSettings } from './PackageStorageSettings'
-import { ApiKeysSettings } from './ApiKeysSettings'
-import { AssistantSettings } from './AssistantSettings'
+import { prefetchWhenQuiet, triggerPrefetch } from 'routes/prefetch'
+
+// Only one section is visible at a time, and together they are the biggest page of the app, so each is its own download.
+const SECTION_LOADERS = {
+  spaces: () => import('./SpacesSettings').then((m) => ({ default: m.SpacesSettings })),
+  teams: () => import('./TeamsSettings').then((m) => ({ default: m.TeamsSettings })),
+  users: () => import('./UsersSettings').then((m) => ({ default: m.UsersSettings })),
+  'user-roles': () => import('./UserRolesSettings').then((m) => ({ default: m.UserRolesSettings })),
+  'api-keys': () => import('./ApiKeysSettings').then((m) => ({ default: m.ApiKeysSettings })),
+  'package-storage': () => import('./PackageStorageSettings').then((m) => ({ default: m.PackageStorageSettings })),
+  'ai-agent': () => import('./AssistantSettings').then((m) => ({ default: m.AssistantSettings })),
+}
+
+const SpacesSettings = lazy(SECTION_LOADERS.spaces)
+const TeamsSettings = lazy(SECTION_LOADERS.teams)
+const UsersSettings = lazy(SECTION_LOADERS.users)
+const UserRolesSettings = lazy(SECTION_LOADERS['user-roles'])
+const ApiKeysSettings = lazy(SECTION_LOADERS['api-keys'])
+const PackageStorageSettings = lazy(SECTION_LOADERS['package-storage'])
+const AssistantSettings = lazy(SECTION_LOADERS['ai-agent'])
 
 type SettingsSection = {
-  key: string
+  key: keyof typeof SECTION_LOADERS
   label: string
   description: string
   requiredPermission: string
@@ -63,6 +77,14 @@ export default function SettingsPage() {
     }
   }, [activeSection, firstVisibleSection, loadingPermissions, navigate, visibleSections])
 
+  // The permissions decide what is shown, but the code of the requested section need not wait for them.
+  useEffect(() => {
+    const requested = SETTINGS_SECTIONS.find((section) => section.key === sectionKey)
+    if (requested) void triggerPrefetch(SECTION_LOADERS[requested.key])
+  }, [sectionKey])
+
+  useEffect(() => prefetchWhenQuiet(visibleSections.map((section) => SECTION_LOADERS[section.key])), [visibleSections])
+
   const buildSectionPath = (sectionKeyToOpen: string) => {
     if (sectionKeyToOpen !== 'teams') return `/${spaceId}/settings/${sectionKeyToOpen}`
     const teamSpace = encodeURIComponent(space.name || 'Default')
@@ -87,6 +109,7 @@ export default function SettingsPage() {
       </div>
 
       <main className="min-w-0 flex-1 p-6 sm:p-8 max-w-[1160px]">
+        <Suspense fallback={<PageFallback />}>
           {loadingPermissions ? (
             <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
               <div className="text-sm text-slate-600">Loading permissions...</div>
@@ -142,7 +165,8 @@ export default function SettingsPage() {
               <p className="mt-2 mb-0 text-sm text-slate-600">{activeSection?.description}</p>
             </div>
           )}
-        </main>
+        </Suspense>
+      </main>
     </div>
   )
 }
