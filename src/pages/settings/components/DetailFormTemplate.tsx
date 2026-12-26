@@ -46,7 +46,7 @@ export function SettingsDetailPanel({
         className="grid transition-[grid-template-rows] duration-200 ease-[cubic-bezier(0.2,0.8,0.2,1)]"
         style={{ gridTemplateRows: isOpen ? '1fr' : '0fr' }}
       >
-        <div className="min-h-0 overflow-hidden">
+        <div className="min-h-0 overflow-hidden" ref={(node) => { if (node) node.inert = !isOpen }}>
           <div className="grid grid-cols-1 md:grid-cols-[240px_1fr] gap-2 md:gap-4 px-6 pb-5 pt-1">
             <div className="hidden md:block" />
             <div className="min-w-0">{children}</div>

@@ -20,12 +20,15 @@ export default function ProjectTriggerRecord() {
   useEffect(() => {
     if (invalidId) return
     let cancelled = false
+    const controller = new AbortController()
     setError('')
 
     const openRecord = async () => {
-      const relatedReleaseId = isDeployment ? (await getDeployment(id, { tail: 1 })).deployment.releaseId : id
+      const relatedReleaseId = isDeployment
+        ? (await getDeployment(id, { tail: 1 }, { signal: controller.signal })).deployment.releaseId
+        : id
       if (cancelled) return
-      const { version } = await getRelease(relatedReleaseId)
+      const { version } = await getRelease(relatedReleaseId, { signal: controller.signal })
       if (cancelled) return
 
       const releasePath = `${projectPath}/releases/${encodeURIComponent(version)}`
@@ -35,7 +38,10 @@ export default function ProjectTriggerRecord() {
     openRecord().catch((err: unknown) => {
       if (!cancelled) setError(triggerErrorMessage(err, `Failed to load the ${title.toLowerCase()}.`))
     })
-    return () => { cancelled = true }
+    return () => {
+      cancelled = true
+      controller.abort()
+    }
   }, [id, invalidId, isDeployment, navigate, projectPath, title])
 
   const problem = invalidId ? `Invalid ${title.toLowerCase()} ID.` : error

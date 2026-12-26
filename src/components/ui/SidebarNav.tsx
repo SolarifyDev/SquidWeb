@@ -1,6 +1,7 @@
 import React from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { prefetchRoute } from 'routes/prefetch'
+import { useUnsavedChanges } from 'contexts/UnsavedChangesContext'
 
 export const SIDEBAR_LINK_BASE =
   'relative my-0.5 flex items-center gap-2.5 truncate rounded-[9px] px-3 py-1.5 text-[13px] leading-[20px] no-underline transition-all duration-150 select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-squid-blue/25'
@@ -59,6 +60,16 @@ export function SidebarNavLink({
   children: React.ReactNode
 }) {
   const warm = () => prefetchRoute(to)
+  const navigate = useNavigate()
+  const { confirmNavigation } = useUnsavedChanges()
+
+  const handleClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+      return
+    }
+    event.preventDefault()
+    confirmNavigation(() => navigate(to))
+  }
 
   return (
     <Link
@@ -66,6 +77,7 @@ export function SidebarNavLink({
       aria-current={active ? 'page' : undefined}
       onMouseEnter={warm}
       onFocus={warm}
+      onClick={handleClick}
       className={`${SIDEBAR_LINK_BASE} ${active ? SIDEBAR_LINK_ACTIVE : SIDEBAR_LINK_IDLE}`}
     >
       {icon ? (
