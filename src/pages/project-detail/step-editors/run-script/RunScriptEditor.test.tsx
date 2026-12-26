@@ -36,6 +36,18 @@ afterEach(() => {
 })
 
 describe('RunScriptEditor', () => {
+  it('marks missing step names and package feeds as Required in deployment mode', async () => {
+    const editor = createRef<StepEditorHandle>()
+    render(<RunScriptEditor ref={editor} step={null} processId={9} projectId={7} spaceId="Spaces-1" stepIndex={null} onSave={vi.fn()} />)
+    fireEvent.change(screen.getByPlaceholderText('Run a Script'), { target: { value: '' } })
+    fireEvent.click(screen.getByRole('radio', { name: 'Package' }))
+    await act(async () => editor.current?.save())
+
+    expect(screen.getByRole('button', { name: /^Step Name/, expanded: true })).toHaveTextContent('Required')
+    expect(screen.getByRole('button', { name: /^Script Package/, expanded: true })).toHaveTextContent('Required')
+    expect(createDeploymentStep).not.toHaveBeenCalled()
+  })
+
   it.each(['echo #{DatabaseName}', ''])('allows saving a disabled Runbook draft script (%j)', async (scriptBody) => {
     const editor = createRef<StepEditorHandle>()
     vi.mocked(createDeploymentStep).mockImplementation(async ({ step }) => step)

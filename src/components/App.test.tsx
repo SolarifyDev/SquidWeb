@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter, useLocation } from 'react-router-dom'
+import { createMemoryRouter, RouterProvider, useLocation } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { PUBLISH_PERMISSIONS } from 'pages/apps/appsModel'
 import App from './App'
@@ -9,6 +9,7 @@ const getProjects = vi.fn()
 const findApp = vi.fn()
 
 vi.mock('pages/apis/permission', () => ({ getMyPermissions: () => getMyPermissions() }))
+vi.mock('pages/apis/projectAccess', () => ({ getMyProjectPermissions: async (projectId: number) => ({ projectId, permissions: [], asMember: [] }) }))
 vi.mock('pages/apis/space', () => ({ getSpaces: async () => [{ id: 1, name: 'Default', slug: 'default' }, { id: 2, name: 'Second', slug: 'second' }] }))
 vi.mock('pages/apis/project', async (importActual) => ({ ...(await importActual<object>()), getProjects: (...args: unknown[]) => getProjects(...args) }))
 vi.mock('pages/apis/projectGroup', async (importActual) => ({ ...(await importActual<object>()), getProjectGroups: async () => ({ projectGroups: [] }) }))
@@ -44,7 +45,8 @@ function Where() {
 }
 
 function open(path: string) {
-  return render(<MemoryRouter initialEntries={[path]}><App /><Where /></MemoryRouter>)
+  const router = createMemoryRouter([{ path: '*', element: <><App /><Where /></> }], { initialEntries: [path] })
+  return render(<RouterProvider router={router} />)
 }
 
 const arrivesAt = (path: string) => waitFor(() => expect(screen.getByLabelText('address').textContent).toBe(path))

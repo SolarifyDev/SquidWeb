@@ -11,6 +11,7 @@ import {
   deleteDeploymentSteps,
   getDeploymentSteps,
   reorderDeploymentSteps,
+  updateDeploymentStep,
   type DeploymentStepDto,
 } from 'pages/apis/deploymentProcess'
 import { ProjectContext } from './ProjectContext'
@@ -177,11 +178,8 @@ afterEach(() => {
 })
 
 describe('DeploymentProcess', () => {
-  it('loads deployment mode and changes lifecycle without reloading the page when ProjectContext updates the same project', async () => {
-    vi.mocked(getDeploymentSteps).mockResolvedValue({
-      count: 1,
-      steps: [makeStep(1, 'Deploy API', 1)],
-    })
+  function renderDeployment(steps: DeploymentStepDto[]) {
+    vi.mocked(getDeploymentSteps).mockResolvedValue({ count: steps.length, steps })
     vi.mocked(getLifecycles).mockResolvedValue({
       count: LIFECYCLES.length,
       lifecycles: LIFECYCLES,
@@ -214,6 +212,34 @@ describe('DeploymentProcess', () => {
     }
 
     render(<Harness />)
+  }
+
+  async function swapSteps() {
+    fireEvent.click(screen.getByRole('button', { name: 'Reorder steps' }))
+    const reorderDialog = within(await screen.findByRole('dialog'))
+    const items = reorderDialog.getAllByRole('listitem')
+    const dataTransfer = { effectAllowed: '', setData: vi.fn() }
+    fireEvent.dragStart(items[0], { dataTransfer })
+    fireEvent.dragOver(items[1], { dataTransfer })
+    fireEvent.drop(items[1], { dataTransfer })
+    fireEvent.click(reorderDialog.getByRole('button', { name: 'Done' }))
+  }
+
+  async function deleteFirstStep() {
+    const optionButtons = screen.getAllByRole('button', { name: 'Step options' })
+    fireEvent.click(optionButtons[0])
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete step' }))
+    const deleteButton = await waitFor(() => {
+      const dialogs = screen.getAllByRole('dialog')
+      const confirm = dialogs.find((dialog) => within(dialog).queryByText(/Are you sure you want to delete/))
+      expect(confirm).toBeTruthy()
+      return within(confirm!).getByRole('button', { name: 'Delete' })
+    })
+    fireEvent.click(deleteButton)
+  }
+
+  it('loads deployment mode and changes lifecycle without reloading the page when ProjectContext updates the same project', async () => {
+    renderDeployment([makeStep(1, 'Deploy API', 1)])
 
     expect(await screen.findByText('Deploy API')).toBeInTheDocument()
     expect(screen.getByText('Default Lifecycle')).toBeInTheDocument()
@@ -236,6 +262,55 @@ describe('DeploymentProcess', () => {
     expect(getDeploymentSteps).toHaveBeenCalledTimes(1)
     expect(getLifecycles).toHaveBeenCalledTimes(1)
     expect(getProjectProgression).toHaveBeenCalledTimes(1)
+  })
+
+  it('updates a deployment step without Runbook scope even when the project has a space', async () => {
+    vi.mocked(updateDeploymentStep).mockImplementation(async ({ step }) => step)
+    renderDeployment([makeStep(11, 'Deploy API', 1)])
+    fireEvent.click(await screen.findByText('Deploy API'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Step options' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Disable step' }))
+
+    await waitFor(() => expect(updateDeploymentStep).toHaveBeenCalledOnce())
+    const [request] = vi.mocked(updateDeploymentStep).mock.calls[0]
+    expect(request).not.toHaveProperty('spaceId')
+    expect(request).toEqual({
+      id: 11, projectId: 7, runbookId: undefined,
+      step: expect.objectContaining({ id: 11, isDisabled: true }),
+    })
+  })
+
+  it('reorders deployment steps without Runbook scope', async () => {
+    const first = makeStep(11, 'Deploy API', 1)
+    const second = makeStep(12, 'Deploy Web', 2)
+    vi.mocked(reorderDeploymentSteps).mockResolvedValue([
+      { ...second, stepOrder: 1 },
+      { ...first, stepOrder: 2 },
+    ])
+    renderDeployment([first, second])
+    fireEvent.click(await screen.findByText('Deploy API'))
+    await screen.findByText('RunScriptEditor stub')
+    await swapSteps()
+
+    await waitFor(() => expect(reorderDeploymentSteps).toHaveBeenCalledOnce())
+    const [request] = vi.mocked(reorderDeploymentSteps).mock.calls[0]
+    expect(request).not.toHaveProperty('spaceId')
+    expect(request).toEqual({
+      processId: 100, projectId: 7, runbookId: undefined,
+      stepOrders: [{ stepId: 12, stepOrder: 1 }, { stepId: 11, stepOrder: 2 }],
+    })
+  })
+
+  it('deletes a deployment step without Runbook scope', async () => {
+    vi.mocked(deleteDeploymentSteps).mockResolvedValue({ failIds: [] })
+    renderDeployment([makeStep(11, 'Deploy API', 1), makeStep(12, 'Deploy Web', 2)])
+    fireEvent.click(await screen.findByText('Deploy API'))
+    await screen.findByText('RunScriptEditor stub')
+    await deleteFirstStep()
+
+    await waitFor(() => expect(deleteDeploymentSteps).toHaveBeenCalledOnce())
+    expect(vi.mocked(deleteDeploymentSteps).mock.calls[0][2]).not.toHaveProperty('spaceId')
+    expect(deleteDeploymentSteps).toHaveBeenCalledWith(100, [11], { projectId: 7, runbookId: undefined })
   })
 
   it('forwards runbookId when deleting and reordering Runbook process steps', async () => {
@@ -284,14 +359,7 @@ describe('DeploymentProcess', () => {
     expect(await screen.findByText('RunScriptEditor stub')).toBeInTheDocument()
 
     // Reorder steps and verify runbookId is sent
-    fireEvent.click(screen.getByRole('button', { name: 'Reorder steps' }))
-    const reorderDialog = within(await screen.findByRole('dialog'))
-    const items = reorderDialog.getAllByRole('listitem')
-    const dataTransfer = { effectAllowed: '', setData: vi.fn() }
-    fireEvent.dragStart(items[0], { dataTransfer })
-    fireEvent.dragOver(items[1], { dataTransfer })
-    fireEvent.drop(items[1], { dataTransfer })
-    fireEvent.click(reorderDialog.getByRole('button', { name: 'Done' }))
+    await swapSteps()
 
     await waitFor(() => expect(reorderDeploymentSteps).toHaveBeenCalledWith({
       processId: 200,
@@ -305,16 +373,7 @@ describe('DeploymentProcess', () => {
     }))
 
     // Delete a step and verify runbookId is sent
-    const optionButtons = screen.getAllByRole('button', { name: 'Step options' })
-    fireEvent.click(optionButtons[0])
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete step' }))
-    const deleteButton = await waitFor(() => {
-      const dialogs = screen.getAllByRole('dialog')
-      const confirm = dialogs.find((dialog) => within(dialog).queryByText(/Are you sure you want to delete/))
-      expect(confirm).toBeTruthy()
-      return within(confirm!).getByRole('button', { name: 'Delete' })
-    })
-    fireEvent.click(deleteButton)
+    await deleteFirstStep()
 
     await waitFor(() => expect(deleteDeploymentSteps).toHaveBeenCalledWith(200, [12], {
       projectId: 7,
@@ -364,14 +423,7 @@ describe('DeploymentProcess', () => {
     fireEvent.click(await screen.findByText('First step'))
     expect(await screen.findByText('RunScriptEditor stub')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Reorder steps' }))
-    const reorderDialog = within(await screen.findByRole('dialog'))
-    const items = reorderDialog.getAllByRole('listitem')
-    const dataTransfer = { effectAllowed: '', setData: vi.fn() }
-    fireEvent.dragStart(items[0], { dataTransfer })
-    fireEvent.dragOver(items[1], { dataTransfer })
-    fireEvent.drop(items[1], { dataTransfer })
-    fireEvent.click(reorderDialog.getByRole('button', { name: 'Done' }))
+    await swapSteps()
 
     await waitFor(() => expect(reorderDeploymentSteps).toHaveBeenCalledTimes(1))
     await waitFor(() => {

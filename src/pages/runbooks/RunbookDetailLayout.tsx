@@ -33,6 +33,7 @@ function defaultCopyName(name: string) {
 export type RunbookSettingsActions = {
   dirty: boolean
   saving: boolean
+  confirmDiscard: (action: () => void) => void
   save: () => Promise<void>
   allExpanded: boolean
   toggleAllSections: () => void
@@ -299,22 +300,27 @@ function RunbookDetail({ spaceId, projectName, project, runbookId }: {
       : <button type="button" className="sq-btn sq-btn-primary" disabled>Define your Runbook Process</button>
   ) : undefined
 
+  // Both actions change server data before navigating. Ask while the user can still cancel.
+  const beforeMutation = (action: () => void) => {
+    if (settingsActions?.dirty) settingsActions.confirmDiscard(action)
+    else action()
+  }
   const auditItem = { key: 'audit', label: <Link to={`${basePath}/audit`}>Audit Trail</Link> }
   const menuItems: MenuProps['items'] = !permissionsKnown || canEdit ? [
-    { key: 'clone', label: 'Clone', disabled: !canEdit, onClick: () => {
+    { key: 'clone', label: 'Clone', disabled: !canEdit || settingsActions?.saving, onClick: () => beforeMutation(() => {
       if (!canEdit) return
       setCopyName(defaultCopyName(runbook.name))
       setCopyError(null)
       setCopyOpen(true)
-    } },
+    }) },
     auditItem,
     { type: 'divider' },
-    { key: 'delete', label: published ? 'Delete unavailable (published Runbook)' : 'Delete Runbook', danger: true, disabled: !canEdit || published, onClick: () => {
+    { key: 'delete', label: published ? 'Delete unavailable (published Runbook)' : 'Delete Runbook', danger: true, disabled: !canEdit || published || settingsActions?.saving, onClick: () => beforeMutation(() => {
       if (!canEdit || published) return
       setDeleteConfirmation('')
       setDeleteError(null)
       setDeleteOpen(true)
-    } },
+    }) },
   ] : [auditItem]
 
   return (

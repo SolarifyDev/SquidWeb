@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Alert, Button, Radio, Select } from 'antd'
-import { useOutletContext } from 'react-router-dom'
+import { Alert, Button, Modal, Radio, Select } from 'antd'
+import { useBlocker, useOutletContext } from 'react-router-dom'
 import { useSaveShortcut, useUnsavedLeaveWarning } from 'components/ui/useSaveShortcut'
 import {
   getAllRunbookEnvironments,
@@ -55,6 +55,10 @@ export default function RunbookSettingsPage() {
     || metadata.description !== (runbook.description ?? '')
     || metadata.tags.join('\u0000') !== (runbook.tags ?? []).join('\u0000')
   const dirty = metadataDirty || scopeDirty
+  const [pendingAction, setPendingAction] = useState<(() => void) | null>(null)
+  const blocker = useBlocker(({ currentLocation, nextLocation }) =>
+    dirty && !saving && currentLocation.pathname !== nextLocation.pathname)
+  const confirming = blocker.state === 'blocked' || pendingAction != null
 
   useEffect(() => {
     setMetadata({
@@ -158,13 +162,29 @@ export default function RunbookSettingsPage() {
     }
   }, [allowedIds, canEdit, dirty, metadata, onEditDenied, runbook, scope, scopeDirty, setRunbook])
 
-  useSaveShortcut(canEdit && dirty && !saving ? save : undefined)
-  useUnsavedLeaveWarning(canEdit && dirty && !saving)
+  useSaveShortcut(canEdit && dirty && !saving && !confirming ? save : undefined)
+  useUnsavedLeaveWarning(dirty)
+
+  const stay = () => {
+    setPendingAction(null)
+    blocker.reset?.()
+  }
+
+  const discardAndContinue = () => {
+    setPendingAction(null)
+    if (blocker.state === 'blocked') {
+      blocker.proceed()
+    } else if (pendingAction) {
+      resetMetadata()
+      pendingAction()
+    }
+  }
 
   useEffect(() => {
     registerSettingsActions({
       dirty,
       saving,
+      confirmDiscard: (action) => setPendingAction(() => action),
       save,
       allExpanded,
       toggleAllSections,
@@ -179,6 +199,20 @@ export default function RunbookSettingsPage() {
 
   return (
     <div className="sq-data-enter">
+      <Modal
+        open={confirming}
+        centered
+        title="Discard unsaved changes?"
+        okText="Discard changes"
+        okButtonProps={{ danger: true }}
+        cancelText="Stay"
+        onCancel={stay}
+        onOk={discardAndContinue}
+      >
+        {blocker.state === 'blocked'
+          ? 'You have unsaved changes. Are you sure you want to leave this page?'
+          : 'Discard your unsaved Runbook settings before continuing?'}
+      </Modal>
       {formError ? <div className="px-6 pt-4"><Alert type="error" showIcon message={formError} /></div> : null}
       {permissionsKnown && !canEdit ? <div className="px-6 pt-4"><Alert type="warning" showIcon message="RunbookEdit is required to change settings." /></div> : null}
 
@@ -191,6 +225,7 @@ export default function RunbookSettingsPage() {
               summary={metadata.name || 'No name provided'}
               required
               error={fieldErrors.name ?? null}
+              errorLabel={metadata.name.trim() ? 'Invalid' : 'Required'}
             >
               <RunbookMetadataFields
                 value={metadata}
@@ -207,6 +242,7 @@ export default function RunbookSettingsPage() {
               subtitle="Describe what this Runbook automates and when operators should run it."
               summary={metadata.description || 'No description provided'}
               error={fieldErrors.description ?? null}
+              errorLabel="Invalid"
             >
               <RunbookMetadataFields
                 value={metadata}
@@ -223,6 +259,7 @@ export default function RunbookSettingsPage() {
               subtitle="Categorize and filter this Runbook in the project list."
               summary={metadata.tags.length ? metadata.tags.join(', ') : 'No tags'}
               error={fieldErrors.tags ?? null}
+              errorLabel="Invalid"
             >
               <RunbookMetadataFields
                 value={metadata}
@@ -240,6 +277,7 @@ export default function RunbookSettingsPage() {
                 subtitle="Restrict which environments this Runbook is allowed to run in."
                 summary={scope === 'all' ? 'Run in any environment (default)' : `${allowedIds.length} selected environment(s)`}
                 error={fieldErrors.scope ?? null}
+                errorLabel={scope === 'specific' && !allowedIds.length ? 'Required' : 'Invalid'}
               >
                 <div className="grid max-w-lg gap-3">
                   <Radio.Group

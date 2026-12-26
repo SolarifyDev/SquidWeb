@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { createMemoryRouter, Link, Route, RouterProvider, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AxiosError, type InternalAxiosRequestConfig } from 'axios'
 import type { RunbookDto, RunbookRunDto, RunbookRunStatusDto } from 'pages/apis/runbook'
@@ -76,9 +76,14 @@ function openPage(path: string, detail: RunbookDto | (() => RunbookDto) = runboo
   readRun = () => runStatus('Pending'),
   readLogs = (_after?: number) => logPage(),
   history = [] as RunbookRunStatusDto[],
+  initialEntries = [`${base}9/${path}`],
+  initialIndex = 0,
+  extraLink = null as React.ReactNode,
 } = {}) {
   vi.mocked(apiV2.get).mockImplementation(async (url, config) => {
     if (url === '/v2/runbooks/9') return typeof detail === 'function' ? detail() : detail
+    if (url === '/v2/runbooks/10') return { ...runbook, id: 10, name: 'Cloned backup' }
+    if (url === '/v2/runbooks/10/runs') return { totalCount: 0, items: [] }
     if (url === '/v2/runbooks/9/eligible-environments') return { environments }
     if (url === '/v2/environments') {
       const { skip, take } = config?.params
@@ -98,8 +103,9 @@ function openPage(path: string, detail: RunbookDto | (() => RunbookDto) = runboo
     steps: [{ id: 1, name: 'Create backup', stepOrder: 1 }],
   } as Awaited<ReturnType<typeof getDeploymentSteps>>)
 
-  return render(
-    <MemoryRouter initialEntries={[`${base}9/${path}`]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+  const router = createMemoryRouter([{ path: '*', element: (
+    <>
+      {extraLink}
       <Routes>
         <Route path={`${base}:runbookId`} element={<RunbookDetailLayout />}>
           <Route index element={<RunbookOverviewPage />} />
@@ -112,8 +118,24 @@ function openPage(path: string, detail: RunbookDto | (() => RunbookDto) = runboo
           <Route path="audit" element={<RunbookAuditPage />} />
         </Route>
       </Routes>
-    </MemoryRouter>,
-  )
+    </>
+  ) }], { initialEntries, initialIndex })
+  return { router, ...render(<RouterProvider router={router} />) }
+}
+
+async function editName() {
+  fireEvent.click(await screen.findByRole('button', { name: /^Name/ }))
+  const name = screen.getByPlaceholderText('Runbook name')
+  fireEvent.change(name, { target: { value: 'Unsaved backup name' } })
+  expect(await screen.findByText('Unsaved')).toBeInTheDocument()
+  return name
+}
+
+async function answerLeavePrompt(choice: 'Stay' | 'Discard changes') {
+  const dialog = await screen.findByRole('dialog', { name: 'Discard unsaved changes?' })
+  await act(async () => {
+    fireEvent.click(within(dialog).getByRole('button', { name: choice }))
+  })
 }
 
 function signIn(id: number) {
@@ -280,11 +302,29 @@ describe('Server-backed Runbook options', () => {
 
     const scope = screen.getByRole('button', { name: /^Environments/ }).closest('section')!
     expect(await within(scope).findByText('Invalid environment.')).toBeInTheDocument()
+    expect(within(scope).getByText('Invalid')).toBeInTheDocument()
     expect(screen.getByRole('radio', { name: 'Run in specific environments' })).toBeEnabled()
     if (error.fieldErrors) {
       const description = screen.getByRole('button', { name: /^Description/ }).closest('section')!
       expect(within(description).getByText('Revise the description.')).toBeInTheDocument()
     }
+  })
+
+  it('distinguishes a missing name from an invalid name regardless of the API message', async () => {
+    axiosInstance.defaults.adapter = async (config) => ({
+      config, status: 200, statusText: 'OK', headers: {},
+      data: { code: 400, validationField: 'Name', msg: 'A unique name is required.' },
+    })
+    openPage('settings')
+    const name = await editName()
+    const header = screen.getByRole('button', { name: /^Name/ })
+    fireEvent.change(name, { target: { value: ' ' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(header).toHaveTextContent('Required')
+    fireEvent.change(name, { target: { value: 'Another backup' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByText('A unique name is required.')).toBeInTheDocument()
+    expect(header).toHaveTextContent('Invalid')
   })
 
   it('keeps the general permission warning for a rejected metadata-only update', async () => {
@@ -339,31 +379,89 @@ describe('Server-backed Runbook options', () => {
 
   it('warns before browser unload and blocks in-app tab switching when settings have unsaved changes', async () => {
     openPage('settings')
-    fireEvent.click(await screen.findByRole('button', { name: /^Name/ }))
-    const nameInput = screen.getByPlaceholderText('Runbook name')
-    fireEvent.change(nameInput, { target: { value: 'Unsaved backup name' } })
+    const nameInput = await editName()
 
     const unloadEvent = new Event('beforeunload', { cancelable: true })
     window.dispatchEvent(unloadEvent)
     expect(unloadEvent.defaultPrevented).toBe(true)
 
     fireEvent.click(screen.getByRole('link', { name: 'Overview' }))
-    const stayDialogNode = await screen.findByRole('dialog')
-    const stayDialog = within(stayDialogNode)
-    expect(stayDialog.getByText('You have unsaved changes. Are you sure you want to leave this page?')).toBeInTheDocument()
-    fireEvent.click(stayDialog.getByRole('button', { name: 'Stay' }))
-    await waitFor(() => expect(stayDialogNode.className).toContain('ant-zoom-leave'))
-    expect(screen.getByPlaceholderText('Runbook name')).toHaveValue('Unsaved backup name')
+    expect(await screen.findByText('You have unsaved changes. Are you sure you want to leave this page?')).toBeInTheDocument()
+    await answerLeavePrompt('Stay')
+    expect(nameInput).toHaveValue('Unsaved backup name')
     expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('aria-current', 'page')
 
     fireEvent.click(screen.getByRole('link', { name: 'Process' }))
-    const discardButton = await waitFor(() => {
-      const dialogs = screen.getAllByRole('dialog').filter((dialog) => !dialog.className.includes('ant-zoom-leave'))
-      expect(dialogs.length).toBe(1)
-      return within(dialogs[0]).getByRole('button', { name: 'Discard changes' })
-    })
-    fireEvent.click(discardButton)
+    await answerLeavePrompt('Discard changes')
     expect(await screen.findByRole('heading', { name: 'Process editor' })).toBeInTheDocument()
+  })
+
+  it.each([-1, 1])('can stay or resume history navigation by %i with unsaved settings', async (delta) => {
+    const entries = [`${base}9/process`, `${base}9/settings`, `${base}9/runs`]
+    const { router } = openPage('settings', runbook, { initialEntries: entries, initialIndex: 1 })
+    const name = await editName()
+    await act(() => router.navigate(delta))
+    await answerLeavePrompt('Stay')
+    expect(router.state.location.pathname).toBe(entries[1])
+    expect(name).toHaveValue('Unsaved backup name')
+
+    await act(() => router.navigate(delta))
+    await answerLeavePrompt('Discard changes')
+    await waitFor(() => expect(router.state.location.pathname).toBe(entries[1 + delta]))
+    expect(router.state.historyAction).toBe('POP')
+  })
+
+  it('resumes the original Link with replace, state, search and hash after discarding', async () => {
+    const state = { from: 'settings' }
+    const { router } = openPage('settings', runbook, {
+      extraLink: <Link to={`${base}9/process?step=1#script`} replace state={state}>Edit script</Link>,
+    })
+    await editName()
+    fireEvent.click(screen.getByRole('link', { name: 'Edit script' }))
+    await answerLeavePrompt('Discard changes')
+    expect(await screen.findByRole('heading', { name: 'Process editor' })).toBeInTheDocument()
+    expect(router.state.historyAction).toBe('REPLACE')
+    expect(router.state.location).toMatchObject({ state, search: '?step=1', hash: '#script' })
+  })
+
+  it('blocks programmatic navigation until the user confirms', async () => {
+    const { router } = openPage('settings')
+    await editName()
+    await act(() => router.navigate(`${base}9/process`, { state: { step: 2 } }))
+    expect(router.state.location.pathname).toBe(`${base}9/settings`)
+    await answerLeavePrompt('Discard changes')
+    expect(router.state.location).toMatchObject({ pathname: `${base}9/process`, state: { step: 2 } })
+    expect(router.state.historyAction).toBe('PUSH')
+  })
+
+  it.each(['Clone', 'Delete Runbook'])('allows staying before %s can change server data', async (action) => {
+    const send = vi.fn().mockRejectedValue(new Error('Unexpected mutation'))
+    axiosInstance.defaults.adapter = send
+    openPage('settings')
+    const name = await editName()
+    fireEvent.click(screen.getByRole('button', { name: 'Runbook actions' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: action }))
+    await answerLeavePrompt('Stay')
+    expect(name).toHaveValue('Unsaved backup name')
+    expect(screen.queryByLabelText('Runbook copy name')).toBeNull()
+    expect(screen.queryByLabelText('Confirm Runbook name')).toBeNull()
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('confirms discard once before cloning and opens the new Runbook', async () => {
+    const copy = vi.spyOn(axiosInstance, 'post').mockResolvedValue({
+      status: 200, data: { code: 200, data: { ...runbook, id: 10, name: 'Cloned backup' } },
+    })
+    const { router } = openPage('settings')
+    await editName()
+    fireEvent.click(screen.getByRole('button', { name: 'Runbook actions' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Clone' }))
+    await answerLeavePrompt('Discard changes')
+    expect(copy).not.toHaveBeenCalled()
+    fireEvent.click(await screen.findByRole('button', { name: 'Copy' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe(`${base}10`))
+    expect(copy).toHaveBeenCalledOnce()
+    expect(screen.queryByText('Discard unsaved changes?')).toBeNull()
   })
 
   it('loads persisted audit history scoped to the Runbook document and project', async () => {

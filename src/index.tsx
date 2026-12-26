@@ -10,7 +10,7 @@ import { PageErrorBoundary } from 'components/ui/PageErrorBoundary'
 import SetupGate from 'pages/setup/SetupGate'
 import { prefetchProject, prefetchRoute } from 'routes'
 import { isAuthenticated } from 'utils/auth'
-import { BrowserRouter as Router } from 'react-router-dom'
+import { createBrowserRouter, RouterProvider } from 'react-router-dom'
 import { ConfigProvider, theme as antdTheme, type ThemeConfig } from 'antd'
 import { ThemeProvider, useTheme, type ResolvedTheme } from 'contexts/ThemeContext'
 
@@ -139,10 +139,11 @@ if (isAuthenticated()) {
 const container = document.getElementById('root') as HTMLDivElement
 const root = createRoot(container)
 
+// Keep the route tree inside App while letting settings block push, replace and history navigation.
+const router = createBrowserRouter([{ path: '*', element: <ThemedRoot /> }])
+
 root.render(
-  <Router>
-    <ThemeProvider>
-      <ThemedRoot />
-    </ThemeProvider>
-  </Router>,
+  <ThemeProvider>
+    <RouterProvider router={router} />
+  </ThemeProvider>,
 )

@@ -114,6 +114,18 @@ describe('useSaveDeploymentStep', () => {
     expect(onSave).toHaveBeenCalledTimes(2)
   })
 
+  it('updates ordinary deployment steps without Runbook or space scope', async () => {
+    const onSave = vi.fn()
+    vi.mocked(updateDeploymentStep).mockResolvedValue(STEP)
+    let saveStep!: (next: DeploymentStepDto) => Promise<boolean>
+    render(<HookHarness step={STEP} onSave={onSave} onReady={(fn) => { saveStep = fn }} />)
+
+    await act(async () => { await saveStep(STEP) })
+    expect(updateDeploymentStep).toHaveBeenCalledWith({ id: 14, projectId: 7, runbookId: undefined, step: STEP })
+    expect(vi.mocked(updateDeploymentStep).mock.calls[0][0]).not.toHaveProperty('spaceId')
+    expect(onSave).toHaveBeenCalledWith(STEP)
+  })
+
   it('omits runbookId outside RunbookProcessContext and notifies onPermissionDenied on 403', async () => {
     const onSave = vi.fn()
     const onPermissionDenied = vi.fn()

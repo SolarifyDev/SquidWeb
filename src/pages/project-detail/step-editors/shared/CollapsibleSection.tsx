@@ -16,6 +16,7 @@ interface CollapsibleSectionProps {
   required?: boolean
   /** Explicit error message (or resolved automatically via StepValidationContext when `sectionId` is set). */
   error?: string | null
+  errorLabel?: 'Required' | 'Invalid'
   children: React.ReactNode
 }
 
@@ -99,6 +100,7 @@ export function CollapsibleSection({
   sectionId,
   required = false,
   error: explicitError,
+  errorLabel = 'Required',
   children,
 }: CollapsibleSectionProps) {
   const depth = useContext(SectionDepthContext)
@@ -151,7 +153,7 @@ export function CollapsibleSection({
         {activeError ? (
           <span className="inline-flex flex-shrink-0 whitespace-nowrap items-center gap-1 rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-medium text-[#d92d20] ring-1 ring-inset ring-rose-200">
             <ExclamationCircleFilled className="text-[10px]" />
-            <span>{/required|blank|empty|missing|select at least/i.test(activeError) ? 'Required' : 'Invalid'}</span>
+            <span>{errorLabel}</span>
           </span>
         ) : null}
         <Chevron />

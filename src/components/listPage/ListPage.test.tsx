@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 import { fireEvent, render, screen } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router-dom'
 import { DetailHeader, ListPagination, ListSearch, NoMatches } from './ListPage'
 
 function Search() {
@@ -68,11 +68,44 @@ describe('DetailHeader', () => {
     expect(button.hasAttribute('disabled')).toBe(disabled)
   })
 
-  it('saves on ⌘S only when dirty', () => {
-    const onSave = renderHeader(true, false)
+  it('only warns on page unload while dirty and enables save shortcuts outside a pending save', () => {
+    const onSave = vi.fn()
+    const header = (dirty: boolean, saving = false) => (
+      <MemoryRouter>
+        <DetailHeader backTo="/accounts" backLabel="Accounts" title="Azure" dirty={dirty} saving={saving} onSave={onSave} />
+      </MemoryRouter>
+    )
+    const canUnload = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }))
+    const { rerender, unmount } = render(header(false))
+    expect(canUnload()).toBe(true)
+    fireEvent.keyDown(window, { key: 's', ctrlKey: true })
+    expect(onSave).not.toHaveBeenCalled()
 
-    fireEvent.keyDown(window, { key: 's', metaKey: true })
-    expect(onSave).toHaveBeenCalledTimes(1)
+    rerender(header(true))
+    expect(canUnload()).toBe(false)
     expect(screen.getByText('Unsaved changes')).toBeInTheDocument()
+    fireEvent.keyDown(window, { key: 's', metaKey: true })
+    fireEvent.keyDown(window, { key: 's', ctrlKey: true })
+    expect(onSave).toHaveBeenCalledTimes(2)
+
+    rerender(header(true, true))
+    fireEvent.keyDown(window, { key: 's', ctrlKey: true })
+    expect(onSave).toHaveBeenCalledTimes(2)
+    rerender(header(false))
+    expect(canUnload()).toBe(true)
+    rerender(header(true))
+    unmount()
+    expect(canUnload()).toBe(true)
+  })
+
+  it('keeps the Accounts link usable without a Runbook prompt even when dirty', async () => {
+    const router = createMemoryRouter([
+      { path: '/', element: <DetailHeader backTo="/accounts" backLabel="Accounts" title="Azure" dirty onSave={vi.fn()} /> },
+      { path: '/accounts', element: <h1>Accounts</h1> },
+    ])
+    render(<RouterProvider router={router} />)
+    fireEvent.click(screen.getByRole('link', { name: /Accounts/ }))
+    expect(await screen.findByRole('heading', { name: 'Accounts' })).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 })
