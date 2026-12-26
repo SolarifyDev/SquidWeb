@@ -1,7 +1,7 @@
 import { createContext, useContext } from 'react'
 import { getProjects, type ProjectDto } from 'pages/apis/project'
 import type { MyProjectPermissions } from 'pages/apis/projectAccess'
-import type { RequestConfig } from 'utils/request'
+import { getCurrentSpaceId, type RequestConfig } from 'utils/request'
 import type { ProjectGroupDto } from 'pages/apis/projectGroup'
 
 export interface ProjectContextValue {
@@ -23,10 +23,10 @@ export function useProjectContext(): ProjectContextValue {
 }
 
 /** The project a URL names, by its slug or its name. Reads only the projects that match, not every project of the space. */
-export async function findProject(projectName: string, config?: RequestConfig): Promise<ProjectDto | null> {
-  const { projects } = await getProjects({ keyword: projectName, pageSize: 500 }, config)
+export async function findProject(projectName: string, config?: RequestConfig, spaceId = getCurrentSpaceId() ?? undefined): Promise<ProjectDto | null> {
+  const { projects } = await getProjects({ keyword: projectName, pageSize: 500, spaceId }, config)
 
-  return projects.find((p) => p.slug === projectName || p.name === projectName) ?? null
+  return projects.find((p) => (spaceId == null || p.spaceId === spaceId) && (p.slug === projectName || p.name === projectName)) ?? null
 }
 
 /**

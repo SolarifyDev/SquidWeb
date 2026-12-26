@@ -1,0 +1,47 @@
+name: Runbook checks
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/runbook.yml
+      - src/index.tsx
+      - src/components/ui/useSaveShortcut.ts
+      - src/components/listPage/ListPage*
+      - src/pages/apis/deploymentProcess*
+      - src/pages/apis/runbook*
+      - src/pages/project-detail/DeploymentProcess*
+      - src/pages/project-detail/step-editors/**
+      - src/pages/runbooks/**
+      - src/routes/**
+
+permissions:
+  contents: read
+
+jobs:
+  runbook:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: cp .env.example .env
+      - run: pnpm run build
+      - name: Test Runbooks and shared deployment and navigation behavior
+        run: >-
+          pnpm exec vitest run --minWorkers=1 --maxWorkers=2
+          src/pages/runbooks
+          src/pages/apis/runbook.test.ts
+          src/pages/apis/deploymentProcess.test.ts
+          src/pages/project-detail/DeploymentProcess.test.tsx
+          src/pages/project-detail/step-editors
+          src/components/App.test.tsx
+          src/components/listPage/ListPage.test.tsx
+          src/routes/prefetchRoute.test.ts
+          src/utils/request.test.ts

@@ -2,9 +2,7 @@ import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo
 import { Button, Checkbox, Input, Radio, Select, message } from 'antd'
 import { MoreOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons'
 import {
-  createDeploymentStep,
   getTargetRoles,
-  updateDeploymentStep,
   type DeploymentActionDto,
   type DeploymentActionPropertyDto,
   type DeploymentStepDto,
@@ -19,6 +17,7 @@ import type { StepEditorHandle, StepEditorProps } from '../shared/StepEditorType
 import { StepFormBody } from '../shared/StepFormBody'
 import { SectionGroup } from '../shared/SectionGroup'
 import { StepIcon } from '../shared/StepIcon'
+import { useSaveDeploymentStep } from '../shared/useSaveDeploymentStep'
 
 const ACTION_TYPE = 'Squid.KubernetesKustomize'
 const DEFAULT_STEP_NAME = 'Deploy with Kustomize'
@@ -266,7 +265,8 @@ function summarizeRetries(enabled: boolean, count: number): React.ReactNode {
 }
 
 export const KustomizeEditor = forwardRef<StepEditorHandle, StepEditorProps>(
-  function KustomizeEditor({ step, processId, projectId, spaceId, stepIndex, onSave, onStepNameChange }, ref) {
+  function KustomizeEditor({ step, processId, projectId, spaceId, stepIndex, onSave, onStepNameChange, onPermissionDenied }, ref) {
+    const saveStep = useSaveDeploymentStep({ processId, projectId, step, onSave, onPermissionDenied })
     const action = step?.actions[0]
     const includeEnvironments = action?.environments ?? []
     const excludeEnvironments = action?.excludedEnvironments ?? []
@@ -450,15 +450,7 @@ export const KustomizeEditor = forwardRef<StepEditorHandle, StepEditorProps>(
         actions: [nextAction],
       }
 
-      try {
-        const saved = step
-          ? await updateDeploymentStep({ id: step.id, step: nextStep })
-          : await createDeploymentStep({ processId, step: nextStep })
-        message.success(step ? 'Step updated' : 'Step created')
-        onSave(saved)
-      } catch {
-        message.error('Failed to save step')
-      }
+      return saveStep(nextStep)
     }
 
     useImperativeHandle(ref, () => ({ save: handleSave }), [
@@ -481,6 +473,7 @@ export const KustomizeEditor = forwardRef<StepEditorHandle, StepEditorProps>(
       retryCount,
       step,
       processId,
+      saveStep,
     ])
 
     const displayName = stepName.trim() || DEFAULT_STEP_NAME

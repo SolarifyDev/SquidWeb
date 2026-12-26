@@ -21,6 +21,8 @@ it.each([
   ['/Spaces-1/projects/import', ['ImportProjects']],
   ['/Spaces-1/projects/orders-api/deployments', ['ProjectDetail', 'Deployments']],
   ['/Spaces-1/projects/orders-api/deployments/process/steps/3', ['ProjectDetail', 'Process']],
+  ['/Spaces-1/projects/orders-api/operations/runbooks', ['ProjectDetail', 'RunbooksListPage']],
+  ['/Spaces-1/projects/orders-api/operations/runbooks/5/process/steps/3', ['ProjectDetail', 'RunbookDetailLayout', 'RunbookProcessPage']],
   ['/Spaces-1/projects/orders-api/releases/1.0.0', ['ProjectDetail', 'ReleaseDetail']],
   ['/Spaces-1/projects/orders-api/releases/1.0.0/deployments/7', ['ProjectDetail', 'DeploymentDetail']],
   ['/Spaces-1/projects/orders-api/variables/preview', ['ProjectDetail', 'ProjectVariablePreview']],

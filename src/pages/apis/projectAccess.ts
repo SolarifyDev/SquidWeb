@@ -75,8 +75,8 @@ export interface ProjectRoleSettings extends EnvironmentLimits {
 
 const pathOf = (projectId: number) => `/v2/projects/${projectId}`
 
-export function getMyProjectPermissions(projectId: number) {
-  return apiV2.get<MyProjectPermissions>(`${pathOf(projectId)}/my-permissions`, { silentLoading: true })
+export function getMyProjectPermissions(projectId: number, spaceId?: number) {
+  return apiV2.get<MyProjectPermissions>(`${pathOf(projectId)}/my-permissions`, { silentLoading: true, params: { spaceId } })
 }
 
 export async function getProjectAccess(projectId: number): Promise<ProjectAccessSetting> {

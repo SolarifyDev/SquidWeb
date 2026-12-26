@@ -487,7 +487,7 @@ describe('App page', () => {
     open('/Spaces-3/apps/7')
 
     expect(await screen.findByRole('tab', { name: 'Versions' })).toBeInTheDocument()
-    await waitFor(() => expect(mine).toHaveBeenCalledWith(7))
+    await waitFor(() => expect(mine).toHaveBeenCalledWith(7, 3))
     await act(async () => {})
     expect(screen.queryByRole('tab', { name: 'Access' })).toBeNull()
   })

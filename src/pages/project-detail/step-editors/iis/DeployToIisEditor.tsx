@@ -2,9 +2,7 @@ import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo
 import { AutoComplete, Button, Checkbox, Input, Modal, Radio, Select, message } from 'antd'
 import { CloseOutlined, MoreOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons'
 import {
-  createDeploymentStep,
   getTargetRoles,
-  updateDeploymentStep,
   type DeploymentActionDto,
   type DeploymentActionPropertyDto,
   type DeploymentStepDto,
@@ -18,6 +16,7 @@ import { TargetTagSelect } from '../shared/TargetTagSelect'
 import type { StepEditorHandle, StepEditorProps } from '../shared/StepEditorTypes'
 import { StepFormBody } from '../shared/StepFormBody'
 import { StepIcon } from '../shared/StepIcon'
+import { useSaveDeploymentStep } from '../shared/useSaveDeploymentStep'
 
 const ACTION_TYPE = 'Squid.DeployToIISWebSite'
 const DEFAULT_STEP_NAME = 'Deploy to IIS'
@@ -805,7 +804,8 @@ function summarizeStartTrigger(trigger: StartTriggerMode): React.ReactNode {
 }
 
 export const DeployToIisEditor = forwardRef<StepEditorHandle, StepEditorProps>(
-  function DeployToIisEditor({ step, processId, projectId, spaceId, stepIndex, onSave, onStepNameChange }, ref) {
+  function DeployToIisEditor({ step, processId, projectId, spaceId, stepIndex, onSave, onStepNameChange, onPermissionDenied }, ref) {
+    const saveStep = useSaveDeploymentStep({ processId, projectId, step, onSave, onPermissionDenied })
     const action = step?.actions[0]
     const includeEnvironments = action?.environments ?? []
     const excludeEnvironments = action?.excludedEnvironments ?? []
@@ -1287,15 +1287,7 @@ export const DeployToIisEditor = forwardRef<StepEditorHandle, StepEditorProps>(
         actions: [nextAction],
       }
 
-      try {
-        const saved = step
-          ? await updateDeploymentStep({ id: step.id, step: nextStep })
-          : await createDeploymentStep({ processId, step: nextStep })
-        message.success(step ? 'Step updated' : 'Step created')
-        onSave(saved)
-      } catch {
-        message.error('Failed to save step')
-      }
+      return saveStep(nextStep)
     }
 
     useImperativeHandle(ref, () => ({ save: handleSave }), [
@@ -1350,6 +1342,7 @@ export const DeployToIisEditor = forwardRef<StepEditorHandle, StepEditorProps>(
       enabledFeatures,
       step,
       processId,
+      saveStep,
     ])
 
     const displayName = stepName.trim() || DEFAULT_STEP_NAME
