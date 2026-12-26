@@ -1,4 +1,4 @@
-import { apiV2, get, getPage, pageWindow, type RequestConfig } from 'utils/request'
+import { apiV2, getPage, pageWindow, type RequestConfig } from 'utils/request'
 
 export interface ChannelActionPackageDto {
   actionName?: string | null
@@ -65,18 +65,6 @@ export async function getChannels(params: GetChannelsRequest, config?: RequestCo
 /** A channel that does not exist (or is in another space) rejects, and callers fall back to the channel they listed. */
 export function getChannel(id: number) {
   return apiV2.get<ChannelDto>(`/v2/channels/${id}`)
-}
-
-export async function getChannelVersionRules(channelId: number) {
-  try {
-    return await get<ChannelVersionRuleDto[]>(`/channels/${channelId}/rules`)
-  } catch {
-    try {
-      return await get<ChannelVersionRuleDto[]>(`/channel/${channelId}/rules`)
-    } catch {
-      return []
-    }
-  }
 }
 
 /** Replaces the channel the route names (the legacy update named none and added the posted channel as a new one). */

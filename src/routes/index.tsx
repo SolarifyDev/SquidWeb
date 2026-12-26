@@ -1,64 +1,90 @@
-import { lazy } from 'react'
-import { pageLoaders } from './prefetch'
+import { lazy, type ComponentType } from 'react'
+import { matchRoutes, parsePath, resolvePath } from 'react-router-dom'
+import Home, { likelyHomePath } from 'pages/home'
+import { findProject } from 'pages/project-detail/ProjectContext'
+import { pageLoaders, triggerPrefetch } from './prefetch'
 
-const Project = lazy(pageLoaders.Project)
-const ProjectGroupDetail = lazy(pageLoaders.ProjectGroupDetail)
-const ImportProjects = lazy(pageLoaders.ImportProjects)
-const NotFound = lazy(pageLoaders.NotFound)
-const Tasks = lazy(pageLoaders.Tasks)
-const VariableSets = lazy(pageLoaders.VariableSets)
-const VariableSetDetail = lazy(pageLoaders.VariableSetDetail)
-const LegacyVariableSetsRedirect = lazy(pageLoaders.LegacyVariableSetsRedirect)
-const ExternalFeeds = lazy(pageLoaders.ExternalFeeds)
-const SquidPackages = lazy(pageLoaders.SquidPackages)
-const SquidPackageDetail = lazy(pageLoaders.SquidPackageDetail)
-const CertificatesPage = lazy(pageLoaders.CertificatesPage)
-const Lifecycles = lazy(pageLoaders.Lifecycles)
-const DeploymentTargets = lazy(pageLoaders.DeploymentTargets)
-const AddDeploymentTargetPage = lazy(pageLoaders.AddDeploymentTargetPage)
-const DeploymentTargetDetailPage = lazy(pageLoaders.DeploymentTargetDetailPage)
-const Environments = lazy(pageLoaders.Environments)
-const MachinePolicies = lazy(pageLoaders.MachinePolicies)
-const MachinePolicyDetail = lazy(pageLoaders.MachinePolicyDetail)
-const Accounts = lazy(pageLoaders.Accounts)
-const AccountsCreatePage = lazy(pageLoaders.AccountsCreatePage)
-const AccountsDetailPage = lazy(pageLoaders.AccountsDetailPage)
-const InfrastructureOverviewPage = lazy(pageLoaders.InfrastructureOverviewPage)
-const OpenClawDirectChatPage = lazy(pageLoaders.OpenClawDirectChatPage)
-const ChatEntryPage = lazy(pageLoaders.ChatEntryPage)
-const ProjectDetail = lazy(pageLoaders.ProjectDetail)
-const Deployments = lazy(pageLoaders.Deployments)
-const Process = lazy(pageLoaders.Process)
-const ProjectVariables = lazy(pageLoaders.ProjectVariables)
-const ProjectVariableSets = lazy(pageLoaders.ProjectVariableSets)
-const ProjectAllVariables = lazy(pageLoaders.ProjectAllVariables)
-const ProjectVariablePreview = lazy(pageLoaders.ProjectVariablePreview)
-const ProjectTasks = lazy(pageLoaders.ProjectTasks)
-const Channels = lazy(pageLoaders.Channels)
-const ChannelDetail = lazy(pageLoaders.ChannelDetail)
-const Releases = lazy(pageLoaders.Releases)
-const ReleasesCreate = lazy(pageLoaders.ReleasesCreate)
-const ReleaseDetail = lazy(pageLoaders.ReleaseDetail)
-const DeployCreate = lazy(pageLoaders.DeployCreate)
-const DeploymentDetail = lazy(pageLoaders.DeploymentDetail)
-const LegacyProjectDetailRedirect = lazy(pageLoaders.LegacyProjectDetailRedirect)
-const ProjectSettings = lazy(pageLoaders.ProjectSettings)
-const DeploymentSettings = lazy(pageLoaders.DeploymentSettings)
-const ProjectVersionControl = lazy(pageLoaders.ProjectVersionControl)
-const SettingsPage = lazy(pageLoaders.SettingsPage)
-const PersonalSettingsPage = lazy(pageLoaders.PersonalSettingsPage)
-const RunbooksListPage = lazy(() => import('pages/runbooks/RunbooksListPage'))
-const RunbookCreatePage = lazy(() => import('pages/runbooks/RunbookCreatePage'))
-const RunbookDetailLayout = lazy(() => import('pages/runbooks/RunbookDetailLayout'))
-const RunbookOverviewPage = lazy(() => import('pages/runbooks/RunbookOverviewPage'))
-const RunbookProcessPage = lazy(() => import('pages/runbooks/RunbookProcessPage'))
-const RunbookRunPage = lazy(() => import('pages/runbooks/RunbookWorkflowPage').then((module) => ({ default: module.RunbookRunPage })))
-const RunbookAuditPage = lazy(() => import('pages/runbooks/RunbookHistoryPages').then((module) => ({ default: module.RunbookAuditPage })))
-const RunbookRunDetailPage = lazy(() => import('pages/runbooks/RunbookHistoryPages').then((module) => ({ default: module.RunbookRunDetailPage })))
-const RunbookRunsPage = lazy(() => import('pages/runbooks/RunbookRunsPage'))
-const RunbookSettingsPage = lazy(() => import('pages/runbooks/RunbookSettingsPage'))
+type PageLoader = () => Promise<{ default: ComponentType<any> }>
 
-const routes = [
+const loaderOf = new Map<ComponentType<any>, PageLoader>()
+
+function lazyPage(loader: PageLoader) {
+  const Page = lazy(loader)
+  loaderOf.set(Page, loader)
+
+  return Page
+}
+
+const Apps = lazyPage(pageLoaders.Apps)
+const NewApp = lazyPage(pageLoaders.NewApp)
+const AppDetail = lazyPage(pageLoaders.AppDetail)
+const Project = lazyPage(pageLoaders.Project)
+const ProjectGroupDetail = lazyPage(pageLoaders.ProjectGroupDetail)
+const ImportProjects = lazyPage(pageLoaders.ImportProjects)
+const NotFound = lazyPage(pageLoaders.NotFound)
+const Tasks = lazyPage(pageLoaders.Tasks)
+const VariableSets = lazyPage(pageLoaders.VariableSets)
+const VariableSetDetail = lazyPage(pageLoaders.VariableSetDetail)
+const LegacyVariableSetsRedirect = lazyPage(pageLoaders.LegacyVariableSetsRedirect)
+const ExternalFeeds = lazyPage(pageLoaders.ExternalFeeds)
+const SquidPackages = lazyPage(pageLoaders.SquidPackages)
+const SquidPackageDetail = lazyPage(pageLoaders.SquidPackageDetail)
+const CertificatesPage = lazyPage(pageLoaders.CertificatesPage)
+const Lifecycles = lazyPage(pageLoaders.Lifecycles)
+const DeploymentTargets = lazyPage(pageLoaders.DeploymentTargets)
+const AddDeploymentTargetPage = lazyPage(pageLoaders.AddDeploymentTargetPage)
+const DeploymentTargetDetailPage = lazyPage(pageLoaders.DeploymentTargetDetailPage)
+const Environments = lazyPage(pageLoaders.Environments)
+const MachinePolicies = lazyPage(pageLoaders.MachinePolicies)
+const MachinePolicyDetail = lazyPage(pageLoaders.MachinePolicyDetail)
+const Accounts = lazyPage(pageLoaders.Accounts)
+const AccountsCreatePage = lazyPage(pageLoaders.AccountsCreatePage)
+const AccountsDetailPage = lazyPage(pageLoaders.AccountsDetailPage)
+const InfrastructureOverviewPage = lazyPage(pageLoaders.InfrastructureOverviewPage)
+const OpenClawDirectChatPage = lazyPage(pageLoaders.OpenClawDirectChatPage)
+const ChatEntryPage = lazyPage(pageLoaders.ChatEntryPage)
+const ProjectDetail = lazyPage(pageLoaders.ProjectDetail)
+const Deployments = lazyPage(pageLoaders.Deployments)
+const Process = lazyPage(pageLoaders.Process)
+const ProjectVariables = lazyPage(pageLoaders.ProjectVariables)
+const ProjectVariableSets = lazyPage(pageLoaders.ProjectVariableSets)
+const ProjectAllVariables = lazyPage(pageLoaders.ProjectAllVariables)
+const ProjectVariablePreview = lazyPage(pageLoaders.ProjectVariablePreview)
+const RunbooksListPage = lazyPage(pageLoaders.RunbooksListPage)
+const RunbookCreatePage = lazyPage(pageLoaders.RunbookCreatePage)
+const RunbookDetailLayout = lazyPage(pageLoaders.RunbookDetailLayout)
+const RunbookOverviewPage = lazyPage(pageLoaders.RunbookOverviewPage)
+const RunbookProcessPage = lazyPage(pageLoaders.RunbookProcessPage)
+const RunbookRunPage = lazyPage(pageLoaders.RunbookRunPage)
+const RunbookAuditPage = lazyPage(pageLoaders.RunbookAuditPage)
+const RunbookRunDetailPage = lazyPage(pageLoaders.RunbookRunDetailPage)
+const RunbookRunsPage = lazyPage(pageLoaders.RunbookRunsPage)
+const RunbookSettingsPage = lazyPage(pageLoaders.RunbookSettingsPage)
+const ProjectTasks = lazyPage(pageLoaders.ProjectTasks)
+const Channels = lazyPage(pageLoaders.Channels)
+const ChannelDetail = lazyPage(pageLoaders.ChannelDetail)
+const Releases = lazyPage(pageLoaders.Releases)
+const ReleasesCreate = lazyPage(pageLoaders.ReleasesCreate)
+const ReleaseDetail = lazyPage(pageLoaders.ReleaseDetail)
+const DeployCreate = lazyPage(pageLoaders.DeployCreate)
+const DeploymentDetail = lazyPage(pageLoaders.DeploymentDetail)
+const LegacyProjectDetailRedirect = lazyPage(pageLoaders.LegacyProjectDetailRedirect)
+const ProjectSettings = lazyPage(pageLoaders.ProjectSettings)
+const DeploymentSettings = lazyPage(pageLoaders.DeploymentSettings)
+const ProjectAccessPage = lazyPage(pageLoaders.ProjectAccessPage)
+const ProjectVersionControl = lazyPage(pageLoaders.ProjectVersionControl)
+const SettingsPage = lazyPage(pageLoaders.SettingsPage)
+const PersonalSettingsPage = lazyPage(pageLoaders.PersonalSettingsPage)
+
+export interface RouteConfig {
+  path: string
+  component?: ComponentType<any>
+  redirect?: string
+  name?: string
+  children?: RouteConfig[]
+}
+
+const routes: RouteConfig[] = [
   {
     path: "/users/me",
     component: PersonalSettingsPage,
@@ -69,14 +95,30 @@ const routes = [
     children: [
       {
         path: "",
-        redirect: "Spaces-1/projects",
+        redirect: "Spaces-1",
       },
       {
         path: ":spaceId",
         children: [
           {
             path: "",
-            redirect: "projects",
+            component: Home,
+            name: "Home",
+          },
+          {
+            path: "apps",
+            component: Apps,
+            name: "Apps",
+          },
+          {
+            path: "apps/new",
+            component: NewApp,
+            name: "NewApp",
+          },
+          {
+            path: "apps/:projectId",
+            component: AppDetail,
+            name: "AppDetail",
           },
           {
             path: "projects",
@@ -309,6 +351,11 @@ const routes = [
                 name: "ProjectSettings",
               },
               {
+                path: "access",
+                component: ProjectAccessPage,
+                name: "ProjectAccess",
+              },
+              {
                 path: "settings/versioncontrol",
                 component: ProjectVersionControl,
                 name: "ProjectVersionControl",
@@ -421,5 +468,23 @@ const routes = [
     ],
   },
 ];
+
+/** Starts loading the code of every page a link shows, the project frame around a tab included. */
+export function prefetchRoute(to: string) {
+  const matches = matchRoutes(routes, parsePath(to).pathname ?? '/') ?? []
+
+  for (const { route, params, pathnameBase } of matches) {
+    if (route.redirect) prefetchRoute(resolvePath(route.redirect, pathnameBase).pathname)
+    if (route.component === Home) prefetchRoute(likelyHomePath(params.spaceId ?? ''))
+    else if (route.component) void triggerPrefetch(loaderOf.get(route.component))
+  }
+}
+
+/** Everything else on a project's page waits for the project, so a page opened by its address asks for it before anything renders. */
+export function prefetchProject(pathname: string) {
+  const projectName = matchRoutes(routes, pathname)?.find(({ route }) => route.component === ProjectDetail)?.params.projectName
+
+  if (projectName) findProject(projectName).catch(() => {})
+}
 
 export default routes;

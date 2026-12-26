@@ -200,7 +200,8 @@ function RunbookTaskDetails({ id, kind }: { id: number; kind: 'run' | 'task' }) 
   const activeTask = result ? isActiveRunbookRun(result.state) : false
   const tone = taskTone(result?.state, false)
   const now = useNow(activeTask)
-  const viewer = useTaskLogPanel(activeTask && tab === 'taskLog', logs, true)
+  const [verbose, setVerbose] = useState(true)
+  const viewer = useTaskLogPanel(activeTask && tab === 'taskLog', verbose, setVerbose)
   const logEntries = useMemo(() => logs.map((log) => ({ ...log, category: normalizeLogCategory(log.category) })), [logs])
   const issueCount = useMemo(() => logEntries.filter((log) => isLogIssue(log.category)).length, [logEntries])
   const visibleLogs = tab === 'taskLog' ? logEntries.filter((log) => (

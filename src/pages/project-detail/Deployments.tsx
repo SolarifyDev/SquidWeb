@@ -79,7 +79,7 @@ function ChannelBranchIcon() {
 
 // ── Deployment status cell ────────────────────────────────────────────────────
 
-const ROLE_OPACITY: Record<DeploymentRole, number> = { current: 1, previous: 1, history: 0.45 };
+const ROLE_OPACITY: Record<DeploymentRole, number | string> = { current: 1, previous: 1, history: 'var(--sq-history-opacity)' };
 
 function DeploymentCell({
   deployment,
@@ -269,7 +269,7 @@ async function loadDeployability(progression: ProjectProgression): Promise<Recor
   const results = await Promise.all(
     candidates.map(async (item) => [
       item.release.id,
-      getDeployableEnvironmentIds((await getReleaseLifecycleProgression(item.release.id).catch(() => null))?.phases),
+      item.deployableEnvironments ?? getDeployableEnvironmentIds((await getReleaseLifecycleProgression(item.release.id).catch(() => null))?.phases),
     ] as const),
   );
 

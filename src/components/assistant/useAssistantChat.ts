@@ -14,6 +14,7 @@ import {
   type AssistantRunStatus,
 } from 'pages/apis/assistantConversation'
 import type { PlanApproval } from 'pages/apis/planApproval'
+import { clearAllReadCaches } from 'utils/readCache'
 import { isNotFound } from 'utils/request'
 import {
   clearRunEndStatus,
@@ -562,6 +563,8 @@ export function useAssistantChat(spaceId: number, options: UseAssistantChatOptio
 
       if (event.kind === RUN_EVENT.approvalRequested) setConversationStatus(id, 'AwaitingApproval')
       else if (event.kind === RUN_EVENT.approvalDecided) setConversationStatus(id, 'Running')
+      // The tool may have changed anything on the server, and that change never went through this app's own requests.
+      else if (event.kind === RUN_EVENT.toolFinished) clearAllReadCaches()
       else if (event.kind === RUN_EVENT.started || event.kind === RUN_EVENT.resumed) setConversationStatus(id, 'Running')
       else if (event.kind === RUN_EVENT.failed) {
         runOutcomeRef.current = { ...runOutcomeRef.current, failureKind: String(event.payload.kind ?? '') || undefined }

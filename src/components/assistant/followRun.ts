@@ -3,7 +3,7 @@ import { resolveApiBaseUrl } from 'utils/apiBase'
 import { handleUnauthorizedSession } from 'utils/auth'
 import { assistantEventsPath } from 'pages/apis/assistantConversation'
 import { parseRunEvent, RUN_EVENT, type RunEvent } from './runEvents'
-import { readSseStream } from './sse'
+import { readSseStream } from 'utils/sse'
 
 export type FollowOutcome =
   | { kind: 'finished' }
@@ -76,10 +76,11 @@ export async function followRun(request: FollowRequest): Promise<FollowOutcome> 
 
   const connect = async (): Promise<FollowOutcome | null> => {
     const url = `${resolveApiBaseUrl()}${assistantEventsPath(request.conversationId, request.runId, lastSeq)}`
-    const response = await fetchImpl(url, { headers: { ...buildAuthHeaders(), Accept: 'text/event-stream' }, signal })
+    const headers = buildAuthHeaders()
+    const response = await fetchImpl(url, { headers: { ...headers, Accept: 'text/event-stream' }, signal })
 
     if (response.status === 401) {
-      handleUnauthorizedSession()
+      handleUnauthorizedSession(headers.Authorization)
       return { kind: 'failed', status: 401 }
     }
     if (isPermanent(response.status)) return { kind: 'failed', status: response.status }

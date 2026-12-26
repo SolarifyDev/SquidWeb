@@ -4,6 +4,8 @@ import { isAuthenticated } from 'utils/auth'
 
 interface PermissionContextValue {
   loading: boolean
+  /** The permissions below were read; false before that and when reading them failed. */
+  loaded: boolean
   error: string | null
   permissions: string[]
   isAdmin: boolean
@@ -13,6 +15,7 @@ interface PermissionContextValue {
 
 const PermissionContext = createContext<PermissionContextValue>({
   loading: false,
+  loaded: false,
   error: null,
   permissions: [],
   isAdmin: false,
@@ -22,6 +25,7 @@ const PermissionContext = createContext<PermissionContextValue>({
 
 export function PermissionProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true)
+  const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [permissions, setPermissions] = useState<string[]>([])
 
@@ -29,6 +33,7 @@ export function PermissionProvider({ children }: { children: ReactNode }) {
     if (!isAuthenticated()) {
       setPermissions([])
       setError(null)
+      setLoaded(false)
       setLoading(false)
       return
     }
@@ -41,8 +46,10 @@ export function PermissionProvider({ children }: { children: ReactNode }) {
         ? result.permissions.filter((item) => typeof item === 'string')
         : []
       setPermissions(Array.from(new Set(nextPermissions)))
+      setLoaded(true)
     } catch (err: any) {
       setPermissions([])
+      setLoaded(false)
       setError(err?.message || 'Failed to load permissions')
     } finally {
       setLoading(false)
@@ -58,13 +65,14 @@ export function PermissionProvider({ children }: { children: ReactNode }) {
     const hasPermission = (permission: string) => isAdmin || permissions.includes(permission)
     return {
       loading,
+      loaded,
       error,
       permissions,
       isAdmin,
       hasPermission,
       refreshPermissions,
     }
-  }, [error, loading, permissions, refreshPermissions])
+  }, [error, loaded, loading, permissions, refreshPermissions])
 
   return <PermissionContext.Provider value={value}>{children}</PermissionContext.Provider>
 }

@@ -1,5 +1,5 @@
 import { deploymentStatusTone, type DeploymentStatusTone } from 'components/deployments/DeploymentStatusIcon';
-import type { ServerTaskLogCategoryValue } from 'pages/apis/serverTask';
+import type { DeploymentActivityLogNodeStatusValue, DeploymentActivityLogNodeTypeValue, ServerTaskActivityNodeDto, ServerTaskLogCategoryValue } from 'pages/apis/serverTask';
 
 export type TaskNodeStatus = 'Pending' | 'Running' | 'Success' | 'Failed' | 'Unknown';
 
@@ -48,6 +48,11 @@ export function elapsedSeconds(startedAt: string | null | undefined, endedAt: st
   return Number.isFinite(end) && end >= start ? (end - start) / 1000 : null;
 }
 
+// A step cut off by a cancel or a server restart never gets its own end, so once the task is over its time runs to the task's end, not on and on.
+export function stepClock(active: boolean, completedAt: string | null | undefined, now: number): number {
+  return active || !completedAt ? now : Date.parse(completedAt);
+}
+
 export interface StepProgress {
   done: number;
   total: number;
@@ -58,15 +63,6 @@ export function stepProgress(statuses: TaskNodeStatus[]): StepProgress {
   const done = statuses.filter((status) => status === 'Success' || status === 'Failed').length;
   const total = statuses.length;
   return { done, total, percent: total === 0 ? 0 : Math.round((done / total) * 100) };
-}
-
-// Paths (root → node) of every node that is currently running, so a live log keeps the active work open.
-export function runningPaths<T extends { id: number; children: T[] }>(nodes: T[], isRunning: (node: T) => boolean, trail: number[] = []): number[][] {
-  return nodes.flatMap((node) => {
-    const path = [...trail, node.id];
-    const own = isRunning(node) ? [path] : [];
-    return [...own, ...runningPaths(node.children ?? [], isRunning, path)];
-  });
 }
 
 export interface InterruptionButtonStyle {
@@ -121,4 +117,76 @@ export function isLogIssue(category: TaskLogCategory): boolean {
 // Sequence numbers restart when a task resumes after an interruption, so time is the reliable order.
 export function chronologicalLogs<T extends OrderedLog>(logs: T[]): T[] {
   return [...logs].sort((a, b) => (Date.parse(a.occurredAt) - Date.parse(b.occurredAt)) || a.id - b.id || a.sequenceNumber - b.sequenceNumber);
+}
+
+// ── What the server sends of a task's steps ─────────────────────────────────
+
+export function isTaskActive(state: string | null | undefined): boolean {
+  return state === 'Pending'
+    || state === 'Executing'
+    || state === 'Cancelling'
+    || state === 'Paused'
+    || state === 'Suspended';
+}
+
+export function normalizeNodeStatus(value: DeploymentActivityLogNodeStatusValue): TaskNodeStatus {
+  if (value == null) return 'Unknown';
+
+  if (typeof value === 'number') {
+    if (value === 0) return 'Pending';
+    if (value === 1) return 'Running';
+    if (value === 2) return 'Success';
+    if (value === 3) return 'Failed';
+    return 'Unknown';
+  }
+
+  if (value === 'Pending' || value === 'Running' || value === 'Success' || value === 'Failed') return value;
+  return 'Unknown';
+}
+
+export function finalizeNodeStatusForCompletedTask(
+  nodeStatus: TaskNodeStatus,
+  taskState: string | null | undefined,
+): TaskNodeStatus {
+  if (isTaskActive(taskState)) return nodeStatus;
+  if (nodeStatus !== 'Running' && nodeStatus !== 'Pending') return nodeStatus;
+
+  if (taskState === 'Success') return 'Success';
+  if (taskState === 'Failed' || taskState === 'TimedOut' || taskState === 'Cancelled' || taskState === 'Cancelling') {
+    return 'Failed';
+  }
+
+  return nodeStatus;
+}
+
+export function normalizeNodeType(value: DeploymentActivityLogNodeTypeValue): 'Task' | 'Step' | 'Action' | 'LogEntry' | 'Unknown' {
+  if (typeof value === 'number') {
+    if (value === 0) return 'Task';
+    if (value === 1) return 'Step';
+    if (value === 2) return 'Action';
+    if (value === 3) return 'LogEntry';
+    return 'Unknown';
+  }
+
+  if (value === 'Task' || value === 'Step' || value === 'Action' || value === 'LogEntry') return value;
+  return 'Unknown';
+}
+
+export function sortActivityNodes(nodes: ServerTaskActivityNodeDto[]): ServerTaskActivityNodeDto[] {
+  return [...nodes].sort((a, b) => {
+    if (a.sortOrder !== b.sortOrder) return a.sortOrder - b.sortOrder;
+    return a.id - b.id;
+  });
+}
+
+export function formatStepDisplayName(name: string, sortOrder: number): string {
+  if (!name) return `Step ${sortOrder}`;
+  if (/^Step\s+\d+\s*:/i.test(name.trim())) return name;
+  return `Step ${sortOrder}: ${name}`;
+}
+
+/** The steps of a task: what is under its one root, or the roots of a task without one. */
+export function summaryNodesOf(rootNodes: ServerTaskActivityNodeDto[]): ServerTaskActivityNodeDto[] {
+  if (rootNodes.length === 1 && rootNodes[0].children.length > 0) return sortActivityNodes(rootNodes[0].children);
+  return rootNodes;
 }

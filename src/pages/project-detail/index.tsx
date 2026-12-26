@@ -1,16 +1,19 @@
 import React, { Suspense, useEffect, useMemo, useState } from "react";
-import { ProjectAvatar } from 'pages/project/ProjectsGrid';
+import { ProjectAvatar } from 'pages/project/ProjectAvatar';
 import { Outlet, useLocation, useParams, Link } from "react-router-dom";
 import { PageFallback } from "components/ui/PageFallback";
-import { getProjects, subscribeProjectUpdated, ProjectDto } from "pages/apis/project";
+import { subscribeProjectUpdated, ProjectDto } from "pages/apis/project";
 import { getProjectGroups, ProjectGroupDto } from "pages/apis/projectGroup";
 import { addRecentProject } from "utils/recentProjects";
 import { isProjectFavorited, subscribeFavoriteProjects, toggleFavoriteProject } from "utils/favoriteProjects";
 import { SidebarDivider, SidebarNavLink } from "components/ui/SidebarNav";
 import { prefetchProjectSiblingRoutes } from "routes/prefetch";
 import { peekViewCache, writeViewCache } from "utils/readCache";
-import { ProjectContext } from "./ProjectContext";
-import { useSpace } from 'contexts/SpaceContext'
+import { useSpace } from "contexts/SpaceContext";
+import { decidesOf } from "pages/project-access/accessModel";
+import { useMyProjectPermissions } from "pages/project-access/useMyProjectPermissions";
+import { AppPageLink } from "./AppPageLink";
+import { ProjectContext, findProject } from "./ProjectContext";
 
 // ── Monochrome Minimalist Nav Icons (15px, crisp Apple/Octopus line weight) ──
 
@@ -125,6 +128,13 @@ const GearIcon = () => (
   </NavSvg>
 );
 
+const PeopleIcon = () => (
+  <NavSvg>
+    <circle cx="7.5" cy="7" r="2.6" />
+    <path d="M2.8 16c.3-2.6 2.2-4.2 4.7-4.2s4.4 1.6 4.7 4.2M13 4.6a2.6 2.6 0 0 1 0 4.8M14.6 12.2c1.6.6 2.5 1.9 2.7 3.8" />
+  </NavSvg>
+);
+
 const GitBranchIcon = () => (
   <NavSvg>
     <circle cx="6" cy="5" r="2" />
@@ -140,6 +150,8 @@ interface NavSectionDef {
   id: string;
   items: Array<{ label: string; path: string; icon: React.ReactNode }>;
 }
+
+const ACCESS_PATH = "access";
 
 const navSections: NavSectionDef[] = [
   {
@@ -177,6 +189,7 @@ const navSections: NavSectionDef[] = [
     id: "settings",
     items: [
       { label: "Project Settings", path: "settings", icon: <GearIcon /> },
+      { label: "Access", path: ACCESS_PATH, icon: <PeopleIcon /> },
       { label: "Version Control", path: "settings/versioncontrol", icon: <GitBranchIcon /> },
     ],
   },
@@ -194,7 +207,7 @@ const ProjectDetail: React.FC = () => {
   const cachedShell = projectCacheKey
     ? peekViewCache<{ project: ProjectDto | null; projectGroup: ProjectGroupDto | null }>(projectCacheKey)
     : undefined;
-  const [projectData, setProjectData] = useState<{ scope: string; project: ProjectDto; projectGroup: ProjectGroupDto | null } | null>(() =>
+  const [projectData, setProjectData] = useState<{ scope: string; project: ProjectDto | null; projectGroup: ProjectGroupDto | null } | null>(() =>
     cachedShell?.project != null && cachedShell.project.spaceId === space.id
       ? { scope: projectScope, project: cachedShell.project, projectGroup: cachedShell.projectGroup ?? null }
       : null,
@@ -202,6 +215,7 @@ const ProjectDetail: React.FC = () => {
   const scopedProjectData = projectData?.scope === projectScope ? projectData : null;
   const project = scopedProjectData?.project ?? null;
   const projectGroup = scopedProjectData?.projectGroup ?? null;
+  const missing = scopedProjectData?.project === null;
   const projectKey = project?.slug || projectName || "";
 
   const [isFavorite, setIsFavorite] = useState(() => isProjectFavorited(currentSpaceSlug, projectKey));
@@ -225,23 +239,23 @@ const ProjectDetail: React.FC = () => {
     }
 
     let cancelled = false;
-    getProjects({ pageSize: 500, spaceId: space.id }, warm ? { silentLoading: true } : undefined)
-      .then((res) => {
+    const config = warm ? { silentLoading: true } : undefined;
+    const groupsRequest = getProjectGroups({ pageSize: 1000, spaceId: space.id }, config).catch(() => null);
+
+    findProject(projectName, config, space.id)
+      .then(async (found) => {
         if (cancelled) return;
-        const found = res.projects.find(
-          (p) => p.spaceId === space.id && (p.slug === projectName || p.name === projectName)
-        ) ?? null;
-        if (found) {
-          setProjectData({ scope: projectScope, project: found, projectGroup: null });
-          return getProjectGroups({ pageSize: 1000, spaceId: space.id }, warm ? { silentLoading: true } : undefined).then((groupRes) => {
-            if (cancelled) return;
-            const group = groupRes.projectGroups.find((g) => g.id === found.projectGroupId && g.spaceId === space.id) ?? null;
-            setProjectData((current) => current?.scope === projectScope && current.project.id === found.id
-              ? { ...current, projectGroup: group }
-              : current);
-            if (projectCacheKey) writeViewCache(projectCacheKey, { project: found, projectGroup: group });
-          });
-        }
+        setProjectData({ scope: projectScope, project: found, projectGroup: null });
+        if (!found) return;
+
+        const groups = await groupsRequest;
+        if (cancelled || !groups) return;
+
+        const group = groups.projectGroups.find((g) => g.id === found.projectGroupId && g.spaceId === space.id) ?? null;
+        setProjectData((current) => current?.scope === projectScope && current.project?.id === found.id
+          ? { ...current, projectGroup: group }
+          : current);
+        if (projectCacheKey) writeViewCache(projectCacheKey, { project: found, projectGroup: group });
       })
       .catch(() => {});
 
@@ -250,9 +264,12 @@ const ProjectDetail: React.FC = () => {
     };
   }, [projectName, projectCacheKey, projectScope, space.id]);
 
+  const { mine: held, reload: reloadMine } = useMyProjectPermissions(project?.id);
+  const mine = missing ? null : held;
+  const showsAccess = decidesOf(mine) !== "no";
   const projectContextValue = useMemo(
-    () => ({ project, projectGroup }),
-    [project, projectGroup],
+    () => ({ project, projectGroup, mine, reloadMine }),
+    [project, projectGroup, mine, reloadMine],
   );
 
   useEffect(() => {
@@ -261,7 +278,7 @@ const ProjectDetail: React.FC = () => {
   }, [project, projectGroup, spaceId]);
 
   useEffect(() => subscribeProjectUpdated((updatedProject) => {
-    setProjectData((current) => current?.scope === projectScope && current.project.id === updatedProject.id
+    setProjectData((current) => current?.scope === projectScope && current.project?.id === updatedProject.id
       && updatedProject.spaceId === space.id
       ? { ...current, project: updatedProject }
       : current);
@@ -308,7 +325,8 @@ const ProjectDetail: React.FC = () => {
       <div className="flex h-full min-h-0 flex-col bg-[var(--sq-bg-canvas)]">
         {/* ── Classic Octopus × Squid Full-Width Project Banner ─────────────── */}
         <div className="flex-shrink-0 px-5 pt-4 pb-3.5">
-          <nav aria-label="Breadcrumb" className="mb-2">
+          <div className="mb-2 flex items-center justify-between gap-3">
+          <nav aria-label="Breadcrumb" className="min-w-0">
             <ol className="m-0 p-0 list-none flex items-center gap-1.5 text-[12px] text-[var(--sq-text-tertiary)]">
               <li>
                 <Link
@@ -329,6 +347,8 @@ const ProjectDetail: React.FC = () => {
               )}
             </ol>
           </nav>
+            {project ? <AppPageLink key={project.id} spaceSlug={currentSpaceSlug} projectId={project.id} /> : null}
+          </div>
 
           <div className="flex items-center gap-3">
             <Link
@@ -371,18 +391,18 @@ const ProjectDetail: React.FC = () => {
         </div>
 
         {/* ── Open Layered Navigation + Unified Elevated Rounded Surface Sheet ── */}
-        <div className="flex flex-1 min-h-0">
+        <div className="flex flex-1 min-h-0 max-md:flex-col">
           {/* 223px + parent 1px border-l = exact 224px alignment with floating DeploySidebar */}
           <aside
             aria-label="Project navigation"
-            className="w-[223px] flex-shrink-0 h-full overflow-y-auto px-3 pb-6 pt-0.5"
+            className="w-[223px] flex-shrink-0 h-full overflow-y-auto px-3 pb-6 pt-0.5 max-md:h-auto max-md:w-full max-md:overflow-x-auto max-md:pb-2"
           >
-            <nav aria-label="Project navigation">
+            <nav aria-label="Project navigation" className="max-md:flex max-md:w-max">
               {navSections.map((section, sectionIdx) => (
                 <React.Fragment key={section.id}>
-                  {sectionIdx > 0 && <SidebarDivider />}
-                  <div>
-                    {section.items.map((item) => (
+                  {sectionIdx > 0 && <SidebarDivider className="max-md:hidden" />}
+                  <div className="max-md:flex">
+                    {section.items.filter((item) => item.path !== ACCESS_PATH || showsAccess).map((item) => (
                       <SidebarNavLink
                         key={item.path}
                         to={`${base}/${item.path}`}

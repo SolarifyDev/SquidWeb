@@ -1,0 +1,502 @@
+import { StrictMode } from 'react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { followLive, type FollowLiveRequest, type LiveOutcome } from 'utils/followLive'
+import { ApiError } from 'utils/request'
+import type { AppDetail, AppDto } from 'pages/apis/apps'
+import Apps from './index'
+import AppPage from './detail'
+import NewApp from './new'
+import { readTar } from 'pages/packages/tarTestReader'
+import { logLines, PUBLISH_PERMISSIONS } from './appsModel'
+import { ASK_MS as POLL_INTERVAL_MS } from 'utils/followWork'
+
+let permissions: string[] = []
+const listApps = vi.fn()
+const getApp = vi.fn()
+const listAppServers = vi.fn()
+const publishApp = vi.fn()
+const goBackTo = vi.fn()
+const push = vi.fn()
+const listPackages = vi.fn()
+const recommend = vi.fn()
+const removeVersion = vi.fn()
+const taskDetails = vi.fn()
+const mine = vi.fn()
+
+vi.mock('./appsModel', async (importActual) => {
+  const actual = await importActual<typeof import('./appsModel')>()
+  return { ...actual, logLines: vi.fn(actual.logLines) }
+})
+vi.mock('contexts/PermissionContext', () => ({ usePermissions: () => ({ loaded: true, permissions, hasPermission: (p: string) => permissions.includes(p) }) }))
+vi.mock('contexts/SpaceContext', () => ({ useSpace: () => ({ space: { id: 3, slug: 'Spaces-3', name: 'Default' } }) }))
+vi.mock('pages/apis/apps', () => ({
+  listApps: () => listApps(),
+  getApp: (...args: unknown[]) => getApp(...args),
+  listAppServers: () => listAppServers(),
+  publishApp: (...args: unknown[]) => publishApp(...args),
+  goBackTo: (...args: unknown[]) => goBackTo(...args),
+}))
+vi.mock('pages/apis/projectAccess', () => ({ getMyProjectPermissions: (...args: unknown[]) => mine(...args) }))
+vi.mock('pages/project-access/ProjectAccess', () => ({ ProjectAccess: ({ projectId, decides, onChanged }: { projectId: number; decides: string; onChanged: () => void }) => <button type="button" onClick={onChanged}>Access of {projectId}, {decides}</button> }))
+vi.mock('pages/apis/serverTask', () => ({ getServerTaskDetails: (...args: unknown[]) => taskDetails(...args), serverTaskEventsPath: (id: number) => `/v2/tasks/${id}/events` }))
+vi.mock('utils/followLive', async (importActual) => ({ ...(await importActual<typeof import('utils/followLive')>()), followLive: vi.fn() }))
+vi.mock('pages/apis/builtInPackages', async (importActual) => ({
+  ...(await importActual<typeof import('pages/apis/builtInPackages')>()),
+  pushBuiltInPackage: (...args: unknown[]) => push(...args),
+  listBuiltInPackages: (...args: unknown[]) => listPackages(...args),
+  getRecipeRecommendations: (...args: unknown[]) => recommend(...args),
+  deleteBuiltInPackageVersion: (...args: unknown[]) => removeVersion(...args),
+}))
+
+const app = (over: Partial<AppDto> = {}): AppDto => ({ projectId: 7, name: 'Shop', slug: 'shop', packageId: 'shop', kind: 'dockerfile', status: 'Online', address: 'http://10.0.0.8:20005', version: '1.0.1', servers: [{ id: 41, name: 'web-1' }], updatedAt: new Date().toISOString(), environmentId: 5, canPublish: true, ...over })
+const version = (over: object = {}) => ({ releaseId: 2, deploymentId: 20, taskId: 200, version: '1.0.1', state: 'Success', at: new Date().toISOString(), isOnline: true, canGoBackTo: false, ...over })
+const detail = (over: Partial<AppDetail> = {}): AppDetail => ({ ...app(), lastTaskId: 200, versions: [version(), version({ releaseId: 1, deploymentId: 10, version: '1.0.0', isOnline: false, canGoBackTo: true })], ...over })
+
+const line = (n: number, messageText = `line ${n}`) => ({ id: n, sequenceNumber: n, category: 1, messageText, detail: null, source: null, occurredAt: '2026-01-01T00:00:00Z', activityNodeId: 1 })
+const task = (state: string, lines: object[] = []) => ({ task: { id: 200, state }, activityLogs: [{ id: 1, parentId: null, name: 'Deploy', status: state === 'Executing' ? 'Running' : state, children: [], logElements: lines }], lastSequenceNumber: lines.length || undefined })
+const streamUntilLeft = ({ signal }: FollowLiveRequest) => new Promise<LiveOutcome>((resolve) => { signal.addEventListener('abort', () => resolve('aborted')) })
+const send = (name: 'change' | 'finished', data: object) => act(async () => vi.mocked(followLive).mock.lastCall![0].onEvent(name, data))
+
+function open(path: string) {
+  return render(
+    <StrictMode><MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path="/:spaceId/apps" element={<Apps />} />
+        <Route path="/:spaceId/apps/new" element={<NewApp />} />
+        <Route path="/:spaceId/apps/:projectId" element={<AppPage />} />
+      </Routes>
+    </MemoryRouter></StrictMode>,
+  )
+}
+
+async function gunzip(blob: Blob) {
+  const stream = blob.stream().pipeThrough(new DecompressionStream('gzip') as unknown as ReadableWritablePair<Uint8Array, Uint8Array>)
+
+  return new Uint8Array(await new Response(stream).arrayBuffer())
+}
+
+function pick(name = 'My Shop.zip') {
+  const input = screen.getByTestId('app-file-input')
+
+  Object.defineProperty(input, 'files', { value: [new File(['PK'], name)], configurable: true })
+  fireEvent.change(input)
+}
+
+beforeEach(() => {
+  const actualLogLines = vi.mocked(logLines).getMockImplementation()!
+  vi.resetAllMocks()
+  vi.mocked(logLines).mockImplementation(actualLogLines)
+  permissions = [...PUBLISH_PERMISSIONS]
+  mine.mockRejectedValue(new ApiError('Not found', 404, 404))
+  listPackages.mockResolvedValue({ feedId: 1, packages: [], totalCount: 0 })
+  push.mockImplementation((_, options) => Promise.resolve({ package: { packageId: options.packageId, version: '1.0.1' }, deduplicated: false }))
+  recommend.mockResolvedValue({ selection: { candidates: [{ kind: 'dockerfile', score: 80, reasons: [] }] }, facts: { values: { 'dockerfile.expose.port': '3000' } } })
+  removeVersion.mockResolvedValue(undefined)
+  listAppServers.mockResolvedValue([{ id: 41, name: 'web-1', available: true }, { id: 42, name: 'old', available: false, reason: 'It is turned off' }])
+  publishApp.mockResolvedValue({ projectId: 7, environmentId: 5, releaseId: 2, deploymentId: 20, taskId: 200 })
+  getApp.mockResolvedValue(detail())
+  taskDetails.mockResolvedValue(task('Executing'))
+  vi.mocked(followLive).mockImplementation(streamUntilLeft)
+})
+
+describe('Apps list', () => {
+  it('showsEachApp_WithItsStatusAddressAndServer_OrItsProblem', async () => {
+    listApps.mockResolvedValue([app(), app({ projectId: 8, name: 'Blog', status: 'NotOnline', version: null, address: null, problem: { code: 'build_failed' } })])
+    open('/Spaces-3/apps')
+
+    const shop = await screen.findByRole('link', { name: /Shop/ })
+
+    expect(shop).toHaveAttribute('href', '/Spaces-3/apps/7')
+    expect(shop).toHaveTextContent('Online10.0.0.8:20005web-1just now')
+    expect(screen.getByRole('link', { name: /Blog/ })).toHaveTextContent('Your app could not be built')
+
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'blo' } })
+    expect(screen.queryByRole('link', { name: /Shop/ })).toBeNull()
+  })
+
+  it('anEmptySpace_IsWhereTheFirstAppIsDropped', async () => {
+    listApps.mockResolvedValue([])
+    open('/Spaces-3/apps')
+
+    expect(await screen.findByRole('heading', { name: 'Publish your first app' })).toBeInTheDocument()
+    pick()
+
+    expect(await screen.findByRole('heading', { name: 'Check and publish' })).toBeInTheDocument()
+  })
+
+  it('withoutThePermissions_OffersNoPublishing', async () => {
+    permissions = permissions.filter((p) => p !== 'DeploymentCreate')
+    listApps.mockResolvedValue([])
+    open('/Spaces-3/apps')
+
+    expect(await screen.findByText('No apps yet')).toBeInTheDocument()
+    expect(screen.queryByTestId('app-drop-zone')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'New app' })).toBeNull()
+  })
+
+  it('aListThatCannotBeLoaded_IsNotShownAsEmpty', async () => {
+    listApps.mockRejectedValue(new ApiError('Squid is restarting', 503))
+    open('/Spaces-3/apps')
+
+    expect(await screen.findByText('Squid is restarting')).toBeInTheDocument()
+    expect(screen.queryByTestId('app-drop-zone')).toBeNull()
+  })
+})
+
+describe('New app', () => {
+  it('uploadsUnderANameNoPackageHas_ThenPublishesToTheFirstUsableServer', async () => {
+    listPackages.mockResolvedValue({ feedId: 1, packages: [{ packageId: 'my-shop' }], totalCount: 1 })
+    open('/Spaces-3/apps/new')
+    pick()
+
+    expect(await screen.findByLabelText('Name')).toHaveValue('My Shop')
+    expect(push.mock.calls[0][1]).toMatchObject({ packageId: 'my-shop-2', spaceId: 3 })
+    expect(await screen.findByRole('radio', { name: /web-1/ })).toBeChecked()
+    expect(screen.getByRole('radio', { name: /old/ })).toBeDisabled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Publish' }))
+
+    await waitFor(() => expect(publishApp).toHaveBeenCalledWith({ spaceId: 3, name: 'My Shop', machineId: 41, packageId: 'my-shop-2', version: '1.0.1' }))
+    expect(await screen.findByText('Shop is online')).toBeInTheDocument()
+    expect(removeVersion).not.toHaveBeenCalled()
+  })
+
+  it.each(['index.html', 'My Page.HTM'])('aSinglePage_%s_IsUploadedAsAWebsite', async (name) => {
+    recommend.mockResolvedValue({ selection: { candidates: [{ kind: 'static-site', score: 80, reasons: [] }] }, facts: { values: {} } })
+    open('/Spaces-3/apps/new')
+    pick(name)
+
+    expect(await screen.findByText('A ready-made website')).toBeInTheDocument()
+    expect((await readTar(await gunzip(push.mock.calls[0][0]))).map((entry) => entry.path)).toEqual(['index.html'])
+  })
+
+  it.each([
+    ['notes.pdf', undefined, 'Drop one folder, one .zip or .tar.gz file, or a single .html page.'],
+    ['shop.zip', 'The archive is protected with a password, so Squid cannot read it. Pack the project again without a password.', undefined],
+  ])('%s_IsRefusedInOneSentence_AndTheDropZoneStays', async (name, refusal, own) => {
+    if (refusal) push.mockRejectedValue(new ApiError(refusal, 400))
+    open('/Spaces-3/apps/new')
+    pick(name)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent((refusal ?? own) as string)
+    expect(screen.getByTestId('app-drop-zone')).toBeInTheDocument()
+    expect(removeVersion).not.toHaveBeenCalled()
+  })
+
+  it('asksForThePort_OnlyWhenTheProjectDoesNotSay', async () => {
+    recommend.mockResolvedValue({ selection: { candidates: [{ kind: 'dockerfile', score: 80, reasons: [] }] }, facts: { values: {} } })
+    open('/Spaces-3/apps/new')
+    pick()
+
+    const port = await screen.findByLabelText('Port')
+    await screen.findByRole('radio', { name: /web-1/ })
+    fireEvent.click(screen.getByRole('button', { name: 'Publish' }))
+
+    expect(screen.getByText('Say which port your app listens on.')).toBeInTheDocument()
+    expect(publishApp).not.toHaveBeenCalled()
+
+    fireEvent.change(port, { target: { value: '8080' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Publish' }))
+
+    await waitFor(() => expect(publishApp).toHaveBeenCalledWith(expect.objectContaining({ containerPort: 8080 })))
+  })
+
+  it('leavingWithoutPublishing_RemovesWhatWasUploaded', async () => {
+    const page = open('/Spaces-3/apps/new')
+    pick()
+    await screen.findByLabelText('Name')
+    page.unmount()
+
+    expect(removeVersion).toHaveBeenCalledWith(3, 'my-shop', '1.0.1')
+  })
+
+  it('aProjectSquidCannotRun_IsRefusedWithWhatToAdd_AndRemoved', async () => {
+    recommend.mockResolvedValue({ selection: { candidates: [] }, facts: { values: {} } })
+    open('/Spaces-3/apps/new')
+    pick()
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('neither a Dockerfile nor an index.html')
+    expect(removeVersion).toHaveBeenCalledWith(3, 'my-shop', '1.0.1')
+  })
+
+  it('aRefusedPublish_KeepsTheFormAndSaysWhy', async () => {
+    publishApp.mockRejectedValue(new ApiError('web-1 cannot be reached', 409))
+    open('/Spaces-3/apps/new')
+    pick()
+    await screen.findByRole('radio', { name: /web-1/ })
+    fireEvent.click(screen.getByRole('button', { name: 'Publish' }))
+
+    expect(await screen.findByText('web-1 cannot be reached')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Publish' })).toBeEnabled()
+  })
+})
+
+describe('App page', () => {
+  it('opens the technical log at its end, where the reason stands', async () => {
+    const height = vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(900)
+
+    taskDetails.mockResolvedValue(task('Failed'))
+    getApp.mockResolvedValue(detail({ status: 'NeedsAttention', problem: { version: '1.0.2', code: 'exited_at_start', detail: '3' } }))
+    open('/Spaces-3/apps/7')
+    fireEvent.click(await screen.findByRole('button', { name: 'Show technical log' }))
+
+    expect(screen.getByRole('log').scrollTop).toBe(900)
+    // Once for each of StrictMode's two mounts: a publish that was over before is no reason to read the app again.
+    expect(getApp).toHaveBeenCalledTimes(2)
+    height.mockRestore()
+  })
+
+  it('whilePublishing_ShowsTheSteps_AndNoSecondPublish', async () => {
+    getApp.mockResolvedValue(detail({ status: 'Publishing' }))
+    open('/Spaces-3/apps/7')
+
+    expect(await screen.findByText('Sending your project to the server')).toBeInTheDocument()
+    expect(taskDetails).toHaveBeenCalledWith(200, { tail: 500 })
+    expect(screen.getByRole('button', { name: 'Publish new version' })).toBeDisabled()
+  })
+
+  it('whilePublishing_FollowsTheTask_AndReadsTheAppOnceMoreWhenItEnds', async () => {
+    getApp.mockResolvedValue(detail({ status: 'Publishing', address: null }))
+    open('/Spaces-3/apps/7')
+    fireEvent.click(await screen.findByRole('button', { name: 'Show technical log' }))
+    await waitFor(() => expect(followLive).toHaveBeenCalled())
+    const reads = taskDetails.mock.calls.length
+
+    await send('change', { lines: [line(1, 'pulling the image')] })
+    expect(screen.getByRole('log')).toHaveTextContent('pulling the image')
+
+    const asked = getApp.mock.calls.length
+    getApp.mockResolvedValue(detail())
+    await send('finished', { state: { state: 'Success' } })
+
+    expect(getApp).toHaveBeenCalledTimes(asked + 1)
+    expect(await screen.findByText('10.0.0.8:20005')).toBeInTheDocument()
+    expect(taskDetails).toHaveBeenCalledTimes(reads)
+  })
+
+  it('withoutAStream_AsksAsBefore_UntilThePublishIsOver', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      vi.mocked(followLive).mockResolvedValue('unavailable')
+      getApp.mockResolvedValue(detail({ status: 'NeedsAttention', problem: { version: '1.0.2', code: 'exited_at_start', detail: '3' } }))
+      open('/Spaces-3/apps/7')
+      fireEvent.click(await screen.findByRole('button', { name: 'Show technical log' }))
+
+      taskDetails.mockResolvedValue(task('Executing', [line(1, 'still building')]))
+      await act(async () => { await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS) })
+      expect(screen.getByRole('log')).toHaveTextContent('still building')
+
+      taskDetails.mockResolvedValue(task('Failed', [line(1, 'still building'), line(2, 'it stopped')]))
+      await act(async () => { await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS) })
+      expect(screen.getByRole('log')).toHaveTextContent('it stopped')
+
+      const reads = taskDetails.mock.calls.length
+      await act(async () => { await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 5) })
+      expect(taskDetails).toHaveBeenCalledTimes(reads)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('whoMayNotReadTheTask_SeesTheStepsAlone_AndItIsNotAskedForAgain', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      taskDetails.mockRejectedValue(new ApiError('no', 403))
+      getApp.mockResolvedValue(detail({ status: 'Publishing' }))
+      open('/Spaces-3/apps/7')
+      await screen.findByText('Sending your project to the server')
+
+      const reads = taskDetails.mock.calls.length
+      await act(async () => { await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 5) })
+
+      expect(taskDetails).toHaveBeenCalledTimes(reads)
+      expect(followLive).not.toHaveBeenCalled()
+      expect(screen.queryByRole('alert')).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('theTechnicalLog_KeepsTheLast500Lines_AndIsPutInOrderOnlyWhileOpen', async () => {
+    taskDetails.mockResolvedValue(task('Executing', Array.from({ length: 500 }, (_, n) => line(n + 1))))
+    getApp.mockResolvedValue(detail({ status: 'Publishing' }))
+    open('/Spaces-3/apps/7')
+    const button = await screen.findByRole('button', { name: 'Show technical log' })
+    await waitFor(() => expect(followLive).toHaveBeenCalled())
+
+    await send('change', { steps: [{ id: 2, parentId: 1, name: 'Build', status: 'Running', sortOrder: 1 }], lines: [{ ...line(501), activityNodeId: 2 }] })
+    expect(logLines).not.toHaveBeenCalled()
+    fireEvent.click(button)
+    await send('change', { lines: [line(502)] })
+    const held = vi.mocked(logLines).mock.lastCall![0]!
+    expect(held.activityLogs[0].logElements).toHaveLength(500)
+
+    const shown = screen.getByRole('log').children
+    expect(shown).toHaveLength(500)
+    expect(shown[0]).toHaveTextContent('line 3')
+    expect(shown[499]).toHaveTextContent('line 502')
+  })
+
+  it('aBrokenVersion_SaysWhatHappened_ThatTheOldOneIsOnline_AndLeadsToTheSetting', async () => {
+    getApp.mockResolvedValue(detail({ status: 'NeedsAttention', problem: { code: 'port_mismatch', detail: '8080', version: '1.0.2' }, versions: [version({ releaseId: 3, deploymentId: 30, version: '1.0.2', state: 'Failed', isOnline: false }), version()] }))
+    open('/Spaces-3/apps/7')
+
+    const alert = await screen.findByRole('alert')
+
+    expect(alert).toHaveTextContent('Version 1.0.2 did not go online: Your app started, but on a different port than expected')
+    expect(alert).toHaveTextContent('Version 1.0.1 is still online')
+
+    fireEvent.click(within(alert).getByRole('button', { name: 'Change settings' }))
+    fireEvent.change(screen.getByLabelText('Port'), { target: { value: '8080' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save and publish again' }))
+
+    await waitFor(() => expect(publishApp).toHaveBeenCalledWith({ spaceId: 3, projectId: 7, packageId: 'shop', version: '1.0.2', containerPort: 8080 }))
+  })
+
+  it('goingBack_AsksFirst_ThenDeploysThatVersion', async () => {
+    goBackTo.mockResolvedValue(undefined)
+    open('/Spaces-3/apps/7')
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Go back to this' }))
+    expect(goBackTo).not.toHaveBeenCalled()
+    fireEvent.click(await screen.findByRole('button', { name: 'Go back' }))
+
+    await waitFor(() => expect(goBackTo).toHaveBeenCalledWith(3, expect.objectContaining({ projectId: 7 }), expect.objectContaining({ releaseId: 1 })))
+  })
+
+  it('aNewVersion_IsUploadedToTheAppsOwnPackage_AndPublishedAtOnce', async () => {
+    open('/Spaces-3/apps/7')
+    fireEvent.click(await screen.findByRole('button', { name: 'Publish new version' }))
+    pick('anything.zip')
+
+    await waitFor(() => expect(publishApp).toHaveBeenCalledWith({ spaceId: 3, projectId: 7, packageId: 'shop', version: '1.0.1' }))
+    expect(push).toHaveBeenCalledTimes(1)
+    expect(push.mock.calls[0][1]).toMatchObject({ packageId: 'shop' })
+    expect(listPackages).not.toHaveBeenCalled()
+  })
+
+  describe('whatIsOffered_FollowsWhatTheyMayDoWithThisApp', () => {
+    const NEW_VERSION = PUBLISH_PERMISSIONS.filter((permission) => permission !== 'ProjectCreate' && permission !== 'FeedEdit')
+    const onApp = (held: string[], deploysIn: number[] = []) => mine.mockResolvedValue({ projectId: 7, permissions: held.map((permission) => ({ permission, allEnvironments: permission !== 'DeploymentCreate' || deploysIn.length === 0, environmentIds: permission === 'DeploymentCreate' ? deploysIn : [] })), asMember: [] })
+
+    it.each<[string, string[], number[], boolean, boolean]>([
+      ['all of it, and making projects nowhere', NEW_VERSION, [], true, true],
+      ['deploying where the app runs only', NEW_VERSION, [5], true, true],
+      ['deploying elsewhere only', NEW_VERSION, [6], false, false],
+      ['deploying alone', ['DeploymentCreate'], [], false, true],
+      ['nothing', [], [], false, false],
+      ...NEW_VERSION.filter((permission) => permission !== 'DeploymentCreate').map((missing): [string, string[], number[], boolean, boolean] => [`all but ${missing}`, NEW_VERSION.filter((permission) => permission !== missing), [], false, true]),
+    ])('%s', async (_, held, deploysIn, publishes, goesBack) => {
+      permissions = publishes ? ['FeedEdit'] : [...PUBLISH_PERMISSIONS]
+      onApp(held, deploysIn)
+      getApp.mockResolvedValue(detail())
+      open('/Spaces-3/apps/7')
+      await screen.findByRole('tab', { name: 'Settings' })
+      await act(async () => {})
+
+      expect(screen.queryByRole('button', { name: 'Publish new version' }) !== null).toBe(publishes)
+      expect(screen.queryByRole('button', { name: 'Go back to this' }) !== null).toBe(goesBack)
+
+      fireEvent.click(screen.getByRole('tab', { name: 'Settings' }))
+      expect(screen.queryByRole('button', { name: 'Save and publish again' }) !== null).toBe(publishes)
+    })
+
+    it.each([[['FeedEdit'], true], [[], false]])('uploading_IsAskedOfTheSpace: holds %s in it', async (inTheSpace, publishes) => {
+      permissions = inTheSpace
+      onApp(publishes ? NEW_VERSION : [...NEW_VERSION, 'FeedEdit'])
+      getApp.mockResolvedValue(detail())
+      open('/Spaces-3/apps/7')
+
+      expect(await screen.findByRole('button', { name: 'Go back to this' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Publish new version' }) !== null).toBe(publishes)
+    })
+
+    it('anOlderServer_StillAsksForMakingProjects', async () => {
+      permissions = [...NEW_VERSION, 'FeedEdit']
+      getApp.mockResolvedValue(detail())
+      open('/Spaces-3/apps/7')
+      await screen.findByRole('tab', { name: 'Settings' })
+      await act(async () => {})
+
+      expect(screen.queryByRole('button', { name: 'Publish new version' })).toBeNull()
+    })
+
+    it.each([[[], true], [[5], false]])('anAppThatRunsWhereTheyDoNotSee_TakesARoleForAllEnvironments: deploys in %s', async (deploysIn, publishes) => {
+      permissions = ['FeedEdit']
+      onApp(NEW_VERSION, deploysIn)
+      getApp.mockResolvedValue(detail({ environmentId: null, versions: [] }))
+      open('/Spaces-3/apps/7')
+      await screen.findByRole('tab', { name: 'Settings' })
+      await act(async () => {})
+
+      expect(screen.queryByRole('button', { name: 'Publish new version' }) !== null).toBe(publishes)
+    })
+
+    it('nothingIsOffered_BeforeItIsKnown', async () => {
+      mine.mockReturnValue(new Promise(() => {}))
+      getApp.mockResolvedValue(detail())
+      open('/Spaces-3/apps/7')
+      await screen.findByRole('tab', { name: 'Settings' })
+
+      expect(screen.queryByRole('button', { name: 'Publish new version' })).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Go back to this' })).toBeNull()
+    })
+  })
+
+  it('anAppMadeForKubernetes_OffersNoPublishHere', async () => {
+    permissions = [...PUBLISH_PERMISSIONS, 'ProcessView']
+    getApp.mockResolvedValue(detail({ canPublish: false, servers: [], address: null }))
+    open('/Spaces-3/apps/7')
+
+    expect(await screen.findByRole('link', { name: 'View in Deploy' })).toHaveAttribute('href', '/Spaces-3/projects/shop')
+    expect(screen.queryByRole('button', { name: 'Publish new version' })).toBeNull()
+    expect(screen.queryByRole('tab', { name: 'Settings' })).toBeNull()
+  })
+  it.each([
+    ['everywhere', true],
+    ['somewhere', false],
+  ])('whoDecidesWhoGetsIn_%s_HasTheAccessTab', async (decides, allEnvironments) => {
+    mine.mockResolvedValue({ projectId: 7, permissions: [{ permission: 'ProjectAccessEdit', allEnvironments, environmentIds: allEnvironments ? [] : [5] }], asMember: [] })
+    getApp.mockResolvedValue(detail())
+    open('/Spaces-3/apps/7')
+    fireEvent.click(await screen.findByRole('tab', { name: 'Access' }))
+
+    expect(screen.getByText(`Access of 7, ${decides}`)).toBeInTheDocument()
+  })
+
+  it('whoGaveAwayTheirRole_IsBackOnTheOverview', async () => {
+    mine.mockResolvedValueOnce({ projectId: 7, permissions: [{ permission: 'ProjectAccessEdit', allEnvironments: true, environmentIds: [] }], asMember: [] }).mockResolvedValue({ projectId: 7, permissions: [], asMember: [] })
+    getApp.mockResolvedValue(detail())
+    render(<MemoryRouter initialEntries={['/Spaces-3/apps/7']}><Routes><Route path="/:spaceId/apps/:projectId" element={<AppPage />} /></Routes></MemoryRouter>)
+    fireEvent.click(await screen.findByRole('tab', { name: 'Access' }))
+    fireEvent.click(screen.getByText('Access of 7, everywhere'))
+
+    await waitFor(() => expect(screen.queryByRole('tab', { name: 'Access' })).toBeNull())
+    expect(screen.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByText('Runs on')).toBeInTheDocument()
+  })
+
+  it.each([
+    ['holds no role for it', () => mine.mockResolvedValue({ projectId: 7, permissions: [{ permission: 'ProjectView', allEnvironments: true, environmentIds: [] }], asMember: [] })],
+    ['uses a server that cannot tell', () => mine.mockRejectedValue(new ApiError('Not found', 404, 404))],
+  ])('whoever_%s_HasNoAccessTab', async (_, answer) => {
+    answer()
+    getApp.mockResolvedValue(detail())
+    open('/Spaces-3/apps/7')
+
+    expect(await screen.findByRole('tab', { name: 'Versions' })).toBeInTheDocument()
+    await waitFor(() => expect(mine).toHaveBeenCalledWith(7, 3))
+    await act(async () => {})
+    expect(screen.queryByRole('tab', { name: 'Access' })).toBeNull()
+  })
+
+  it('someoneWithNothingToDoInDeploy_IsNotSentThere', async () => {
+    getApp.mockResolvedValue(detail())
+    open('/Spaces-3/apps/7')
+
+    expect(await screen.findByText('Runs on')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'View in Deploy' })).toBeNull()
+  })
+})

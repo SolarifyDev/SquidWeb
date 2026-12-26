@@ -70,23 +70,11 @@ const DEFAULT_DETAIL_EXPANDED: Record<DetailSectionKey, boolean> = {
   taskStatus: false,
 }
 
-function SpaceListLogo({ spaceId, name }: { spaceId: number; name: string }) {
-  const [broken, setBroken] = useState(false)
-  const label = (name?.trim()?.charAt(0) || 'S').toUpperCase()
-  if (broken) {
-    return (
-      <div className="h-10 w-10 rounded-md border border-slate-200 bg-slate-100 text-slate-500 text-sm font-semibold flex items-center justify-center">
-        {label}
-      </div>
-    )
-  }
+function SpaceListLogo({ name }: { name: string }) {
   return (
-    <img
-      src={`/api/spaces/Spaces-${spaceId}/logo`}
-      alt="Logo"
-      className="h-10 w-10 rounded-md border border-slate-200 bg-white object-cover"
-      onError={() => setBroken(true)}
-    />
+    <div className="h-10 w-10 rounded-md border border-slate-200 bg-slate-100 text-slate-500 text-sm font-semibold flex items-center justify-center">
+      {(name?.trim()?.charAt(0) || 'S').toUpperCase()}
+    </div>
   )
 }
 
@@ -729,7 +717,7 @@ export function SpacesSettings({
 
           <DetailPanel
             title="Logo"
-            subtitle={<SpaceListLogo spaceId={spaceDetail.id} name={spaceDetail.name} />}
+            subtitle={<SpaceListLogo name={spaceDetail.name} />}
             isOpen={expandedSections.logo}
             onToggle={() => toggleSection('logo')}
           >
@@ -800,7 +788,7 @@ export function SpacesSettings({
                     <button type="button" className="w-full text-left px-4 py-3 hover:bg-slate-50 transition-colors border-0 bg-transparent cursor-pointer" onClick={() => openSpaceDetail(space.id)}>
                       <div className="flex items-center gap-3 min-w-0">
                         <div className="shrink-0">
-                          <SpaceListLogo spaceId={space.id} name={space.name} />
+                          <SpaceListLogo name={space.name} />
                         </div>
                         <div className="min-w-0">
                           <h3 className="m-0 text-[15px] font-semibold text-slate-900 flex items-center gap-2 flex-wrap">

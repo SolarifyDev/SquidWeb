@@ -71,12 +71,12 @@ const MarkdownToolbar: React.FC<MarkdownToolbarProps> = ({
   onImage,
   onLink,
 }) => (
-  <div className="flex items-center justify-end gap-1 border border-b-0 border-slate-600 bg-slate-700 px-4 py-1.5">
+  <div className="flex items-center justify-end gap-1 sq-terminal border border-b-0 border-slate-600 px-4 py-1.5">
     <Tooltip title="Bold">
       <Button
         size="small"
         type="text"
-        className="h-8 w-8 !text-slate-100 hover:!bg-white/10 hover:!text-white"
+        className="h-8 w-8 !text-[inherit] hover:!bg-white/10 hover:!text-white"
         icon={<BoldOutlined />}
         aria-label="Bold"
         onClick={onBold}
@@ -86,7 +86,7 @@ const MarkdownToolbar: React.FC<MarkdownToolbarProps> = ({
       <Button
         size="small"
         type="text"
-        className="h-8 w-8 !text-slate-100 hover:!bg-white/10 hover:!text-white"
+        className="h-8 w-8 !text-[inherit] hover:!bg-white/10 hover:!text-white"
         icon={<UnorderedListOutlined />}
         aria-label="Bulleted list"
         onClick={onBulletedList}
@@ -96,7 +96,7 @@ const MarkdownToolbar: React.FC<MarkdownToolbarProps> = ({
       <Button
         size="small"
         type="text"
-        className="h-8 w-8 !text-slate-100 hover:!bg-white/10 hover:!text-white"
+        className="h-8 w-8 !text-[inherit] hover:!bg-white/10 hover:!text-white"
         icon={<CodeOutlined />}
         aria-label="Code block"
         onClick={onCodeBlock}
@@ -106,7 +106,7 @@ const MarkdownToolbar: React.FC<MarkdownToolbarProps> = ({
       <Button
         size="small"
         type="text"
-        className="h-8 w-8 !text-slate-100 hover:!bg-white/10 hover:!text-white"
+        className="h-8 w-8 !text-[inherit] hover:!bg-white/10 hover:!text-white"
         icon={<LinkOutlined />}
         aria-label="Insert link"
         onClick={onLink}
@@ -116,7 +116,7 @@ const MarkdownToolbar: React.FC<MarkdownToolbarProps> = ({
       <Button
         size="small"
         type="text"
-        className="h-8 w-8 !text-slate-100 hover:!bg-white/10 hover:!text-white"
+        className="h-8 w-8 !text-[inherit] hover:!bg-white/10 hover:!text-white"
         icon={<OrderedListOutlined />}
         aria-label="Numbered list"
         onClick={onNumberedList}
@@ -126,7 +126,7 @@ const MarkdownToolbar: React.FC<MarkdownToolbarProps> = ({
       <Button
         size="small"
         type="text"
-        className="h-8 w-8 !text-slate-100 hover:!bg-white/10 hover:!text-white"
+        className="h-8 w-8 !text-[inherit] hover:!bg-white/10 hover:!text-white"
         icon={<ItalicOutlined />}
         aria-label="Italic"
         onClick={onItalic}
@@ -136,7 +136,7 @@ const MarkdownToolbar: React.FC<MarkdownToolbarProps> = ({
       <Button
         size="small"
         type="text"
-        className="h-8 w-8 !text-slate-100 hover:!bg-white/10 hover:!text-white"
+        className="h-8 w-8 !text-[inherit] hover:!bg-white/10 hover:!text-white"
         icon={<PictureOutlined />}
         aria-label="Insert image"
         onClick={onImage}
@@ -146,7 +146,7 @@ const MarkdownToolbar: React.FC<MarkdownToolbarProps> = ({
       <Button
         size="small"
         type="text"
-        className="h-8 w-8 !text-slate-100 hover:!bg-white/10 hover:!text-white"
+        className="h-8 w-8 !text-[inherit] hover:!bg-white/10 hover:!text-white"
         icon={<span className="text-[19px] leading-none">“”</span>}
         aria-label="Quote"
         onClick={onQuote}

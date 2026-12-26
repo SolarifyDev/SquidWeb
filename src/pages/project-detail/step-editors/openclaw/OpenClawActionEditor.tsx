@@ -1,5 +1,6 @@
 import React, { forwardRef, useEffect, useImperativeHandle, useState } from 'react'
 import CodeMirror from '@uiw/react-codemirror'
+import { useTheme } from 'contexts/ThemeContext'
 import { json } from '@codemirror/lang-json'
 import { AutoComplete, Input, Radio, Select, message } from 'antd'
 import { MoreOutlined } from '@ant-design/icons'
@@ -414,6 +415,7 @@ function summarizeStartTrigger(trigger: StartTriggerMode): React.ReactNode {
 const OpenClawActionEditorInternal = forwardRef<StepEditorHandle, OpenClawActionEditorProps>(
   function OpenClawActionEditorInternal({ step, processId, projectId, spaceId, stepIndex, onSave, onStepNameChange, onPermissionDenied, actionType }, ref) {
     const saveStep = useSaveDeploymentStep({ processId, projectId, step, onSave, onPermissionDenied })
+    const { resolvedTheme } = useTheme()
     const action = step?.actions[0]
     const actionDefinition = OpenClawActionDefinitions[actionType]
     const includeEnvironments = action?.environments ?? []
@@ -783,6 +785,7 @@ const OpenClawActionEditorInternal = forwardRef<StepEditorHandle, OpenClawAction
     ) => (
       <div className={`rounded-md border bg-white overflow-hidden ${hasError ? 'border-red-500' : 'border-slate-300'}`}>
         <CodeMirror
+          theme={resolvedTheme}
           value={value}
           onChange={(nextValue) => onChange(nextValue)}
           extensions={[json()]}
@@ -1327,8 +1330,9 @@ const OpenClawActionEditorInternal = forwardRef<StepEditorHandle, OpenClawAction
             padding: 8px 12px !important;
           }
           .openclaw-json-codemirror .cm-gutters {
-            border-right: 1px solid #cbd5e1 !important;
-            background: #f8fafc !important;
+            border-right: 1px solid var(--sq-border-hairline) !important;
+            background: var(--sq-code-gutter) !important;
+            color: var(--sq-text-quaternary) !important;
           }
           .openclaw-json-codemirror .cm-focused {
             outline: none !important;

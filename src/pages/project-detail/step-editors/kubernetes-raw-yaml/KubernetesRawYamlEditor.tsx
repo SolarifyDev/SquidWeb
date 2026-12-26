@@ -2,6 +2,7 @@ import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo
 import { AutoComplete, Button, Checkbox, Input, Radio, Select, message } from 'antd'
 import { CopyOutlined, MoreOutlined, ReloadOutlined, SettingOutlined } from '@ant-design/icons'
 import CodeMirror from '@uiw/react-codemirror'
+import { useTheme } from 'contexts/ThemeContext'
 import { yaml } from '@codemirror/lang-yaml'
 import {
   getTargetRoles,
@@ -266,6 +267,7 @@ function summarizeStartTrigger(mode: StartTriggerMode): React.ReactNode {
 export const KubernetesRawYamlEditor = forwardRef<StepEditorHandle, StepEditorProps>(
   function KubernetesRawYamlEditor({ step, processId, projectId, spaceId, stepIndex, onSave, onStepNameChange, onPermissionDenied }, ref) {
     const saveStep = useSaveDeploymentStep({ processId, projectId, step, onSave, onPermissionDenied })
+    const { resolvedTheme } = useTheme()
     const action = step?.actions[0]
     const includeEnvironments = action?.environments ?? []
     const excludeEnvironments = action?.excludedEnvironments ?? []
@@ -766,6 +768,7 @@ export const KubernetesRawYamlEditor = forwardRef<StepEditorHandle, StepEditorPr
                     </div>
                     <div className="min-h-[380px]">
                       <CodeMirror
+                        theme={resolvedTheme}
                         value={inlineYaml}
                         onChange={(value) => {
                           setInlineYaml(value)
@@ -903,8 +906,8 @@ export const KubernetesRawYamlEditor = forwardRef<StepEditorHandle, StepEditorPr
             height: 40px !important;
           }
           .yaml-value-format-select.ant-select:not(.ant-select-customize-input) .ant-select-selector {
-            background: #eef2f7 !important;
-            border: 1px solid #94a3b8 !important;
+            background: rgb(var(--c-slate-100, 241 245 249)) !important;
+            border: 1px solid rgb(var(--c-slate-300, 148 163 184)) !important;
             border-radius: 8px !important;
             height: 40px !important;
             display: flex !important;
@@ -980,8 +983,9 @@ export const KubernetesRawYamlEditor = forwardRef<StepEditorHandle, StepEditorPr
             padding: 8px 12px !important;
           }
           .yaml-inline-codemirror .cm-gutters {
-            border-right: 1px solid #cbd5e1 !important;
-            background: #f8fafc !important;
+            border-right: 1px solid var(--sq-border-hairline) !important;
+            background: var(--sq-code-gutter) !important;
+            color: var(--sq-text-quaternary) !important;
           }
           .yaml-inline-codemirror .cm-focused {
             outline: none !important;

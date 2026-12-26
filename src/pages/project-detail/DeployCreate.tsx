@@ -4,8 +4,7 @@ import { Select, Radio, message, Checkbox } from 'antd'
 import { CloseCircleFilled, ExclamationCircleFilled, SearchOutlined } from '@ant-design/icons'
 import { useDelayedLoading } from 'components/ui/SmoothLoading'
 import { resolveActiveProject, useProjectContext } from './ProjectContext'
-import { getReleases, type ReleaseDto } from 'pages/apis/release'
-import { getChannels, type ChannelDto } from 'pages/apis/channel'
+import type { ReleaseDto } from 'pages/apis/release'
 import { getEnvironments, type EnvironmentDto } from 'pages/apis/environment'
 import { getProjectProgression, type ProjectProgression } from 'pages/apis/projectProgression'
 import { getMachines, type MachineDto } from 'pages/apis/machine'
@@ -14,6 +13,7 @@ import { createDeployment, previewDeployment, type DeploymentPreviewResult } fro
 import { CollapsibleSection, ExpandAllContext, type ExpandAllSignal } from './step-editors/shared/CollapsibleSection'
 import { ExecutionOptionsCard, ExecutionOptionsHeader } from './deployCreateLayout'
 import { Empty } from './step-editors/shared/Summary'
+import { findReleasesOfVersion } from './releaseLookup'
 import { DeployButton, useDeployShortcut, useDeploySubmit, type DeployOutcome } from './deployCreateDeployButton'
 import { EnvironmentChip, OptionSummaryText, PreviewTable, type PreviewRowModel } from './deployCreatePreview'
 import {
@@ -64,18 +64,6 @@ const FAILURE_MODES: FailureMode[] = ['Off', 'EnvironmentDefault', 'On']
 const ROUNDED_INPUT = 'mt-1.5 w-full rounded-[10px] border border-black/[0.12] bg-white px-3 py-2 text-[13.5px] text-[#18181b] outline-none transition-all focus:border-squid-blue focus:ring-[3px] focus:ring-squid-blue/15'
 
 // ── Data loading ─────────────────────────────────────────────────────────────
-
-async function findRelease(projectId: number, channels: ChannelDto[], version: string): Promise<ReleaseDto | null> {
-  const res = await getReleases({ projectId, pageSize: 200 }).catch(() => null)
-  const match = res?.releases.find((r) => r.version === version)
-  if (match) return match
-
-  if (channels.length === 0) return null
-
-  const responses = await Promise.all(channels.map((ch) => getReleases({ projectId, channelId: ch.id, pageSize: 200 }).catch(() => null)))
-
-  return responses.flatMap((r) => r?.releases ?? []).find((rel) => rel.version === version) ?? null
-}
 
 function labelFilter(input: string, option?: { label?: React.ReactNode }): boolean {
   return String(option?.label ?? '').toLowerCase().includes(input.toLowerCase())
@@ -358,17 +346,16 @@ const DeployCreate: React.FC = () => {
         const foundProject = await resolveActiveProject(projectName, contextProject)
         if (!foundProject) return
 
-        const [chanRes, progRes, envRes, machineRes, stepRes] = await Promise.all([
-          getChannels({ projectId: foundProject.id, pageSize: 1000 }).catch(() => null),
+        const decodedVersion = decodeURIComponent(version)
+        const [releases, progRes, envRes, machineRes, stepRes] = await Promise.all([
+          findReleasesOfVersion(foundProject.id, decodedVersion),
           getProjectProgression(foundProject.id).catch(() => null),
           getEnvironments({ pageSize: 1000 }).catch(() => null),
           getMachines({ pageSize: 2000, spaceId: foundProject.spaceId }).catch(() => null),
           getDeploymentSteps({ processId: foundProject.deploymentProcessId, pageIndex: 1, pageSize: 2000 }).catch(() => null),
         ])
 
-        const channels = chanRes?.channels.filter((c) => c.projectId === foundProject.id) ?? []
-        const decodedVersion = decodeURIComponent(version)
-        setRelease(await findRelease(foundProject.id, channels, decodedVersion))
+        setRelease(releases[0] ?? null)
         setProgression(progRes ?? null)
         setEnvironments(envRes?.environments ?? [])
         setMachines(machineRes?.machines ?? [])

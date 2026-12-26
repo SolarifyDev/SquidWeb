@@ -6,11 +6,10 @@ WORKDIR /app
 RUN apk add --no-cache git
 
 # Copy manifests first for better layer caching
-COPY package.json ./
-COPY pnpm-lock.yaml* package-lock.json* ./
+COPY package.json pnpm-lock.yaml ./
 
-# Preserve original install behaviour (project historically built with `npm install --force`)
-RUN npm install --force
+# The versions in the lockfile, so that the image holds the same app that was tested
+RUN corepack enable && pnpm install --frozen-lockfile
 
 # Copy the rest of the source and build
 COPY . .

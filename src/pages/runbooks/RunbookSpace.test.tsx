@@ -54,6 +54,7 @@ it('opens the Runbooks list from its own project navigation section between Sett
   axiosInstance.defaults.adapter = async (config) => {
     if (config.url === '/v2/projects') return response(config, { totalCount: 1, items: [project(2)] })
     if (config.url === '/v2/project-groups') return response(config, { totalCount: 0, items: [] })
+    if (config.url === '/v2/projects/102/my-permissions') return response(config, { projectId: 102, permissions: [], asMember: [] })
     if (config.url === '/v2/runbooks') return response(config, { totalCount: 1, items: [scopedRunbook(2)] })
     throw new Error(`Unexpected request: ${config.url}`)
   }
@@ -120,6 +121,9 @@ it('isolates same-name project lookups and Runbook details across Space switches
     if (config.url === '/v2/project-groups') {
       return response(config, { totalCount: 1, items: [{ id: 5, spaceId, name: `Group ${spaceId}` }] })
     }
+    if (config.url === `/v2/projects/${project(spaceId).id}/my-permissions`) {
+      return response(config, { projectId: project(spaceId).id, permissions: [], asMember: [] })
+    }
     if (config.url === '/v2/runbooks/9') {
       if (spaceId === 1 && !finishOldDetail) {
         await new Promise<void>((resolve) => { finishOldDetail = resolve })
@@ -157,6 +161,9 @@ it('isolates same-name project lookups and Runbook details across Space switches
 
   const sent = send.mock.calls.map(([config]) => config)
   expect(sent.filter(({ url }) => url === '/v2/projects').map(({ params }) => params.spaceId)).toEqual([1, 1, 2, 2, 1])
+  expect(sent.filter(({ url }) => url?.endsWith('/my-permissions')).map(({ url, params }) => [url, params.spaceId])).toEqual([
+    ['/v2/projects/101/my-permissions', 1], ['/v2/projects/102/my-permissions', 2], ['/v2/projects/101/my-permissions', 1],
+  ])
   const details = sent.filter(({ url }) => url === '/v2/runbooks/9')
   expect(details.map(({ params }) => params)).toEqual([
     { projectId: 101, spaceId: 1 }, { projectId: 102, spaceId: 2 }, { projectId: 101, spaceId: 1 },

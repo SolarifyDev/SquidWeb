@@ -2,18 +2,14 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { message, Switch } from 'antd'
 import { CheckOutlined, CopyOutlined, DownloadOutlined, SearchOutlined, VerticalAlignBottomOutlined } from '@ant-design/icons'
 import { isLogIssue, type TaskLogCategory } from './deploymentTaskModel'
+import { useFollowEnd } from './useFollowEnd'
 import './deploymentTask.css'
 
-export function useTaskLogPanel(followLiveOutput: boolean, output: object | null, showDetails = false) {
+export function useTaskLogPanel(followLiveOutput: boolean, verbose: boolean, setVerbose: (value: boolean) => void) {
   const [query, setQuery] = useState('')
   const [issuesOnly, setIssuesOnly] = useState(false)
-  const [verbose, setVerbose] = useState(showDetails)
-  const [autoFollow, setAutoFollow] = useState(true)
-  const endRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    if (followLiveOutput && autoFollow) endRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'end' })
-  }, [autoFollow, followLiveOutput, output])
+  const logRef = useRef<HTMLDivElement>(null)
+  const { following, follow } = useFollowEnd(logRef, followLiveOutput)
 
   const normalizedQuery = query.trim().toLowerCase()
   const matches = (category: TaskLogCategory, text: string, detail?: string | null) => (
@@ -21,7 +17,7 @@ export function useTaskLogPanel(followLiveOutput: boolean, output: object | null
     && (!normalizedQuery || text.toLowerCase().includes(normalizedQuery) || (detail ?? '').toLowerCase().includes(normalizedQuery))
   )
 
-  return { query, setQuery, issuesOnly, setIssuesOnly, verbose, setVerbose, autoFollow, setAutoFollow, endRef, matches }
+  return { query, setQuery, normalizedQuery, issuesOnly, setIssuesOnly, verbose, setVerbose, following, follow, logRef, matches }
 }
 
 function formatLogTimestamp(value: string | null | undefined): string | null {
@@ -80,7 +76,7 @@ interface TaskLogPanelProps {
 
 export function TaskLogPanel({ viewer, active, hasLogs, issueCount, getLogText, taskId, treeActions, pageActions,
   emptyMessage = hasLogs ? null : active ? 'Waiting for live log stream…' : 'This task produced no log output.', children }: TaskLogPanelProps) {
-  const { query, setQuery, issuesOnly, setIssuesOnly, verbose, setVerbose, autoFollow, setAutoFollow, endRef } = viewer
+  const { query, setQuery, issuesOnly, setIssuesOnly, verbose, setVerbose, following, follow, logRef } = viewer
   const [copied, setCopied] = useState(false)
   const [exporting, setExporting] = useState<'copy' | 'download' | null>(null)
   const mountedRef = useRef(true)
@@ -170,11 +166,11 @@ export function TaskLogPanel({ viewer, active, hasLogs, issueCount, getLogText, 
 
         <div className="flex flex-wrap items-center gap-1.5">
           {active ? (
-            <button type="button" onClick={() => setAutoFollow((current) => !current)}
-              className={`sq-btn sq-btn-sm ${autoFollow ? 'sq-btn-secondary !border-squid-blue/35 !bg-squid-blue/[0.06] !text-squid-blue' : 'sq-btn-quiet'}`}
-              title="Automatically scroll to newest log output" aria-pressed={autoFollow}>
+            <button type="button" onClick={() => follow(!following)}
+              className={`sq-btn sq-btn-sm ${following ? 'sq-btn-secondary !border-squid-blue/35 !bg-squid-blue/[0.06] !text-squid-blue' : 'sq-btn-quiet'}`}
+              title="Automatically scroll to newest log output" aria-pressed={following}>
               <VerticalAlignBottomOutlined aria-hidden="true" />
-              <span>{autoFollow ? 'Following' : 'Follow'}</span>
+              <span>{following ? 'Following' : 'Follow'}</span>
             </button>
           ) : null}
           <label className="mx-1 inline-flex cursor-pointer select-none items-center gap-1.5 text-[12.5px] text-[var(--sq-text-secondary)]">
@@ -194,9 +190,8 @@ export function TaskLogPanel({ viewer, active, hasLogs, issueCount, getLogText, 
         </div>
       </div>
 
-      <div className="sq-task-log-surface rounded-[12px] border border-black/[0.06] bg-[#fafaf9]/65 p-2">
+      <div ref={logRef} className="sq-task-log-surface rounded-[12px] border border-black/[0.06] bg-[#fafaf9]/65 p-2">
         {emptyMessage ? <div className="px-3 py-10 text-center text-[13px] text-[var(--sq-text-tertiary)]">{emptyMessage}</div> : children}
-        <div ref={endRef} />
       </div>
     </div>
   )

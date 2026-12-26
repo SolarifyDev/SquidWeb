@@ -13,4 +13,6 @@ export interface StepEditorProps {
   onSave: (savedStep: DeploymentStepDto) => void
   onStepNameChange?: (name: string) => void
   onPermissionDenied?: (message: string) => void
+  /** Used by the script editor to display a Runbook step to a viewer. */
+  readOnly?: boolean
 }

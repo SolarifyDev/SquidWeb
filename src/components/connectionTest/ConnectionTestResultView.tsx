@@ -15,7 +15,7 @@ function RawOutput({ output }: { output: string }) {
         {open ? 'Hide raw output' : 'Show raw output'}
       </Button>
       {open && (
-        <pre className="mt-1 max-h-72 overflow-auto rounded bg-gray-900 text-gray-100 text-xs p-3 whitespace-pre-wrap break-words" data-testid="connection-test-output">
+        <pre className="mt-1 max-h-72 overflow-auto sq-terminal rounded text-xs p-3 whitespace-pre-wrap break-words" data-testid="connection-test-output">
           {output}
         </pre>
       )}

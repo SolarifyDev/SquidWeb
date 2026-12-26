@@ -1,4 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useState } from 'react'
+import { PageErrorBoundary } from 'components/ui/PageErrorBoundary'
 import { useSpace } from 'contexts/SpaceContext'
 import { getAssistantAvailability, type AssistantAvailability } from 'pages/apis/assistantConversation'
 import AgentIcon from './AgentIcon'
@@ -92,9 +93,11 @@ export default function AssistantPanel() {
         ) : null}
       </button>
       {everOpened ? (
-        <Suspense fallback={null}>
-          <AssistantDrawer open={open} onClose={handleClose} onActivityChange={handleActivityChange} availability={availability ?? undefined} />
-        </Suspense>
+        <PageErrorBoundary part>
+          <Suspense fallback={null}>
+            <AssistantDrawer open={open} onClose={handleClose} onActivityChange={handleActivityChange} availability={availability ?? undefined} />
+          </Suspense>
+        </PageErrorBoundary>
       ) : null}
     </>
   )

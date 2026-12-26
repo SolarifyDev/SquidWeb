@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { memo } from 'react';
+import { StatusChip } from 'components/listPage/ListPage';
 import { Link } from 'react-router-dom';
 import { Tooltip } from 'antd';
 import { EditOutlined, PlusOutlined, RightOutlined } from '@ant-design/icons';
@@ -6,6 +7,7 @@ import type { ProjectDashboardEnvironment, ProjectDashboardItem } from 'pages/ap
 import { DeploymentStatusIcon, deploymentStatusLabel, deploymentStatusTone } from 'components/deployments/DeploymentStatusIcon';
 import { useDelayedLoading } from 'components/ui/SmoothLoading';
 import { formatRelativeTime } from 'pages/project-detail/releaseDetailModel';
+import { ProjectAvatar } from './ProjectAvatar';
 import { cellTimeLabel, type ProjectGroupView, type ProjectRowView } from './projectsModel';
 import './projects.css';
 
@@ -132,9 +134,9 @@ function NoEnvironments() {
   return <div className="px-5 pb-2 pt-3 text-[12.5px] text-slate-400">This group&apos;s projects use a lifecycle with no environments yet.</div>;
 }
 
-// ── Project row & unified monochrome architectural emblem ────────────────────
+// ── Project row ──────────────────────────────────────────────────────────────
 
-function ProjectRow({ row, environments, columns, spaceSlug }: { row: ProjectRowView; environments: ProjectDashboardEnvironment[]; columns: string; spaceSlug: string }) {
+const ProjectRow = memo(function ProjectRow({ row, environments, columns, spaceSlug }: { row: ProjectRowView; environments: ProjectDashboardEnvironment[]; columns: string; spaceSlug: string }) {
   const projectPath = `/${spaceSlug}/projects/${encodeURIComponent(row.slug || row.name)}`;
 
   return (
@@ -145,9 +147,7 @@ function ProjectRow({ row, environments, columns, spaceSlug }: { row: ProjectRow
           <div className="flex items-center gap-2 min-w-0">
             <span className="sq-projects-title truncate" title={row.name}>{row.name}</span>
             {row.isDisabled ? (
-              <span className="sq-chip flex-shrink-0" style={{ background: '#f3f4f6', color: '#6b7280' }}>
-                Disabled
-              </span>
+              <StatusChip tone="neutral" dot={false}>Disabled</StatusChip>
             ) : null}
           </div>
         </div>
@@ -163,42 +163,7 @@ function ProjectRow({ row, environments, columns, spaceSlug }: { row: ProjectRow
       ))}
     </div>
   );
-}
-
-/**
- * Unified, restrained monochrome Project Emblem (Octopus-inspired calm slate mark):
- * Avoids noisy rainbow letter avatars across multi-project dashboards while elevating
- * cleanly into Squid Ocean Blue on row hover.
- */
-export function ProjectAvatar({ name: _name, size = 34 }: { name: string; size?: number }) {
-  const iconSize = Math.round(size * 0.52);
-
-  return (
-    <span
-      className="sq-projects-avatar"
-      style={{ width: size, height: size }}
-      aria-hidden="true"
-    >
-      <svg
-        viewBox="0 0 20 20"
-        width={iconSize}
-        height={iconSize}
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.55"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      >
-        <rect x="2.75" y="3.25" width="14.5" height="13.5" rx="3" />
-        <path d="M2.75 7.25h14.5" />
-        <circle cx="5.4" cy="5.25" r="0.6" fill="currentColor" stroke="none" />
-        <circle cx="7.7" cy="5.25" r="0.6" fill="currentColor" stroke="none" />
-        <path d="M6.25 11.25h4.25" />
-        <path d="M6.25 13.75h7.5" />
-      </svg>
-    </span>
-  );
-}
+});
 
 // ── Deployment cell ──────────────────────────────────────────────────────────
 
