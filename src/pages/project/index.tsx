@@ -142,6 +142,7 @@ const Projects: React.FC = () => {
   const [collapsed, toggleGroup] = useCollapsedGroups(space.slug);
   const [addProjectGroupId, setAddProjectGroupId] = useState<number | null>(null);
   const [showAddGroup, setShowAddGroup] = useState(false);
+  const [createdGroups, setCreatedGroups] = useState<ProjectGroupDto[]>([]);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   // A typed letter shows at once; the grid follows.
@@ -150,14 +151,55 @@ const Projects: React.FC = () => {
   const total = projectCount(allGroups);
   const visibleGroups = useMemo(() => pageGroups(allGroups, page, PROJECTS_PAGE_SIZE), [allGroups, page]);
   const shownProjects = useGradualCount(projectCount(visibleGroups));
-  const groupOptions = useMemo<ProjectGroupDto[]>(() => (data.groups ?? []).map((group) => ({ id: group.id, name: group.name, description: group.description, slug: group.slug, spaceId: space.id })), [data.groups, space.id]);
+  const groupOptions = useMemo<ProjectGroupDto[]>(() => {
+    const summaryGroups = (data.groups ?? []).map((group) => ({ id: group.id, name: group.name, description: group.description, slug: group.slug, spaceId: space.id }));
+    return [...summaryGroups, ...createdGroups.filter((group) => group.spaceId === space.id && !summaryGroups.some((item) => item.id === group.id))];
+  }, [data.groups, createdGroups, space.id]);
   const projectNames = useMemo(() => (data.groups ?? []).flatMap((group) => (group.projects ?? []).map((project) => project.name)), [data.groups]);
   const hasAnyProject = projectNames.length > 0 || (data.groups ?? []).length > 0;
+
+  // getProjectSummaries may skip empty groups, so an omitted group proves nothing about deletion. Only a summary that
+  // now lists a group makes the optimistic entry redundant; deletions are pruned by the authoritative group read or a
+  // space change instead.
+  useEffect(() => {
+    setCreatedGroups((current) => {
+      if (current.length === 0) return current;
+      const listed = new Set((data.groups ?? []).map((group) => group.id));
+      const next = current.filter((group) => !listed.has(group.id));
+
+      return next.length === current.length ? current : next;
+    });
+  }, [data.groups]);
+
+  // Groups belong to one space; never carry an entry from the space the user just left.
+  useEffect(() => {
+    setCreatedGroups((current) => {
+      if (current.length === 0) return current;
+      const next = current.filter((group) => group.spaceId === space.id);
+
+      return next.length === current.length ? current : next;
+    });
+  }, [space.id]);
 
   const changePage = (next: number) => { setPage(next); scrollRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }); };
   const openAddProject = (groupId?: number) => setAddProjectGroupId(groupId ?? groupOptions[0]?.id ?? 0);
   const onProjectCreated = (project: ProjectDto) => navigate(`/${space.slug}/projects/${encodeURIComponent(project.slug || project.name)}`);
-  const onGroupCreated = () => { setShowAddGroup(false); void reload(); };
+  const onGroupCreated = (group: ProjectGroupDto) => {
+    setCreatedGroups((current) => [...current.filter((item) => item.id !== group.id), group]);
+    setShowAddGroup(false);
+    void reload();
+  };
+
+  // The Add Project modal reads the groups uncached, so it can prove a locally shown group is gone.
+  const onGroupsLoaded = (groups: ProjectGroupDto[]) => {
+    const listed = new Set(groups.map((group) => group.id));
+    setCreatedGroups((current) => {
+      if (current.length === 0) return current;
+      const next = current.filter((group) => group.spaceId !== space.id || listed.has(group.id));
+
+      return next.length === current.length ? current : next;
+    });
+  };
 
   const actions = (
     <>
@@ -190,7 +232,7 @@ const Projects: React.FC = () => {
 
       {renderBody()}
 
-      <AddProjectModal open={addProjectGroupId !== null} spaceId={space.id} spaceSlug={space.slug} groups={groupOptions} defaultGroupId={addProjectGroupId ?? undefined} existingNames={projectNames} onClose={() => setAddProjectGroupId(null)} onCreated={onProjectCreated} />
+      <AddProjectModal open={addProjectGroupId !== null} spaceId={space.id} spaceSlug={space.slug} groups={groupOptions} defaultGroupId={addProjectGroupId ?? undefined} existingNames={projectNames} onClose={() => setAddProjectGroupId(null)} onCreated={onProjectCreated} onGroupsLoaded={onGroupsLoaded} />
       <AddProjectGroupModal open={showAddGroup} spaceId={space.id} existingNames={groupOptions.map((group) => group.name)} onClose={() => setShowAddGroup(false)} onCreated={onGroupCreated} />
     </PageContainer>
   );
