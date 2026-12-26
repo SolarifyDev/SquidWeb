@@ -40,6 +40,14 @@ export function phaseLabel(phase: string): string {
   return phase
 }
 
+// A run is over with its terminal event, except when it goes back to the previous version after a failure: then that is still to come.
+export function isFinishedRun(events: MachineUpgradeEventItem[]): boolean {
+  const kinds = events.map((e) => e.kind)
+  const terminalAt = kinds.reduce((last, kind, i) => (UPGRADE_EVENTS_TERMINAL_KINDS.has(kind) ? i : last), -1)
+
+  return terminalAt >= 0 && !kinds.includes('rollback-start', terminalAt)
+}
+
 // The version a 'success' event reports. The agent writes the success event
 // message as "Upgrade to <version> complete", so this lets us tell whether a
 // terminal success belongs to the run we're currently watching.

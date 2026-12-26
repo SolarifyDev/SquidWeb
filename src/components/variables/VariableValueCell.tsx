@@ -11,9 +11,13 @@ import {
   InfoCircleOutlined,
   LockOutlined,
 } from '@ant-design/icons';
+import { lazyDialog } from 'components/ui/lazyDialog';
 import { VariableDto } from 'pages/apis/variableSet';
-import { VariableEditorModal } from './VariableEditorModal';
 import { ScopeDimension, VariableValueKind, fromValueKind, isMultiline, lineCount, toValueKind } from './variableModel';
+
+export const loadVariableEditorModal = () => import('./VariableEditorModal').then((module) => module.VariableEditorModal);
+
+const VariableEditorModal = lazyDialog(loadVariableEditorModal);
 
 const KIND_OPTIONS = [
   { label: 'Text', value: 'Text' },

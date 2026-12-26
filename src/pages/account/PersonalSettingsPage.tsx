@@ -9,8 +9,9 @@ import { ApiKeyList } from 'components/apiKeys/ApiKeyList'
 import { SettingsDetailPanel as DetailPanel } from 'pages/settings/components/DetailFormTemplate'
 import { SidebarGroupLabel, SidebarNavButton, SidebarShell } from 'components/ui/SidebarNav'
 import { clearMustChangePasswordRequirement, getAuthUser } from 'utils/auth'
+import { MyComputerSection } from './myComputer/MyComputerSection'
 
-type AccountSectionKey = 'profile' | 'logins' | 'api-keys' | 'recent-activity'
+type AccountSectionKey = 'profile' | 'logins' | 'api-keys' | 'my-computer' | 'recent-activity'
 type ProfileCardKey = 'displayName' | 'emailAddress'
 type LoginCardKey = 'ldap'
 
@@ -24,6 +25,7 @@ const ACCOUNT_SECTIONS: Array<{ key: AccountSectionKey; label: string }> = [
   { key: 'profile', label: 'My Profile' },
   { key: 'logins', label: 'My Logins' },
   { key: 'api-keys', label: 'My API Keys' },
+  { key: 'my-computer', label: 'AI Agent' },
   { key: 'recent-activity', label: 'My Recent Activity' },
 ]
 
@@ -301,7 +303,7 @@ export default function PersonalSettingsPage() {
     </div>
   )
 
-  const showHeaderMenu = activeSection !== 'api-keys'
+  const showHeaderMenu = activeSection !== 'api-keys' && activeSection !== 'my-computer'
 
   const renderHeaderActions = () => {
     if (activeSection === 'profile') {
@@ -379,7 +381,9 @@ export default function PersonalSettingsPage() {
                         ? 'Manage how you sign in to Squid.'
                         : activeSection === 'api-keys'
                           ? 'Create and revoke personal API keys.'
-                          : 'Review the recent activity available for your account.'}
+                          : activeSection === 'my-computer'
+                            ? 'Connect your own computer so the AI tool on it can answer your Squid assistant.'
+                            : 'Review the recent activity available for your account.'}
                   </p>
                 </div>
 
@@ -392,7 +396,9 @@ export default function PersonalSettingsPage() {
                   ? renderLoginsSection()
                   : activeSection === 'api-keys'
                     ? renderApiKeysSection()
-                    : renderRecentActivitySection()}
+                    : activeSection === 'my-computer'
+                      ? <MyComputerSection />
+                      : renderRecentActivitySection()}
             </div>
           )}
         </main>

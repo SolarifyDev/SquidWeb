@@ -1,0 +1,217 @@
+import { useState } from 'react'
+import { Link, useLocation, useParams } from 'react-router-dom'
+import { Input, message, Modal } from 'antd'
+import { AppstoreOutlined, CheckCircleOutlined, CopyOutlined, ExportOutlined, WarningOutlined } from '@ant-design/icons'
+import PageContainer from 'components/PageContainer'
+import { DetailHeader, DetailTabs, EmptyState, ListRows, ListSkeleton, ResourceRow, StatusChip } from 'components/listPage/ListPage'
+import { usePermissions } from 'contexts/PermissionContext'
+import { useSpace } from 'contexts/SpaceContext'
+import { getApp, goBackTo, publishApp, type AppDetail, type AppVersion } from 'pages/apis/apps'
+import { apiErrorMessage } from 'pages/packages/packageUi'
+import { decidesOf } from 'pages/project-access/accessModel'
+import { ProjectAccess } from 'pages/project-access/ProjectAccess'
+import { useMyProjectPermissions } from 'pages/project-access/useMyProjectPermissions'
+import { canDeployApp, canPublishVersion, onlyPublishesApps } from './access'
+import { consequenceOf, describeProblem, displayAddress, portError, STATUS, timeAgo, whereItRuns } from './appsModel'
+import { NewVersionModal } from './NewVersionModal'
+import { PublishProgress } from './PublishProgress'
+import { usePolling } from './usePolling'
+import './apps.css'
+
+const PUBLISHING_POLL_MS = 2_000
+const IDLE_POLL_MS = 30_000
+
+type Tab = 'overview' | 'versions' | 'settings' | 'access'
+
+function Address({ address }: { address: string }) {
+  const copy = () => navigator.clipboard.writeText(address).then(() => message.success('Address copied'), () => message.error('Copy it by hand: the browser did not allow it.'))
+
+  return (
+    <div className="apps-address">
+      <a href={address} target="_blank" rel="noopener noreferrer">{displayAddress(address)}</a>
+      <button type="button" className="sq-btn sq-btn-neutral" onClick={() => void copy()}><CopyOutlined aria-hidden />Copy</button>
+      <a className="sq-btn sq-btn-primary" href={address} target="_blank" rel="noopener noreferrer"><ExportOutlined aria-hidden />Open</a>
+    </div>
+  )
+}
+
+function ProblemBanner({ app, onSettings }: { app: AppDetail; onSettings: (() => void) | null }) {
+  if (!app.problem || app.status === 'Publishing') return null
+
+  const text = describeProblem(app.problem)
+
+  return (
+    <div className="apps-banner" data-tone={app.version ? 'warning' : 'danger'} role="alert">
+      <WarningOutlined className="apps-banner-icon" aria-hidden />
+      <div className="min-w-0 flex-1 basis-[280px]">
+        <div className="apps-strong">{app.problem.version && app.version ? `Version ${app.problem.version} did not go online: ` : ''}{text.title}</div>
+        <div className="text-[13px] leading-5 text-[var(--sq-text-secondary)]">{[text.help, consequenceOf(app)].filter(Boolean).join(' ')}</div>
+      </div>
+      {text.fixInSettings && onSettings ? <button type="button" className="sq-btn sq-btn-neutral" onClick={onSettings}>Change settings</button> : null}
+    </div>
+  )
+}
+
+function VersionRow({ version, busy, onGoBack }: { version: AppVersion; busy: boolean; onGoBack: ((version: AppVersion) => void) | null }) {
+  const running = ['Pending', 'Executing', 'Cancelling'].includes(version.state ?? '')
+
+  return (
+    <ResourceRow
+      title={`Version ${version.version}`}
+      badges={version.isOnline ? <StatusChip tone="success">Online now</StatusChip> : running ? <StatusChip tone="info">Publishing</StatusChip> : version.problem ? <StatusChip tone="danger">Did not go online</StatusChip> : null}
+      description={[timeAgo(version.at), version.problem ? describeProblem(version.problem).title : ''].filter(Boolean).join(', ')}
+      actions={version.canGoBackTo && onGoBack ? <button type="button" className="sq-btn sq-btn-neutral sq-btn-sm" disabled={busy} onClick={() => onGoBack(version)}>Go back to this</button> : undefined}
+    />
+  )
+}
+
+function Fact({ label, children }: { label: string; children: React.ReactNode }) {
+  return <div className="flex gap-3 border-t border-[var(--sq-border-hairline)] px-5 py-2.5 text-[13.5px] first:border-t-0"><span className="apps-muted w-28 flex-none">{label}</span><span className="min-w-0 break-words">{children}</span></div>
+}
+
+function Settings({ app, spaceId, canPublish, onPublished }: { app: AppDetail; spaceId: number; canPublish: boolean; onPublished: () => void }) {
+  const [port, setPort] = useState(app.containerPort ? String(app.containerPort) : '')
+  const [healthPath, setHealthPath] = useState(app.healthPath ?? '')
+  const [saving, setSaving] = useState(false)
+  const [failure, setFailure] = useState<string | null>(null)
+  const portProblem = portError(port, false)
+  const latest = app.versions[0]
+  const isDockerfile = app.kind === 'dockerfile'
+  const changed = (port.trim() !== '' && Number(port) !== app.containerPort) || (healthPath.trim() !== '' && healthPath.trim() !== app.healthPath)
+
+  const save = async () => {
+    setSaving(true)
+    setFailure(null)
+
+    try {
+      await publishApp({ spaceId, projectId: app.projectId, packageId: app.packageId, version: latest.version, ...(isDockerfile && port.trim() ? { containerPort: Number(port) } : {}), ...(healthPath.trim() ? { healthPath: healthPath.trim() } : {}) })
+      onPublished()
+    } catch (error) {
+      setFailure(apiErrorMessage(error, 'The change could not be published.'))
+      setSaving(false)
+    }
+  }
+
+  const disabled = !canPublish || saving
+
+  return (
+    <div className="sq-list-card">
+      {isDockerfile ? (
+        <div className="apps-field">
+          <label className="apps-field-label" htmlFor="setting-port">Port</label>
+          <div>
+            <Input id="setting-port" inputMode="numeric" className="max-w-[160px]" value={port} placeholder="From your project" disabled={disabled} onChange={(event) => setPort(event.target.value)} />
+            <p className="apps-muted m-0 mt-1">The port your app listens on. Its web address does not change.</p>
+            {portProblem ? <p className="apps-error" role="alert">{portProblem}</p> : null}
+          </div>
+        </div>
+      ) : null}
+      <div className="apps-field">
+        <label className="apps-field-label" htmlFor="setting-health">Page to check</label>
+        <div>
+          <Input id="setting-health" className="max-w-[320px]" value={healthPath} placeholder="From your project, else /" disabled={disabled} onChange={(event) => setHealthPath(event.target.value)} />
+          <p className="apps-muted m-0 mt-1">Squid opens this page to see that a new version works before it replaces the old one.</p>
+        </div>
+      </div>
+      {canPublish && latest ? (
+        <div className="flex flex-wrap items-center gap-3 border-t border-[var(--sq-border-hairline)] px-5 py-4">
+          <button type="button" className={`sq-btn sq-btn-primary ${saving ? 'is-loading' : ''}`} aria-busy={saving} disabled={saving || !changed || Boolean(portProblem) || app.status === 'Publishing'} onClick={() => void save()}>
+            {saving ? <span className="sq-btn-spinner" aria-hidden /> : null}Save and publish again
+          </button>
+          <span className="apps-muted">Publishes version {latest.version} with these settings.</span>
+          {failure ? <p className="apps-error m-0 w-full" role="alert">{failure}</p> : null}
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+const AppPage = () => {
+  const { space } = useSpace()
+  const access = usePermissions()
+  const projectId = Number(useParams().projectId)
+  const justPublished = Boolean((useLocation().state as { published?: boolean } | null)?.published)
+  const [chosenTab, setTab] = useState<Tab>('overview')
+  const [publishing, setPublishing] = useState(false)
+  const [goingBack, setGoingBack] = useState(false)
+  const { mine, reload: reloadMine } = useMyProjectPermissions(projectId)
+  const decides = decidesOf(mine)
+  const tab = chosenTab === 'access' && decides === 'no' ? 'overview' : chosenTab
+  const { data: app, error, reload } = usePolling(() => getApp(projectId), `${space.id}/${projectId}`, (shown) => (shown?.status === 'Publishing' ? PUBLISHING_POLL_MS : IDLE_POLL_MS))
+
+  if (error) return <PageContainer><div className="sq-list-card"><EmptyState icon={<AppstoreOutlined />} title="This app could not be loaded" description={apiErrorMessage(error, 'Try again in a moment.')} action={<Link className="sq-btn sq-btn-neutral" to={`/${space.slug}/apps`}>All apps</Link>} /></div></PageContainer>
+  if (!app) return <PageContainer><div className="sq-list-card"><ListSkeleton /></div></PageContainer>
+
+  const status = STATUS[app.status]
+  const canPublish = app.canPublish && canPublishVersion(mine, app.environmentId, access)
+  const isPublishing = app.status === 'Publishing'
+  const failedNow = Boolean(app.problem && app.problem.code !== 'server_unreachable')
+  const showsSuccess = justPublished && app.status === 'Online'
+
+  const refresh = () => { setTab('overview'); reload() }
+
+  const goBack = (version: AppVersion) => {
+    Modal.confirm({
+      title: `Go back to version ${version.version}?`,
+      content: app.version ? `Version ${app.version} stays online until version ${version.version} works.` : undefined,
+      okText: 'Go back',
+      centered: true,
+      onOk: async () => {
+        setGoingBack(true)
+        try {
+          await goBackTo(space.id, app, version)
+          refresh()
+        } catch (failure) {
+          message.error(apiErrorMessage(failure, 'Going back could not be started.'))
+        } finally {
+          setGoingBack(false)
+        }
+      },
+    })
+  }
+
+  const onGoBack = canDeployApp(mine, app.environmentId, access) ? goBack : null
+
+  const renderVersions = (versions: AppVersion[]) => <ListRows>{versions.map((version) => <VersionRow key={version.deploymentId} version={version} busy={isPublishing || goingBack} onGoBack={onGoBack} />)}</ListRows>
+
+  return (
+    <PageContainer>
+      <DetailHeader
+        backTo={`/${space.slug}/apps`}
+        backLabel="Apps"
+        title={app.name}
+        badges={<StatusChip tone={status.tone}>{status.label}</StatusChip>}
+        extra={canPublish ? <button type="button" className="sq-btn sq-btn-primary" disabled={isPublishing} onClick={() => setPublishing(true)}>Publish new version</button> : undefined}
+      />
+      <DetailTabs<Tab> tabs={[{ key: 'overview', label: 'Overview' }, { key: 'versions', label: 'Versions' }, ...(app.canPublish ? [{ key: 'settings' as const, label: 'Settings' }] : []), ...(decides !== 'no' ? [{ key: 'access' as const, label: 'Access' }] : [])]} active={tab} onChange={setTab} />
+
+      {tab === 'overview' ? (
+        <>
+          {showsSuccess ? <div className="apps-banner" data-tone="success" role="status"><CheckCircleOutlined className="apps-banner-icon" aria-hidden /><div className="apps-strong">{app.name} is online</div></div> : null}
+          <ProblemBanner app={app} onSettings={canPublish ? () => setTab('settings') : null} />
+          {isPublishing ? <p className="apps-muted mb-3 mt-0">You can leave this page, publishing carries on.{app.version ? ` Version ${app.version} stays online until the new one works.` : ''}</p> : null}
+          {app.lastTaskId && (isPublishing || failedNow) ? <PublishProgress key={app.lastTaskId} taskId={app.lastTaskId} onOver={reload} /> : null}
+          {app.address ? <div className="mb-4"><Address address={app.address} /></div> : null}
+          <div className="grid gap-4 lg:grid-cols-2">
+            <section className="sq-list-card">
+              <h2 className="apps-heading border-b border-[var(--sq-border-hairline)] px-5 py-3.5">Recent versions</h2>
+              {renderVersions(app.versions.slice(0, 3))}
+            </section>
+            <section className="sq-list-card self-start">
+              <h2 className="apps-heading border-b border-[var(--sq-border-hairline)] px-5 py-3.5">Setup</h2>
+              <Fact label="Runs on">{whereItRuns(app)}</Fact>
+              <Fact label="Online version">{app.version ?? 'None yet'}</Fact>
+              {onlyPublishesApps(access) ? null : <Fact label="Everything else"><Link to={`/${space.slug}/projects/${encodeURIComponent(app.slug)}`}>View in Deploy</Link></Fact>}
+            </section>
+          </div>
+        </>
+      ) : null}
+      {tab === 'versions' ? <div className="sq-list-card">{renderVersions(app.versions)}</div> : null}
+      {tab === 'settings' ? <Settings key={app.lastTaskId ?? 0} app={app} spaceId={space.id} canPublish={canPublish} onPublished={refresh} /> : null}
+      {tab === 'access' && decides !== 'no' ? <ProjectAccess key={app.projectId} projectId={app.projectId} projectName={app.name} decides={decides} onChanged={reloadMine} /> : null}
+      <NewVersionModal app={app} spaceId={space.id} open={publishing} onClose={() => setPublishing(false)} onPublished={() => { setPublishing(false); refresh() }} />
+    </PageContainer>
+  )
+}
+
+export default AppPage

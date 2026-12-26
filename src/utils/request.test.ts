@@ -116,6 +116,24 @@ describe('canonical (v2) requests', () => {
     expect(handleUnauthorizedSession).toHaveBeenCalledTimes(1)
   })
 
+  it.each([
+    ['keeps the session when the answer is about the password', { code: 401, msg: 'Current password is incorrect', data: null }, 0],
+    ['ends it when the sign-in is refused, which has no body', '', 1],
+    ['ends it when something in front of the server refuses', '<html>401</html>', 1],
+  ])('on a call that checks a password, a 401 %s', async (_, body, ended) => {
+    answer(401, body)
+
+    await expect(apiV2.post('/v2/users/7/password', {}, { checksPassword: true })).rejects.toThrow()
+    expect(handleUnauthorizedSession).toHaveBeenCalledTimes(ended)
+  })
+
+  it('names the sign-in the refused request was sent with, whatever the browser holds by then', async () => {
+    answer(401, '')
+
+    await expect(axiosInstance.get('/v2/users/me', { headers: { Authorization: 'Bearer sent-with' } })).rejects.toBeInstanceOf(AxiosError)
+    expect(handleUnauthorizedSession).toHaveBeenCalledWith('Bearer sent-with')
+  })
+
   it('leaves legacy calls rejecting with the raw axios error on a non-2xx answer', async () => {
     answer(400, { code: 400, msg: 'Bad', data: null })
 

@@ -27,7 +27,7 @@ async function openDialog(onDeleted = vi.fn()) {
 
 beforeEach(() => {
   vi.mocked(usePermissions).mockReturnValue({
-    loading: false, error: null, permissions: ['ReleaseDelete'], isAdmin: false,
+    loading: false, loaded: true, error: null, permissions: ['ReleaseDelete'], isAdmin: false,
     hasPermission: (permission) => permission === 'ReleaseDelete', refreshPermissions: vi.fn(),
   })
   vi.mocked(deleteRelease).mockReset()
@@ -37,7 +37,7 @@ afterEach(cleanup)
 describe('DeleteReleaseButton', () => {
   it('hides deletion without permission', () => {
     vi.mocked(usePermissions).mockReturnValue({
-      loading: false, error: null, permissions: [], isAdmin: false,
+      loading: false, loaded: true, error: null, permissions: [], isAdmin: false,
       hasPermission: () => false, refreshPermissions: vi.fn(),
     })
     render(<DeleteReleaseButton release={release} onDeleted={vi.fn()} />)

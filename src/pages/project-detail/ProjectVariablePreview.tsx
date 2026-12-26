@@ -9,12 +9,10 @@ import { getEnvironments, type EnvironmentDto } from 'pages/apis/environment'
 import { getMachines, type MachineDto } from 'pages/apis/machine'
 import { type ProjectDto } from 'pages/apis/project'
 import { resolveActiveProject, useProjectContext } from './ProjectContext'
+import { loadProjectVariableSets } from './includedVariableSets'
 import { ProjectPageHeader } from './ProjectPageHeader'
 import {
-  GetVariableSet,
-  GetVariableSets,
   VariableScopeType,
-  VariableSetOwnerType,
   type VariableDto,
   type VariableScopeDto,
   type VariableSetDto,
@@ -28,9 +26,6 @@ interface PreviewVariableRow {
   scopes: VariableScopeDto[]
   sortOrder: number
 }
-
-const parseIncludedIds = (includedRaw: number[] | undefined | null) =>
-  Array.from(new Set((includedRaw ?? []).filter((id) => Number.isInteger(id) && id > 0)))
 
 const getDisplayName = (set: VariableSetDto) => {
   const name = (set.name ?? set.Name ?? '').trim()
@@ -132,11 +127,12 @@ const ProjectVariablePreview: React.FC = () => {
           return
         }
 
-        const [channelsRes, environmentsRes, stepsRes, machinesRes] = await Promise.all([
+        const [channelsRes, environmentsRes, stepsRes, machinesRes, variableSets] = await Promise.all([
           getChannels({ projectId: foundProject.id, pageSize: 1000 }).catch(() => ({ channels: [] as ChannelDto[], count: 0 })),
           getEnvironments({ pageSize: 1000, spaceId: foundProject.spaceId }).catch(() => ({ environments: [] as EnvironmentDto[], count: 0 })),
           getDeploymentSteps({ processId: foundProject.deploymentProcessId, pageIndex: 1, pageSize: 2000 }).catch(() => ({ steps: [] as DeploymentStepDto[], count: 0 })),
           getMachines({ pageSize: 2000, spaceId: foundProject.spaceId }).catch(() => ({ machines: [] as MachineDto[], count: 0 })),
+          loadProjectVariableSets(foundProject),
         ])
 
         const nextChannels = [...(channelsRes.channels ?? [])]
@@ -168,50 +164,8 @@ const ProjectVariablePreview: React.FC = () => {
         })
         setSelectedTargetId(undefined)
 
-        const includedIds = parseIncludedIds(foundProject.includedLibraryVariableSetIds)
-        let resolvedIncludedSetIds: number[] = []
-
-        if (includedIds.length > 0) {
-          const librarySetsRes = await GetVariableSets({
-            pageIndex: 1,
-            pageSize: 1000,
-            ownerType: VariableSetOwnerType.LibraryVariableSet,
-            spaceId: foundProject.spaceId,
-          }).catch(() => ({ variableSets: [] as VariableSetDto[], count: 0 }))
-
-          const librarySets = librarySetsRes.variableSets ?? []
-          const librarySetByOwnerId = new Map<number, VariableSetDto>(
-            librarySets
-              .filter((set) => Number.isInteger(set.ownerId) && set.ownerId > 0)
-              .map((set) => [set.ownerId, set]),
-          )
-          const librarySetById = new Map<number, VariableSetDto>(librarySets.map((set) => [set.id, set]))
-
-          resolvedIncludedSetIds = includedIds.map((includeId) => {
-            const byOwnerId = librarySetByOwnerId.get(includeId)
-            if (byOwnerId) return byOwnerId.id
-            const byId = librarySetById.get(includeId)
-            if (byId) return byId.id
-            return includeId
-          })
-        }
-
-        const variableSetIds = Array.from(
-          new Set([foundProject.variableSetId, ...resolvedIncludedSetIds].filter((id): id is number => Number.isInteger(id) && id > 0)),
-        )
-
-        if (variableSetIds.length === 0) {
-          setRows([])
-          return
-        }
-
-        const details = await Promise.all(
-          variableSetIds.map((id) => GetVariableSet(id).catch(() => null)),
-        )
-
         const nextRows: PreviewVariableRow[] = []
-        details.forEach((set) => {
-          if (!set) return
+        variableSets.forEach((set) => {
           const visibleVariables = sanitizeVariables(
             set.variables ?? [],
             set.name ?? set.Name,

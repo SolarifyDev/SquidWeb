@@ -30,6 +30,8 @@ export interface GetReleasesRequest {
   pageSize?: number
   channelId?: number
   projectId?: number
+  /** Only releases of exactly this version. */
+  version?: string
 }
 
 export interface GetReleasesResponseData {
@@ -77,6 +79,7 @@ export async function getReleases(params?: GetReleasesRequest): Promise<GetRelea
   const filters = {
     ...(typeof params?.projectId === 'number' ? { projectId: params.projectId } : {}),
     ...(typeof params?.channelId === 'number' ? { channelId: params.channelId } : {}),
+    ...(params?.version ? { version: params.version } : {}),
   }
 
   const page = await getPage<ReleaseListItemDto>('/v2/releases', pageWindow(params?.pageIndex ?? 1, params?.pageSize ?? 30), filters)

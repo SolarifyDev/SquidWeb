@@ -1,19 +1,24 @@
+import { subscribeInFlight } from 'utils/request'
+
 // Central lazy route loader registry so route chunks can be both code-split AND
-// silently prefetched on hover/focus (eliminating perceived transition delay)
+// silently prefetched on hover/focus (eliminating perceived transition delay).
 
 type Loader = () => Promise<unknown>
 
 const prefetched = new Set<Loader>()
 
-export function triggerPrefetch(loader: Loader | undefined) {
+export async function triggerPrefetch(loader: Loader | undefined) {
   if (!loader || prefetched.has(loader)) return
   prefetched.add(loader)
-  loader().catch(() => {
+  await loader().catch(() => {
     prefetched.delete(loader)
   })
 }
 
 export const pageLoaders = {
+  Apps: () => import('pages/apps'),
+  NewApp: () => import('pages/apps/new'),
+  AppDetail: () => import('pages/apps/detail'),
   Project: () => import('pages/project'),
   ProjectGroupDetail: () => import('pages/project-group-detail'),
   ImportProjects: () => import('pages/project/ImportProjects'),
@@ -57,94 +62,71 @@ export const pageLoaders = {
   LegacyProjectDetailRedirect: () => import('pages/project-detail/LegacyProjectDetailRedirect'),
   ProjectSettings: () => import('pages/project-detail/ProjectSettings'),
   DeploymentSettings: () => import('pages/project-detail/DeploymentSettings'),
+  ProjectAccessPage: () => import('pages/project-detail/ProjectAccessPage'),
   ProjectVersionControl: () => import('pages/project-detail/ProjectVersionControl'),
   SettingsPage: () => import('pages/settings'),
   PersonalSettingsPage: () => import('pages/account/PersonalSettingsPage'),
 } as const
 
-const ROUTE_PREFETCH_PATTERNS: Array<[RegExp, Loader[]]> = [
-  [/^\/[^/]+\/projects\/?$/, [pageLoaders.Project]],
-  [/^\/[^/]+\/projects\/import/, [pageLoaders.ImportProjects]],
-  [/^\/[^/]+\/projects\/[^/]+\/deployments\/process/, [pageLoaders.Process]],
-  [/^\/[^/]+\/projects\/[^/]+\/deployments\/channels/, [pageLoaders.Channels]],
-  [/^\/[^/]+\/projects\/[^/]+\/deployments\/settings/, [pageLoaders.DeploymentSettings]],
-  [/^\/[^/]+\/projects\/[^/]+\/deployments\/?$/, [pageLoaders.Deployments]],
-  [/^\/[^/]+\/projects\/[^/]+\/releases\/create/, [pageLoaders.ReleasesCreate]],
-  [/^\/[^/]+\/projects\/[^/]+\/releases\/?$/, [pageLoaders.Releases]],
-  [/^\/[^/]+\/projects\/[^/]+\/variables\/library/, [pageLoaders.ProjectVariableSets]],
-  [/^\/[^/]+\/projects\/[^/]+\/variables\/all/, [pageLoaders.ProjectAllVariables]],
-  [/^\/[^/]+\/projects\/[^/]+\/variables\/preview/, [pageLoaders.ProjectVariablePreview]],
-  [/^\/[^/]+\/projects\/[^/]+\/variables/, [pageLoaders.ProjectVariables]],
-  [/^\/[^/]+\/projects\/[^/]+\/tasks/, [pageLoaders.ProjectTasks]],
-  [/^\/[^/]+\/projects\/[^/]+\/settings\/versioncontrol/, [pageLoaders.ProjectVersionControl]],
-  [/^\/[^/]+\/projects\/[^/]+\/settings/, [pageLoaders.ProjectSettings]],
-  [/^\/[^/]+\/projects\/[^/]+\/?$/, [pageLoaders.ProjectDetail, pageLoaders.Deployments]],
-  [/^\/[^/]+\/library\/variables\/?$/, [pageLoaders.VariableSets]],
-  [/^\/[^/]+\/library\/packages\/?$/, [pageLoaders.SquidPackages]],
-  [/^\/[^/]+\/library\/certificates\/?$/, [pageLoaders.CertificatesPage]],
-  [/^\/[^/]+\/infrastructure\/overview/, [pageLoaders.InfrastructureOverviewPage]],
-  [/^\/[^/]+\/deployment\/targets\/add/, [pageLoaders.AddDeploymentTargetPage]],
-  [/^\/[^/]+\/deployment\/targets\/?$/, [pageLoaders.DeploymentTargets]],
-  [/^\/[^/]+\/environments\/?$/, [pageLoaders.Environments]],
-  [/^\/[^/]+\/infrastructure\/machinepolicies\/?$/, [pageLoaders.MachinePolicies]],
-  [/^\/[^/]+\/infrastructure\/accounts\/?$/, [pageLoaders.Accounts]],
-  [/^\/[^/]+\/external\/feeds\/?$/, [pageLoaders.ExternalFeeds]],
-  [/^\/[^/]+\/lifecycles\/?$/, [pageLoaders.Lifecycles]],
-  [/^\/[^/]+\/settings/, [pageLoaders.SettingsPage]],
-  [/^\/tasks\/?$/, [pageLoaders.Tasks]],
-  [/^\/users\/me/, [pageLoaders.PersonalSettingsPage]],
-]
+/** Longer than the gap between two waves of a page's own requests. */
+const QUIET_MS = 400
 
-export function prefetchRoute(path: string) {
-  const cleanPath = path.split('?')[0].split('#')[0]
-  for (const [pattern, loaders] of ROUTE_PREFETCH_PATTERNS) {
-    if (pattern.test(cleanPath)) {
-      for (const loader of loaders) triggerPrefetch(loader)
-      return
-    }
+/** Runs the task once, as soon as no request the user is waiting for has been in flight for a moment. */
+export function whenQuiet(task: () => void): () => void {
+  let timer: number | undefined
+
+  const stop = subscribeInFlight(({ inFlight }) => {
+    window.clearTimeout(timer)
+    if (inFlight === 0) timer = window.setTimeout(run, QUIET_MS)
+  })
+
+  function cancel() {
+    window.clearTimeout(timer)
+    stop()
   }
+
+  function run() {
+    cancel()
+    task()
+  }
+
+  return cancel
 }
 
-function scheduleIdle(task: () => void, timeout = 1200): () => void {
-  if (import.meta.env.MODE === 'test' || typeof window === 'undefined') {
-    return () => {}
-  }
-  const win = window as Window & {
-    requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number
-    cancelIdleCallback?: (id: number) => void
-  }
-  if (typeof win.requestIdleCallback === 'function') {
-    const id = win.requestIdleCallback(task, { timeout })
-    return () => win.cancelIdleCallback?.(id)
-  }
-  const timer = window.setTimeout(task, 350)
-  return () => window.clearTimeout(timer)
+/** Fetches code the user is likely to need next, one piece at a time so that a real request never has to queue behind it. */
+export function prefetchWhenQuiet(loaders: Array<Loader | undefined>): () => void {
+  if (import.meta.env.MODE === 'test') return () => {}
+
+  return whenQuiet(async () => {
+    for (const loader of loaders) await triggerPrefetch(loader)
+  })
 }
 
-/** Silently warm core Deploy routes on browser idle so sidebar navigation never hits Suspense. */
+/** Warm the sidebar's pages so that navigation never hits Suspense. */
 export function prefetchDeployWorkspaceRoutes(): () => void {
-  return scheduleIdle(() => {
-    triggerPrefetch(pageLoaders.Project)
-    triggerPrefetch(pageLoaders.Environments)
-    triggerPrefetch(pageLoaders.Lifecycles)
-    triggerPrefetch(pageLoaders.DeploymentTargets)
-    triggerPrefetch(pageLoaders.VariableSets)
-    triggerPrefetch(pageLoaders.Tasks)
-    triggerPrefetch(pageLoaders.ProjectDetail)
-  })
+  return prefetchWhenQuiet([
+    pageLoaders.Project,
+    pageLoaders.ProjectDetail,
+    pageLoaders.Deployments,
+    pageLoaders.Environments,
+    pageLoaders.Lifecycles,
+    pageLoaders.DeploymentTargets,
+    pageLoaders.VariableSets,
+    pageLoaders.Tasks,
+  ])
 }
 
-/** Silently warm sibling ProjectDetail tabs once inside a project so tab clicks feel native-instant. */
+/** Warm the other tabs once inside a project so that tab clicks feel native-instant. */
 export function prefetchProjectSiblingRoutes(): () => void {
-  return scheduleIdle(() => {
-    triggerPrefetch(pageLoaders.Deployments)
-    triggerPrefetch(pageLoaders.Process)
-    triggerPrefetch(pageLoaders.Channels)
-    triggerPrefetch(pageLoaders.Releases)
-    triggerPrefetch(pageLoaders.ReleaseDetail)
-    triggerPrefetch(pageLoaders.DeploymentSettings)
-    triggerPrefetch(pageLoaders.ProjectVariables)
-    triggerPrefetch(pageLoaders.ProjectTasks)
-    triggerPrefetch(pageLoaders.ProjectSettings)
-  })
+  return prefetchWhenQuiet([
+    pageLoaders.Deployments,
+    pageLoaders.Process,
+    pageLoaders.Releases,
+    pageLoaders.ReleaseDetail,
+    pageLoaders.ProjectVariables,
+    pageLoaders.Channels,
+    pageLoaders.DeploymentSettings,
+    pageLoaders.ProjectTasks,
+    pageLoaders.ProjectSettings,
+  ])
 }

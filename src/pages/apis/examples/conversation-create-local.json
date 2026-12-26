@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v2/assistant-conversations",
+    "headers": {},
+    "body": {
+      "spaceId": 1,
+      "engine": {
+        "kind": "local",
+        "runnerId": "af96b622-794c-4519-8b36-dd6824483aee",
+        "harness": "antigravity"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "data": {
+        "id": "b9ec63cc-ab4b-493b-be5c-60cf977f105e",
+        "spaceId": 1,
+        "title": "",
+        "createdDate": "2026-12-16T10:02:00.308706+00:00",
+        "updatedDate": "2026-12-16T10:02:00.308706+00:00",
+        "engine": {
+          "kind": "local",
+          "runnerId": "af96b622-794c-4519-8b36-dd6824483aee",
+          "runnerName": "Mars's MacBook",
+          "harness": "antigravity",
+          "harnessName": "Antigravity",
+          "online": true
+        }
+      },
+      "msg": "Success",
+      "code": 200,
+      "missingPermission": null,
+      "suggestedRoles": null,
+      "errorKind": null,
+      "fieldErrors": null
+    }
+  }
+}

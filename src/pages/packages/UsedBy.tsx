@@ -2,6 +2,8 @@ import { Popover } from 'antd'
 import { Link } from 'react-router-dom'
 import type { BuiltInPackageVersionDto, PackageVersionUsage } from 'pages/apis/builtInPackages'
 
+const OUT_OF_SIGHT = 'something you cannot see'
+
 /** How many releases use the version; null when an older server does not say. */
 export function usageCount(version: BuiltInPackageVersionDto) {
   if (typeof version.usedByReleaseCount === 'number') return version.usedByReleaseCount
@@ -24,19 +26,19 @@ function moreCount(version: BuiltInPackageVersionDto) {
 /** Why a version cannot be deleted, naming the releases; null when it can. */
 export function inUseReason(version: BuiltInPackageVersionDto) {
   const count = usageCount(version)
-  if (!count) return null
+  if (!count) return version.isUsedOutOfSight ? `Used by ${OUT_OF_SIGHT}, so it cannot be deleted.` : null
 
   const names = (version.usedBy ?? []).map(describeUsage).join(', ')
   const more = moreCount(version)
 
-  return `Used by ${names}${more > 0 ? ` and ${more} more` : ''}. Delete the release${count === 1 ? '' : 's'} first.`
+  return `Used by ${names}${more > 0 ? ` and ${more} more` : ''}${version.isUsedOutOfSight ? `, and by ${OUT_OF_SIGHT}` : ''}. Delete the release${count === 1 ? '' : 's'} first.`
 }
 
 export function UsedBy({ spaceSlug, version }: { spaceSlug: string; version: BuiltInPackageVersionDto }) {
   const count = usageCount(version)
 
   if (count == null) return <span className="text-gray-400">—</span>
-  if (count === 0) return <span className="text-gray-400">Not used</span>
+  if (count === 0) return <span className="text-gray-400">{version.isUsedOutOfSight ? 'In use' : 'Not used'}</span>
 
   const more = moreCount(version)
   const content = (
@@ -47,6 +49,7 @@ export function UsedBy({ spaceSlug, version }: { spaceSlug: string; version: Bui
         </li>
       ))}
       {more > 0 && <li className="text-gray-500">and {more} more</li>}
+      {version.isUsedOutOfSight && <li className="text-gray-500">and {OUT_OF_SIGHT}</li>}
     </ul>
   )
 

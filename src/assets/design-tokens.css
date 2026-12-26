@@ -8,6 +8,7 @@
   --sq-bg-sidebar: #f8f8f7;
   --sq-bg-canvas: #f6f6f4;
   --sq-bg-surface: #ffffff;
+  --sq-bg-elevated: #ffffff;
   --sq-bg-subtle: #f1f1ee;
   --sq-bg-hover: rgba(24, 24, 27, 0.032);
   --sq-bg-active: rgba(0, 113, 227, 0.085);
@@ -57,6 +58,15 @@
   --sq-shadow-popover: 0 0 0 1px rgba(24, 24, 27, 0.07), 0 16px 38px -8px rgba(24, 24, 27, 0.14), 0 4px 10px -2px rgba(24, 24, 27, 0.05);
   --sq-shadow-modal: 0 0 0 1px rgba(24, 24, 27, 0.07), 0 28px 64px -14px rgba(24, 24, 27, 0.20);
 
+  /* Older deployments step back, but stay readable */
+  --sq-history-opacity: 0.45;
+
+  /* Line-number column of the code editors */
+  --sq-code-gutter: #fafaf9;
+
+  /* Backdrop of the full-page forms (setup, change password) */
+  --sq-page-wash: radial-gradient(circle at 12% 10%, #f7fbff 0%, #eef3f9 38%, #e8edf4 100%);
+
   /* Radii & motion */
   --sq-radius-sm: 8px;
   --sq-radius-md: 12px;
@@ -72,6 +82,17 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
+}
+
+/* Text in a brand or status colour picked at runtime (`--sq-tone`); dark mode lightens it so it stays readable. */
+.sq-tone {
+  color: var(--sq-tone);
+}
+
+/* Command output and script previews: a dark panel in both themes. */
+.sq-terminal {
+  background: #0f172a;
+  color: #f1f5f9;
 }
 
 ::selection {
@@ -104,20 +125,25 @@ body {
 
 /* Single authoritative loading skeleton across the entire app — calm, warm alabaster breath */
 .sq-skeleton {
+  position: relative;
+  overflow: hidden;
   border-radius: 6px;
-  background: linear-gradient(
-    100deg,
-    rgba(24, 24, 27, 0.048) 20%,
-    rgba(24, 24, 27, 0.018) 50%,
-    rgba(24, 24, 27, 0.048) 80%
-  );
-  background-size: 220% 100%;
-  animation: sq-skeleton-shimmer 1.95s ease-in-out infinite;
+  background: rgba(24, 24, 27, 0.048);
+}
+
+/* The highlight is a layer of its own: a moving background would be painted again on every frame, while the page is busy loading. */
+.sq-skeleton::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 20%, var(--sq-bg-surface, #ffffff) 50%, transparent 80%);
+  opacity: 0.62;
+  transform: translateX(-100%);
+  animation: sq-skeleton-shimmer 1.4s ease-in-out infinite;
 }
 
 @keyframes sq-skeleton-shimmer {
-  from { background-position: 200% 0; }
-  to { background-position: -200% 0; }
+  to { transform: translateX(100%); }
 }
 
 /* Whisper-thin luminous hairline gliding along a card edge during genuine waits */
@@ -214,7 +240,7 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .sq-skeleton,
+  .sq-skeleton::after,
   .sq-loading-sheen::after,
   .sq-page-enter,
   .sq-data-enter,

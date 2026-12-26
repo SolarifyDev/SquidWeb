@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import { Button } from 'antd'
 import { useNavigate } from 'react-router-dom'
+import openClawIcon from 'assets/openclaw-icon.webp'
 import { useSpace } from 'contexts/SpaceContext'
 
 const chatTypes = [{ key: 'OpenClaw', label: 'OpenClaw' }]
@@ -79,7 +80,7 @@ const ChatEntryPage: React.FC = () => {
                       key={option.key}
                       className="relative border-2 rounded-lg p-6 overflow-hidden transition-all duration-200"
                       style={{
-                        borderColor: hoveredCard === option.key ? '#16a34a' : '#e5e7eb',
+                        borderColor: hoveredCard === option.key ? '#16a34a' : 'var(--sq-border-control)',
                         boxShadow: hoveredCard === option.key ? '0 4px 12px rgba(22,163,74,0.15)' : 'none',
                       }}
                       onMouseEnter={() => setHoveredCard(option.key)}
@@ -87,7 +88,7 @@ const ChatEntryPage: React.FC = () => {
                     >
                       <div className="flex justify-center mb-4">
                         <div className="w-20 h-20 bg-white border border-emerald-100 rounded-lg flex items-center justify-center">
-                          <img src="/openclaw-icon.png" alt="OpenClaw" className="w-12 h-12 object-contain" />
+                          <img src={openClawIcon} alt="OpenClaw" className="w-12 h-12 object-contain" />
                         </div>
                       </div>
 

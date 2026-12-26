@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useDeferredValue, useEffect, useMemo, useState } from 'react'
 import { DEFAULT_PAGE_SIZE, clampPage, pageSlice } from './listModel'
 
 export interface ClientList<T> {
@@ -16,7 +16,9 @@ export function useClientList<T>(items: T[], matches: (item: T, query: string) =
   const [query, setQuery] = useState('')
   const [page, setPage] = useState(1)
 
-  const filtered = useMemo(() => items.filter((item) => matches(item, query)), [items, query]) // eslint-disable-line react-hooks/exhaustive-deps
+  // A typed letter shows at once; the list follows.
+  const appliedQuery = useDeferredValue(query)
+  const filtered = useMemo(() => items.filter((item) => matches(item, appliedQuery)), [items, appliedQuery]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => setPage(1), [query])
 
