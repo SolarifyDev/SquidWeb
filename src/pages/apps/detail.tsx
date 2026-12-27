@@ -40,7 +40,7 @@ function Address({ address }: { address: string }) {
 function ProblemBanner({ app, tasksPath, onSettings }: { app: AppDetail; tasksPath: string; onSettings: (() => void) | null }) {
   if (!app.problem || app.status === 'Publishing') return null
 
-  const text = describeProblem(app.problem)
+  const text = describeProblem(app.problem, app.kind)
 
   return (
     <div className="apps-banner" data-tone={app.version ? 'warning' : 'danger'} role="alert">

@@ -372,6 +372,16 @@ describe('App page', () => {
     expect(shown[499]).toHaveTextContent('line 502')
   })
 
+  it('aFirstPublishThatCouldNotBeBuilt_PointsAtTheStep_WhenSquidWroteTheDockerfile', async () => {
+    getApp.mockResolvedValue(detail({ kind: 'build', status: 'NotOnline', version: null, address: null, problem: { code: 'build_failed' }, versions: [] }))
+    open('/Spaces-3/apps/7')
+
+    const alert = await screen.findByRole('alert')
+
+    expect(alert).toHaveTextContent('The technical log shows the step that failed.')
+    expect(alert).toHaveTextContent('Nothing is online yet.')
+  })
+
   it('aBrokenVersion_SaysWhatHappened_ThatTheOldOneIsOnline_AndLeadsToTheSetting', async () => {
     getApp.mockResolvedValue(detail({ status: 'NeedsAttention', problem: { code: 'port_mismatch', detail: '8080', version: '1.0.2' }, versions: [version({ releaseId: 3, deploymentId: 30, version: '1.0.2', state: 'Failed', isOnline: false }), version()] }))
     open('/Spaces-3/apps/7')
