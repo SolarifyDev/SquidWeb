@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { AppDto } from 'pages/apis/apps'
 import type { RecipeRecommendations } from 'pages/apis/builtInPackages'
 import type { ServerTaskActivityNodeDto, ServerTaskDetailsDto } from 'pages/apis/serverTask'
-import { consequenceOf, describeProblem, findingOf, freePackageId, logLines, packageIdFrom, portError, publishSteps, timeAgo, whereItRuns } from './appsModel'
+import { consequenceOf, describeProblem, findingOf, freePackageId, logLines, originOf, packageIdFrom, portError, publishSteps, timeAgo, whereItRuns } from './appsModel'
 
 const app = (over: Partial<AppDto> = {}): AppDto => ({ projectId: 7, name: 'Shop', slug: 'shop', packageId: 'shop', kind: 'dockerfile', status: 'Online', version: '1.0.1', servers: [{ id: 1, name: 'web-1' }], canPublish: true, ...over })
 
@@ -81,6 +81,16 @@ describe('publishing steps', () => {
 
     expect(logLines(task('Executing', node('a', 'Running', [second, line("##squid[setVariable name='x']"), first])))).toMatchObject([{ text: 'first', error: false }, { text: 'second', error: true }])
   })
+})
+
+it.each([
+  [undefined, ''],
+  [{ kind: 'upload' }, ''],
+  [{ kind: 'upload', uploadedBy: 'Amy' }, 'uploaded by Amy'],
+  [{ kind: 'upload', uploadedBy: 'Amy', commit: '0123456789abcdef' }, 'uploaded by Amy, commit 0123456'],
+  [{ kind: 'something new', uploadedBy: 'Amy', commit: '0123456789abcdef' }, 'commit 0123456'],
+])('originOf %o', (origin, words) => {
+  expect(originOf(origin)).toBe(words)
 })
 
 it('timeAgo', () => {

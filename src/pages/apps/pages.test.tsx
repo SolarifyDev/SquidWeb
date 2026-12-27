@@ -362,6 +362,16 @@ describe('App page', () => {
     await waitFor(() => expect(publishApp).toHaveBeenCalledWith({ spaceId: 3, projectId: 7, packageId: 'shop', version: '1.0.2', containerPort: 8080 }))
   })
 
+  it('theVersionsTab_SaysWhereAVersionCameFrom_WhenTheServerKnows', async () => {
+    getApp.mockResolvedValue(detail({ versions: [version({ origin: { kind: 'upload', uploadedBy: 'Amy', commit: '0123456789abcdef' } }), version({ releaseId: 1, deploymentId: 10, version: '1.0.0', isOnline: false })] }))
+    open('/Spaces-3/apps/7')
+
+    fireEvent.click(await screen.findByRole('tab', { name: /Versions/ }))
+
+    expect(screen.getAllByText(/uploaded by/)).toHaveLength(1)
+    expect(screen.getByText(/uploaded by Amy, commit 0123456/)).toBeInTheDocument()
+  })
+
   it('goingBack_AsksFirst_ThenDeploysThatVersion', async () => {
     goBackTo.mockResolvedValue(undefined)
     open('/Spaces-3/apps/7')
