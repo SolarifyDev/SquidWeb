@@ -22,7 +22,6 @@ describe('problems in plain words', () => {
     ['server_too_small', 'disk', /too little free disk space.*Free some disk space/, undefined],
     ['server_too_small', null, /too small to build/, undefined],
     ['build_failed', null, /could not be built The technical log shows the line in your Dockerfile/, undefined],
-    ['build_failed', '22', /built with Node 22, but the project asks for another version\. The technical log shows the step/, undefined],
     ['build_too_long', '20', /took too long Squid gave up after 20 minutes\./, undefined],
     ['build_too_long', null, /took too long Squid gave up\. The technical log/, undefined],
     ['exited_at_start', '1', /exit code 1/, undefined],
@@ -37,6 +36,12 @@ describe('problems in plain words', () => {
     expect(`${text.title} ${text.help}`).toMatch(expected)
     expect(text.fixInSettings).toBe(fixInSettings)
   })
+
+  it.each([
+    ['dockerfile', null, 'The technical log shows the line in your Dockerfile that failed. Fix it and publish a new version.'],
+    ['build', null, 'The technical log shows the step that failed. Fix it and publish a new version.'],
+    ['build', '22', 'It was built with Node 22, but the project asks for another version. The technical log shows the step that failed. Fix it and publish a new version.'],
+  ])('build_failed_OfKind_%s_WithDetail_%s_PointsAtWhatThePersonHas', (kind, detail, help) => expect(describeProblem({ code: 'build_failed', detail }, kind).help).toBe(help))
 
   it('saysWhatVisitorsGet_ExceptWhenTheServerCannotBeAsked', () => {
     expect(consequenceOf(app())).toBe('Version 1.0.1 is still online, visitors notice nothing.')
