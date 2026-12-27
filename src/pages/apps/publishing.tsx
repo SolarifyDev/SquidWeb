@@ -6,7 +6,7 @@ import PageContainer from 'components/PageContainer'
 import { DetailHeader, EmptyState, ListSkeleton } from 'components/listPage/ListPage'
 import { usePermissions } from 'contexts/PermissionContext'
 import { useSpace } from 'contexts/SpaceContext'
-import { getApp } from 'pages/apis/apps'
+import { getApp, type AppDto } from 'pages/apis/apps'
 import { cancelAppSetup, type AppSetup, type AppSetupItem, type AppSetupItemState } from 'pages/apis/appSetups'
 import { apiErrorMessage } from 'pages/packages/packageUi'
 import type { PublishStep, StepState } from './appsModel'
@@ -35,17 +35,23 @@ function Steps({ setup, onOver }: { setup: AppSetup; onOver: () => void }) {
   return <PublishProgress key={setup.taskId} taskId={setup.taskId} before={stepsOf(setup.items.filter((item) => item.code !== 'deploy'))} onOver={onOver} />
 }
 
-/** A deployment that waits for a person holds the app: nothing else of it can be published until then. */
-function WaitingBanner({ projectId, spaceSlug }: { projectId: number; spaceSlug: string }) {
-  const [slug, setSlug] = useState<string | null>(null)
+/** The app a publish belongs to, once it has one. Without it the page has the package's name and no link to the tasks. */
+function useAppOf(projectId: number | null | undefined) {
+  const [app, setApp] = useState<AppDto | null>(null)
 
   useEffect(() => {
+    if (!projectId) return
     let stopped = false
-    getApp(projectId).then((app) => { if (!stopped) setSlug(app.slug) }, () => {})
+    getApp(projectId).then((found) => { if (!stopped) setApp(found) }, () => {})
 
     return () => { stopped = true }
   }, [projectId])
 
+  return app
+}
+
+/** A deployment that waits for a person holds the app: nothing else of it can be published until then. */
+function WaitingBanner({ slug, spaceSlug }: { slug?: string; spaceSlug: string }) {
   return (
     <div className="apps-banner" data-tone="warning" role="status">
       <WarningOutlined className="apps-banner-icon" aria-hidden />
@@ -64,6 +70,7 @@ const PublishingPage = () => {
   const navigate = useNavigate()
   const setupId = Number(useParams().setupId)
   const { setup, error, reload } = useAppSetup(setupId)
+  const app = useAppOf(setup?.projectId)
   const [stopping, setStopping] = useState(false)
   const appPath = setup?.projectId ? `/${space.slug}/apps/${setup.projectId}` : null
   const goesToApp = Boolean(setup && appPath && isSetupOver(setup) && setup.resultCode !== 'app_deleted' && reachedTheServer(setup))
@@ -77,27 +84,27 @@ const PublishingPage = () => {
   if (!setup || goesToApp) return <PageContainer><div className="sq-list-card"><ListSkeleton /></div></PageContainer>
 
   const end = endOfSetup(setup)
+  const name = app?.name ?? nameOfSetup(setup)
   const can = (action: string) => setup.items.some((item) => item.actions.includes(action))
+  // Nothing can be done any more, so its deployment is over or being cancelled.
+  const isEnding = Boolean(setup.taskId) && setup.items.every((item) => item.actions.length === 0)
   const canStop = can('cancel') && hasPermission('DeploymentCreate') && (!setup.taskId || hasPermission('TaskCancel'))
 
-  // A server that does not answer can keep this waiting, so the question does not stay open until then.
+  // A server that does not answer can keep this waiting, so the question does not stay open until then. Accepted, it stays "being stopped" until the publish is over.
   const stop = async () => {
     setStopping(true)
     try {
       await cancelAppSetup(setupId)
-      // The app's own page shows how a deployment ends; the run itself can take a minute to say so.
-      if (appPath && setup.taskId) navigate(appPath, { replace: true })
-      else reload()
+      reload()
     } catch (failure) {
-      message.error(apiErrorMessage(failure, 'It could not be stopped.'))
-    } finally {
       setStopping(false)
+      message.error(apiErrorMessage(failure, 'It could not be stopped.'))
     }
   }
 
   const askToStop = () => {
     Modal.confirm({
-      title: `Stop publishing ${nameOfSetup(setup)}?`,
+      title: `Stop publishing ${name}?`,
       content: 'What is online now stays online.',
       okText: 'Stop publishing',
       cancelText: 'Keep going',
@@ -111,7 +118,7 @@ const PublishingPage = () => {
       <DetailHeader
         backTo={appPath ?? `/${space.slug}/apps`}
         backLabel={appPath ? 'Back to the app' : 'Apps'}
-        title={`${end ? 'Publish of' : 'Publishing'} ${nameOfSetup(setup)}`}
+        title={`${end ? 'Publish of' : 'Publishing'} ${name}`}
         extra={canStop || (stopping && !end) ? <button type="button" className="sq-btn sq-btn-neutral" disabled={stopping} onClick={askToStop}>{stopping ? 'Stopping…' : 'Stop publishing'}</button> : null}
       />
       {end ? (
@@ -124,8 +131,8 @@ const PublishingPage = () => {
           <Link className="sq-btn sq-btn-neutral" to={appPath && setup.resultCode !== 'app_deleted' ? appPath : `/${space.slug}/apps`}>{appPath && setup.resultCode !== 'app_deleted' ? 'Open the app' : 'All apps'}</Link>
         </div>
       ) : null}
-      {can('open_task') && setup.projectId ? <WaitingBanner projectId={setup.projectId} spaceSlug={space.slug} /> : null}
-      {end ? null : <p className="apps-muted mb-3 mt-0">Version {setup.version}. You can leave this page, {stopping ? 'it is being stopped' : 'publishing carries on'}.</p>}
+      {can('open_task') ? <WaitingBanner slug={app?.slug} spaceSlug={space.slug} /> : null}
+      {end ? null : <p className="apps-muted mb-3 mt-0">Version {setup.version}. {stopping ? 'It is being stopped.' : isEnding ? 'It is about to end.' : 'You can leave this page, publishing carries on.'}</p>}
       <Steps setup={setup} onOver={reload} />
     </PageContainer>
   )

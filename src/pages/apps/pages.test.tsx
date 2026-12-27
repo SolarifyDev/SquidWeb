@@ -719,9 +719,31 @@ describe('a publish that goes on by itself', () => {
     await answerStop()
 
     await waitFor(() => expect(onPage('Stopping…')).toBeDisabled())
-    expect(screen.getByText(/it is being stopped/)).toBeInTheDocument()
+    getSetup.mockResolvedValue(deploying({ items: items('Done', 'Active') }))
     await act(async () => answer(deploying()))
+    expect(await screen.findByText(/It is being stopped/)).toBeInTheDocument()
+    expect(onPage('Stopping…')).toBeDisabled()
+
+    await tellSetup(deploying({ status: 'Cancelled', items: items('Done', 'Cancelled') }))
     expect(await screen.findByText('Recent versions')).toBeInTheDocument()
+  })
+
+  it('aStopThatFails_CanBeTriedAgain', async () => {
+    cancelSetup.mockRejectedValue(new ApiError('It is busy.', 409, 409))
+    open('/Spaces-3/apps/publishing/12')
+    await screen.findByRole('heading', { name: 'Publishing Shop' })
+    await answerStop()
+
+    expect(await screen.findByText('It is busy.')).toBeInTheDocument()
+    expect(onPage('Stop publishing')).toBeEnabled()
+  })
+
+  it('oneStoppedElsewhere_IsNotSaidToCarryOn', async () => {
+    getSetup.mockResolvedValue(deploying({ items: items('Done', 'Active') }))
+    open('/Spaces-3/apps/publishing/12')
+
+    expect(await screen.findByText(/It is about to end/)).toBeInTheDocument()
+    expect(screen.queryByText(/carries on/)).not.toBeInTheDocument()
   })
 
   it('aVersionThatWaits_IsNotShownAsFailed', async () => {
@@ -795,6 +817,13 @@ describe('a publish that goes on by itself', () => {
     expect(await screen.findByRole('heading', { name: 'Publishing Shop' })).toBeInTheDocument()
     expect(startSetup).toHaveBeenCalledWith({ spaceId: 3, projectId: 7, packageId: 'shop', version: '1.0.1' })
     expect(publishApp).not.toHaveBeenCalled()
+  })
+
+  it('aNewVersion_HasTheNameOfItsApp_NotOfThePackage', async () => {
+    getSetup.mockResolvedValue(setup({ projectId: 7, name: null, packageId: 'shop-2' }))
+    open('/Spaces-3/apps/publishing/12')
+
+    expect(await screen.findByRole('heading', { name: 'Publishing Shop' })).toBeInTheDocument()
   })
 
   it('aStartThatIsRefused_IsNotSentAnotherWay', async () => {
