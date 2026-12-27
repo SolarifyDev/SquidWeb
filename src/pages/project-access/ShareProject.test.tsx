@@ -116,6 +116,14 @@ describe('ShareButton', () => {
     await waitFor(() => expect(api.shareProject).toHaveBeenCalledWith(7, [candidate()], { userRoleId: 12, allEnvironments: false, environmentIds: [5] }))
   })
 
+  it.each([[['RunbookEdit', 'RunbookPublish', 'RunbookRun'], 1], [['ProjectView', 'RunbookRun'], 0]])('warnsOfSecrets_WithARoleThatAllows: %o', async (permissions, warnings) => {
+    api.getAvailableProjectRoles.mockResolvedValue([offer({ permissions })])
+    await open()
+    await who()
+
+    expect(screen.queryAllByText(/can also read the secrets the project uses/)).toHaveLength(warnings)
+  })
+
   it('looksOnceTheTypingPauses_AndSaysHowSomebodyOutsideIsFound', async () => {
     await open()
     fireEvent.mouseDown(await who())

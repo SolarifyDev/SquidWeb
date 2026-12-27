@@ -8,7 +8,7 @@ import { addProjectRole, getAvailableProjectRoles, getProjectAccess, getProjectP
 import { apiErrorMessage } from 'pages/packages/packageUi'
 import { getAuthUser } from 'utils/auth'
 import { pageWindow } from 'utils/request'
-import { abilitiesOf, decidesThrough, labelsOf, mayGive, OWN_LOSS, SETTINGS, sourceOf, summaryOf, whereIn, type AccessChange, type Decides } from './accessModel'
+import { abilitiesOf, ALWAYS_SEEN, decidesThrough, labelsOf, mayGive, OWN_LOSS, SEEN_AS_MEMBER, SETTINGS, sourceOf, summaryOf, whereIn, type AccessChange, type Decides } from './accessModel'
 import { ChangeAccessModal } from './ChangeAccessModal'
 import { ChangeRoleModal } from './ChangeRoleModal'
 import './projectAccess.css'
@@ -120,7 +120,7 @@ function Setting({ projectId, version, decides, me, onChanged }: { projectId: nu
       {SETTINGS.map((setting) => (
         <label key={setting.value} className="access-option">
           <input type="radio" name={`access-${projectId}`} value={setting.value} checked={current === setting.value} onChange={() => setNext(setting.value)} />
-          <span><span className="access-strong">{setting.label}</span><span className="access-muted block">{setting.description}</span></span>
+          <span><span className="access-strong">{setting.label}</span>{setting.badge ? <span className="ml-2"><StatusChip tone="neutral" dot={false}>{setting.badge}</StatusChip></span> : null}<span className="access-muted block">{setting.description}</span></span>
         </label>
       ))}
       {next ? <ChangeAccessModal projectId={projectId} next={next} me={me} onClose={() => setNext(null)} onChanged={() => { setNext(null); onChanged({ text: `It is now: ${SETTINGS.find(({ value }) => value === next)!.label}.`, undo: () => setProjectAccess(projectId, current) }) }} /> : null}
@@ -148,7 +148,7 @@ function Person({ person, names }: { person: ProjectPerson; names: Names }) {
         ))}
         {person.asMember.length > 0 ? (
           <li>
-            <span className="access-strong">Member of the space</span>, which this project is open to, in all environments
+            <span className="access-strong">Member of this space</span>{SEEN_AS_MEMBER}, in all environments
             <span className="access-muted block">{labelsOf(person.asMember)}</span>
           </li>
         ) : null}
@@ -218,7 +218,7 @@ export function ProjectAccess({ projectId, projectName, decides, shared, onChang
       {mineError ? <Failed error={mineError} onRetry={reloadMine} /> : null}
       {last ? <LastChange key={version} change={mayChange ? last : { text: last.text }} onUndone={() => changed({ text: 'It was put back.' })} /> : null}
       <Section title="Added to this project" description="People and teams with a role on this project alone."><Roles projectId={projectId} projectName={projectName} names={names} version={version} decides={isReady} me={mine?.person} onChanged={changed} /></Section>
-      <Section title="Who else can see it"><Setting projectId={projectId} version={version} decides={isReady} me={mine?.person} onChanged={changed} /></Section>
+      <Section title="Who else can see it" description={ALWAYS_SEEN}><Setting projectId={projectId} version={version} decides={isReady} me={mine?.person} onChanged={changed} /></Section>
       <Section title="Everybody who can see it" description="Open a name to see where it comes from."><People projectId={projectId} names={names} version={version} /></Section>
     </div>
   )
