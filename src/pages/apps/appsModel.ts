@@ -35,7 +35,13 @@ type ProblemWriter = (detail: string | null) => ProblemText
 const PROBLEMS: Record<string, ProblemWriter> = {
   no_docker: () => ({ title: 'The server has no Docker', help: 'Apps run in Docker. Install it on the server, then publish again.' }),
   docker_unreachable: () => ({ title: 'Docker on the server is not answering', help: 'Start Docker, or allow the account Squid uses there to use it, then publish again.' }),
-  build_failed: () => ({ title: 'Your app could not be built', help: 'The technical log shows the line in your Dockerfile that failed. Fix it and publish a new version.' }),
+  build_failed: (nodeVersion) => ({
+    title: 'Your app could not be built',
+    help: nodeVersion
+      ? `It was built with Node ${nodeVersion}, but the project asks for another version. The technical log shows the step that failed. Fix it and publish a new version.`
+      : 'The technical log shows the line in your Dockerfile that failed. Fix it and publish a new version.',
+  }),
+  build_too_long: (minutes) => ({ title: 'Building your app took too long', help: `Squid gave up${minutes ? ` after ${minutes} minutes` : ''}. The technical log shows how far it got. Make the build shorter or use a faster server, then publish again.` }),
   server_too_small: (detail) => ({
     title: detail === 'memory' ? 'The server has too little free memory to build your app' : detail === 'disk' ? 'The server has too little free disk space to build your app' : 'The server is too small to build your app',
     help: detail === 'disk' ? 'Free some disk space on it, then publish again.' : 'Stop something else on it or use a larger server, then publish again.',
