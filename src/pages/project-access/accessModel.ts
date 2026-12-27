@@ -6,6 +6,12 @@ export const SETTINGS: Array<{ value: ProjectAccessSetting; label: string; descr
   { value: 'Open', label: 'Open to the space', description: 'As above, and every member of the space can see it, its releases and where they run.', confirm: 'Open it to the space' },
 ]
 
+/** What was changed last, and how to put it back; nothing to run when the caller may not. */
+export interface AccessChange {
+  text: string
+  undo?: () => Promise<unknown>
+}
+
 /** What people do with a project, in plain words, and the permission that allows it. */
 const ABILITIES: Array<{ label: string; permission: string }> = [
   { label: 'See it', permission: 'ProjectView' },

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { envelope, fakeApiServer } from 'utils/fakeApiServer'
-import { addProjectRole, getAvailableProjectRoles, getMyProjectPermissions, getProjectAccess, getProjectAccessChange, getProjectAccessChanges, getProjectPeople, getProjectPerson, getProjectRoles, removeProjectRole, setProjectAccess, updateProjectRole } from './projectAccess'
+import { addProjectRole, canLookForCandidates, getAccessCandidates, getAvailableProjectRoles, getMyProjectPermissions, getProjectAccess, getProjectAccessChange, getProjectAccessChanges, getProjectPeople, getProjectPerson, getProjectRoles, removeProjectRole, setProjectAccess, shareProject, updateProjectRole } from './projectAccess'
 
 describe('project access API', () => {
   let server: ReturnType<typeof fakeApiServer>
@@ -44,6 +44,27 @@ describe('project access API', () => {
     await addProjectRole(7, holder, { userRoleId: 9, allEnvironments: true, environmentIds: [] })
 
     expect(server.sent[0]).toMatchObject({ method: 'POST', url: '/v2/projects/7/access/roles', data: { userIds, teamIds, userRoleId: 9, allEnvironments: true, environmentIds: [] } })
+  })
+
+  it('looksForPeople', async () => {
+    server = fakeApiServer({ status: 200, body: envelope({ items: [{ userId: 5 }], totalCount: 41 }) })
+
+    expect(await getAccessCandidates(7, 'ann', { skip: 0, take: 20 })).toEqual({ items: [{ userId: 5 }], totalCount: 41 })
+    expect(server.sent[0]).toMatchObject({ method: 'GET', url: '/v2/projects/7/access/candidates', params: { keyword: 'ann', skip: 0, take: 20 } })
+  })
+
+  it.each([[200, true], [403, true], [404, false]])('aServerThatAnswers%s_CanLookForPeople: %s', async (status, expected) => {
+    server = fakeApiServer({ status, body: envelope({ items: [], totalCount: 0 }, status) })
+
+    expect(await canLookForCandidates(7)).toBe(expected)
+  })
+
+  it('sharesWithSeveral_InOneRequest', async () => {
+    server = fakeApiServer({ status: 200, body: envelope({ roles: [{ id: 31 }] }) })
+
+    expect(await shareProject(7, [{ userId: 5 }, { teamId: 4 }, { userId: 6, teamId: null }], { userRoleId: 9, allEnvironments: true, environmentIds: [] })).toEqual([{ id: 31 }])
+    expect(server.sent[0].data).toMatchObject({ userIds: [5, 6], teamIds: [4] })
+    expect(server.sent).toHaveLength(1)
   })
 
   it('changes', async () => {

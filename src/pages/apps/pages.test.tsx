@@ -39,7 +39,8 @@ vi.mock('pages/apis/apps', () => ({
   goBackTo: (...args: unknown[]) => goBackTo(...args),
 }))
 vi.mock('pages/apis/projectAccess', () => ({ getMyProjectPermissions: (...args: unknown[]) => mine(...args) }))
-vi.mock('pages/project-access/ProjectAccess', () => ({ ProjectAccess: ({ projectId, decides, onChanged }: { projectId: number; decides: string; onChanged: () => void }) => <button type="button" onClick={onChanged}>Access of {projectId}, {decides}</button> }))
+vi.mock('pages/project-access/ProjectAccess', () => ({ ProjectAccess: ({ projectId, decides, shared, onChanged }: { projectId: number; decides: string; shared?: { text: string } | null; onChanged: () => void }) => <><button type="button" onClick={onChanged}>Access of {projectId}, {decides}</button>{shared?.text}</> }))
+vi.mock('pages/project-access/ShareProject', () => ({ ShareButton: ({ projectId, projectName, decides, onShared }: { projectId: number; projectName: string; decides: string; onShared: (change: { text: string }) => void }) => <button type="button" onClick={() => onShared({ text: 'Shared with Ben.' })}>Share {projectId} {projectName}, {decides}</button> }))
 vi.mock('pages/apis/serverTask', () => ({ getServerTaskDetails: (...args: unknown[]) => taskDetails(...args), serverTaskEventsPath: (id: number) => `/v2/tasks/${id}/events` }))
 vi.mock('utils/followLive', async (importActual) => ({ ...(await importActual<typeof import('utils/followLive')>()), followLive: vi.fn() }))
 vi.mock('pages/apis/builtInPackages', async (importActual) => ({
@@ -464,6 +465,19 @@ describe('App page', () => {
     fireEvent.click(await screen.findByRole('tab', { name: 'Access' }))
 
     expect(screen.getByText(`Access of 7, ${decides}`)).toBeInTheDocument()
+  })
+
+  it('whatIsShared_ShowsOnTheAccessTab_Once', async () => {
+    mine.mockResolvedValue({ projectId: 7, permissions: [{ permission: 'ProjectAccessEdit', allEnvironments: true, environmentIds: [] }], asMember: [] })
+    getApp.mockResolvedValue(detail())
+    open('/Spaces-3/apps/7')
+    fireEvent.click(await screen.findByText(/^Share 7 .*, everywhere$/))
+
+    expect(screen.getByRole('tab', { name: 'Access' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByText('Shared with Ben.')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByText('Access of 7, everywhere'))
+    expect(screen.queryByText('Shared with Ben.')).toBeNull()
   })
 
   it('whoGaveAwayTheirRole_IsBackOnTheOverview', async () => {
