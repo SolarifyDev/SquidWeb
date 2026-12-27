@@ -8,8 +8,9 @@ import { usePermissions } from 'contexts/PermissionContext'
 import { useSpace } from 'contexts/SpaceContext'
 import { getApp, goBackTo, publishApp, type AppDetail, type AppVersion } from 'pages/apis/apps'
 import { apiErrorMessage } from 'pages/packages/packageUi'
-import { decidesOf } from 'pages/project-access/accessModel'
+import { decidesOf, type AccessChange } from 'pages/project-access/accessModel'
 import { ProjectAccess } from 'pages/project-access/ProjectAccess'
+import { ShareButton } from 'pages/project-access/ShareProject'
 import { useMyProjectPermissions } from 'pages/project-access/useMyProjectPermissions'
 import { canDeployApp, canPublishVersion, onlyPublishesApps } from './access'
 import { consequenceOf, describeProblem, displayAddress, portError, STATUS, timeAgo, whereItRuns } from './appsModel'
@@ -134,6 +135,7 @@ const AppPage = () => {
   const [chosenTab, setTab] = useState<Tab>('overview')
   const [publishing, setPublishing] = useState(false)
   const [goingBack, setGoingBack] = useState(false)
+  const [shared, setShared] = useState<AccessChange | null>(null)
   const { mine, reload: reloadMine } = useMyProjectPermissions(projectId)
   const decides = decidesOf(mine)
   const tab = chosenTab === 'access' && decides === 'no' ? 'overview' : chosenTab
@@ -181,7 +183,12 @@ const AppPage = () => {
         backLabel="Apps"
         title={app.name}
         badges={<StatusChip tone={status.tone}>{status.label}</StatusChip>}
-        extra={canPublish ? <button type="button" className="sq-btn sq-btn-primary" disabled={isPublishing} onClick={() => setPublishing(true)}>Publish new version</button> : undefined}
+        extra={(
+          <>
+            <ShareButton projectId={app.projectId} projectName={app.name} decides={decides} onShared={(change) => { setShared(change); setTab('access') }} />
+            {canPublish ? <button type="button" className="sq-btn sq-btn-primary" disabled={isPublishing} onClick={() => setPublishing(true)}>Publish new version</button> : null}
+          </>
+        )}
       />
       <DetailTabs<Tab> tabs={[{ key: 'overview', label: 'Overview' }, { key: 'versions', label: 'Versions' }, ...(app.canPublish ? [{ key: 'settings' as const, label: 'Settings' }] : []), ...(decides !== 'no' ? [{ key: 'access' as const, label: 'Access' }] : [])]} active={tab} onChange={setTab} />
 
@@ -208,7 +215,7 @@ const AppPage = () => {
       ) : null}
       {tab === 'versions' ? <div className="sq-list-card">{renderVersions(app.versions)}</div> : null}
       {tab === 'settings' ? <Settings key={app.lastTaskId ?? 0} app={app} spaceId={space.id} canPublish={canPublish} onPublished={refresh} /> : null}
-      {tab === 'access' && decides !== 'no' ? <ProjectAccess key={app.projectId} projectId={app.projectId} projectName={app.name} decides={decides} onChanged={reloadMine} /> : null}
+      {tab === 'access' && decides !== 'no' ? <ProjectAccess key={app.projectId} projectId={app.projectId} projectName={app.name} decides={decides} shared={shared} onChanged={() => { setShared(null); reloadMine() }} /> : null}
       <NewVersionModal app={app} spaceId={space.id} open={publishing} onClose={() => setPublishing(false)} onPublished={() => { setPublishing(false); refresh() }} />
     </PageContainer>
   )

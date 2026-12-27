@@ -8,7 +8,8 @@ const mine = vi.fn()
 const find = vi.fn()
 
 vi.mock('pages/apis/projectAccess', () => ({ getMyProjectPermissions: (...args: unknown[]) => mine(...args) }))
-vi.mock('pages/project-access/ProjectAccess', () => ({ ProjectAccess: ({ projectName, decides, onChanged }: { projectName: string; decides: string; onChanged: () => void }) => <button type="button" onClick={onChanged}>Access of {projectName}, {decides}</button> }))
+vi.mock('pages/project-access/ProjectAccess', () => ({ ProjectAccess: ({ projectName, decides, shared, onChanged }: { projectName: string; decides: string; shared?: { text: string } | null; onChanged: () => void }) => <><button type="button" onClick={onChanged}>Access of {projectName}, {decides}</button>{shared?.text}</> }))
+vi.mock('pages/project-access/ShareProject', () => ({ ShareButton: ({ projectId, projectName, decides, onShared }: { projectId: number; projectName: string; decides: string; onShared: (change: { text: string }) => void }) => <button type="button" onClick={() => onShared({ text: 'Shared with Ben.' })}>Share {projectId} {projectName}, {decides}</button> }))
 vi.mock('./AppPageLink', () => ({ AppPageLink: () => null }))
 vi.mock('./ProjectContext', async (importActual) => ({ ...(await importActual<typeof import('./ProjectContext')>()), findProject: () => find() }))
 vi.mock('pages/apis/projectGroup', () => ({ getProjectGroups: () => Promise.resolve({ count: 0, projectGroups: [] }) }))
@@ -51,6 +52,16 @@ describe('Access of a project', () => {
 
     expect(await screen.findByText('You do not decide who gets into this project')).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Access' })).toBeNull()
+  })
+
+  it('showsWhatWasShared_UntilTheListsTookItOver', async () => {
+    mine.mockResolvedValue(holding('ProjectView', 'ProjectAccessEdit'))
+    open()
+    fireEvent.click(await screen.findByText('Share 7 Shop, everywhere'))
+
+    expect(await screen.findByText('Shared with Ben.')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('Access of Shop, everywhere'))
+    expect(screen.queryByText('Shared with Ben.')).toBeNull()
   })
 
   it('saysSo_WhenThereIsNoSuchProject', async () => {

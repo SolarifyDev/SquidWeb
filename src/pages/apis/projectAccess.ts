@@ -1,4 +1,4 @@
-import { apiV2, getPage, type PagedResult, type PageWindow } from 'utils/request'
+import { apiV2, getPage, isNotFound, type PagedResult, type PageWindow } from 'utils/request'
 
 /** Who a project is open to, besides the people and teams given a role on it. */
 export type ProjectAccessSetting = 'Private' | 'FollowsSpace' | 'Open'
@@ -73,6 +73,16 @@ export interface ProjectRoleSettings extends EnvironmentLimits {
   userRoleId: number
 }
 
+/** A person or a team a project can be shared with: one of the two ids is set. */
+export interface AccessCandidate {
+  userId?: number | null
+  teamId?: number | null
+  name: string
+  isService: boolean
+  /** False for somebody found by their user name who does not belong to the space. */
+  inSpace: boolean
+}
+
 const pathOf = (projectId: number) => `/v2/projects/${projectId}`
 
 export function getMyProjectPermissions(projectId: number, spaceId?: number) {
@@ -115,8 +125,25 @@ export async function getAvailableProjectRoles(projectId: number): Promise<Avail
   return (await apiV2.getOrNull<{ roles: AvailableProjectRole[] }>(`${pathOf(projectId)}/access/available-roles`))?.roles ?? null
 }
 
+/** People and teams of the space by part of their name, and whoever has the keyword as their user name. */
+export function getAccessCandidates(projectId: number, keyword: string, page: PageWindow): Promise<PagedResult<AccessCandidate>> {
+  return getPage(`${pathOf(projectId)}/access/candidates`, page, { keyword })
+}
+
+/** Whether the server can look for people to share with. An older one does not know the address; any other refusal is about the caller. */
+export function canLookForCandidates(projectId: number): Promise<boolean> {
+  return getAccessCandidates(projectId, '', { skip: 0, take: 1 }).then(() => true, (error) => !isNotFound(error))
+}
+
+/** Gives everybody named the same role, all of them or none, and answers what each holds now. */
+export async function shareProject(projectId: number, holders: Array<Pick<AccessCandidate, 'userId' | 'teamId'>>, settings: ProjectRoleSettings): Promise<ProjectRole[]> {
+  const ids = (key: 'userId' | 'teamId') => holders.flatMap((holder) => holder[key] ?? [])
+
+  return (await apiV2.post<{ roles: ProjectRole[] }>(`${pathOf(projectId)}/access/roles`, { userIds: ids('userId'), teamIds: ids('teamId'), ...settings })).roles
+}
+
 export function addProjectRole(projectId: number, holder: Pick<ProjectRole, 'userId' | 'teamId'>, settings: ProjectRoleSettings) {
-  return apiV2.post(`${pathOf(projectId)}/access/roles`, { userIds: holder.userId ? [holder.userId] : [], teamIds: holder.teamId ? [holder.teamId] : [], ...settings })
+  return shareProject(projectId, [holder], settings)
 }
 
 export function updateProjectRole(projectId: number, roleId: number, settings: ProjectRoleSettings) {

@@ -229,6 +229,39 @@ describe('ProjectAccess', () => {
     })
   })
 
+  it('changesNothing_WhileWhatTheCallerHoldsCannotBeRead_ButTriesAgain', async () => {
+    api.getProjectPerson.mockRejectedValueOnce(new ApiError('Busy', 500, 500))
+    show()
+
+    const again = await screen.findByRole('button', { name: 'Try again' })
+    await screen.findByText('Project Viewer, in all environments')
+    expect(screen.queryByRole('button', { name: 'Change what Amy may do' })).toBeNull()
+    expect(await screen.findByRole('radio', { name: /Private/ })).toBeDisabled()
+
+    fireEvent.click(again)
+
+    expect(await screen.findByRole('button', { name: 'Change what Amy may do' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+  })
+
+  it('showsWhatWasShared_ReadsTheListsAgain_AndTakesItBack', async () => {
+    const undo = vi.fn().mockResolvedValue(undefined)
+    const { rerender } = show()
+    await screen.findByText('Project Viewer, in all environments')
+    const read = api.getProjectRoles.mock.calls.length
+
+    rerender(<ProjectAccess projectId={7} projectName="Shop" decides="everywhere" shared={{ text: 'Shared with Ben.', undo }} onChanged={onChanged} />)
+    expect(await screen.findByText('Shared with Ben.')).toBeInTheDocument()
+    await waitFor(() => expect(api.getProjectRoles.mock.calls.length).toBe(read + 1))
+    expect(onChanged).toHaveBeenCalledTimes(1)
+
+    rerender(<ProjectAccess projectId={7} projectName="Shop" decides="everywhere" shared={null} onChanged={onChanged} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+
+    expect(await screen.findByText('It was put back.')).toBeInTheDocument()
+    expect(undo).toHaveBeenCalledTimes(1)
+  })
+
   describe('undo', () => {
     const undo = async () => fireEvent.click(await screen.findByRole('button', { name: 'Undo' }))
 
