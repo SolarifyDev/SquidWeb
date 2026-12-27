@@ -87,7 +87,7 @@ function Settings({ app, spaceId, canPublish, onPublished }: { app: AppDetail; s
     setFailure(null)
 
     try {
-      onPublished(await startPublish({ spaceId, projectId: app.projectId, packageId: app.packageId, version: latest.version, ...(isDockerfile && port.trim() ? { containerPort: Number(port) } : {}), ...(healthPath.trim() ? { healthPath: healthPath.trim() } : {}) }))
+      onPublished(await startPublish({ spaceId, projectId: app.projectId, packageId: app.packageId, version: latest.version, packageSha256: latest.packageSha256, ...(isDockerfile && port.trim() ? { containerPort: Number(port) } : {}), ...(healthPath.trim() ? { healthPath: healthPath.trim() } : {}) }))
     } catch (error) {
       setFailure(apiErrorMessage(error, 'The change could not be published.'))
       setSaving(false)

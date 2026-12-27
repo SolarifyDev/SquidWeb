@@ -40,7 +40,7 @@ export function NewVersionModal({ app, toApp, spaceId, open, onClose, onPublishe
         return
       }
 
-      const started = await startPublish({ spaceId, projectId: app.projectId, packageId: project.packageId, version: project.version }).catch(async (error) => {
+      const started = await startPublish({ spaceId, projectId: app.projectId, packageId: project.packageId, version: project.version, packageSha256: project.sha256 }).catch(async (error) => {
         await discardProject(spaceId, project)
         throw error
       })

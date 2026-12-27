@@ -121,10 +121,10 @@ beforeEach(() => {
   startSetup.mockRejectedValue(new ApiError('Not found', 404, 404))
   openSetups.mockRejectedValue(new ApiError('Not found', 404, 404))
   listPackages.mockResolvedValue({ feedId: 1, packages: [], totalCount: 0 })
-  push.mockImplementation((_, options) => Promise.resolve({ package: { packageId: options.packageId, version: '1.0.1' }, deduplicated: false }))
+  push.mockImplementation((_, options) => Promise.resolve({ package: { packageId: options.packageId, version: '1.0.1', sha256: 'sha-uploaded' }, deduplicated: false }))
   recommend.mockResolvedValue({ selection: { candidates: [{ kind: 'dockerfile', score: 80, reasons: [] }] }, facts: { values: { 'dockerfile.expose.port': '3000' } } })
   removeVersion.mockResolvedValue(undefined)
-  pushToApp.mockResolvedValue({ package: { packageId: 'shop', version: '1.0.2' }, deduplicated: false })
+  pushToApp.mockResolvedValue({ package: { packageId: 'shop', version: '1.0.2', sha256: 'sha-uploaded-to-app' }, deduplicated: false })
   takeBack.mockResolvedValue({ deleted: true })
   listAppServers.mockResolvedValue([{ id: 41, name: 'web-1', available: true }, { id: 42, name: 'old', available: false, reason: 'It is turned off' }])
   publishApp.mockResolvedValue({ projectId: 7, environmentId: 5, releaseId: 2, deploymentId: 20, taskId: 200 })
@@ -190,7 +190,7 @@ describe('New app', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Publish' }))
 
-    await waitFor(() => expect(publishApp).toHaveBeenCalledWith({ spaceId: 3, name: 'My Shop', machineId: 41, packageId: 'my-shop-2', version: '1.0.1' }))
+    await waitFor(() => expect(publishApp).toHaveBeenCalledWith({ spaceId: 3, name: 'My Shop', machineId: 41, packageId: 'my-shop-2', version: '1.0.1', packageSha256: 'sha-uploaded' }))
     expect(await screen.findByText('Shop is online')).toBeInTheDocument()
     expect(removeVersion).not.toHaveBeenCalled()
   })
@@ -399,7 +399,7 @@ describe('App page', () => {
   })
 
   it('aBrokenVersion_SaysWhatHappened_ThatTheOldOneIsOnline_AndLeadsToTheSetting', async () => {
-    getApp.mockResolvedValue(detail({ status: 'NeedsAttention', problem: { code: 'port_mismatch', detail: '8080', version: '1.0.2' }, versions: [version({ releaseId: 3, deploymentId: 30, version: '1.0.2', state: 'Failed', isOnline: false }), version()] }))
+    getApp.mockResolvedValue(detail({ status: 'NeedsAttention', problem: { code: 'port_mismatch', detail: '8080', version: '1.0.2' }, versions: [version({ releaseId: 3, deploymentId: 30, version: '1.0.2', state: 'Failed', isOnline: false, packageSha256: 'sha-stored' }), version()] }))
     open('/Spaces-3/apps/7')
 
     const alert = await screen.findByRole('alert')
@@ -411,7 +411,7 @@ describe('App page', () => {
     fireEvent.change(screen.getByLabelText('Port'), { target: { value: '8080' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save and publish again' }))
 
-    await waitFor(() => expect(publishApp).toHaveBeenCalledWith({ spaceId: 3, projectId: 7, packageId: 'shop', version: '1.0.2', containerPort: 8080 }))
+    await waitFor(() => expect(publishApp).toHaveBeenCalledWith({ spaceId: 3, projectId: 7, packageId: 'shop', version: '1.0.2', packageSha256: 'sha-stored', containerPort: 8080 }))
   })
 
   it('theVersionsTab_SaysWhereAVersionCameFrom_WhenTheServerKnows', async () => {
@@ -440,7 +440,7 @@ describe('App page', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Publish new version' }))
     pick('anything.zip')
 
-    await waitFor(() => expect(publishApp).toHaveBeenCalledWith({ spaceId: 3, projectId: 7, packageId: 'shop', version: '1.0.1' }))
+    await waitFor(() => expect(publishApp).toHaveBeenCalledWith({ spaceId: 3, projectId: 7, packageId: 'shop', version: '1.0.1', packageSha256: 'sha-uploaded' }))
     expect(push).toHaveBeenCalledTimes(1)
     expect(push.mock.calls[0][1]).toMatchObject({ packageId: 'shop' })
     expect(listPackages).not.toHaveBeenCalled()
@@ -457,7 +457,7 @@ describe('App page', () => {
     it('isUploadedTo_AndPublished_AlsoBySomebodyWhoMayEditPackages', async () => {
       await start()
 
-      await waitFor(() => expect(publishApp).toHaveBeenCalledWith({ spaceId: 3, projectId: 7, packageId: 'shop', version: '1.0.2' }))
+      await waitFor(() => expect(publishApp).toHaveBeenCalledWith({ spaceId: 3, projectId: 7, packageId: 'shop', version: '1.0.2', packageSha256: 'sha-uploaded-to-app' }))
       expect(pushToApp).toHaveBeenCalledWith(7, expect.any(File), expect.objectContaining({ fileName: 'anything.zip' }))
       expect(push).not.toHaveBeenCalled()
       expect(takeBack).not.toHaveBeenCalled()
@@ -677,7 +677,7 @@ describe('a publish that goes on by itself', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Publish' }))
 
     expect(await screen.findByRole('heading', { name: 'Publishing Shop' })).toBeInTheDocument()
-    expect(startSetup).toHaveBeenCalledWith({ spaceId: 3, name: 'My Shop', machineId: 41, packageId: 'my-shop', version: '1.0.1' })
+    expect(startSetup).toHaveBeenCalledWith({ spaceId: 3, name: 'My Shop', machineId: 41, packageId: 'my-shop', version: '1.0.1', packageSha256: 'sha-uploaded' })
     expect(publishApp).not.toHaveBeenCalled()
     expect(row('Getting your app ready')).toHaveAttribute('data-state', 'now')
     expect(row('Putting it online')).toHaveAttribute('data-state', 'wait')
@@ -845,7 +845,7 @@ describe('a publish that goes on by itself', () => {
     pick('shop.zip')
 
     expect(await screen.findByRole('heading', { name: 'Publishing Shop' })).toBeInTheDocument()
-    expect(startSetup).toHaveBeenCalledWith({ spaceId: 3, projectId: 7, packageId: 'shop', version: '1.0.1' })
+    expect(startSetup).toHaveBeenCalledWith({ spaceId: 3, projectId: 7, packageId: 'shop', version: '1.0.1', packageSha256: 'sha-uploaded' })
     expect(publishApp).not.toHaveBeenCalled()
   })
 

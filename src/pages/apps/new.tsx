@@ -110,6 +110,7 @@ function Review({ initialName, finding, project, onPublished, onRestart }: Revie
         machineId,
         packageId: project.packageId,
         version: project.version,
+        packageSha256: project.sha256,
         ...(changedPort ? { containerPort: Number(port) } : {}),
         ...(changedPath ? { healthPath: healthPath.trim() } : {}),
       }))

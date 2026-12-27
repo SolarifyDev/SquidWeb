@@ -43,6 +43,8 @@ export interface AppVersion {
   at: string
   isOnline: boolean
   canGoBackTo: boolean
+  /** The file the version has now. Absent when it is not known, and from a server that does not say. */
+  packageSha256?: string
   problem?: AppProblem | null
   /** Where it came from. Absent when it is not known, and from a server that does not say. */
   origin?: AppVersionOrigin | null
@@ -82,6 +84,8 @@ export interface PublishAppCommand {
   version: string
   containerPort?: number
   healthPath?: string
+  /** The file of the version that was shown: Squid publishes this one or nothing, as a version can be uploaded again with another file. An older server ignores it. */
+  packageSha256?: string
 }
 
 export interface PublishAppResult {
