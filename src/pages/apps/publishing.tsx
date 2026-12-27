@@ -80,24 +80,29 @@ const PublishingPage = () => {
   const can = (action: string) => setup.items.some((item) => item.actions.includes(action))
   const canStop = can('cancel') && hasPermission('DeploymentCreate') && (!setup.taskId || hasPermission('TaskCancel'))
 
-  const stop = () => {
+  // A server that does not answer can keep this waiting, so the question does not stay open until then.
+  const stop = async () => {
+    setStopping(true)
+    try {
+      await cancelAppSetup(setupId)
+      // The app's own page shows how a deployment ends; the run itself can take a minute to say so.
+      if (appPath && setup.taskId) navigate(appPath, { replace: true })
+      else reload()
+    } catch (failure) {
+      message.error(apiErrorMessage(failure, 'It could not be stopped.'))
+    } finally {
+      setStopping(false)
+    }
+  }
+
+  const askToStop = () => {
     Modal.confirm({
       title: `Stop publishing ${nameOfSetup(setup)}?`,
       content: 'What is online now stays online.',
       okText: 'Stop publishing',
       cancelText: 'Keep going',
       centered: true,
-      onOk: async () => {
-        setStopping(true)
-        try {
-          await cancelAppSetup(setupId)
-          reload()
-        } catch (failure) {
-          message.error(apiErrorMessage(failure, 'It could not be stopped.'))
-        } finally {
-          setStopping(false)
-        }
-      },
+      onOk: () => { void stop() },
     })
   }
 
@@ -107,7 +112,7 @@ const PublishingPage = () => {
         backTo={appPath ?? `/${space.slug}/apps`}
         backLabel={appPath ? 'Back to the app' : 'Apps'}
         title={`${end ? 'Publish of' : 'Publishing'} ${nameOfSetup(setup)}`}
-        extra={canStop ? <button type="button" className="sq-btn sq-btn-neutral" disabled={stopping} onClick={stop}>Stop publishing</button> : null}
+        extra={canStop || (stopping && !end) ? <button type="button" className="sq-btn sq-btn-neutral" disabled={stopping} onClick={askToStop}>{stopping ? 'Stopping…' : 'Stop publishing'}</button> : null}
       />
       {end ? (
         <div className="apps-banner" data-tone={setup.status === 'Failed' ? 'danger' : 'warning'} role="alert">
@@ -120,7 +125,7 @@ const PublishingPage = () => {
         </div>
       ) : null}
       {can('open_task') && setup.projectId ? <WaitingBanner projectId={setup.projectId} spaceSlug={space.slug} /> : null}
-      {end ? null : <p className="apps-muted mb-3 mt-0">Version {setup.version}. You can leave this page, publishing carries on.</p>}
+      {end ? null : <p className="apps-muted mb-3 mt-0">Version {setup.version}. You can leave this page, {stopping ? 'it is being stopped' : 'publishing carries on'}.</p>}
       <Steps setup={setup} onOver={reload} />
     </PageContainer>
   )

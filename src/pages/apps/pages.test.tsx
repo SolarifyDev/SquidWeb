@@ -1,8 +1,7 @@
 import { StrictMode } from 'react'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { Modal } from 'antd'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { followLive, type FollowLiveRequest, type LiveOutcome } from 'utils/followLive'
 import { ApiError } from 'utils/request'
 import type { AppDetail, AppDto } from 'pages/apis/apps'
@@ -624,7 +623,16 @@ describe('a publish that goes on by itself', () => {
     getSetup.mockResolvedValue(setup())
     openSetups.mockResolvedValue([])
   })
-  afterEach(() => Modal.destroyAll())
+
+  // A closed question stays in the document here, because its animation never ends.
+  const onPage = (name: string) => screen.queryAllByRole('button', { name, hidden: true }).find((button) => !button.closest('.ant-modal-root'))
+  const answerStop = async () => {
+    const asked = screen.queryAllByText('Stop publishing Shop?').length
+    fireEvent.click(await waitFor(() => { expect(onPage('Stop publishing')).toBeDefined(); return onPage('Stop publishing')! }))
+    await waitFor(() => expect(screen.queryAllByText('Stop publishing Shop?').length).toBeGreaterThan(asked))
+    expect(cancelSetup).not.toHaveBeenCalled()
+    fireEvent.click([...document.querySelectorAll<HTMLElement>('.ant-modal-confirm-btns .ant-btn-primary')].at(-1)!)
+  }
 
   it('aNewApp_IsFollowedToItsEnd_OnAPageOfItsOwn', async () => {
     open('/Spaces-3/apps/new')
@@ -684,15 +692,34 @@ describe('a publish that goes on by itself', () => {
   it('stopping_AsksFirst_AndShowsHowItEnded', async () => {
     cancelSetup.mockResolvedValue(setup({ status: 'Cancelled' }))
     open('/Spaces-3/apps/publishing/12')
-    fireEvent.click(await screen.findByRole('button', { name: 'Stop publishing' }))
-    expect(cancelSetup).not.toHaveBeenCalled()
-
+    await screen.findByRole('heading', { name: 'Publishing Shop' })
     getSetup.mockResolvedValue(setup({ status: 'Cancelled', items: items('Cancelled') }))
-    await screen.findAllByText('Stop publishing Shop?')
-    fireEvent.click(screen.getAllByRole('button', { name: 'Stop publishing' }).at(-1)!)
+    await answerStop()
 
     expect(await screen.findByText('Publishing was stopped')).toBeInTheDocument()
     expect(cancelSetup).toHaveBeenCalledWith(12)
+  })
+
+  it('aStopThatTakesLong_SaysSo_WithoutKeepingTheQuestionOpen', async () => {
+    let answer: (value: AppSetup) => void = () => {}
+    cancelSetup.mockReturnValue(new Promise<AppSetup>((resolve) => { answer = resolve }))
+    getSetup.mockResolvedValue(deploying())
+    permissions = [...PUBLISH_PERMISSIONS, 'TaskCancel']
+    open('/Spaces-3/apps/publishing/12')
+    await answerStop()
+
+    await waitFor(() => expect(onPage('Stopping…')).toBeDisabled())
+    expect(screen.getByText(/it is being stopped/)).toBeInTheDocument()
+    await act(async () => answer(deploying()))
+    expect(await screen.findByText('Recent versions')).toBeInTheDocument()
+  })
+
+  it('aVersionThatWaits_IsNotShownAsFailed', async () => {
+    getApp.mockResolvedValue(detail({ status: 'NeedsAttention', problem: { version: '1.0.1', code: 'waiting' }, versions: detail({}).versions.map((version, i) => ({ ...version, isOnline: false, problem: i === 0 ? { version: version.version, code: 'waiting' } : null })) }))
+    open('/Spaces-3/apps/7')
+
+    expect((await screen.findAllByText('Waiting for someone')).length).toBeGreaterThan(0)
+    expect(screen.queryByText('Did not go online')).not.toBeInTheDocument()
   })
 
   it.each([
@@ -705,7 +732,7 @@ describe('a publish that goes on by itself', () => {
     open('/Spaces-3/apps/publishing/12')
 
     await screen.findByRole('heading', { name: 'Publishing Shop' })
-    expect(screen.queryByRole('button', { name: 'Stop publishing' })).not.toBeInTheDocument()
+    expect(onPage('Stop publishing')).toBeUndefined()
   })
 
   it('oneThatCannotBeRead_IsNotAskedForAgain', async () => {

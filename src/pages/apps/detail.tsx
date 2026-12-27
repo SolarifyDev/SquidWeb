@@ -61,7 +61,7 @@ function VersionRow({ version, busy, onGoBack }: { version: AppVersion; busy: bo
   return (
     <ResourceRow
       title={`Version ${version.version}`}
-      badges={version.isOnline ? <StatusChip tone="success">Online now</StatusChip> : running ? <StatusChip tone="info">Publishing</StatusChip> : version.problem ? <StatusChip tone="danger">Did not go online</StatusChip> : null}
+      badges={version.isOnline ? <StatusChip tone="success">Online now</StatusChip> : running ? <StatusChip tone="info">Publishing</StatusChip> : version.problem?.code === 'waiting' ? <StatusChip tone="warning">Waiting for someone</StatusChip> : version.problem ? <StatusChip tone="danger">Did not go online</StatusChip> : null}
       description={[timeAgo(version.at), originOf(version.origin), version.problem ? describeProblem(version.problem).title : ''].filter(Boolean).join(', ')}
       actions={version.canGoBackTo && onGoBack ? <button type="button" className="sq-btn sq-btn-neutral sq-btn-sm" disabled={busy} onClick={() => onGoBack(version)}>Go back to this</button> : undefined}
     />
