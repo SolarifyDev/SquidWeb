@@ -12,8 +12,8 @@ import { decidesOf, type AccessChange } from 'pages/project-access/accessModel'
 import { ProjectAccess } from 'pages/project-access/ProjectAccess'
 import { ShareButton } from 'pages/project-access/ShareProject'
 import { useMyProjectPermissions } from 'pages/project-access/useMyProjectPermissions'
-import { canDeployApp, canPublishVersion, onlyPublishesApps } from './access'
-import { consequenceOf, describeProblem, displayAddress, portError, STATUS, timeAgo, whereItRuns } from './appsModel'
+import { canDeployApp, canPublishStored, onlyPublishesApps, uploadsTo } from './access'
+import { consequenceOf, describeProblem, displayAddress, portError, STATUS, timeAgo, uploadRefusalOf, whereItRuns } from './appsModel'
 import { NewVersionModal } from './NewVersionModal'
 import { PublishProgress } from './PublishProgress'
 import { usePolling } from './usePolling'
@@ -145,7 +145,9 @@ const AppPage = () => {
   if (!app) return <PageContainer><div className="sq-list-card"><ListSkeleton /></div></PageContainer>
 
   const status = STATUS[app.status]
-  const canPublish = app.canPublish && canPublishVersion(mine, app.environmentId, access)
+  const canPublish = app.canPublish && canPublishStored(mine, app.environmentId, access)
+  const uploads = canPublish ? uploadsTo(app, access) : null
+  const refusal = canPublish && !uploads ? uploadRefusalOf(app) : null
   const isPublishing = app.status === 'Publishing'
   const failedNow = Boolean(app.problem && app.problem.code !== 'server_unreachable')
   const showsSuccess = justPublished && app.status === 'Online'
@@ -186,7 +188,7 @@ const AppPage = () => {
         extra={(
           <>
             <ShareButton projectId={app.projectId} projectName={app.name} decides={decides} onShared={(change) => { setShared(change); setTab('access') }} />
-            {canPublish ? <button type="button" className="sq-btn sq-btn-primary" disabled={isPublishing} onClick={() => setPublishing(true)}>Publish new version</button> : null}
+            {uploads ? <button type="button" className="sq-btn sq-btn-primary" disabled={isPublishing} onClick={() => setPublishing(true)}>Publish new version</button> : null}
           </>
         )}
       />
@@ -195,6 +197,7 @@ const AppPage = () => {
       {tab === 'overview' ? (
         <>
           {showsSuccess ? <div className="apps-banner" data-tone="success" role="status"><CheckCircleOutlined className="apps-banner-icon" aria-hidden /><div className="apps-strong">{app.name} is online</div></div> : null}
+          {refusal ? <p className="apps-muted mb-3 mt-0">{refusal}</p> : null}
           <ProblemBanner app={app} onSettings={canPublish ? () => setTab('settings') : null} />
           {isPublishing ? <p className="apps-muted mb-3 mt-0">You can leave this page, publishing carries on.{app.version ? ` Version ${app.version} stays online until the new one works.` : ''}</p> : null}
           {app.lastTaskId && (isPublishing || failedNow) ? <PublishProgress key={app.lastTaskId} taskId={app.lastTaskId} onOver={reload} /> : null}
@@ -216,7 +219,7 @@ const AppPage = () => {
       {tab === 'versions' ? <div className="sq-list-card">{renderVersions(app.versions)}</div> : null}
       {tab === 'settings' ? <Settings key={app.lastTaskId ?? 0} app={app} spaceId={space.id} canPublish={canPublish} onPublished={refresh} /> : null}
       {tab === 'access' && decides !== 'no' ? <ProjectAccess key={app.projectId} projectId={app.projectId} projectName={app.name} decides={decides} shared={shared} onChanged={() => { setShared(null); reloadMine() }} /> : null}
-      <NewVersionModal app={app} spaceId={space.id} open={publishing} onClose={() => setPublishing(false)} onPublished={() => { setPublishing(false); refresh() }} />
+      <NewVersionModal app={app} toApp={uploads === 'app'} spaceId={space.id} open={publishing} onClose={() => setPublishing(false)} onPublished={() => { setPublishing(false); refresh() }} />
     </PageContainer>
   )
 }

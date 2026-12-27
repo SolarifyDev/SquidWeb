@@ -22,6 +22,8 @@ const push = vi.fn()
 const listPackages = vi.fn()
 const recommend = vi.fn()
 const removeVersion = vi.fn()
+const pushToApp = vi.fn()
+const takeBack = vi.fn()
 const taskDetails = vi.fn()
 const mine = vi.fn()
 
@@ -37,6 +39,8 @@ vi.mock('pages/apis/apps', () => ({
   listAppServers: () => listAppServers(),
   publishApp: (...args: unknown[]) => publishApp(...args),
   goBackTo: (...args: unknown[]) => goBackTo(...args),
+  pushAppVersion: (...args: unknown[]) => pushToApp(...args),
+  deleteAppVersion: (...args: unknown[]) => takeBack(...args),
 }))
 vi.mock('pages/apis/projectAccess', () => ({ getMyProjectPermissions: (...args: unknown[]) => mine(...args) }))
 vi.mock('pages/project-access/ProjectAccess', () => ({ ProjectAccess: ({ projectId, decides, shared, onChanged }: { projectId: number; decides: string; shared?: { text: string } | null; onChanged: () => void }) => <><button type="button" onClick={onChanged}>Access of {projectId}, {decides}</button>{shared?.text}</> }))
@@ -95,6 +99,8 @@ beforeEach(() => {
   push.mockImplementation((_, options) => Promise.resolve({ package: { packageId: options.packageId, version: '1.0.1' }, deduplicated: false }))
   recommend.mockResolvedValue({ selection: { candidates: [{ kind: 'dockerfile', score: 80, reasons: [] }] }, facts: { values: { 'dockerfile.expose.port': '3000' } } })
   removeVersion.mockResolvedValue(undefined)
+  pushToApp.mockResolvedValue({ package: { packageId: 'shop', version: '1.0.2' }, deduplicated: false })
+  takeBack.mockResolvedValue({ deleted: true })
   listAppServers.mockResolvedValue([{ id: 41, name: 'web-1', available: true }, { id: 42, name: 'old', available: false, reason: 'It is turned off' }])
   publishApp.mockResolvedValue({ projectId: 7, environmentId: 5, releaseId: 2, deploymentId: 20, taskId: 200 })
   getApp.mockResolvedValue(detail())
@@ -378,6 +384,45 @@ describe('App page', () => {
     expect(listPackages).not.toHaveBeenCalled()
   })
 
+  describe('anAppThatTakesItsOwnVersions', () => {
+    const start = async () => {
+      getApp.mockResolvedValue(detail({ canUpload: true }))
+      open('/Spaces-3/apps/7')
+      fireEvent.click(await screen.findByRole('button', { name: 'Publish new version' }))
+      pick('anything.zip')
+    }
+
+    it('isUploadedTo_AndPublished_AlsoBySomebodyWhoMayEditPackages', async () => {
+      await start()
+
+      await waitFor(() => expect(publishApp).toHaveBeenCalledWith({ spaceId: 3, projectId: 7, packageId: 'shop', version: '1.0.2' }))
+      expect(pushToApp).toHaveBeenCalledWith(7, expect.any(File), expect.objectContaining({ fileName: 'anything.zip' }))
+      expect(push).not.toHaveBeenCalled()
+      expect(takeBack).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['could not be published', () => publishApp.mockRejectedValue(new ApiError('The server is off', 409, 409)), 'The server is off'],
+      ['holds nothing Squid can run', () => recommend.mockResolvedValue({ selection: { candidates: [] }, facts: { values: {} } }), 'neither a Dockerfile'],
+    ])('takesBackAVersionThat_%s', async (_, goesWrong, said) => {
+      goesWrong()
+      await start()
+
+      expect(await screen.findByText(new RegExp(said))).toBeInTheDocument()
+      expect(takeBack).toHaveBeenCalledWith(7, '1.0.2')
+      expect(removeVersion).not.toHaveBeenCalled()
+    })
+
+    it('leavesAVersionThatWasThereBefore', async () => {
+      pushToApp.mockResolvedValue({ package: { packageId: 'shop', version: '1.0.1' }, deduplicated: true })
+      publishApp.mockRejectedValue(new ApiError('The server is off', 409, 409))
+      await start()
+
+      expect(await screen.findByText('The server is off')).toBeInTheDocument()
+      expect(takeBack).not.toHaveBeenCalled()
+    })
+  })
+
   describe('whatIsOffered_FollowsWhatTheyMayDoWithThisApp', () => {
     const NEW_VERSION = PUBLISH_PERMISSIONS.filter((permission) => permission !== 'ProjectCreate' && permission !== 'FeedEdit')
     const onApp = (held: string[], deploysIn: number[] = []) => mine.mockResolvedValue({ projectId: 7, permissions: held.map((permission) => ({ permission, allEnvironments: permission !== 'DeploymentCreate' || deploysIn.length === 0, environmentIds: permission === 'DeploymentCreate' ? deploysIn : [] })), asMember: [] })
@@ -404,14 +449,37 @@ describe('App page', () => {
       expect(screen.queryByRole('button', { name: 'Save and publish again' }) !== null).toBe(publishes)
     })
 
-    it.each([[['FeedEdit'], true], [[], false]])('uploading_IsAskedOfTheSpace: holds %s in it', async (inTheSpace, publishes) => {
+    // The first two are all a server says that takes no versions of an app.
+    it.each<[string, string[], Partial<AppDetail>, boolean, string | null]>([
+      ['may edit packages', ['FeedEdit'], {}, true, null],
+      ['may not', [], {}, false, null],
+      ['may not, and the app takes its own', [], { canUpload: true }, true, null],
+      ['may edit packages, and the package is used elsewhere', ['FeedEdit'], { uploadRefusal: 'used_elsewhere' }, true, null],
+      ['may not, and the package is used elsewhere', [], { uploadRefusal: 'used_elsewhere' }, false, 'You cannot upload a new version here, because the package of Shop is also used elsewhere. Ask a space owner, or anybody who may edit packages in this space.'],
+      ['may not, and the app has no package of its own', [], { uploadRefusal: 'no_single_package' }, false, 'You cannot upload a new version here, because Shop has no single package of its own. Ask a space owner, or anybody who may edit packages in this space.'],
+    ])('uploading: somebody who %s', async (_, inTheSpace, says, uploads, sentence) => {
       permissions = inTheSpace
-      onApp(publishes ? NEW_VERSION : [...NEW_VERSION, 'FeedEdit'])
-      getApp.mockResolvedValue(detail())
+      onApp(inTheSpace.length ? NEW_VERSION : [...NEW_VERSION, 'FeedEdit'])
+      getApp.mockResolvedValue(detail(says))
       open('/Spaces-3/apps/7')
 
       expect(await screen.findByRole('button', { name: 'Go back to this' })).toBeInTheDocument()
-      expect(screen.queryByRole('button', { name: 'Publish new version' }) !== null).toBe(publishes)
+      expect(screen.queryByRole('button', { name: 'Publish new version' }) !== null).toBe(uploads)
+      expect(screen.queryByText(/You cannot upload/)?.textContent ?? null).toBe(sentence)
+
+      fireEvent.click(screen.getByRole('tab', { name: 'Settings' }))
+      expect(screen.getByRole('button', { name: 'Save and publish again' })).toBeInTheDocument()
+    })
+
+    it('whoCouldNotPublishIt_IsNotToldAboutUploading', async () => {
+      permissions = []
+      onApp(['ProcessEdit'])
+      getApp.mockResolvedValue(detail({ uploadRefusal: 'used_elsewhere' }))
+      open('/Spaces-3/apps/7')
+      await screen.findByRole('tab', { name: 'Settings' })
+      await act(async () => {})
+
+      expect(screen.queryByText(/You cannot upload/)).toBeNull()
     })
 
     it('anOlderServer_StillAsksForMakingProjects', async () => {
