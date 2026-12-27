@@ -35,6 +35,8 @@ const PROBLEMS: Record<string, ProblemWriter> = {
   docker_unreachable: () => ({ title: 'Docker on the server is not answering', help: 'Start Docker, or allow the account Squid uses there to use it, then publish again.' }),
   build_failed: () => ({ title: 'Your app could not be built', help: 'The technical log shows the line in your Dockerfile that failed. Fix it and publish a new version.' }),
   exited_at_start: (detail) => ({ title: 'Your app stopped right after it started', help: `${detail && detail !== '0' ? `It ended with exit code ${detail}. ` : ''}The end of the technical log shows what it said before it stopped.` }),
+  restart_loop: (detail) => ({ title: 'Your app keeps stopping and starting again', help: `${detail && detail !== '0' ? `It ended with exit code ${detail}. ` : ''}The end of the technical log shows what it said before it stopped.` }),
+  out_of_memory: () => ({ title: 'Your app ran out of memory', help: 'The server stopped it because it used more memory than it may. Let it use less, or free memory on the server, then publish again.' }),
   port_mismatch: (detail) => ({ title: 'Your app started, but on a different port than expected', help: `Your app is listening on port ${detail ?? 'another one'}. Set that port and publish again.`, fixInSettings: true }),
   localhost_only: () => ({ title: 'Your app only accepts connections from inside itself', help: 'It listens on localhost (127.0.0.1). Make it listen on 0.0.0.0, then publish a new version.' }),
   error_status: (detail) => ({ title: `Your app answered with an error${detail ? ` (${detail})` : ''}`, help: 'Squid opens one page to check the app. If it has no page there, choose another one, such as /health.', fixInSettings: true }),

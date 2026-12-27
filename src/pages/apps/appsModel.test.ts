@@ -20,6 +20,9 @@ describe('problems in plain words', () => {
     ['no_answer', null, /did not answer/, true],
     ['build_failed', null, /could not be built/, undefined],
     ['exited_at_start', '1', /exit code 1/, undefined],
+    ['restart_loop', '137', /exit code 137/, undefined],
+    ['restart_loop', null, /starting again The end of the technical log/, undefined],
+    ['out_of_memory', null, /memory/, undefined],
     ['port_taken', '8080', /Port 8080 on the server/, undefined],
     ['something_newer', null, /did not finish/, undefined],
   ])('%s', (code, detail, expected, fixInSettings) => {
