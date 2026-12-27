@@ -12,6 +12,16 @@ export interface AppSetupItem {
   actions: string[]
 }
 
+/** One thing Squid changed by itself to publish again. */
+export interface AppSetupRepair {
+  /** Why the publish before failed. */
+  code: string
+  /** What was changed, such as `container_port`. */
+  changed: string
+  from: string
+  to: string
+}
+
 /** One publish of an app that goes on without the page that started it. */
 export interface AppSetup {
   id: number
@@ -25,6 +35,8 @@ export interface AppSetup {
   resultCode?: string | null
   resultDetail?: string | null
   items: AppSetupItem[]
+  /** In order. Absent when nothing was changed, and from a server that repairs nothing. */
+  repairs?: AppSetupRepair[] | null
 }
 
 const BASE = '/v2/apps/setups'

@@ -11,7 +11,7 @@ import { cancelAppSetup, type AppSetup, type AppSetupItem, type AppSetupItemStat
 import { apiErrorMessage } from 'pages/packages/packageUi'
 import type { PublishStep, StepState } from './appsModel'
 import { PublishProgress } from './PublishProgress'
-import { endOfSetup, isSetupOver, nameOfSetup, reachedTheServer } from './setups'
+import { endOfSetup, isSetupOver, nameOfSetup, portRepairOf, reachedTheServer } from './setups'
 import { StepRow } from './StepRow'
 import { useAppSetup } from './useAppSetup'
 import './apps.css'
@@ -75,10 +75,12 @@ const PublishingPage = () => {
   const appPath = setup?.projectId ? `/${space.slug}/apps/${setup.projectId}` : null
   const goesToApp = Boolean(setup && appPath && isSetupOver(setup) && setup.resultCode !== 'app_deleted' && reachedTheServer(setup))
   const worked = setup?.status === 'Succeeded'
+  const portRepair = setup ? portRepairOf(setup) : null
+  const [portFrom, portTo] = [portRepair?.from, portRepair?.to]
 
   useEffect(() => {
-    if (goesToApp && appPath) navigate(appPath, { replace: true, state: worked ? { published: true } : undefined })
-  }, [goesToApp, appPath, worked, navigate])
+    if (goesToApp && appPath) navigate(appPath, { replace: true, state: { published: worked, ...(portFrom && portTo ? { portRepair: { from: portFrom, to: portTo } } : {}) } })
+  }, [goesToApp, appPath, worked, portFrom, portTo, navigate])
 
   if (error && !setup) return <PageContainer><div className="sq-list-card"><EmptyState icon={<AppstoreOutlined />} title="This publish could not be loaded" description={apiErrorMessage(error, 'Try again in a moment.')} action={<Link className="sq-btn sq-btn-neutral" to={`/${space.slug}/apps`}>All apps</Link>} /></div></PageContainer>
   if (!setup || goesToApp) return <PageContainer><div className="sq-list-card"><ListSkeleton /></div></PageContainer>
@@ -129,6 +131,14 @@ const PublishingPage = () => {
             <div className="text-[13px] leading-5 text-[var(--sq-text-secondary)]">{end.help}</div>
           </div>
           <Link className="sq-btn sq-btn-neutral" to={appPath && setup.resultCode !== 'app_deleted' ? appPath : `/${space.slug}/apps`}>{appPath && setup.resultCode !== 'app_deleted' ? 'Open the app' : 'All apps'}</Link>
+        </div>
+      ) : null}
+      {portRepair && !end ? (
+        <div className="apps-banner" data-tone="info" role="status">
+          <div className="min-w-0 flex-1 basis-[280px]">
+            <div className="apps-strong">Squid is publishing it again with another port</div>
+            <div className="text-[13px] leading-5 text-[var(--sq-text-secondary)]">Your app listens on port {portRepair.to}, not on {portRepair.from}. Its web address does not change.</div>
+          </div>
         </div>
       ) : null}
       {can('open_task') ? <WaitingBanner slug={app?.slug} spaceSlug={space.slug} /> : null}

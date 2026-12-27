@@ -718,6 +718,52 @@ describe('a publish that goes on by itself', () => {
     expect(setupStreams()).toEqual([])
   })
 
+  const ports = (...pairs: Array<[string, string]>) => pairs.map(([from, to]) => ({ code: 'port_mismatch', changed: 'container_port', from, to }))
+
+  it.each([
+    ['Succeeded', 'Shop is online'],
+    ['Failed', /Your app started, but did not answer/],
+  ])('aRepairedPort_IsShownWithBothNumbers_WhileItGoesOn_AndOnTheAppsPage: %s', async (status, told) => {
+    getSetup.mockResolvedValue(setup({ projectId: 7, status: 'Queued', repairs: ports(['8080', '4000'], ['4000', '3000']) }))
+    getApp.mockResolvedValue(detail(status === 'Failed' ? { status: 'NeedsAttention', problem: { version: '1.0.1', code: 'no_answer' } } : {}))
+    open('/Spaces-3/apps/publishing/12')
+
+    expect(await screen.findByText('Your app listens on port 3000, not on 8080. Its web address does not change.')).toBeInTheDocument()
+
+    await waitFor(() => expect(setupStreams()).toHaveLength(1))
+    await tellSetup(deploying({ status, resultCode: status === 'Failed' ? 'no_answer' : null, items: items('Done', status === 'Failed' ? 'Failed' : 'Done'), repairs: ports(['8080', '4000'], ['4000', '3000']) }))
+
+    expect(await screen.findByText(told)).toBeInTheDocument()
+    expect(screen.getByText(/changed the port your app listens on from 8080 to 3000 and published it again/)).toBeInTheDocument()
+  })
+
+  it.each([
+    ['a server that repairs nothing', undefined],
+    ['nothing was repaired', null],
+    ['something a newer server repairs', [{ code: 'x', changed: 'y', from: '1', to: '2' }]],
+  ])('withoutARepairedPort_NothingIsSaidOfPorts: %s', async (_, repairs) => {
+    getSetup.mockResolvedValue(setup({ projectId: 7, repairs }))
+    getApp.mockResolvedValue(detail())
+    open('/Spaces-3/apps/publishing/12')
+
+    expect(await screen.findByText(/You can leave this page/)).toBeInTheDocument()
+    expect(screen.queryByText(/another port/)).toBeNull()
+
+    await waitFor(() => expect(setupStreams()).toHaveLength(1))
+    await tellSetup(deploying({ status: 'Succeeded', items: items('Done', 'Done'), repairs: repairs as AppSetup['repairs'] }))
+    expect(await screen.findByText('Shop is online')).toBeInTheDocument()
+    expect(screen.queryByText(/changed the port/)).toBeNull()
+  })
+
+  it('aRepairThatCouldNotBePublished_SaysWhyItFailedBefore_AndNotThatThePortWasChanged', async () => {
+    getSetup.mockResolvedValue(setup({ projectId: 7, status: 'Failed', resultCode: 'port_mismatch', resultDetail: '3000', items: items('Failed'), repairs: ports(['8080', '3000']) }))
+    open('/Spaces-3/apps/publishing/12')
+
+    const banner = await screen.findByRole('alert')
+    expect(banner).toHaveTextContent('Your app is listening on port 3000. Set that port and publish again.')
+    expect(screen.queryByText(/another port$|web address/)).toBeNull()
+  })
+
   it('aPausedDeployment_SaysThatItHoldsTheApp_AndLeadsToItsTasks', async () => {
     getSetup.mockResolvedValue(deploying({ items: items('Done', 'NeedsPerson', ['open_task', 'cancel']) }))
     open('/Spaces-3/apps/publishing/12')
