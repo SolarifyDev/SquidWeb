@@ -624,8 +624,8 @@ describe('a publish that goes on by itself', () => {
   const items = (prepare: string, deploy = 'Pending', actions: string[] = []) => [{ code: 'prepare', state: prepare, actions: deploy === 'Pending' ? actions : [] }, { code: 'deploy', state: deploy, actions: deploy === 'Pending' ? [] : actions }, { code: 'something_new', state: 'Pending', actions: [] }]
   const setup = (over: object = {}) => ({ id: 12, projectId: null, name: 'Shop', packageId: 'shop', version: '1.0.1', status: 'Running', taskId: null, items: items('Active', 'Pending', ['cancel']), ...over }) as AppSetup
   const deploying = (over: object = {}) => setup({ projectId: 7, status: 'Waiting', taskId: 200, items: items('Done', 'Active', ['cancel']), ...over })
-  const streamOf = (path: string) => vi.mocked(followLive).mock.calls.filter(([request]) => request.path === path).at(-1)![0]
-  const tellSetup = (state: AppSetup) => act(async () => streamOf('/v2/apps/setups/12/events').onEvent('change', { state }))
+  const setupStreams = () => vi.mocked(followLive).mock.calls.map(([request]) => request).filter((request) => request.path === '/v2/apps/setups/12/events')
+  const tellSetup = (state: AppSetup) => act(async () => setupStreams().at(-1)!.onEvent('change', { state }))
   const row = (title: string) => screen.getByText(title).closest('.apps-step')
 
   beforeEach(() => {
@@ -647,7 +647,8 @@ describe('a publish that goes on by itself', () => {
   it('aNewApp_IsFollowedToItsEnd_OnAPageOfItsOwn', async () => {
     open('/Spaces-3/apps/new')
     pick()
-    fireEvent.click(await screen.findByRole('button', { name: 'Publish' }))
+    await screen.findByRole('radio', { name: /web-1/ })
+    fireEvent.click(screen.getByRole('button', { name: 'Publish' }))
 
     expect(await screen.findByRole('heading', { name: 'Publishing Shop' })).toBeInTheDocument()
     expect(startSetup).toHaveBeenCalledWith({ spaceId: 3, name: 'My Shop', machineId: 41, packageId: 'my-shop', version: '1.0.1' })
@@ -656,7 +657,7 @@ describe('a publish that goes on by itself', () => {
     expect(row('Putting it online')).toHaveAttribute('data-state', 'wait')
     expect(removeVersion).not.toHaveBeenCalled()
 
-    await waitFor(() => expect(followLive).toHaveBeenCalled())
+    await waitFor(() => expect(setupStreams()).toHaveLength(1))
     await tellSetup(deploying())
     expect(await screen.findByText('Sending your project to the server')).toBeInTheDocument()
     expect(row('Getting your app ready')).toHaveAttribute('data-state', 'done')
@@ -688,7 +689,7 @@ describe('a publish that goes on by itself', () => {
     expect(banner).toHaveTextContent(help)
     expect(banner.textContent?.includes('web-1 cannot be reached')).toBe(resultCode === 'refused')
     expect(screen.queryByRole('button', { name: 'Stop publishing' })).not.toBeInTheDocument()
-    expect(followLive).not.toHaveBeenCalled()
+    expect(setupStreams()).toEqual([])
   })
 
   it('aPausedDeployment_SaysThatItHoldsTheApp_AndLeadsToItsTasks', async () => {
@@ -719,11 +720,14 @@ describe('a publish that goes on by itself', () => {
     await answerStop()
 
     await waitFor(() => expect(onPage('Stopping…')).toBeDisabled())
+    const streams = setupStreams().length
     getSetup.mockResolvedValue(deploying({ items: items('Done', 'Active') }))
     await act(async () => answer(deploying()))
     expect(await screen.findByText(/It is being stopped/)).toBeInTheDocument()
     expect(onPage('Stopping…')).toBeDisabled()
 
+    // It reads the run again once the stop is accepted, and follows it on a new stream.
+    await waitFor(() => expect(setupStreams().length).toBeGreaterThan(streams))
     await tellSetup(deploying({ status: 'Cancelled', items: items('Done', 'Cancelled') }))
     expect(await screen.findByText('Recent versions')).toBeInTheDocument()
   })
@@ -772,7 +776,7 @@ describe('a publish that goes on by itself', () => {
     open('/Spaces-3/apps/publishing/12')
 
     expect(await screen.findByText('This publish could not be loaded')).toBeInTheDocument()
-    expect(followLive).not.toHaveBeenCalled()
+    expect(setupStreams()).toEqual([])
   })
 
   it('withoutAStream_ItIsReadEveryFewSeconds', async () => {
