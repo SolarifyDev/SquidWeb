@@ -1,7 +1,16 @@
 import type { StatusTone } from 'components/listPage/ListPage'
-import type { AppDto, AppProblem, AppStatus } from 'pages/apis/apps'
+import type { AppDetail, AppDto, AppProblem, AppStatus } from 'pages/apis/apps'
 import type { PackageFacts, RecipeRecommendations } from 'pages/apis/builtInPackages'
 import type { ServerTaskActivityNodeDto, ServerTaskDetailsDto } from 'pages/apis/serverTask'
+
+/** Why nobody can upload a new version of this app here, for somebody who could publish it. */
+export function uploadRefusalOf(app: Pick<AppDetail, 'name' | 'uploadRefusal'>) {
+  if (!app.uploadRefusal) return null
+
+  const reason = app.uploadRefusal === 'used_elsewhere' ? `the package of ${app.name} is also used elsewhere` : `${app.name} has no single package of its own`
+
+  return `You cannot upload a new version here, because ${reason}. Ask a space owner, or anybody who may edit packages in this space.`
+}
 
 export const PUBLISH_PERMISSIONS = ['FeedView', 'FeedEdit', 'MachineView', 'ProjectCreate', 'ProcessEdit', 'ReleaseCreate', 'ReleaseEdit', 'DeploymentCreate']
 

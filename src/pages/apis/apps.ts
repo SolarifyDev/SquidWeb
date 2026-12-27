@@ -1,3 +1,4 @@
+import { fileBodyConfig, type PushBuiltInPackageData, type PushBuiltInPackageOptions } from './builtInPackages'
 import { apiV2, getPage, type RequestConfig } from 'utils/request'
 
 export type AppStatus = 'Online' | 'Publishing' | 'NeedsAttention' | 'NotOnline'
@@ -47,6 +48,10 @@ export interface AppVersion {
 
 export interface AppDetail extends AppDto {
   lastTaskId?: number | null
+  /** Whether they may upload a new version here, without the space's packages being theirs to edit. Absent when not, and from a server that cannot take one. */
+  canUpload?: boolean
+  /** Why nobody can upload one here: `used_elsewhere` or `no_single_package`. Absent for somebody who may not change the app anyway. */
+  uploadRefusal?: string | null
   containerPort?: number | null
   healthPath?: string | null
   versions: AppVersion[]
@@ -103,6 +108,16 @@ export async function listAppServers() {
 
 export function publishApp(command: PublishAppCommand) {
   return apiV2.post<PublishAppResult>(`${BASE}/publish`, command)
+}
+
+/** Stores a new version of the app's own package; the server knows which package that is. */
+export function pushAppVersion(projectId: number, body: Blob, options: Pick<PushBuiltInPackageOptions, 'fileName' | 'signal' | 'onProgress'>) {
+  return apiV2.post<PushBuiltInPackageData, Blob>(`${BASE}/${projectId}/versions`, body, { params: { fileName: options.fileName }, ...fileBodyConfig(body, options) })
+}
+
+/** Takes back a version just uploaded with {@link pushAppVersion}. */
+export function deleteAppVersion(projectId: number, version: string) {
+  return apiV2.delete<{ deleted: boolean }>(`${BASE}/${projectId}/versions/${encodeURIComponent(version)}`)
 }
 
 /** Deploys an earlier version again, on the app's own servers only. */

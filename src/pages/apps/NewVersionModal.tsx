@@ -9,6 +9,8 @@ import { discardProject, uploadProject } from './uploadProject'
 
 interface NewVersionModalProps {
   app: AppDetail
+  /** Uploads to the app itself, not to the space's packages. */
+  toApp: boolean
   spaceId: number
   open: boolean
   onClose: () => void
@@ -16,7 +18,7 @@ interface NewVersionModalProps {
 }
 
 /** A new version keeps the app's name, server and settings, so there is nothing to review: it is uploaded and published. */
-export function NewVersionModal({ app, spaceId, open, onClose, onPublished }: NewVersionModalProps) {
+export function NewVersionModal({ app, toApp, spaceId, open, onClose, onPublished }: NewVersionModalProps) {
   const [percent, setPercent] = useState<number | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
   const abort = useRef<AbortController | null>(null)
@@ -29,7 +31,7 @@ export function NewVersionModal({ app, spaceId, open, onClose, onPublished }: Ne
     setPercent(0)
 
     try {
-      const project = await uploadProject(content, spaceId, { packageId: app.packageId, onProgress: setPercent, signal: controller.signal })
+      const project = await uploadProject(content, spaceId, { ...(toApp ? { appId: app.projectId } : { packageId: app.packageId }), onProgress: setPercent, signal: controller.signal })
 
       if (controller.signal.aborted || !findingOf(project.recommendations)) {
         await discardProject(spaceId, project)
