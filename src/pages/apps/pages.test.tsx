@@ -236,6 +236,15 @@ describe('New app', () => {
     expect(removeVersion).toHaveBeenCalledWith(3, 'my-shop', '1.0.1')
   })
 
+  it('aProjectTheServerWouldRefuse_IsRefusedInItsWords_AndRemoved', async () => {
+    recommend.mockResolvedValue({ selection: { candidates: [{ kind: 'static-site', score: 90, reasons: [], problem: 'This is a Vite project without its build.' }] }, facts: { values: {} } })
+    open('/Spaces-3/apps/new')
+    pick()
+
+    expect((await screen.findByRole('alert')).textContent).toBe('This is a Vite project without its build.')
+    expect(removeVersion).toHaveBeenCalledWith(3, 'my-shop', '1.0.1')
+  })
+
   it('aProjectSquidCannotRun_IsRefusedWithWhatToAdd_AndRemoved', async () => {
     recommend.mockResolvedValue({ selection: { candidates: [] }, facts: { values: {} } })
     open('/Spaces-3/apps/new')
@@ -430,6 +439,7 @@ describe('App page', () => {
 
     it.each([
       ['could not be published', () => publishApp.mockRejectedValue(new ApiError('The server is off', 409, 409)), 'The server is off'],
+      ['must be built first', () => recommend.mockResolvedValue({ selection: { candidates: [{ kind: 'static-site', score: 90, reasons: [], problem: 'This is a Vite project without its build.' }] }, facts: { values: {} } }), 'This is a Vite project without its build.'],
       ['holds nothing Squid can run', () => recommend.mockResolvedValue({ selection: { candidates: [] }, facts: { values: {} } }), 'neither a Dockerfile'],
     ])('takesBackAVersionThat_%s', async (_, goesWrong, said) => {
       goesWrong()

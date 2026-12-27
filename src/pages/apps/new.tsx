@@ -8,7 +8,7 @@ import { useSpace } from 'contexts/SpaceContext'
 import { listAppServers, type AppServer } from 'pages/apis/apps'
 import type { DroppedContent } from 'pages/packages/dropEntries'
 import { apiErrorMessage } from 'pages/packages/packageUi'
-import { findingOf, portError, type Finding } from './appsModel'
+import { findingOf, packageProblemOf, portError, type Finding } from './appsModel'
 import { DropZone } from './DropZone'
 import { pathOfStarted, startPublish, type Started } from './setups'
 import { StepRow } from './StepRow'
@@ -229,7 +229,7 @@ const NewApp = () => {
         setStage({ step: 'review', name, project, finding })
       } else {
         void discardProject(space.id, project)
-        setStage({ step: 'choose', error: NOT_AN_APP })
+        setStage({ step: 'choose', error: packageProblemOf(project.recommendations) ?? NOT_AN_APP })
       }
     } catch (error) {
       if (!controller.signal.aborted) setStage({ step: 'choose', error: apiErrorMessage(error, 'Your project could not be uploaded.') })

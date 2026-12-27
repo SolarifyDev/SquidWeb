@@ -3,7 +3,7 @@ import { Modal, Progress } from 'antd'
 import type { AppDetail } from 'pages/apis/apps'
 import type { DroppedContent } from 'pages/packages/dropEntries'
 import { apiErrorMessage } from 'pages/packages/packageUi'
-import { findingOf } from './appsModel'
+import { findingOf, packageProblemOf } from './appsModel'
 import { DropZone } from './DropZone'
 import { startPublish, type Started } from './setups'
 import { discardProject, uploadProject } from './uploadProject'
@@ -36,7 +36,7 @@ export function NewVersionModal({ app, toApp, spaceId, open, onClose, onPublishe
 
       if (controller.signal.aborted || !findingOf(project.recommendations)) {
         await discardProject(spaceId, project)
-        if (!controller.signal.aborted) setFailure('Squid found neither a Dockerfile nor an index.html in it, so it was not published.')
+        if (!controller.signal.aborted) setFailure(packageProblemOf(project.recommendations) ?? 'Squid found neither a Dockerfile nor an index.html in it, so it was not published.')
         return
       }
 

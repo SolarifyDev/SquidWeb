@@ -136,10 +136,21 @@ function declaredPort(facts: PackageFacts | null | undefined) {
   return Number.isInteger(port) && port > 0 ? port : null
 }
 
+const bestOf = (recommendations: RecipeRecommendations) => recommendations.selection.candidates.find((candidate) => candidate.kind === 'dockerfile' || candidate.kind === 'static-site')
+
+/** Why the server would refuse the package as it is, or null. A port that is not declared is no reason: the person is asked for it. */
+export function packageProblemOf(recommendations: RecipeRecommendations): string | null {
+  const best = bestOf(recommendations)
+
+  return best?.kind === 'dockerfile' && declaredPort(recommendations.facts) === null ? null : best?.problem || null
+}
+
 /** What kind of app the package is, or null when it is none that can be published from here. */
 export function findingOf(recommendations: RecipeRecommendations): Finding | null {
-  const best = recommendations.selection.candidates.find((candidate) => candidate.kind === 'dockerfile' || candidate.kind === 'static-site')
+  const best = bestOf(recommendations)
   const healthPath = recommendations.facts?.values['squid.health.path'] ?? '/'
+
+  if (packageProblemOf(recommendations)) return null
 
   if (best?.kind === 'dockerfile') {
     const port = declaredPort(recommendations.facts)

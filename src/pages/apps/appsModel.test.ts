@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { AppDto } from 'pages/apis/apps'
 import type { RecipeRecommendations } from 'pages/apis/builtInPackages'
 import type { ServerTaskActivityNodeDto, ServerTaskDetailsDto } from 'pages/apis/serverTask'
-import { consequenceOf, describeProblem, findingOf, freePackageId, logLines, originOf, packageIdFrom, portError, publishSteps, timeAgo, whereItRuns } from './appsModel'
+import { consequenceOf, describeProblem, findingOf, freePackageId, logLines, originOf, packageIdFrom, packageProblemOf, portError, publishSteps, timeAgo, whereItRuns } from './appsModel'
 
 const app = (over: Partial<AppDto> = {}): AppDto => ({ projectId: 7, name: 'Shop', slug: 'shop', packageId: 'shop', kind: 'dockerfile', status: 'Online', version: '1.0.1', servers: [{ id: 1, name: 'web-1' }], canPublish: true, ...over })
 
@@ -56,6 +56,19 @@ describe('what was dropped', () => {
     expect(findingOf(recommendations(['dockerfile']))).toMatchObject({ port: null, needsPort: true })
     expect(findingOf(recommendations(['static-site', 'dockerfile']))).toMatchObject({ kind: 'static-site', needsPort: false })
     expect(findingOf(recommendations(['kubernetes-containers']))).toBeNull()
+  })
+
+  it.each([
+    ['static-site', {}, 'Build it first.', 'Build it first.'],
+    ['static-site', {}, undefined, null],
+    ['dockerfile', { 'dockerfile.expose.port': '3000' }, 'squid.yaml asks for something else.', 'squid.yaml asks for something else.'],
+    ['dockerfile', {}, 'The Dockerfile has no EXPOSE.', null],
+  ])('packageProblemOf %s %j: %s', (kind, values, problem, expected) => {
+    const read = recommendations([kind], values as Record<string, string>)
+    read.selection.candidates[0].problem = problem
+
+    expect(packageProblemOf(read)).toBe(expected)
+    expect(findingOf(read) === null).toBe(expected !== null)
   })
 
   it.each([['', true, false], ['', false, true], ['0', false, false], ['65536', false, false], ['80a', false, false], [' 8080 ', true, true]])('portError %j required=%s', (value, required, ok) => expect(portError(value, required) === null).toBe(ok))
