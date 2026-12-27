@@ -5,9 +5,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { followLive, type FollowLiveRequest, type LiveOutcome } from 'utils/followLive'
 import { ApiError } from 'utils/request'
 import type { AppDetail, AppDto } from 'pages/apis/apps'
+import type { AppSetup } from 'pages/apis/appSetups'
 import Apps from './index'
 import AppPage from './detail'
 import NewApp from './new'
+import PublishingPage from './publishing'
 import { readTar } from 'pages/packages/tarTestReader'
 import { logLines, PUBLISH_PERMISSIONS } from './appsModel'
 import { ASK_MS as POLL_INTERVAL_MS } from 'utils/followWork'
@@ -26,6 +28,10 @@ const pushToApp = vi.fn()
 const takeBack = vi.fn()
 const taskDetails = vi.fn()
 const mine = vi.fn()
+const startSetup = vi.fn()
+const getSetup = vi.fn()
+const openSetups = vi.fn()
+const cancelSetup = vi.fn()
 
 vi.mock('./appsModel', async (importActual) => {
   const actual = await importActual<typeof import('./appsModel')>()
@@ -41,6 +47,13 @@ vi.mock('pages/apis/apps', () => ({
   goBackTo: (...args: unknown[]) => goBackTo(...args),
   pushAppVersion: (...args: unknown[]) => pushToApp(...args),
   deleteAppVersion: (...args: unknown[]) => takeBack(...args),
+}))
+vi.mock('pages/apis/appSetups', () => ({
+  startAppSetup: (...args: unknown[]) => startSetup(...args),
+  getAppSetup: (...args: unknown[]) => getSetup(...args),
+  listOpenAppSetups: (...args: unknown[]) => openSetups(...args),
+  cancelAppSetup: (...args: unknown[]) => cancelSetup(...args),
+  appSetupEventsPath: (id: number) => `/v2/apps/setups/${id}/events`,
 }))
 vi.mock('pages/apis/projectAccess', () => ({ getMyProjectPermissions: (...args: unknown[]) => mine(...args) }))
 vi.mock('pages/project-access/ProjectAccess', () => ({ ProjectAccess: ({ projectId, decides, shared, onChanged }: { projectId: number; decides: string; shared?: { text: string } | null; onChanged: () => void }) => <><button type="button" onClick={onChanged}>Access of {projectId}, {decides}</button>{shared?.text}</> }))
@@ -70,6 +83,7 @@ function open(path: string) {
       <Routes>
         <Route path="/:spaceId/apps" element={<Apps />} />
         <Route path="/:spaceId/apps/new" element={<NewApp />} />
+        <Route path="/:spaceId/apps/publishing/:setupId" element={<PublishingPage />} />
         <Route path="/:spaceId/apps/:projectId" element={<AppPage />} />
       </Routes>
     </MemoryRouter></StrictMode>,
@@ -95,6 +109,9 @@ beforeEach(() => {
   vi.mocked(logLines).mockImplementation(actualLogLines)
   permissions = [...PUBLISH_PERMISSIONS]
   mine.mockRejectedValue(new ApiError('Not found', 404, 404))
+  // The released server has no runs: everything else here is how the pages work with it.
+  startSetup.mockRejectedValue(new ApiError('Not found', 404, 404))
+  openSetups.mockRejectedValue(new ApiError('Not found', 404, 404))
   listPackages.mockResolvedValue({ feedId: 1, packages: [], totalCount: 0 })
   push.mockImplementation((_, options) => Promise.resolve({ package: { packageId: options.packageId, version: '1.0.1' }, deduplicated: false }))
   recommend.mockResolvedValue({ selection: { candidates: [{ kind: 'dockerfile', score: 80, reasons: [] }] }, facts: { values: { 'dockerfile.expose.port': '3000' } } })
@@ -216,6 +233,15 @@ describe('New app', () => {
     await screen.findByLabelText('Name')
     page.unmount()
 
+    expect(removeVersion).toHaveBeenCalledWith(3, 'my-shop', '1.0.1')
+  })
+
+  it('aProjectTheServerWouldRefuse_IsRefusedInItsWords_AndRemoved', async () => {
+    recommend.mockResolvedValue({ selection: { candidates: [{ kind: 'static-site', score: 90, reasons: [], problem: 'This is a Vite project without its build.' }] }, facts: { values: {} } })
+    open('/Spaces-3/apps/new')
+    pick()
+
+    expect((await screen.findByRole('alert')).textContent).toBe('This is a Vite project without its build.')
     expect(removeVersion).toHaveBeenCalledWith(3, 'my-shop', '1.0.1')
   })
 
@@ -413,6 +439,7 @@ describe('App page', () => {
 
     it.each([
       ['could not be published', () => publishApp.mockRejectedValue(new ApiError('The server is off', 409, 409)), 'The server is off'],
+      ['must be built first', () => recommend.mockResolvedValue({ selection: { candidates: [{ kind: 'static-site', score: 90, reasons: [], problem: 'This is a Vite project without its build.' }] }, facts: { values: {} } }), 'This is a Vite project without its build.'],
       ['holds nothing Squid can run', () => recommend.mockResolvedValue({ selection: { candidates: [] }, facts: { values: {} } }), 'neither a Dockerfile'],
     ])('takesBackAVersionThat_%s', async (_, goesWrong, said) => {
       goesWrong()
@@ -590,5 +617,226 @@ describe('App page', () => {
 
     expect(await screen.findByText('Runs on')).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'View in Deploy' })).toBeNull()
+  })
+})
+
+describe('a publish that goes on by itself', () => {
+  const items = (prepare: string, deploy = 'Pending', actions: string[] = []) => [{ code: 'prepare', state: prepare, actions: deploy === 'Pending' ? actions : [] }, { code: 'deploy', state: deploy, actions: deploy === 'Pending' ? [] : actions }, { code: 'something_new', state: 'Pending', actions: [] }]
+  const setup = (over: object = {}) => ({ id: 12, projectId: null, name: 'Shop', packageId: 'shop', version: '1.0.1', status: 'Running', taskId: null, items: items('Active', 'Pending', ['cancel']), ...over }) as AppSetup
+  const deploying = (over: object = {}) => setup({ projectId: 7, status: 'Waiting', taskId: 200, items: items('Done', 'Active', ['cancel']), ...over })
+  const setupStreams = () => vi.mocked(followLive).mock.calls.map(([request]) => request).filter((request) => request.path === '/v2/apps/setups/12/events')
+  const tellSetup = (state: AppSetup) => act(async () => setupStreams().at(-1)!.onEvent('change', { state }))
+  const row = (title: string) => screen.getByText(title).closest('.apps-step')
+
+  beforeEach(() => {
+    startSetup.mockResolvedValue(setup())
+    getSetup.mockResolvedValue(setup())
+    openSetups.mockResolvedValue([])
+  })
+
+  // A closed question stays in the document here, because its animation never ends.
+  const onPage = (name: string) => screen.queryAllByRole('button', { name, hidden: true }).find((button) => !button.closest('.ant-modal-root'))
+  const answerStop = async () => {
+    const asked = screen.queryAllByText('Stop publishing Shop?').length
+    fireEvent.click(await waitFor(() => { expect(onPage('Stop publishing')).toBeDefined(); return onPage('Stop publishing')! }))
+    await waitFor(() => expect(screen.queryAllByText('Stop publishing Shop?').length).toBeGreaterThan(asked))
+    expect(cancelSetup).not.toHaveBeenCalled()
+    fireEvent.click([...document.querySelectorAll<HTMLElement>('.ant-modal-confirm-btns .ant-btn-primary')].at(-1)!)
+  }
+
+  it('aNewApp_IsFollowedToItsEnd_OnAPageOfItsOwn', async () => {
+    open('/Spaces-3/apps/new')
+    pick()
+    await screen.findByRole('radio', { name: /web-1/ })
+    fireEvent.click(screen.getByRole('button', { name: 'Publish' }))
+
+    expect(await screen.findByRole('heading', { name: 'Publishing Shop' })).toBeInTheDocument()
+    expect(startSetup).toHaveBeenCalledWith({ spaceId: 3, name: 'My Shop', machineId: 41, packageId: 'my-shop', version: '1.0.1' })
+    expect(publishApp).not.toHaveBeenCalled()
+    expect(row('Getting your app ready')).toHaveAttribute('data-state', 'now')
+    expect(row('Putting it online')).toHaveAttribute('data-state', 'wait')
+    expect(removeVersion).not.toHaveBeenCalled()
+
+    await waitFor(() => expect(setupStreams()).toHaveLength(1))
+    await tellSetup(deploying())
+    expect(await screen.findByText('Sending your project to the server')).toBeInTheDocument()
+    expect(row('Getting your app ready')).toHaveAttribute('data-state', 'done')
+    expect(screen.queryByText('Putting it online')).not.toBeInTheDocument()
+
+    await tellSetup(deploying({ status: 'Succeeded', items: items('Done', 'Done') }))
+    expect(await screen.findByText('Shop is online')).toBeInTheDocument()
+  })
+
+  it('aDeploymentThatFailed_IsExplainedOnTheAppsPage', async () => {
+    getSetup.mockResolvedValue(deploying({ status: 'Failed', resultCode: 'no_answer', items: items('Done', 'Failed') }))
+    getApp.mockResolvedValue(detail({ status: 'NeedsAttention', problem: { version: '1.0.1', code: 'no_answer' } }))
+    open('/Spaces-3/apps/publishing/12')
+
+    expect(await screen.findByText(/Your app started, but did not answer/)).toBeInTheDocument()
+  })
+
+  it.each([
+    ['refused', 'It cannot be published like this', 'web-1 cannot be reached'],
+    ['unexpected_error', 'Something went wrong inside Squid', 'This is not a fault of your app.'],
+    ['superseded', 'Somebody published this app meanwhile', 'never publishes over'],
+    ['a_code_of_a_newer_server', 'Publishing did not finish', 'Publish again.'],
+  ])('aPublishThatEndedBeforeTheServer_SaysWhy: %s', async (resultCode, title, help) => {
+    getSetup.mockResolvedValue(setup({ status: 'Failed', resultCode, resultDetail: 'web-1 cannot be reached', items: items('Failed') }))
+    open('/Spaces-3/apps/publishing/12')
+
+    const banner = await screen.findByRole('alert')
+    expect(banner).toHaveTextContent(title)
+    expect(banner).toHaveTextContent(help)
+    expect(banner.textContent?.includes('web-1 cannot be reached')).toBe(resultCode === 'refused')
+    expect(screen.queryByRole('button', { name: 'Stop publishing' })).not.toBeInTheDocument()
+    expect(setupStreams()).toEqual([])
+  })
+
+  it('aPausedDeployment_SaysThatItHoldsTheApp_AndLeadsToItsTasks', async () => {
+    getSetup.mockResolvedValue(deploying({ items: items('Done', 'NeedsPerson', ['open_task', 'cancel']) }))
+    open('/Spaces-3/apps/publishing/12')
+
+    expect(await screen.findByText(/Until then no other version of this app can be published/)).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: 'Open its tasks' })).toHaveAttribute('href', '/Spaces-3/projects/shop/tasks')
+  })
+
+  it('stopping_AsksFirst_AndShowsHowItEnded', async () => {
+    cancelSetup.mockResolvedValue(setup({ status: 'Cancelled' }))
+    open('/Spaces-3/apps/publishing/12')
+    await screen.findByRole('heading', { name: 'Publishing Shop' })
+    getSetup.mockResolvedValue(setup({ status: 'Cancelled', items: items('Cancelled') }))
+    await answerStop()
+
+    expect(await screen.findByText('Publishing was stopped')).toBeInTheDocument()
+    expect(cancelSetup).toHaveBeenCalledWith(12)
+  })
+
+  it('aStopThatTakesLong_SaysSo_WithoutKeepingTheQuestionOpen', async () => {
+    let answer: (value: AppSetup) => void = () => {}
+    cancelSetup.mockReturnValue(new Promise<AppSetup>((resolve) => { answer = resolve }))
+    getSetup.mockResolvedValue(deploying())
+    permissions = [...PUBLISH_PERMISSIONS, 'TaskCancel']
+    open('/Spaces-3/apps/publishing/12')
+    await answerStop()
+
+    await waitFor(() => expect(onPage('Stopping…')).toBeDisabled())
+    const streams = setupStreams().length
+    getSetup.mockResolvedValue(deploying({ items: items('Done', 'Active') }))
+    await act(async () => answer(deploying()))
+    expect(await screen.findByText(/It is being stopped/)).toBeInTheDocument()
+    expect(onPage('Stopping…')).toBeDisabled()
+
+    // It reads the run again once the stop is accepted, and follows it on a new stream.
+    await waitFor(() => expect(setupStreams().length).toBeGreaterThan(streams))
+    await tellSetup(deploying({ status: 'Cancelled', items: items('Done', 'Cancelled') }))
+    expect(await screen.findByText('Recent versions')).toBeInTheDocument()
+  })
+
+  it('aStopThatFails_CanBeTriedAgain', async () => {
+    cancelSetup.mockRejectedValue(new ApiError('It is busy.', 409, 409))
+    open('/Spaces-3/apps/publishing/12')
+    await screen.findByRole('heading', { name: 'Publishing Shop' })
+    await answerStop()
+
+    expect(await screen.findByText('It is busy.')).toBeInTheDocument()
+    expect(onPage('Stop publishing')).toBeEnabled()
+  })
+
+  it('oneStoppedElsewhere_IsNotSaidToCarryOn', async () => {
+    getSetup.mockResolvedValue(deploying({ items: items('Done', 'Active') }))
+    open('/Spaces-3/apps/publishing/12')
+
+    expect(await screen.findByText(/It is about to end/)).toBeInTheDocument()
+    expect(screen.queryByText(/carries on/)).not.toBeInTheDocument()
+  })
+
+  it('aVersionThatWaits_IsNotShownAsFailed', async () => {
+    getApp.mockResolvedValue(detail({ status: 'NeedsAttention', problem: { version: '1.0.1', code: 'waiting' }, versions: detail({}).versions.map((version, i) => ({ ...version, isOnline: false, problem: i === 0 ? { version: version.version, code: 'waiting' } : null })) }))
+    open('/Spaces-3/apps/7')
+
+    expect((await screen.findAllByText('Waiting for someone')).length).toBeGreaterThan(0)
+    expect(screen.queryByText('Did not go online')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['whileTheAppIsBeingMade', () => setup({ items: items('Active') }), PUBLISH_PERMISSIONS],
+    ['aDeploymentWithoutTheRightToCancelTasks', () => deploying(), PUBLISH_PERMISSIONS],
+    ['withoutTheRightToDeploy', () => setup(), ['ProjectView']],
+  ])('offersNoStop: %s', async (_, running, held) => {
+    permissions = [...held]
+    getSetup.mockResolvedValue(running())
+    open('/Spaces-3/apps/publishing/12')
+
+    await screen.findByRole('heading', { name: 'Publishing Shop' })
+    expect(onPage('Stop publishing')).toBeUndefined()
+  })
+
+  it('oneThatCannotBeRead_IsNotAskedForAgain', async () => {
+    getSetup.mockRejectedValue(new ApiError('Run 12 not found', 404, 404))
+    open('/Spaces-3/apps/publishing/12')
+
+    expect(await screen.findByText('This publish could not be loaded')).toBeInTheDocument()
+    expect(setupStreams()).toEqual([])
+  })
+
+  it('withoutAStream_ItIsReadEveryFewSeconds', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      vi.mocked(followLive).mockResolvedValue('unavailable')
+      open('/Spaces-3/apps/publishing/12')
+      await screen.findByRole('heading', { name: 'Publishing Shop' })
+
+      getSetup.mockResolvedValue(deploying())
+      await act(async () => { await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS) })
+      expect(await screen.findByText('Sending your project to the server')).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('aNewAppWithoutAPageYet_IsFoundAgainInTheList', async () => {
+    listApps.mockResolvedValue([])
+    openSetups.mockResolvedValue([setup(), deploying({ id: 13, name: 'Has a page' })])
+    open('/Spaces-3/apps')
+
+    expect(await screen.findByRole('link', { name: /Shop/ })).toHaveAttribute('href', '/Spaces-3/apps/publishing/12')
+    expect(screen.queryByText('Has a page')).not.toBeInTheDocument()
+  })
+
+  it('anAppWithAnOpenPublish_OffersNoSecondOne_AndLeadsToIt', async () => {
+    openSetups.mockResolvedValue([setup({ projectId: 7, version: '1.0.2' })])
+    open('/Spaces-3/apps/7')
+
+    expect(await screen.findByText('Version 1.0.2 is being published')).toBeInTheDocument()
+    expect(openSetups).toHaveBeenCalledWith(7)
+    expect(screen.getByRole('link', { name: 'See how far it is' })).toHaveAttribute('href', '/Spaces-3/apps/publishing/12')
+    expect(screen.getByRole('button', { name: 'Publish new version' })).toBeDisabled()
+  })
+
+  it('aNewVersion_IsFollowedOnItsPage', async () => {
+    open('/Spaces-3/apps/7')
+    fireEvent.click(await screen.findByRole('button', { name: 'Publish new version' }))
+    pick('shop.zip')
+
+    expect(await screen.findByRole('heading', { name: 'Publishing Shop' })).toBeInTheDocument()
+    expect(startSetup).toHaveBeenCalledWith({ spaceId: 3, projectId: 7, packageId: 'shop', version: '1.0.1' })
+    expect(publishApp).not.toHaveBeenCalled()
+  })
+
+  it('aNewVersion_HasTheNameOfItsApp_NotOfThePackage', async () => {
+    getSetup.mockResolvedValue(setup({ projectId: 7, name: null, packageId: 'shop-2' }))
+    open('/Spaces-3/apps/publishing/12')
+
+    expect(await screen.findByRole('heading', { name: 'Publishing Shop' })).toBeInTheDocument()
+  })
+
+  it('aStartThatIsRefused_IsNotSentAnotherWay', async () => {
+    startSetup.mockRejectedValue(new ApiError('shop is already being published (run 12). Wait until that is over, or cancel it.', 409, 409))
+    open('/Spaces-3/apps/7')
+    fireEvent.click(await screen.findByRole('button', { name: 'Publish new version' }))
+    pick('shop.zip')
+
+    expect(await screen.findByText(/already being published/)).toBeInTheDocument()
+    expect(publishApp).not.toHaveBeenCalled()
   })
 })

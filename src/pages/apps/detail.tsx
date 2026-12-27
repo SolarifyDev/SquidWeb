@@ -1,12 +1,12 @@
 import { useState } from 'react'
-import { Link, useLocation, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { Input, message, Modal } from 'antd'
 import { AppstoreOutlined, CheckCircleOutlined, CopyOutlined, ExportOutlined, WarningOutlined } from '@ant-design/icons'
 import PageContainer from 'components/PageContainer'
 import { DetailHeader, DetailTabs, EmptyState, ListRows, ListSkeleton, ResourceRow, StatusChip } from 'components/listPage/ListPage'
 import { usePermissions } from 'contexts/PermissionContext'
 import { useSpace } from 'contexts/SpaceContext'
-import { getApp, goBackTo, publishApp, type AppDetail, type AppVersion } from 'pages/apis/apps'
+import { getApp, goBackTo, type AppDetail, type AppVersion } from 'pages/apis/apps'
 import { apiErrorMessage } from 'pages/packages/packageUi'
 import { decidesOf, type AccessChange } from 'pages/project-access/accessModel'
 import { ProjectAccess } from 'pages/project-access/ProjectAccess'
@@ -16,6 +16,7 @@ import { canDeployApp, canPublishStored, onlyPublishesApps, uploadsTo } from './
 import { consequenceOf, describeProblem, displayAddress, originOf, portError, STATUS, timeAgo, uploadRefusalOf, whereItRuns } from './appsModel'
 import { NewVersionModal } from './NewVersionModal'
 import { PublishProgress } from './PublishProgress'
+import { openSetups, pathOfSetup, pathOfStarted, reachedTheServer, startPublish, type Started } from './setups'
 import { usePolling } from './usePolling'
 import './apps.css'
 
@@ -36,7 +37,7 @@ function Address({ address }: { address: string }) {
   )
 }
 
-function ProblemBanner({ app, onSettings }: { app: AppDetail; onSettings: (() => void) | null }) {
+function ProblemBanner({ app, tasksPath, onSettings }: { app: AppDetail; tasksPath: string; onSettings: (() => void) | null }) {
   if (!app.problem || app.status === 'Publishing') return null
 
   const text = describeProblem(app.problem)
@@ -49,6 +50,7 @@ function ProblemBanner({ app, onSettings }: { app: AppDetail; onSettings: (() =>
         <div className="text-[13px] leading-5 text-[var(--sq-text-secondary)]">{[text.help, consequenceOf(app)].filter(Boolean).join(' ')}</div>
       </div>
       {text.fixInSettings && onSettings ? <button type="button" className="sq-btn sq-btn-neutral" onClick={onSettings}>Change settings</button> : null}
+      {text.fixInTasks ? <Link className="sq-btn sq-btn-neutral" to={tasksPath}>Open its tasks</Link> : null}
     </div>
   )
 }
@@ -59,7 +61,7 @@ function VersionRow({ version, busy, onGoBack }: { version: AppVersion; busy: bo
   return (
     <ResourceRow
       title={`Version ${version.version}`}
-      badges={version.isOnline ? <StatusChip tone="success">Online now</StatusChip> : running ? <StatusChip tone="info">Publishing</StatusChip> : version.problem ? <StatusChip tone="danger">Did not go online</StatusChip> : null}
+      badges={version.isOnline ? <StatusChip tone="success">Online now</StatusChip> : running ? <StatusChip tone="info">Publishing</StatusChip> : version.problem?.code === 'waiting' ? <StatusChip tone="warning">Waiting for someone</StatusChip> : version.problem ? <StatusChip tone="danger">Did not go online</StatusChip> : null}
       description={[timeAgo(version.at), originOf(version.origin), version.problem ? describeProblem(version.problem).title : ''].filter(Boolean).join(', ')}
       actions={version.canGoBackTo && onGoBack ? <button type="button" className="sq-btn sq-btn-neutral sq-btn-sm" disabled={busy} onClick={() => onGoBack(version)}>Go back to this</button> : undefined}
     />
@@ -70,7 +72,7 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
   return <div className="flex gap-3 border-t border-[var(--sq-border-hairline)] px-5 py-2.5 text-[13.5px] first:border-t-0"><span className="apps-muted w-28 flex-none">{label}</span><span className="min-w-0 break-words">{children}</span></div>
 }
 
-function Settings({ app, spaceId, canPublish, onPublished }: { app: AppDetail; spaceId: number; canPublish: boolean; onPublished: () => void }) {
+function Settings({ app, spaceId, canPublish, onPublished }: { app: AppDetail; spaceId: number; canPublish: boolean; onPublished: (started: Started) => void }) {
   const [port, setPort] = useState(app.containerPort ? String(app.containerPort) : '')
   const [healthPath, setHealthPath] = useState(app.healthPath ?? '')
   const [saving, setSaving] = useState(false)
@@ -85,8 +87,7 @@ function Settings({ app, spaceId, canPublish, onPublished }: { app: AppDetail; s
     setFailure(null)
 
     try {
-      await publishApp({ spaceId, projectId: app.projectId, packageId: app.packageId, version: latest.version, ...(isDockerfile && port.trim() ? { containerPort: Number(port) } : {}), ...(healthPath.trim() ? { healthPath: healthPath.trim() } : {}) })
-      onPublished()
+      onPublished(await startPublish({ spaceId, projectId: app.projectId, packageId: app.packageId, version: latest.version, ...(isDockerfile && port.trim() ? { containerPort: Number(port) } : {}), ...(healthPath.trim() ? { healthPath: healthPath.trim() } : {}) }))
     } catch (error) {
       setFailure(apiErrorMessage(error, 'The change could not be published.'))
       setSaving(false)
@@ -130,6 +131,7 @@ function Settings({ app, spaceId, canPublish, onPublished }: { app: AppDetail; s
 const AppPage = () => {
   const { space } = useSpace()
   const access = usePermissions()
+  const navigate = useNavigate()
   const projectId = Number(useParams().projectId)
   const justPublished = Boolean((useLocation().state as { published?: boolean } | null)?.published)
   const [chosenTab, setTab] = useState<Tab>('overview')
@@ -139,7 +141,12 @@ const AppPage = () => {
   const { mine, reload: reloadMine } = useMyProjectPermissions(projectId)
   const decides = decidesOf(mine)
   const tab = chosenTab === 'access' && decides === 'no' ? 'overview' : chosenTab
-  const { data: app, error, reload } = usePolling(() => getApp(projectId), `${space.id}/${projectId}`, (shown) => (shown?.status === 'Publishing' ? PUBLISHING_POLL_MS : IDLE_POLL_MS))
+  const { data, error, reload } = usePolling(async () => {
+    const [app, setups] = await Promise.all([getApp(projectId), openSetups(projectId)])
+
+    return { app, setup: setups[0] ?? null }
+  }, `${space.id}/${projectId}`, (shown) => (shown?.setup || shown?.app.status === 'Publishing' ? PUBLISHING_POLL_MS : IDLE_POLL_MS))
+  const app = data?.app
 
   if (error) return <PageContainer><div className="sq-list-card"><EmptyState icon={<AppstoreOutlined />} title="This app could not be loaded" description={apiErrorMessage(error, 'Try again in a moment.')} action={<Link className="sq-btn sq-btn-neutral" to={`/${space.slug}/apps`}>All apps</Link>} /></div></PageContainer>
   if (!app) return <PageContainer><div className="sq-list-card"><ListSkeleton /></div></PageContainer>
@@ -149,10 +156,12 @@ const AppPage = () => {
   const uploads = canPublish ? uploadsTo(app, access) : null
   const refusal = canPublish && !uploads ? uploadRefusalOf(app) : null
   const isPublishing = app.status === 'Publishing'
+  const setup = data.setup
   const failedNow = Boolean(app.problem && app.problem.code !== 'server_unreachable')
   const showsSuccess = justPublished && app.status === 'Online'
 
   const refresh = () => { setTab('overview'); reload() }
+  const follow = (started: Started) => ('setupId' in started ? navigate(pathOfStarted(space.slug, started)) : refresh())
 
   const goBack = (version: AppVersion) => {
     Modal.confirm({
@@ -188,7 +197,7 @@ const AppPage = () => {
         extra={(
           <>
             <ShareButton projectId={app.projectId} projectName={app.name} decides={decides} onShared={(change) => { setShared(change); setTab('access') }} />
-            {uploads ? <button type="button" className="sq-btn sq-btn-primary" disabled={isPublishing} onClick={() => setPublishing(true)}>Publish new version</button> : null}
+            {uploads ? <button type="button" className="sq-btn sq-btn-primary" disabled={isPublishing || Boolean(setup)} onClick={() => setPublishing(true)}>Publish new version</button> : null}
           </>
         )}
       />
@@ -197,8 +206,9 @@ const AppPage = () => {
       {tab === 'overview' ? (
         <>
           {showsSuccess ? <div className="apps-banner" data-tone="success" role="status"><CheckCircleOutlined className="apps-banner-icon" aria-hidden /><div className="apps-strong">{app.name} is online</div></div> : null}
+          {setup && !reachedTheServer(setup) ? <div className="apps-banner" data-tone="info" role="status"><div className="min-w-0 flex-1 basis-[280px]"><div className="apps-strong">Version {setup.version} is being published</div></div><Link className="sq-btn sq-btn-neutral" to={pathOfSetup(space.slug, setup.id)}>See how far it is</Link></div> : null}
           {refusal ? <p className="apps-muted mb-3 mt-0">{refusal}</p> : null}
-          <ProblemBanner app={app} onSettings={canPublish ? () => setTab('settings') : null} />
+          <ProblemBanner app={app} tasksPath={`/${space.slug}/projects/${encodeURIComponent(app.slug)}/tasks`} onSettings={canPublish ? () => setTab('settings') : null} />
           {isPublishing ? <p className="apps-muted mb-3 mt-0">You can leave this page, publishing carries on.{app.version ? ` Version ${app.version} stays online until the new one works.` : ''}</p> : null}
           {app.lastTaskId && (isPublishing || failedNow) ? <PublishProgress key={app.lastTaskId} taskId={app.lastTaskId} onOver={reload} /> : null}
           {app.address ? <div className="mb-4"><Address address={app.address} /></div> : null}
@@ -217,9 +227,9 @@ const AppPage = () => {
         </>
       ) : null}
       {tab === 'versions' ? <div className="sq-list-card">{renderVersions(app.versions)}</div> : null}
-      {tab === 'settings' ? <Settings key={app.lastTaskId ?? 0} app={app} spaceId={space.id} canPublish={canPublish} onPublished={refresh} /> : null}
+      {tab === 'settings' ? <Settings key={app.lastTaskId ?? 0} app={app} spaceId={space.id} canPublish={canPublish && !setup} onPublished={follow} /> : null}
       {tab === 'access' && decides !== 'no' ? <ProjectAccess key={app.projectId} projectId={app.projectId} projectName={app.name} decides={decides} shared={shared} onChanged={() => { setShared(null); reloadMine() }} /> : null}
-      <NewVersionModal app={app} toApp={uploads === 'app'} spaceId={space.id} open={publishing} onClose={() => setPublishing(false)} onPublished={() => { setPublishing(false); refresh() }} />
+      <NewVersionModal app={app} toApp={uploads === 'app'} spaceId={space.id} open={publishing} onClose={() => setPublishing(false)} onPublished={(started) => { setPublishing(false); follow(started) }} />
     </PageContainer>
   )
 }

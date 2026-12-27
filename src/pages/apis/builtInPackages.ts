@@ -88,6 +88,8 @@ export interface RecipeCandidate {
   kind: string
   score: number
   reasons: string[]
+  /** Why this package cannot be published this way, in the server's words. */
+  problem?: string | null
 }
 
 export interface RecipeRecommendations {

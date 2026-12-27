@@ -19,6 +19,7 @@ export const pageLoaders = {
   Apps: () => import('pages/apps'),
   NewApp: () => import('pages/apps/new'),
   AppDetail: () => import('pages/apps/detail'),
+  AppPublishing: () => import('pages/apps/publishing'),
   Project: () => import('pages/project'),
   ProjectGroupDetail: () => import('pages/project-group-detail'),
   ImportProjects: () => import('pages/project/ImportProjects'),
