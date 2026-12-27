@@ -34,6 +34,10 @@ const PROBLEMS: Record<string, ProblemWriter> = {
   no_docker: () => ({ title: 'The server has no Docker', help: 'Apps run in Docker. Install it on the server, then publish again.' }),
   docker_unreachable: () => ({ title: 'Docker on the server is not answering', help: 'Start Docker, or allow the account Squid uses there to use it, then publish again.' }),
   build_failed: () => ({ title: 'Your app could not be built', help: 'The technical log shows the line in your Dockerfile that failed. Fix it and publish a new version.' }),
+  server_too_small: (detail) => ({
+    title: detail === 'memory' ? 'The server has too little free memory to build your app' : detail === 'disk' ? 'The server has too little free disk space to build your app' : 'The server is too small to build your app',
+    help: detail === 'disk' ? 'Free some disk space on it, then publish again.' : 'Stop something else on it or use a larger server, then publish again.',
+  }),
   exited_at_start: (detail) => ({ title: 'Your app stopped right after it started', help: `${detail && detail !== '0' ? `It ended with exit code ${detail}. ` : ''}The end of the technical log shows what it said before it stopped.` }),
   restart_loop: (detail) => ({ title: 'Your app keeps stopping and starting again', help: `${detail && detail !== '0' ? `It ended with exit code ${detail}. ` : ''}The end of the technical log shows what it said before it stopped.` }),
   out_of_memory: () => ({ title: 'Your app ran out of memory', help: 'The server stopped it because it used more memory than it may. Let it use less, or free memory on the server, then publish again.' }),
