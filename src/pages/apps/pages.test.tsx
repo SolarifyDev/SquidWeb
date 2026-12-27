@@ -77,6 +77,14 @@ const task = (state: string, lines: object[] = []) => ({ task: { id: 200, state 
 const streamUntilLeft = ({ signal }: FollowLiveRequest) => new Promise<LiveOutcome>((resolve) => { signal.addEventListener('abort', () => resolve('aborted')) })
 const send = (name: 'change' | 'finished', data: object) => act(async () => vi.mocked(followLive).mock.lastCall![0].onEvent(name, data))
 
+// On a clock that stands still, time passes only here: enough for an answer that is on its way, and less than any page waits before it asks again.
+const ANSWERED_MS = 500
+
+// In steps, because the page draws what came only when a step ends, and may ask for more then.
+async function pass(ms: number) {
+  for (let left = ms; left > 0; left -= 100) await act(async () => { await vi.advanceTimersByTimeAsync(Math.min(left, 100)) })
+}
+
 function open(path: string) {
   return render(
     <StrictMode><MemoryRouter initialEntries={[path]}>
@@ -291,42 +299,50 @@ describe('App page', () => {
   })
 
   it('whilePublishing_FollowsTheTask_AndReadsTheAppOnceMoreWhenItEnds', async () => {
-    getApp.mockResolvedValue(detail({ status: 'Publishing', address: null }))
-    open('/Spaces-3/apps/7')
-    fireEvent.click(await screen.findByRole('button', { name: 'Show technical log' }))
-    await waitFor(() => expect(followLive).toHaveBeenCalled())
-    const reads = taskDetails.mock.calls.length
+    vi.useFakeTimers()
+    try {
+      getApp.mockResolvedValue(detail({ status: 'Publishing', address: null }))
+      open('/Spaces-3/apps/7')
+      await pass(ANSWERED_MS)
+      fireEvent.click(screen.getByRole('button', { name: 'Show technical log' }))
+      expect(followLive).toHaveBeenCalled()
+      const reads = taskDetails.mock.calls.length
 
-    await send('change', { lines: [line(1, 'pulling the image')] })
-    expect(screen.getByRole('log')).toHaveTextContent('pulling the image')
+      await send('change', { lines: [line(1, 'pulling the image')] })
+      expect(screen.getByRole('log')).toHaveTextContent('pulling the image')
 
-    const asked = getApp.mock.calls.length
-    getApp.mockResolvedValue(detail())
-    await send('finished', { state: { state: 'Success' } })
+      const asked = getApp.mock.calls.length
+      getApp.mockResolvedValue(detail())
+      await send('finished', { state: { state: 'Success' } })
+      await pass(ANSWERED_MS)
 
-    expect(getApp).toHaveBeenCalledTimes(asked + 1)
-    expect(await screen.findByText('10.0.0.8:20005')).toBeInTheDocument()
-    expect(taskDetails).toHaveBeenCalledTimes(reads)
+      expect(getApp).toHaveBeenCalledTimes(asked + 1)
+      expect(screen.getByText('10.0.0.8:20005')).toBeInTheDocument()
+      expect(taskDetails).toHaveBeenCalledTimes(reads)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('withoutAStream_AsksAsBefore_UntilThePublishIsOver', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.useFakeTimers()
     try {
       vi.mocked(followLive).mockResolvedValue('unavailable')
       getApp.mockResolvedValue(detail({ status: 'NeedsAttention', problem: { version: '1.0.2', code: 'exited_at_start', detail: '3' } }))
       open('/Spaces-3/apps/7')
-      fireEvent.click(await screen.findByRole('button', { name: 'Show technical log' }))
+      await pass(ANSWERED_MS)
+      fireEvent.click(screen.getByRole('button', { name: 'Show technical log' }))
 
       taskDetails.mockResolvedValue(task('Executing', [line(1, 'still building')]))
-      await act(async () => { await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS) })
+      await pass(POLL_INTERVAL_MS + ANSWERED_MS)
       expect(screen.getByRole('log')).toHaveTextContent('still building')
 
       taskDetails.mockResolvedValue(task('Failed', [line(1, 'still building'), line(2, 'it stopped')]))
-      await act(async () => { await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS) })
+      await pass(POLL_INTERVAL_MS + ANSWERED_MS)
       expect(screen.getByRole('log')).toHaveTextContent('it stopped')
 
       const reads = taskDetails.mock.calls.length
-      await act(async () => { await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 5) })
+      await pass(POLL_INTERVAL_MS * 5)
       expect(taskDetails).toHaveBeenCalledTimes(reads)
     } finally {
       vi.useRealTimers()
