@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Select } from 'antd'
 import type { AvailableProjectRole, ProjectRoleSettings } from 'pages/apis/projectAccess'
+import { readsSecrets } from './accessModel'
 
 /** Only roles the caller may give, each where they may give it. */
 export function useRoleChoice(available: AvailableProjectRole[], names: Map<number, string>, initial: Omit<ProjectRoleSettings, 'userRoleId'> & { userRoleId: number | null }) {
@@ -27,7 +28,7 @@ export function RoleFields({ choice, placeholder }: { choice: ReturnType<typeof 
       <label className="access-label" htmlFor="access-role">Role</label>
       <Select id="access-role" className="w-full" value={userRoleId} placeholder={placeholder} options={available.map((option) => ({ value: option.userRoleId, label: option.name }))} onChange={setUserRoleId} />
       {chosen?.description ? <p className="access-muted m-0 mt-1.5">{chosen.description}</p> : null}
-      {chosen && ['ProcessEdit', 'DeploymentCreate'].every((permission) => chosen.permissions.includes(permission)) ? <p className="access-muted m-0 mt-1.5">Whoever changes the steps and deploys can also read the secrets the project uses.</p> : null}
+      {chosen && readsSecrets(chosen.permissions) ? <p className="access-muted m-0 mt-1.5">Whoever changes what runs, and runs it, can also read the secrets the project uses.</p> : null}
 
       <fieldset className="access-where">
         <legend className="access-label">Where</legend>
