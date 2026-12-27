@@ -65,7 +65,7 @@ export async function followTask({ taskId, params, held, signal, onHeld, onConne
       await read();
       if (!held) continue;
     }
-    if (isOver(held.details)) return;
+    if (signal.aborted || isOver(held.details)) return;
 
     const round = new AbortController();
     const endRound = () => round.abort();
