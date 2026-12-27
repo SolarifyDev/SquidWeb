@@ -8,6 +8,7 @@ import { freePackageId, packageIdFrom } from './appsModel'
 export interface UploadedProject {
   packageId: string
   version: string
+  sha256: string
   /** False when the same content was stored before: then it is not this upload's to remove. */
   isNew: boolean
   /** Set when it was uploaded to this app, and not to the space's packages. */
@@ -34,9 +35,9 @@ export async function uploadProject(content: DroppedContent, spaceId: number, op
   const pushed = options.appId
     ? await pushAppVersion(options.appId, packed.blob, sending)
     : await pushBuiltInPackage(packed.blob, { ...sending, spaceId, packageId: options.packageId ?? (await newPackageId(projectNameOf(content))) })
-  const { version } = pushed.package
+  const { version, sha256 } = pushed.package
 
-  return { packageId: pushed.package.packageId, version, isNew: !pushed.deduplicated, appId: options.appId, recommendations: await getRecipeRecommendations(pushed.package.packageId, version) }
+  return { packageId: pushed.package.packageId, version, sha256, isNew: !pushed.deduplicated, appId: options.appId, recommendations: await getRecipeRecommendations(pushed.package.packageId, version) }
 }
 
 /** Removes a version that was uploaded to be looked at and never published. Failing is harmless: the package clean-up takes it later. */
