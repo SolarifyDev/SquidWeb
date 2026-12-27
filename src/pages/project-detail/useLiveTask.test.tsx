@@ -270,6 +270,23 @@ describe('useLiveTask', () => {
     expect(getServerTaskDetails).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ['left', (page: ReturnType<typeof follow>) => page.unmount()],
+    ['out of sight', () => hide(true)],
+  ])('opens no stream when the page was %s before the first read was answered', async (_, go) => {
+    let answer: (value: ServerTaskDetailsDto) => void = () => {};
+    vi.mocked(getServerTaskDetails).mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    const page = follow();
+
+    go(page);
+    await act(async () => { await vi.advanceTimersByTimeAsync(HIDDEN_MS); });
+    await act(async () => answer(details('Executing', 2)));
+    await act(async () => { await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 3); });
+
+    expect(streams).toEqual([]);
+    expect(getServerTaskDetails).toHaveBeenCalledTimes(1);
+  });
+
   it('reads now when asked to, and the stream goes on from that answer', async () => {
     const { result } = follow();
     await opened(1);
