@@ -6,18 +6,18 @@ import { AppRunRetentionPanel } from './AppRunRetentionPanel'
 
 vi.mock('pages/apis/space')
 
-const WARNING = /next clean-up .* deletes the finished publish records/
+const WARNING = /next clean-up .* deletes the progress of finished publishes/
 
 async function open(policy: AppRunRetentionPolicy, canEdit = true) {
   vi.mocked(getAppRunRetention).mockResolvedValue(policy)
   vi.mocked(setAppRunRetention).mockImplementation(async (_, chosen) => chosen)
   render(<AppRunRetentionPanel spaceId={7} canEdit={canEdit} />)
-  fireEvent.click(await screen.findByRole('button', { name: 'Expand App Publish Records' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Expand App Publishing Progress' }))
 }
 
 const save = () => screen.queryByRole('button', { name: 'Save this choice' })
 
-describe('app publish records of a space', () => {
+describe('app publishing progress of a space', () => {
   beforeEach(() => {
     vi.clearAllMocks()
   })
@@ -29,6 +29,12 @@ describe('app publish records of a space', () => {
     await waitFor(() => expect(getAppRunRetention).toHaveBeenCalledWith(7))
     await Promise.resolve()
     expect(container).toBeEmptyDOMElement()
+  })
+
+  it('says first that deployments and releases are not part of it', async () => {
+    await open({ mode: 'Default', quantity: null })
+
+    expect(screen.getByText(/^Deployments, their logs and releases are not touched here/)).toBeInTheDocument()
   })
 
   it('says so when it cannot be loaded', async () => {

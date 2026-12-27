@@ -31,8 +31,9 @@ describe('how long app publish records are kept', () => {
     [forever, true, 'Kept forever'],
     [days(1), true, 'Kept for 1 day'],
     [days(45), true, 'Kept for 45 days'],
-    [runs(3), true, 'The last 3 of each app are kept'],
-    [runs(0), false, 'The last 0 of each app are kept'],
+    [runs(3), true, 'The last 3 publishes of each app are kept'],
+    [runs(1), true, 'The last publish of each app is kept'],
+    [runs(0), false, 'The last 0 publishes of each app are kept'],
     [days(null), false, 'Kept for … days'],
     [days(1.5), false, 'Kept for 1.5 days'],
   ])('%o is valid: %s, and reads "%s"', (policy, valid, text) => {
