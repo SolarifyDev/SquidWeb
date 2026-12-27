@@ -1,10 +1,11 @@
 import { useRef, useState } from 'react'
 import { Modal, Progress } from 'antd'
-import { publishApp, type AppDetail } from 'pages/apis/apps'
+import type { AppDetail } from 'pages/apis/apps'
 import type { DroppedContent } from 'pages/packages/dropEntries'
 import { apiErrorMessage } from 'pages/packages/packageUi'
 import { findingOf } from './appsModel'
 import { DropZone } from './DropZone'
+import { startPublish, type Started } from './setups'
 import { discardProject, uploadProject } from './uploadProject'
 
 interface NewVersionModalProps {
@@ -14,7 +15,7 @@ interface NewVersionModalProps {
   spaceId: number
   open: boolean
   onClose: () => void
-  onPublished: () => void
+  onPublished: (started: Started) => void
 }
 
 /** A new version keeps the app's name, server and settings, so there is nothing to review: it is uploaded and published. */
@@ -39,11 +40,11 @@ export function NewVersionModal({ app, toApp, spaceId, open, onClose, onPublishe
         return
       }
 
-      await publishApp({ spaceId, projectId: app.projectId, packageId: project.packageId, version: project.version }).catch(async (error) => {
+      const started = await startPublish({ spaceId, projectId: app.projectId, packageId: project.packageId, version: project.version }).catch(async (error) => {
         await discardProject(spaceId, project)
         throw error
       })
-      onPublished()
+      onPublished(started)
     } catch (error) {
       if (!controller.signal.aborted) setFailure(apiErrorMessage(error, 'The new version could not be published.'))
     } finally {

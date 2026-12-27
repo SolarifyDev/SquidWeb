@@ -6,10 +6,12 @@ import { EmptyState, ListHeader, ListPage, ListRows, ListSearch, ListSkeleton, N
 import { usePermissions } from 'contexts/PermissionContext'
 import { useSpace } from 'contexts/SpaceContext'
 import { listApps, type AppDto } from 'pages/apis/apps'
+import type { AppSetup } from 'pages/apis/appSetups'
 import { apiErrorMessage } from 'pages/packages/packageUi'
 import type { DroppedContent } from 'pages/packages/dropEntries'
 import { describeProblem, displayAddress, PUBLISH_PERMISSIONS, STATUS, timeAgo, whereItRuns } from './appsModel'
 import { DropZone } from './DropZone'
+import { nameOfSetup, openSetups, pathOfSetup } from './setups'
 import { usePolling } from './usePolling'
 import './apps.css'
 
@@ -32,17 +34,32 @@ function AppRow({ app, spaceSlug }: { app: AppDto; spaceSlug: string }) {
   )
 }
 
+/** A new app that is being published has no page of its own yet. */
+function SetupRow({ setup, spaceSlug }: { setup: AppSetup; spaceSlug: string }) {
+  return <ResourceRow to={pathOfSetup(spaceSlug, setup.id)} icon={<AppstoreOutlined />} title={nameOfSetup(setup)} badges={<StatusChip tone="info">Publishing</StatusChip>} description="Getting ready" />
+}
+
+/** The apps, and the publishes that will make one. */
+async function load() {
+  const [apps, setups] = await Promise.all([listApps(), openSetups()])
+
+  return { apps, setups: setups.filter((setup) => !setup.projectId) }
+}
+
 const Apps = () => {
   const { space } = useSpace()
   const { hasPermission } = usePermissions()
   const navigate = useNavigate()
   const [query, setQuery] = useState('')
   const canPublish = PUBLISH_PERMISSIONS.every(hasPermission)
-  const { data: apps, error } = usePolling(listApps, String(space.id), (shown) => (shown?.some((app) => app.status === 'Publishing') ? PUBLISHING_POLL_MS : IDLE_POLL_MS))
+  const { data, error } = usePolling(load, String(space.id), (shown) => (shown?.setups.length || shown?.apps.some((app) => app.status === 'Publishing') ? PUBLISHING_POLL_MS : IDLE_POLL_MS))
+
+  const apps = data?.apps
+  const setups = data?.setups ?? []
 
   const startWith = (content: DroppedContent) => navigate(`/${space.slug}/apps/new`, { state: { content } })
 
-  if (apps?.length === 0 && canPublish) {
+  if (apps?.length === 0 && setups.length === 0 && canPublish) {
     return (
       <PageContainer>
         <ListHeader title="Publish your first app" description="Drop in your project and get a working web address. Squid works out how to build and run it." />
@@ -51,15 +68,17 @@ const Apps = () => {
     )
   }
 
-  const shown = (apps ?? []).filter((app) => app.name.toLowerCase().includes(query.trim().toLowerCase()))
+  const isWanted = (name: string) => name.toLowerCase().includes(query.trim().toLowerCase())
+  const shown = (apps ?? []).filter((app) => isWanted(app.name))
+  const shownSetups = setups.filter((setup) => isWanted(nameOfSetup(setup)))
 
   const renderBody = () => {
     if (error) return <EmptyState icon={<AppstoreOutlined />} title="Your apps could not be loaded" description={apiErrorMessage(error, 'Try again in a moment.')} />
     if (!apps) return <ListSkeleton />
-    if (apps.length === 0) return <EmptyState icon={<AppstoreOutlined />} title="No apps yet" description="Your account can look at apps but not publish them. Ask a Squid administrator if you need to." />
-    if (shown.length === 0) return <NoMatches query={query} onClear={() => setQuery('')} />
+    if (apps.length === 0 && setups.length === 0) return <EmptyState icon={<AppstoreOutlined />} title="No apps yet" description="Your account can look at apps but not publish them. Ask a Squid administrator if you need to." />
+    if (shown.length === 0 && shownSetups.length === 0) return <NoMatches query={query} onClear={() => setQuery('')} />
 
-    return <ListRows>{shown.map((app) => <AppRow key={app.projectId} app={app} spaceSlug={space.slug} />)}</ListRows>
+    return <ListRows>{shownSetups.map((setup) => <SetupRow key={`publishing-${setup.id}`} setup={setup} spaceSlug={space.slug} />)}{shown.map((app) => <AppRow key={app.projectId} app={app} spaceSlug={space.slug} />)}</ListRows>
   }
 
   return (
@@ -67,7 +86,7 @@ const Apps = () => {
       title="Apps"
       description="Everything you have published, where it runs, and whether it is working."
       actions={canPublish ? <button type="button" className="sq-btn sq-btn-primary" onClick={() => navigate(`/${space.slug}/apps/new`)}><span aria-hidden><PlusOutlined /></span>New app</button> : null}
-      toolbar={apps && apps.length > 0 ? <ListSearch value={query} onChange={setQuery} /> : undefined}
+      toolbar={apps && apps.length + setups.length > 0 ? <ListSearch value={query} onChange={setQuery} /> : undefined}
     >
       {renderBody()}
     </ListPage>

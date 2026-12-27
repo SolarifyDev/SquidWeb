@@ -26,6 +26,8 @@ export interface ProblemText {
   help: string
   /** Changing the port or the health check page is what fixes it. */
   fixInSettings?: boolean
+  /** Somebody has to act on the project's tasks. */
+  fixInTasks?: boolean
 }
 
 type ProblemWriter = (detail: string | null) => ProblemText
@@ -39,7 +41,7 @@ const PROBLEMS: Record<string, ProblemWriter> = {
     help: detail === 'disk' ? 'Free some disk space on it, then publish again.' : 'Stop something else on it or use a larger server, then publish again.',
   }),
   exited_at_start: (detail) => ({ title: 'Your app stopped right after it started', help: `${detail && detail !== '0' ? `It ended with exit code ${detail}. ` : ''}The end of the technical log shows what it said before it stopped.` }),
-  restart_loop: (detail) => ({ title: 'Your app keeps stopping and starting again', help: `${detail && detail !== '0' ? `It ended with exit code ${detail}. ` : ''}The end of the technical log shows what it said before it stopped.` }),
+  restart_loop: (detail) => ({ title: 'Your app keeps stopping and starting again', help: `${detail && detail !== '0' ? `It ended with exit code ${detail}. ` : ''}Often it needs something it does not have, such as a database or a variable. The end of the technical log shows what it said before it stopped.` }),
   out_of_memory: () => ({ title: 'Your app ran out of memory', help: 'The server stopped it because it used more memory than it may. Let it use less, or free memory on the server, then publish again.' }),
   port_mismatch: (detail) => ({ title: 'Your app started, but on a different port than expected', help: `Your app is listening on port ${detail ?? 'another one'}. Set that port and publish again.`, fixInSettings: true }),
   localhost_only: () => ({ title: 'Your app only accepts connections from inside itself', help: 'It listens on localhost (127.0.0.1). Make it listen on 0.0.0.0, then publish a new version.' }),
@@ -47,7 +49,7 @@ const PROBLEMS: Record<string, ProblemWriter> = {
   no_answer: () => ({ title: 'Your app started, but did not answer', help: 'Squid waited a minute. Check that the port is right and that the app finishes starting.', fixInSettings: true }),
   port_taken: (detail) => ({ title: `Port ${detail ?? ''} on the server is already used`.replace('  ', ' '), help: 'Something else on the server is using it. Stop that, then publish again.' }),
   server_unreachable: () => ({ title: 'Squid cannot reach the server', help: 'Your app may still be running. Check that the server is on and connected.' }),
-  waiting: () => ({ title: 'Publishing is waiting for someone', help: 'Open the project in Deploy to let it continue.' }),
+  waiting: () => ({ title: 'Publishing is waiting for someone', help: 'Somebody has to let it continue, or stop it. Until then no other version of this app can be published.', fixInTasks: true }),
   cancelled: () => ({ title: 'Publishing was stopped', help: 'Publish again when you are ready.' }),
   timed_out: () => ({ title: 'Publishing took too long', help: 'Publish again; if it keeps happening, the technical log shows where it waits.' }),
 }
@@ -210,5 +212,5 @@ function stateOf(passed: boolean, isCurrent: boolean, taskState: string | undefi
   if (taskState === 'Success' || passed) return 'done'
   if (!isCurrent) return 'wait'
 
-  return taskState && !['Pending', 'Executing', 'Cancelling'].includes(taskState) ? 'failed' : 'now'
+  return taskState && !['Pending', 'Executing', 'Cancelling', 'Paused'].includes(taskState) ? 'failed' : 'now'
 }

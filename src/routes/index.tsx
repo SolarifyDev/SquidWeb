@@ -17,6 +17,7 @@ function lazyPage(loader: PageLoader) {
 
 const Apps = lazyPage(pageLoaders.Apps)
 const NewApp = lazyPage(pageLoaders.NewApp)
+const AppPublishing = lazyPage(pageLoaders.AppPublishing)
 const AppDetail = lazyPage(pageLoaders.AppDetail)
 const Project = lazyPage(pageLoaders.Project)
 const ProjectGroupDetail = lazyPage(pageLoaders.ProjectGroupDetail)
@@ -114,6 +115,11 @@ const routes: RouteConfig[] = [
             path: "apps/new",
             component: NewApp,
             name: "NewApp",
+          },
+          {
+            path: "apps/publishing/:setupId",
+            component: AppPublishing,
+            name: "AppPublishing",
           },
           {
             path: "apps/:projectId",

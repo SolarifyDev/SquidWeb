@@ -1,0 +1,54 @@
+import { publishApp, type PublishAppCommand } from 'pages/apis/apps'
+import { listOpenAppSetups, startAppSetup, type AppSetup } from 'pages/apis/appSetups'
+import { isNotFound } from 'pages/packages/packageUi'
+import type { ProblemText } from './appsModel'
+
+export type Started = { setupId: number } | { projectId: number }
+
+/** Publishes as a run that goes on without this page; a server that has no runs yet publishes at once. */
+export async function startPublish(command: PublishAppCommand): Promise<Started> {
+  try {
+    return { setupId: (await startAppSetup(command)).id }
+  } catch (error) {
+    if (!isNotFound(error)) throw error
+  }
+
+  return { projectId: (await publishApp(command)).projectId }
+}
+
+/** Where a publish that was started is shown. */
+export function pathOfStarted(spaceSlug: string, started: Started) {
+  return 'setupId' in started ? pathOfSetup(spaceSlug, started.setupId) : `/${spaceSlug}/apps/${started.projectId}`
+}
+
+export const pathOfSetup = (spaceSlug: string, setupId: number) => `/${spaceSlug}/apps/publishing/${setupId}`
+
+/** The publishes that go on now. They stand beside what the page is about, so a server without them, or a failure, shows none. */
+export function openSetups(projectId?: number): Promise<AppSetup[]> {
+  return listOpenAppSetups(projectId).catch(() => [])
+}
+
+export const isSetupOver = ({ status }: AppSetup) => status === 'Succeeded' || status === 'Failed' || status === 'Cancelled'
+
+export const nameOfSetup = ({ name, packageId }: AppSetup) => name || packageId
+
+/** Its deployment began, so the app's own page tells how that ended, and what to do. */
+export const reachedTheServer = ({ items }: AppSetup) => items.some((item) => item.code === 'deploy' && item.state !== 'Pending')
+
+const ENDS: Record<string, (setup: AppSetup) => ProblemText> = {
+  refused: ({ resultDetail }) => ({ title: 'It cannot be published like this', help: resultDetail || 'Check the project, then publish again.' }),
+  unexpected_error: () => ({ title: 'Something went wrong inside Squid', help: 'This is not a fault of your app. Publish again; if it happens again, ask a Squid administrator to look in its log.' }),
+  access_lost: () => ({ title: 'Whoever started this may no longer publish it', help: 'Their role, sign-in or API key ended meanwhile. Somebody who may publish can start it again.' }),
+  superseded: () => ({ title: 'Somebody published this app meanwhile', help: 'Squid never publishes over the work of somebody else. Look at the version that is there now, then publish again if you still want to.' }),
+  expired: () => ({ title: 'It waited too long', help: 'It did not get to publish within a day. Publish again.' }),
+  interrupted: () => ({ title: 'Squid was interrupted too often', help: 'Publish again.' }),
+  app_deleted: () => ({ title: 'The app is no longer there', help: 'It was deleted while it was being published.' }),
+}
+
+/** Why a publish ended without being online; null while it goes on, and when it worked. */
+export function endOfSetup(setup: AppSetup): ProblemText | null {
+  if (setup.status === 'Cancelled') return { title: 'Publishing was stopped', help: 'Publish again when you are ready.' }
+  if (setup.status !== 'Failed') return null
+
+  return ENDS[setup.resultCode ?? '']?.(setup) ?? { title: 'Publishing did not finish', help: 'Publish again.' }
+}

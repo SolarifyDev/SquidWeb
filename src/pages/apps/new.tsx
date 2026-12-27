@@ -5,11 +5,12 @@ import { CheckOutlined, LeftOutlined } from '@ant-design/icons'
 import PageContainer from 'components/PageContainer'
 import { ListHeader } from 'components/listPage/ListPage'
 import { useSpace } from 'contexts/SpaceContext'
-import { listAppServers, publishApp, type AppServer } from 'pages/apis/apps'
+import { listAppServers, type AppServer } from 'pages/apis/apps'
 import type { DroppedContent } from 'pages/packages/dropEntries'
 import { apiErrorMessage } from 'pages/packages/packageUi'
 import { findingOf, portError, type Finding } from './appsModel'
 import { DropZone } from './DropZone'
+import { pathOfStarted, startPublish, type Started } from './setups'
 import { StepRow } from './StepRow'
 import { discardProject, projectNameOf, uploadProject, type UploadedProject } from './uploadProject'
 import './apps.css'
@@ -57,7 +58,7 @@ interface ReviewProps {
   initialName: string
   finding: Finding
   project: UploadedProject
-  onPublished: (projectId: number) => void
+  onPublished: (started: Started) => void
   onRestart: () => void
 }
 
@@ -103,7 +104,7 @@ function Review({ initialName, finding, project, onPublished, onRestart }: Revie
     try {
       const changedPort = hasPort && port.trim() && Number(port) !== finding.port
       const changedPath = healthPath.trim() && healthPath.trim() !== finding.healthPath
-      const published = await publishApp({
+      onPublished(await startPublish({
         spaceId: space.id,
         name: name.trim(),
         machineId,
@@ -111,8 +112,7 @@ function Review({ initialName, finding, project, onPublished, onRestart }: Revie
         version: project.version,
         ...(changedPort ? { containerPort: Number(port) } : {}),
         ...(changedPath ? { healthPath: healthPath.trim() } : {}),
-      })
-      onPublished(published.projectId)
+      }))
     } catch (error) {
       setFailure(apiErrorMessage(error, 'Publishing could not be started.'))
       setBusy(false)
@@ -249,9 +249,9 @@ const NewApp = () => {
     discard()
   }, [discard])
 
-  const published = (projectId: number) => {
+  const published = (started: Started) => {
     unpublished.current = null
-    navigate(`/${space.slug}/apps/${projectId}`, { replace: true, state: { published: true } })
+    navigate(pathOfStarted(space.slug, started), { replace: true, state: { published: true } })
   }
 
   return (
