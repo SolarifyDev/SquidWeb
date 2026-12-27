@@ -44,6 +44,14 @@ export interface AppVersion {
   isOnline: boolean
   canGoBackTo: boolean
   problem?: AppProblem | null
+  /** Where it came from. Absent when it is not known, and from a server that does not say. */
+  origin?: AppVersionOrigin | null
+}
+
+export interface AppVersionOrigin {
+  kind: string
+  uploadedBy?: string | null
+  commit?: string | null
 }
 
 export interface AppDetail extends AppDto {

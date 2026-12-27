@@ -13,7 +13,7 @@ import { ProjectAccess } from 'pages/project-access/ProjectAccess'
 import { ShareButton } from 'pages/project-access/ShareProject'
 import { useMyProjectPermissions } from 'pages/project-access/useMyProjectPermissions'
 import { canDeployApp, canPublishStored, onlyPublishesApps, uploadsTo } from './access'
-import { consequenceOf, describeProblem, displayAddress, portError, STATUS, timeAgo, uploadRefusalOf, whereItRuns } from './appsModel'
+import { consequenceOf, describeProblem, displayAddress, originOf, portError, STATUS, timeAgo, uploadRefusalOf, whereItRuns } from './appsModel'
 import { NewVersionModal } from './NewVersionModal'
 import { PublishProgress } from './PublishProgress'
 import { usePolling } from './usePolling'
@@ -60,7 +60,7 @@ function VersionRow({ version, busy, onGoBack }: { version: AppVersion; busy: bo
     <ResourceRow
       title={`Version ${version.version}`}
       badges={version.isOnline ? <StatusChip tone="success">Online now</StatusChip> : running ? <StatusChip tone="info">Publishing</StatusChip> : version.problem ? <StatusChip tone="danger">Did not go online</StatusChip> : null}
-      description={[timeAgo(version.at), version.problem ? describeProblem(version.problem).title : ''].filter(Boolean).join(', ')}
+      description={[timeAgo(version.at), originOf(version.origin), version.problem ? describeProblem(version.problem).title : ''].filter(Boolean).join(', ')}
       actions={version.canGoBackTo && onGoBack ? <button type="button" className="sq-btn sq-btn-neutral sq-btn-sm" disabled={busy} onClick={() => onGoBack(version)}>Go back to this</button> : undefined}
     />
   )

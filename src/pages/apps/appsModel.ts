@@ -1,5 +1,5 @@
 import type { StatusTone } from 'components/listPage/ListPage'
-import type { AppDetail, AppDto, AppProblem, AppStatus } from 'pages/apis/apps'
+import type { AppDetail, AppDto, AppProblem, AppStatus, AppVersionOrigin } from 'pages/apis/apps'
 import type { PackageFacts, RecipeRecommendations } from 'pages/apis/builtInPackages'
 import type { ServerTaskActivityNodeDto, ServerTaskDetailsDto } from 'pages/apis/serverTask'
 
@@ -69,6 +69,16 @@ export function whereItRuns(app: AppDto) {
 
 const RELATIVE = new Intl.RelativeTimeFormat('en', { numeric: 'auto' })
 const UNITS: Array<[Intl.RelativeTimeFormatUnit, number]> = [['day', 86_400_000], ['hour', 3_600_000], ['minute', 60_000]]
+
+/** Where a version came from, in words; '' when nothing is known. A kind this page does not know yet says only its commit. */
+export function originOf(origin: AppVersionOrigin | null | undefined) {
+  const parts = [
+    origin?.kind === 'upload' && origin.uploadedBy ? `uploaded by ${origin.uploadedBy}` : '',
+    origin?.commit ? `commit ${origin.commit.slice(0, 7)}` : '',
+  ]
+
+  return parts.filter(Boolean).join(', ')
+}
 
 export function timeAgo(value: string | null | undefined, now = Date.now()) {
   if (!value) return ''
