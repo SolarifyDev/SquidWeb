@@ -349,7 +349,7 @@ function handleBusinessResponse<T>(
 ): T {
   const body = res.data
   if (!SUCCESS_CODES.has(body.code)) {
-    throw new ApiError(body.msg || 'Request failed', body.code, res.status, body)
+    throw new ApiError(body.msg || 'Request failed', body.code, res.status, body, parseRetryAfterHeader(res.headers))
   }
   return body.data
 }
@@ -447,7 +447,13 @@ function handleCanonicalResponse<T>(res: AxiosResponse<ApiResponse<T>>): T {
   if (res.status === 204 || body == null || body === '') return undefined as T
 
   if (!isEnvelope(body) || !CANONICAL_SUCCESS_CODES.has(body.code))
-    throw new ApiError((body as ApiResponse<T>)?.msg || 'Request failed', Number((body as ApiResponse<T>)?.code ?? res.status), res.status, body)
+    throw new ApiError(
+      (body as ApiResponse<T>)?.msg || 'Request failed',
+      Number((body as ApiResponse<T>)?.code ?? res.status),
+      res.status,
+      body,
+      parseRetryAfterHeader(res.headers),
+    )
 
   return body.data as T
 }

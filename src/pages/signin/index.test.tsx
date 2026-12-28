@@ -49,6 +49,7 @@ function renderSignIn(initialUrl = '/users/sign-in?redirect=%2FSpaces-1%2Fprojec
     <MemoryRouter initialEntries={[initialUrl]}>
       <Routes>
         <Route path="/users/sign-in" element={<SignInPage />} />
+        <Route path="/" element={<div data-testid="default-home">Default Home</div>} />
         <Route path="/Spaces-1/projects" element={<div data-testid="projects-home">Projects Home</div>} />
         <Route path="/users/change-password" element={<div data-testid="change-password-page">Change Password</div>} />
       </Routes>
@@ -277,5 +278,55 @@ describe('SignInPage MFA state machine', () => {
 
     const button = await screen.findByRole('button', { name: /Try again in 42s/i })
     expect(button).toBeDisabled()
+  })
+
+  it('ignores protocol-relative redirect targets and falls back to /', async () => {
+    vi.mocked(accountApi.login).mockResolvedValueOnce({
+      stage: 'authenticated',
+      accessToken: 'direct-jwt',
+      expiresAtUtc: '2099-12-24T01:00:00Z',
+      challengeToken: null,
+      challengeExpiresAtUtc: null,
+      factorType: null,
+      userAccount: ALICE,
+      mustChangePassword: false,
+    })
+
+    renderSignIn('/users/sign-in?redirect=%2F%2Fevil.example.com%2Fphish')
+    submitCredentials()
+
+    expect(await screen.findByTestId('default-home')).toBeInTheDocument()
+  })
+
+  it('recovers from a transient enrollment/start failure via Retry and clears code on QR refresh', async () => {
+    vi.mocked(accountApi.login).mockResolvedValueOnce({
+      stage: 'enrollment-required',
+      accessToken: null,
+      expiresAtUtc: null,
+      challengeToken: 'enroll-retry-token',
+      challengeExpiresAtUtc: '2099-12-23T09:35:00Z',
+      factorType: null,
+      userAccount: ALICE,
+      mustChangePassword: false,
+    })
+    vi.mocked(mfaApi.startMfaChallengeEnrollment)
+      .mockRejectedValueOnce(new Error('Temporary network error'))
+      .mockResolvedValueOnce(SETUP)
+      .mockResolvedValueOnce({ ...SETUP, manualEntryKey: 'REFRESHEDKEY1234' })
+
+    renderSignIn()
+    submitCredentials()
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Temporary network error')
+    fireEvent.click(screen.getByRole('button', { name: /Retry loading QR code/i }))
+
+    expect(await screen.findByTestId('totp-manual-key')).toHaveTextContent('JBSWY3DPEHPK3PXP')
+    const codeInput = screen.getByLabelText('6-digit verification code')
+    fireEvent.change(codeInput, { target: { value: '123456' } })
+    expect(codeInput).toHaveValue('123456')
+
+    fireEvent.click(screen.getByRole('button', { name: /Refresh QR code/i }))
+    expect(await screen.findByTestId('totp-manual-key')).toHaveTextContent('REFRESHEDKEY1234')
+    expect(screen.getByLabelText('6-digit verification code')).toHaveValue('')
   })
 })

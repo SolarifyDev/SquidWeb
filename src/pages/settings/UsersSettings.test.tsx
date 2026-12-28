@@ -187,7 +187,7 @@ describe('UsersSettings admin 2FA reset', () => {
     fireEvent.change(dialog.getByLabelText('Your 6-digit authenticator code'), { target: { value: '123456' } })
     fireEvent.click(dialog.getByRole('button', { name: 'Reset 2FA' }))
 
-    expect(await dialog.findByRole('link', { name: /Set up 2FA in Personal Settings/i })).toHaveAttribute('href', '/users/me?tab=logins')
+    expect(await dialog.findByRole('link', { name: /Manage 2FA in Personal Settings/i })).toHaveAttribute('href', '/users/me?tab=logins')
   })
 
   it('hides Reset 2FA for self, service accounts, system users, and callers without UserEdit', async () => {

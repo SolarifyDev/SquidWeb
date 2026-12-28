@@ -560,7 +560,7 @@ export function UsersSettings({ canView, canEdit, canResetPassword, spaceId }: U
                 <div>{resetMfaError}</div>
                 {resetMfaNeedsOwnEnrollment ? (
                   <Link to="/users/me?tab=logins" className="inline-block font-medium text-[var(--sq-accent-text)] hover:underline">
-                    Set up 2FA in Personal Settings
+                    Manage 2FA in Personal Settings
                   </Link>
                 ) : null}
               </div>

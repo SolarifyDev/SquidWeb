@@ -244,6 +244,7 @@ const SignInPage = () => {
 
     let cancelled = false
     setLoadingSetup(true)
+    setEnrollCode('')
     setError(null)
 
     startMfaChallengeEnrollment({ challengeToken: challenge.token, factorType: 'totp' })

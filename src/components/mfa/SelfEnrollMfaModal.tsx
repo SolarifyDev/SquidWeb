@@ -42,7 +42,6 @@ export function SelfEnrollMfaModal({
       setCode('')
       setSubmitError(null)
       setConfirmed(null)
-      rateLimit.resetCountdown()
       return
     }
 
@@ -69,7 +68,7 @@ export function SelfEnrollMfaModal({
     return () => {
       cancelled = true
     }
-  }, [open, setupReloadCount, rateLimit.applyRateLimitFromError, rateLimit.resetCountdown])
+  }, [open, setupReloadCount, rateLimit.applyRateLimitFromError])
 
   const canConfirm = code.length === 6 && !submitting && !rateLimit.isRateLimited && setup != null
 

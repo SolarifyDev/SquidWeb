@@ -248,4 +248,23 @@ describe('MFA and authentication settings API client', () => {
       'POST /v2/users/7/mfa/reset',
     ])
   })
+
+  it('keeps the user signed in when disableMyMfa or rotateMyRecoveryCodes rejects a wrong password with 401 envelope', async () => {
+    server = fakeApiServer(
+      { status: 401, body: envelope(null, 401, 'Current password is incorrect') },
+      { status: 401, body: envelope(null, 401, 'Current password is incorrect') },
+    )
+
+    await expect(disableMyMfa({ currentPassword: 'wrong', code: '123456' })).rejects.toMatchObject({
+      code: 401,
+      message: 'Current password is incorrect',
+    })
+    expect(window.localStorage.getItem(AUTH_TOKEN_KEY)).toBe('old-jwt')
+
+    await expect(rotateMyRecoveryCodes({ currentPassword: 'wrong', code: '123456' })).rejects.toMatchObject({
+      code: 401,
+      message: 'Current password is incorrect',
+    })
+    expect(window.localStorage.getItem(AUTH_TOKEN_KEY)).toBe('old-jwt')
+  })
 })
