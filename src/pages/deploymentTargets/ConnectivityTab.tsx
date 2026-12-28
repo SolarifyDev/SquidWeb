@@ -19,7 +19,7 @@ function HealthFailureDetail({ detail, statedCause }: { detail: string; statedCa
       {output && (
         <div className="mt-2">
           <button type="button" className="sq-btn sq-btn-quiet sq-btn-sm !px-0 !text-rose-800" onClick={() => setShowOutput((prev) => !prev)}>{showOutput ? 'Hide raw output' : 'Show raw output'}</button>
-          {showOutput && <pre className="mt-1 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-slate-900 p-3 text-xs text-slate-100">{output}</pre>}
+          {showOutput && <pre className="mt-1 max-h-72 overflow-auto whitespace-pre-wrap break-words sq-terminal rounded-lg p-3 text-xs">{output}</pre>}
         </div>
       )}
     </>

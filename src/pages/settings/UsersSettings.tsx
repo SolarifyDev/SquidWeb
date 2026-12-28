@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { Alert, Button, Dropdown, Input, Modal, Radio, Spin, Switch, message } from 'antd'
 import { ExclamationCircleFilled, MoreOutlined } from '@ant-design/icons'
 import type { MenuProps } from 'antd'
-import { changeMyPassword, changePassword, updateUserStatus } from 'pages/apis/account'
+import { changePassword, updateUserStatus } from 'pages/apis/account'
 import { resetUserMfa } from 'pages/apis/mfa'
 import { getTeamMembers, getTeams, type TeamDto, type TeamMemberDto } from 'pages/apis/team'
 import { createUser, getUsers, type UserDto } from 'pages/apis/user'
@@ -379,16 +379,12 @@ export function UsersSettings({ canView, canEdit, canResetPassword, spaceId }: U
 
     try {
       setSavingPassword(true)
-      if (isSelfMode) {
-        await changeMyPassword({ currentPassword, newPassword })
-        clearMustChangePasswordRequirement()
-      } else {
-        await changePassword({
-          userId,
-          currentPassword: null,
-          newPassword,
-        })
-      }
+      await changePassword({
+        userId,
+        currentPassword: isSelfMode ? currentPassword : null,
+        newPassword,
+      })
+      if (isSelfMode) clearMustChangePasswordRequirement()
       setPasswordDialogOpen(false)
       setPasswordForm(EMPTY_PASSWORD_FORM)
       if (isResetMode) {
@@ -463,7 +459,6 @@ export function UsersSettings({ canView, canEdit, canResetPassword, spaceId }: U
     setResetMfaCode('')
     setResetMfaError(null)
     setResetMfaNeedsOwnEnrollment(false)
-    resetMfaRateLimit.resetCountdown()
   }
 
   const closeResetMfaDialog = () => {
@@ -571,6 +566,7 @@ export function UsersSettings({ canView, canEdit, canResetPassword, spaceId }: U
               </div>
             </div>
           ) : null}
+          <button type="submit" hidden aria-hidden="true" tabIndex={-1} />
         </form>
       ) : null}
     </Modal>

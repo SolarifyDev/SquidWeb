@@ -1,0 +1,75 @@
+import { publishApp, type PublishAppCommand } from 'pages/apis/apps'
+import { listOpenAppSetups, startAppSetup, type AppSetup } from 'pages/apis/appSetups'
+import { isNotFound } from 'pages/packages/packageUi'
+import { fieldErrorFor, readFieldErrors } from 'utils/apiErrors'
+import { describeProblem, scriptsText, type ProblemText } from './appsModel'
+
+export type Started = { setupId: number } | { projectId: number }
+
+/** Publishes as a run that goes on without this page; a server that has no runs yet publishes at once. */
+export async function startPublish(command: PublishAppCommand): Promise<Started> {
+  try {
+    return { setupId: (await startAppSetup(command)).id }
+  } catch (error) {
+    if (!isNotFound(error)) throw error
+  }
+
+  return { projectId: (await publishApp(command)).projectId }
+}
+
+/** The scripts a publish was refused for, as the server names them; null when it was refused for something else. */
+export const scriptsRefusedBy = (error: unknown): string | null => fieldErrorFor(readFieldErrors(error), 'withoutPackageScripts') ?? null
+
+/** The scripts a publish ended for; null when it ended otherwise. */
+export const scriptsThatEnded = ({ status, resultCode, resultDetail }: AppSetup) => (status === 'Failed' && resultCode === 'package_scripts_not_run' && resultDetail ? resultDetail : null)
+
+/** Where a publish that was started is shown. */
+export function pathOfStarted(spaceSlug: string, started: Started) {
+  return 'setupId' in started ? pathOfSetup(spaceSlug, started.setupId) : `/${spaceSlug}/apps/${started.projectId}`
+}
+
+export const pathOfSetup = (spaceSlug: string, setupId: number) => `/${spaceSlug}/apps/publishing/${setupId}`
+
+/** The publishes that go on now. They stand beside what the page is about, so a server without them, or a failure, shows none. */
+export function openSetups(projectId?: number): Promise<AppSetup[]> {
+  return listOpenAppSetups(projectId).catch(() => [])
+}
+
+export const isSetupOver = ({ status }: AppSetup) => status === 'Succeeded' || status === 'Failed' || status === 'Cancelled'
+
+export const nameOfSetup = ({ name, packageId }: AppSetup) => name || packageId
+
+/** Its deployment began, so the app's own page tells how that ended, and what to do. */
+export const reachedTheServer = ({ items }: AppSetup) => items.some((item) => item.code === 'deploy' && item.state !== 'Pending')
+
+const ENDS: Record<string, (setup: AppSetup) => ProblemText> = {
+  refused: ({ resultDetail }) => ({ title: 'It cannot be published like this', help: resultDetail || 'Check the project, then publish again.' }),
+  unexpected_error: () => ({ title: 'Something went wrong inside Squid', help: 'This is not a fault of your app. Publish again; if it happens again, ask a Squid administrator to look in its log.' }),
+  access_lost: () => ({ title: 'Whoever started this may no longer publish it', help: 'Their role, sign-in or API key ended meanwhile. Somebody who may publish can start it again.' }),
+  superseded: () => ({ title: 'Somebody published this app meanwhile', help: 'Squid never publishes over the work of somebody else. Look at the version that is there now, then publish again if you still want to.' }),
+  package_scripts_not_run: ({ resultDetail }) => scriptsText(resultDetail || 'the scripts in this project'),
+  expired: () => ({ title: 'It waited too long', help: 'It did not get to publish within a day. Publish again.' }),
+  interrupted: () => ({ title: 'Squid was interrupted too often', help: 'Publish again.' }),
+  app_deleted: () => ({ title: 'The app is no longer there', help: 'It was deleted while it was being published.' }),
+}
+
+/** Which port Squid changed, from what was expected at first to what it uses now; null when it changed none. */
+export function portRepairOf({ repairs }: AppSetup) {
+  const ports = (repairs ?? []).filter((repair) => repair.changed === 'container_port')
+
+  return ports.length === 0 ? null : { from: ports[0].from, to: ports[ports.length - 1].to }
+}
+
+/** Why a publish ended without being online; null while it goes on, and when it worked. */
+export function endOfSetup(setup: AppSetup): ProblemText | null {
+  if (setup.status === 'Cancelled') return { title: 'Publishing was stopped', help: 'Publish again when you are ready.' }
+  if (setup.status !== 'Failed') return null
+
+  const end = ENDS[setup.resultCode ?? '']?.(setup)
+  if (end) return end
+
+  // It was to be published again, and then could not be: the reason is still that of the publish before.
+  if (setup.resultCode && setup.repairs?.length) return describeProblem({ code: setup.resultCode, detail: setup.resultDetail, version: setup.version })
+
+  return { title: 'Publishing did not finish', help: 'Publish again.' }
+}

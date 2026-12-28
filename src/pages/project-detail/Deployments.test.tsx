@@ -133,4 +133,18 @@ describe('Deployments dashboard deploy buttons', () => {
     expect(screen.getAllByRole('link', { name: 'Deploy…' })).toHaveLength(2)
     expect(mockGetReleaseLifecycleProgression).toHaveBeenCalledTimes(2)
   })
+
+  it('does not ask for each release when the server already says where each one can go', async () => {
+    mockGetProjectProgression.mockResolvedValue({
+      environments: [{ id: 10, name: 'Production' }],
+      channelEnvironments: { 1: [10] },
+      releases: [{ ...release(103, '1.0.3', DEFAULT_CHANNEL), nextDeployments: [10], deployableEnvironments: [] }, { ...release(102, '1.0.2', DEFAULT_CHANNEL), nextDeployments: [10], deployableEnvironments: [10] }],
+    })
+
+    renderPage()
+
+    await screen.findByText('1.0.3')
+    expect(screen.getAllByRole('link', { name: 'Deploy…' }).map((link) => link.getAttribute('href'))).toEqual([expect.stringContaining('1.0.2')])
+    expect(mockGetReleaseLifecycleProgression).not.toHaveBeenCalled()
+  })
 })

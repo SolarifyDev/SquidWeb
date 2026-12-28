@@ -48,7 +48,6 @@ export function AuthenticationSettings() {
     setPendingTarget(nextRequire)
     setOperatorCode('')
     setModalError(null)
-    rateLimit.resetCountdown()
   }
 
   const closeToggleModal = () => {
@@ -342,6 +341,7 @@ export function AuthenticationSettings() {
               <span>{modalError}</span>
             </div>
           ) : null}
+          <button type="submit" hidden aria-hidden="true" tabIndex={-1} />
         </form>
       </Modal>
 

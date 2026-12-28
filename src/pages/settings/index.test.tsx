@@ -1,13 +1,18 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { usePermissions } from 'contexts/PermissionContext'
 import SettingsPage from '.'
 
+const downloaded = vi.hoisted((): string[] => [])
+
 vi.mock('contexts/PermissionContext', () => ({ usePermissions: vi.fn() }))
 vi.mock('contexts/SpaceContext', () => ({ useSpace: () => ({ space: { name: 'Default' } }) }))
 vi.mock('./SpacesSettings', () => ({ SpacesSettings: () => <div>spaces section</div> }))
-vi.mock('./TeamsSettings', () => ({ TeamsSettings: () => <div>teams section</div> }))
+vi.mock('./TeamsSettings', () => {
+  downloaded.push('teams')
+  return { TeamsSettings: () => <div>teams section</div> }
+})
 vi.mock('./UsersSettings', () => ({ UsersSettings: () => <div>users section</div> }))
 vi.mock('./UserRolesSettings', () => ({ UserRolesSettings: () => <div>user roles section</div> }))
 vi.mock('./PackageStorageSettings', () => ({ PackageStorageSettings: () => <div>package storage section</div> }))
@@ -17,6 +22,7 @@ vi.mock('./ApiKeysSettings', () => ({ ApiKeysSettings: ({ canEdit }: { canEdit: 
 function grant(...permissions: string[]) {
   vi.mocked(usePermissions).mockReturnValue({
     loading: false,
+    loaded: true,
     error: null,
     permissions,
     isAdmin: false,
@@ -76,5 +82,25 @@ describe('Settings → API Keys section', () => {
     renderAt('/Spaces-1/settings/authentication')
     expect(screen.queryByRole('button', { name: 'Authentication' })).toBeNull()
     expect(screen.queryByText('authentication section')).toBeNull()
+  })
+})
+
+describe('Settings → code of the sections', () => {
+  afterEach(() => {
+    vi.resetAllMocks()
+    document.body.innerHTML = ''
+  })
+
+  it('loads a section with its first visit, not with the page', async () => {
+    grant('SpaceView', 'TeamView')
+    renderAt('/Spaces-1/settings/spaces')
+
+    expect(await screen.findByText('spaces section')).toBeInTheDocument()
+    expect(downloaded).toEqual([])
+
+    fireEvent.click(screen.getByRole('button', { name: 'Teams' }))
+
+    expect(await screen.findByText('teams section')).toBeInTheDocument()
+    expect(downloaded).toEqual(['teams'])
   })
 })

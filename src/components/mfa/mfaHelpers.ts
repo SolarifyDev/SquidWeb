@@ -130,14 +130,15 @@ export function downloadRecoveryCodes(codes: string[], accountName?: string) {
 /** Tracks a `Retry-After` rate-limit cooldown in whole seconds. */
 export function useRateLimitCountdown() {
   const [remainingSeconds, setRemainingSeconds] = useState(0)
+  const isRateLimited = remainingSeconds > 0
 
   useEffect(() => {
-    if (remainingSeconds <= 0) return
+    if (!isRateLimited) return
     const timer = window.setInterval(() => {
       setRemainingSeconds((prev) => (prev <= 1 ? 0 : prev - 1))
     }, 1000)
     return () => window.clearInterval(timer)
-  }, [remainingSeconds > 0])
+  }, [isRateLimited])
 
   const startCountdown = useCallback((seconds: number) => {
     const next = Math.max(0, Math.ceil(seconds))
@@ -181,10 +182,15 @@ export function useExpiryCountdown(expiresAtUtc: string | null) {
   const [remainingSeconds, setRemainingSeconds] = useState<number | null>(() => secondsUntil(expiresAtUtc))
 
   useEffect(() => {
-    setRemainingSeconds(secondsUntil(expiresAtUtc))
-    if (!expiresAtUtc) return
+    const initial = secondsUntil(expiresAtUtc)
+    setRemainingSeconds(initial)
+    if (!expiresAtUtc || initial === null || initial <= 0) return
     const timer = window.setInterval(() => {
-      setRemainingSeconds(secondsUntil(expiresAtUtc))
+      const next = secondsUntil(expiresAtUtc)
+      setRemainingSeconds(next)
+      if (next === null || next <= 0) {
+        window.clearInterval(timer)
+      }
     }, 1000)
     return () => window.clearInterval(timer)
   }, [expiresAtUtc])

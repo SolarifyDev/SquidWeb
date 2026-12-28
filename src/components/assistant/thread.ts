@@ -28,6 +28,8 @@ export interface ToolEntry {
   argumentsJson?: string
   startedAt?: number
   finishedAt?: number
+  /** The task this call waits for: its progress is shown live below the call. */
+  taskId?: number
 }
 
 /** The approval the run stopped for: a card while it waits, a line once decided. */
@@ -55,7 +57,7 @@ export function buildThread(messages: AssistantMessage[], overrides: Record<stri
       if (message.text) entries.push({ key, kind: 'assistant', text: message.text, createdDate: message.createdDate || undefined })
 
       for (const call of message.toolCalls ?? []) {
-        const row: ToolEntry = { key: `${key}-${call.id}`, callId: call.id, kind: 'tool', name: call.name, status: 'ok', argumentsJson: call.argumentsJson ?? undefined }
+        const row: ToolEntry = { key: `${key}-${call.id}`, callId: call.id, kind: 'tool', name: call.name, status: 'ok', argumentsJson: call.argumentsJson ?? undefined, taskId: waitedTaskId(call.name, call.argumentsJson) }
         toolRows.set(call.id, row)
         entries.push(row)
       }
@@ -82,10 +84,16 @@ export function liveThread(items: LiveItem[], overrides: Record<string, ToolOver
           kind: 'tool',
           name: item.name,
           ...(timings[item.id] ?? {}),
-          ...{ status: item.status, preview: item.preview },
+          ...{ status: item.status, preview: item.preview, taskId: item.taskId },
           ...overrides[item.id],
         } as ToolEntry
   ))
+}
+
+function waitedTaskId(name: string, argumentsJson?: string | null): number | undefined {
+  const taskId = name === 'squid_wait_task' ? parseLeadingJson(argumentsJson)?.taskId : undefined
+
+  return typeof taskId === 'number' ? taskId : undefined
 }
 
 /** A readable label for a tool's wire name: `squid_list_environments` becomes `List environments`. */

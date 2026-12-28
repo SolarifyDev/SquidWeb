@@ -303,7 +303,7 @@ export function DetailHeader({ backTo, backLabel, title, icon, badges, dirty = f
         <h1 className="m-0 min-w-0 truncate text-[22px] font-semibold tracking-[-0.02em] text-slate-900">{title}</h1>
         {badges}
         <div className="ml-auto flex items-center gap-2">
-          {dirty ? <span className="sq-unsaved"><span className="sq-dot" style={{ background: '#d97706' }} />Unsaved changes</span> : null}
+          {dirty ? <span className="sq-unsaved"><span className="sq-dot" style={{ background: 'var(--sq-warning)' }} />Unsaved changes</span> : null}
           {extra}
           {onSave ? <SaveButton dirty={dirty} saving={saving} onSave={onSave} label={saveLabel} /> : null}
           {menu && menu.length > 0 ? <RowMenu items={menu} /> : null}

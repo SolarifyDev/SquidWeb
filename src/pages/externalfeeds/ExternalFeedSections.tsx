@@ -8,7 +8,7 @@ import { CREDENTIAL_LABEL, FEED_TYPE_CHOICES, FeedCredentialType, FeedForm, Feed
 
 export function FeedTypeIcon({ feedType }: { feedType: string }) {
   const meta = feedTypeMeta(feedType)
-  return <span className="select-none text-[11px] font-bold tracking-tight" style={{ color: meta.color }} aria-hidden>{meta.abbrev}</span>
+  return <span className="select-none text-[11px] font-bold tracking-tight sq-tone" style={{ '--sq-tone': meta.color } as React.CSSProperties} aria-hidden>{meta.abbrev}</span>
 }
 
 function Field({ label, help, error, children }: { label: string; help?: React.ReactNode; error?: string; children: React.ReactNode }) {

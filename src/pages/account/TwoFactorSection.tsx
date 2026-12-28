@@ -58,7 +58,6 @@ export function TwoFactorSection({ userName }: TwoFactorSectionProps) {
     setCurrentPassword('')
     setTotpCode('')
     setActionError(null)
-    rateLimit.resetCountdown()
   }
 
   const closeActionModal = () => {
@@ -320,6 +319,7 @@ export function TwoFactorSection({ userName }: TwoFactorSectionProps) {
               <span>{actionError}</span>
             </div>
           ) : null}
+          <button type="submit" hidden aria-hidden="true" tabIndex={-1} />
         </form>
       </Modal>
 

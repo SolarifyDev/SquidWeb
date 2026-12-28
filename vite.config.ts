@@ -4,12 +4,17 @@ import react from "@vitejs/plugin-react-swc";
 import tsconfigPaths from "vite-tsconfig-paths";
 import htmlPlugin from "vite-plugin-html-config";
 import ImportMetaEnvPlugin from "@import-meta-env/unplugin";
+import { leanLibraries } from "./build/leanLibraries";
+import { noCircularChunks } from "./build/noCircularChunks";
+import { precompressAssets } from "./build/precompressAssets";
 
 const htmlPluginOpt = {
   headScripts: [
     "globalThis.import_meta_env = JSON.parse('\"import_meta_env_placeholder\"')",
   ],
 };
+
+const REACT_CORE = /commonjsHelpers|\/node_modules\/(?:react|react-dom|scheduler|react-router|react-router-dom|@remix-run\/router|axios)\//;
 
 // https://vitejs.dev/config https://vitest.dev/config
 export default defineConfig({
@@ -21,6 +26,9 @@ export default defineConfig({
     }),
     tsconfigPaths(),
     htmlPlugin(htmlPluginOpt),
+    leanLibraries(),
+    noCircularChunks(),
+    precompressAssets(),
   ],
   esbuild: {
     drop: ["debugger"],
@@ -30,35 +38,10 @@ export default defineConfig({
     cssCodeSplit: true,
     rollupOptions: {
       output: {
-        manualChunks(id) {
-          if (!id.includes("node_modules")) return undefined;
-          if (id.includes("@codemirror") || id.includes("@lezer") || id.includes("@uiw/react-codemirror")) {
-            return "vendor-codemirror";
-          }
-          if (
-            id.includes("react-markdown")
-            || id.includes("remark-")
-            || id.includes("rehype-")
-            || id.includes("unified")
-            || id.includes("mdast")
-            || id.includes("hast")
-            || id.includes("micromark")
-          ) {
-            return "vendor-markdown";
-          }
-          if (id.includes("js-yaml")) return "vendor-yaml";
-          if (id.includes("/antd/") || id.includes("/rc-") || id.includes("@ant-design/") || id.includes("@ant-design/icons")) {
-            return "vendor-antd";
-          }
-          if (id.includes("react-router") || id.includes("@remix-run/router")) {
-            return "vendor-router";
-          }
-          if (id.includes("/react/") || id.includes("/react-dom/") || id.includes("/scheduler/")) {
-            return "vendor-react";
-          }
-          if (id.includes("/axios/")) return "vendor-http";
-          return undefined;
-        },
+        // One hand-made chunk only: what every page needs and what rarely changes. Rollup splits the rest by what each page uses.
+        // A second one can end up importing this one and being imported by it, which leaves the app blank.
+        manualChunks: (id) => (REACT_CORE.test(id) ? "react-core" : undefined),
+        experimentalMinChunkSize: 10_000,
       },
     },
   },
@@ -81,7 +64,7 @@ export default defineConfig({
     globals: true,
     environment: "happy-dom",
     setupFiles: ".vitest/setup",
-    include: ["src/**/*.{test,spec}.{ts,tsx}", "src/**/test.{ts,tsx}"],
+    include: ["src/**/*.{test,spec}.{ts,tsx}", "src/**/test.{ts,tsx}", "build/**/*.test.ts"],
     exclude: ["**/node_modules/**", "**/dist/**", "**/.claude/**"],
   },
 });

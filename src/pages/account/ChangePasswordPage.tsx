@@ -1,15 +1,15 @@
 import { FormEvent, useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { ExclamationCircleFilled } from '@ant-design/icons'
-import { changeMyPassword } from 'pages/apis/account'
+import { changePassword } from 'pages/apis/account'
 import { clearMustChangePasswordRequirement, getAuthUser } from 'utils/auth'
 
 function readRedirect(search: string) {
   const params = new URLSearchParams(search)
   const redirect = params.get('redirect')
-  if (!redirect || !redirect.startsWith('/')) return '/Spaces-1/projects'
-  if (redirect.startsWith('/users/sign-in')) return '/Spaces-1/projects'
-  if (redirect.startsWith('/users/change-password')) return '/Spaces-1/projects'
+  if (!redirect || !redirect.startsWith('/')) return '/'
+  if (redirect.startsWith('/users/sign-in')) return '/'
+  if (redirect.startsWith('/users/change-password')) return '/'
   return redirect
 }
 
@@ -49,7 +49,8 @@ export default function ChangePasswordPage() {
     try {
       setSubmitting(true)
       setError(null)
-      await changeMyPassword({
+      await changePassword({
+        userId: authUser.id,
         currentPassword,
         newPassword,
       })
@@ -66,8 +67,7 @@ export default function ChangePasswordPage() {
     <div
       className="min-h-screen w-full flex items-center justify-center px-5 py-12"
       style={{
-        background:
-          'radial-gradient(ellipse 80% 55% at 50% -10%, rgba(0, 113, 227, 0.08) 0%, rgba(247, 248, 250, 0) 70%), linear-gradient(180deg, #f8f9fb 0%, #f1f3f6 100%)',
+        background: 'var(--sq-page-wash)',
       }}
     >
       <div className="w-full max-w-[440px] rounded-[22px] border border-slate-900/[0.07] bg-white/95 backdrop-blur-xl shadow-[0_1px_2px_rgba(15,23,42,0.04),0_24px_60px_-14px_rgba(15,23,42,0.12)] px-8 py-9 animate-slide-up">

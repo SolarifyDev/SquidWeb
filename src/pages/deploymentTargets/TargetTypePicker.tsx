@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 import { WindowsOutlined } from '@ant-design/icons'
-import { EmptyState, ListSearch } from 'components/listPage/ListPage'
+import { EmptyState, ListSearch, StatusChip } from 'components/listPage/ListPage'
 import { COMING_SOON, cardsByCategory, matchesTypeQuery, TARGET_TYPE_CARDS, type TargetKind, type TargetTypeCard } from './addTargetModel'
 import { KubernetesGlyph, OpenClawGlyph, TargetTypeIcon } from './targetVisuals'
 
@@ -26,7 +26,7 @@ function TypeCard({ card, onChoose }: { card: TargetTypeCard; onChoose: (kind: T
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-2">
           <span className="text-[14px] font-semibold text-slate-900">{card.title}</span>
-          {card.recommended ? <span className="sq-chip" style={{ background: 'rgba(0, 135, 77, 0.09)', color: '#006b3d' }}>Recommended</span> : null}
+          {card.recommended ? <StatusChip tone="success" dot={false}>Recommended</StatusChip> : null}
         </span>
         <span className="mt-0.5 block text-[13px] leading-5 text-slate-500">{card.description}</span>
       </span>

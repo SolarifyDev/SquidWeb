@@ -7,6 +7,7 @@ import {
   EyeInvisibleOutlined,
   EyeOutlined,
   InfoCircleFilled,
+  ReloadOutlined,
   SafetyCertificateOutlined,
 } from '@ant-design/icons'
 import { login, type LoginResponseData, type UserAccountDto } from 'pages/apis/account'
@@ -29,6 +30,8 @@ import {
 import { RecoveryCodesPanel } from 'components/mfa/RecoveryCodesPanel'
 import { TotpQrSetupPanel } from 'components/mfa/TotpQrSetupPanel'
 import { setAuthSession, type SignInReason } from 'utils/auth'
+import { clearAllReadCaches } from 'utils/readCache'
+import squidLogo from 'assets/squid-logo.webp'
 import { AntigravityCanvas } from './AntigravityCanvas'
 
 type SignInStep =
@@ -50,8 +53,8 @@ interface ActiveChallenge {
 function readRedirect(search: string): string {
   const params = new URLSearchParams(search)
   const redirect = params.get('redirect')
-  if (!redirect || !redirect.startsWith('/')) return '/Spaces-1/projects'
-  if (redirect.startsWith('/users/sign-in')) return '/Spaces-1/projects'
+  if (!redirect || !redirect.startsWith('/') || redirect.startsWith('//')) return '/'
+  if (redirect.startsWith('/users/sign-in')) return '/'
   return redirect
 }
 
@@ -99,6 +102,7 @@ const SignInPage = () => {
   const [loadingSetup, setLoadingSetup] = useState(false)
   const [enrollmentSetup, setEnrollmentSetup] = useState<MfaEnrollmentSetupDto | null>(null)
   const [enrollCode, setEnrollCode] = useState('')
+  const [setupReloadCount, setSetupReloadCount] = useState(0)
 
   // Recovery codes acknowledgement step state (holds final JWT in memory until acknowledged)
   const [pendingSession, setPendingSession] = useState<MfaEnrollmentConfirmData | null>(null)
@@ -156,6 +160,7 @@ const SignInPage = () => {
           }
           setChallenge(null)
           setEnrollmentSetup(null)
+          clearAllReadCaches()
           setAuthSession(
             result.accessToken,
             {
@@ -261,7 +266,7 @@ const SignInPage = () => {
     return () => {
       cancelled = true
     }
-  }, [step, challenge?.token, rateLimit.applyRateLimitFromError, resetToPasswordStep])
+  }, [step, challenge?.token, setupReloadCount, rateLimit.applyRateLimitFromError, resetToPasswordStep])
 
   const canSubmitPassword =
     userName.trim().length > 0 &&
@@ -344,6 +349,10 @@ const SignInPage = () => {
         challengeToken: challenge.token,
         code: enrollCode,
       })
+      if (!confirmed.accessToken) {
+        resetToPasswordStep('Two-factor enrollment completed without a session token. Please sign in again.')
+        return
+      }
       // Immediately scrub challenge token and pending TOTP secret from component memory.
       setChallenge(null)
       setEnrollmentSetup(null)
@@ -370,6 +379,7 @@ const SignInPage = () => {
     }
     const session = pendingSession
     setPendingSession(null)
+    clearAllReadCaches()
     setAuthSession(
       session.accessToken,
       {
@@ -488,7 +498,7 @@ const SignInPage = () => {
           <div className="flex flex-col items-center text-center mb-7">
             <div className="h-[54px] w-[54px] rounded-[15px] bg-[var(--sq-bg-surface)] border border-[var(--sq-border-hairline)] shadow-[var(--sq-shadow-xs)] flex items-center justify-center mb-5">
               {step === 'password' ? (
-                <img src="/squid-logo.png" alt="Squid Deploy" width="34" height="34" className="h-[34px] w-[34px] object-contain" />
+                <img src={squidLogo} alt="Squid Deploy" width="34" height="34" className="h-[34px] w-[34px] object-contain" />
               ) : (
                 <SafetyCertificateOutlined className="text-[26px] text-[var(--sq-accent-text)]" />
               )}
@@ -672,19 +682,45 @@ const SignInPage = () => {
               {loadingSetup ? (
                 <div className="py-10 text-center text-sm text-[var(--sq-text-tertiary)]">Preparing authenticator setup…</div>
               ) : enrollmentSetup ? (
-                <TotpQrSetupPanel
-                  setup={enrollmentSetup}
-                  code={enrollCode}
-                  onCodeChange={setEnrollCode}
-                  error={error}
-                  rateLimitSeconds={rateLimit.remainingSeconds}
-                  disabled={submitting || challengeExpiry.isExpired}
-                  inputId="signin-enroll-code"
-                />
+                <>
+                  <TotpQrSetupPanel
+                    setup={enrollmentSetup}
+                    code={enrollCode}
+                    onCodeChange={setEnrollCode}
+                    error={error}
+                    rateLimitSeconds={rateLimit.remainingSeconds}
+                    disabled={submitting || challengeExpiry.isExpired}
+                    inputId="signin-enroll-code"
+                  />
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      disabled={submitting || challengeExpiry.isExpired}
+                      onClick={() => setSetupReloadCount((count) => count + 1)}
+                      className="inline-flex items-center gap-1 border-0 bg-transparent text-xs text-[var(--sq-text-tertiary)] hover:text-[var(--sq-accent-text)] cursor-pointer disabled:opacity-50"
+                    >
+                      <ReloadOutlined />
+                      <span>Refresh QR code</span>
+                    </button>
+                  </div>
+                </>
               ) : error ? (
-                <div role="alert" className="flex items-start gap-2.5 rounded-[11px] border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-[13px] text-rose-700">
-                  <ExclamationCircleFilled className="mt-0.5 flex-shrink-0 text-rose-500" />
-                  <span>{error}</span>
+                <div className="space-y-3">
+                  <div role="alert" className="flex items-start gap-2.5 rounded-[11px] border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-[13px] text-rose-700">
+                    <ExclamationCircleFilled className="mt-0.5 flex-shrink-0 text-rose-500" />
+                    <span>{error}</span>
+                  </div>
+                  {!challengeExpiry.isExpired ? (
+                    <button
+                      type="button"
+                      disabled={rateLimit.isRateLimited}
+                      onClick={() => setSetupReloadCount((count) => count + 1)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--sq-border-control)] bg-[var(--sq-bg-surface)] px-3 py-1.5 text-xs font-medium text-[var(--sq-text-primary)] hover:bg-[var(--sq-bg-hover)] cursor-pointer"
+                    >
+                      <ReloadOutlined />
+                      <span>Retry loading QR code</span>
+                    </button>
+                  ) : null}
                 </div>
               ) : null}
 

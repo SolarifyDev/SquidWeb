@@ -3,6 +3,7 @@ import {
   getAuthToken,
   getAuthUser,
   handleUnauthorizedSession,
+  setAuthSession,
   shouldLogoutOn401,
   signInReasonForErrorKind,
   updateAuthToken,
@@ -63,6 +64,7 @@ export interface ChangeMyPasswordCommand {
   newPassword: string
 }
 
+/** Only the answer to one's own change carries it, and only from a server that ends the sign-ins made before the change. */
 export interface ChangePasswordResponseData {
   accessToken?: string | null
   expiresAtUtc?: string | null
@@ -161,9 +163,10 @@ async function requestAuth<T = any, D = any>(
       const rawKind = body?.errorKind ?? body?.ErrorKind
       const errorKind = typeof rawKind === 'string' && rawKind.trim() ? rawKind.trim() : null
       if (shouldLogoutOn401(errorKind)) {
+        const refused = (err.config?.headers as any)?.Authorization
         const reason = signInReasonForErrorKind(errorKind)
-        if (reason) handleUnauthorizedSession(undefined, reason)
-        else handleUnauthorizedSession()
+        if (reason) handleUnauthorizedSession(refused, reason)
+        else handleUnauthorizedSession(refused)
       }
     }
     if (err.response?.data) {
@@ -205,23 +208,29 @@ export async function getCurrentUser(): Promise<CurrentUserDto> {
 export async function changeMyPassword(command: ChangeMyPasswordCommand): Promise<ChangePasswordResponseData | null> {
   ensureSignedIn()
 
-  const data = await apiV2.post<ChangePasswordResponseData | null, ChangeMyPasswordCommand>('/v2/users/me/password', command)
+  const data = await apiV2.post<ChangePasswordResponseData | null, ChangeMyPasswordCommand>(
+    '/v2/users/me/password',
+    command,
+    { checksPassword: true },
+  )
   if (data?.accessToken) {
     updateAuthToken(data.accessToken, data.expiresAtUtc)
   }
   return data ?? null
 }
 
+/** Changes a password. One's own change ends every sign-in made before it, so this browser carries on with the one in the answer. */
 export async function changePassword(command: ChangePasswordCommand): Promise<void> {
   ensureSignedIn()
 
-  const data = await apiV2.post<ChangePasswordResponseData | null, ChangePasswordCommand>(
+  const user = getAuthUser()
+  const signIn = await apiV2.post<ChangePasswordResponseData | undefined, ChangePasswordCommand>(
     `/v2/users/${command.userId}/password`,
     command,
+    { checksPassword: true },
   )
-  if (data?.accessToken && getAuthUser()?.id === command.userId) {
-    updateAuthToken(data.accessToken, data.expiresAtUtc)
-  }
+
+  if (signIn?.accessToken) setAuthSession(signIn.accessToken, user, { expiresAtUtc: signIn.expiresAtUtc })
 }
 
 export async function updateUserStatus(userId: number, command: UpdateUserStatusCommand): Promise<void> {

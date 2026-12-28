@@ -9,9 +9,9 @@ vi.mock('utils/auth', async (importOriginal) => {
   return { ...actual, handleUnauthorizedSession: vi.fn() }
 })
 
-async function bodyOf(url: string) {
+async function bodyOf(url: string, body: Record<string, unknown> = { id: 1 }) {
   let sent: unknown
-  await axiosInstance.post(url, { id: 1 }, {
+  await axiosInstance.post(url, body, {
     adapter: async (config) => {
       sent = config.data
       return { data: { code: 0, data: null }, status: 200, statusText: 'OK', headers: {}, config }
@@ -30,6 +30,10 @@ describe('space id injection', () => {
 
   it('adds the current space id to a space-scoped request', async () => {
     expect(await bodyOf('/machines/create')).toEqual({ id: 1, spaceId: 1 })
+  })
+
+  it('does not add a duplicate space ID to a PascalCase body', async () => {
+    expect(await bodyOf('/runbooks/update', { id: 1, SpaceId: 2 })).toEqual({ id: 1, SpaceId: 2 })
   })
 
   it.each(['/package-stores/create', '/package-stores/test-settings', '/api/package-stores/list'])('does not add it to the server-wide %s', async (url) => {
@@ -72,6 +76,12 @@ describe('canonical (v2) requests', () => {
     answer(200, { code: 200, msg: null, data: { items: [{ id: 1 }], totalCount: 1 } })
 
     await expect(apiV2.get('/v2/api-keys')).resolves.toEqual({ items: [{ id: 1 }], totalCount: 1 })
+  })
+
+  it('returns the envelope data of a 202 Accepted answer', async () => {
+    answer(202, { code: 202, msg: null, data: { id: 21, state: 'Pending' } })
+
+    await expect(apiV2.post('/v2/runbooks/9/runs', { id: 9 })).resolves.toEqual({ id: 21, state: 'Pending' })
   })
 
   it('turns a 4xx answer carrying the envelope into an ApiError with its code, message and field errors', async () => {
@@ -130,10 +140,10 @@ describe('canonical (v2) requests', () => {
     expect(handleUnauthorizedSession).toHaveBeenCalledWith(undefined, 'two-factor-required')
   })
 
-  it('signs out with session-revoked reason on 401 SessionRevoked', async () => {
+  it('signs out with session-revoked reason on 401 SessionRevoked even when checksPassword is true', async () => {
     answer(401, { code: 401, msg: 'Session revoked', errorKind: 'SessionRevoked', data: null })
 
-    await expect(apiV2.get('/v2/projects')).rejects.toMatchObject({ code: 401, status: 401 })
+    await expect(apiV2.post('/v2/users/me/mfa/disable', {}, { checksPassword: true })).rejects.toMatchObject({ code: 401, status: 401 })
     expect(handleUnauthorizedSession).toHaveBeenCalledWith(undefined, 'session-revoked')
   })
 
@@ -183,6 +193,24 @@ describe('canonical (v2) requests', () => {
 
     expect(error).toBeInstanceOf(ApiError)
     expect(error).toMatchObject({ code: 429, status: 429, retryAfterSeconds: 45 })
+  })
+
+  it.each([
+    ['keeps the session when the answer is about the password', { code: 401, msg: 'Current password is incorrect', data: null }, 0],
+    ['ends it when the sign-in is refused, which has no body', '', 1],
+    ['ends it when something in front of the server refuses', '<html>401</html>', 1],
+  ])('on a call that checks a password, a 401 %s', async (_, body, ended) => {
+    answer(401, body)
+
+    await expect(apiV2.post('/v2/users/7/password', {}, { checksPassword: true })).rejects.toThrow()
+    expect(handleUnauthorizedSession).toHaveBeenCalledTimes(ended)
+  })
+
+  it('names the sign-in the refused request was sent with, whatever the browser holds by then', async () => {
+    answer(401, '')
+
+    await expect(axiosInstance.get('/v2/users/me', { headers: { Authorization: 'Bearer sent-with' } })).rejects.toBeInstanceOf(AxiosError)
+    expect(handleUnauthorizedSession).toHaveBeenCalledWith('Bearer sent-with')
   })
 
   it('leaves legacy calls rejecting with the raw axios error on a non-2xx answer', async () => {

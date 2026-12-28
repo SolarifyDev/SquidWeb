@@ -1,10 +1,16 @@
 import { createContext, useContext } from 'react'
 import { getProjects, type ProjectDto } from 'pages/apis/project'
+import type { MyProjectPermissions } from 'pages/apis/projectAccess'
+import { getCurrentSpaceId, type RequestConfig } from 'utils/request'
 import type { ProjectGroupDto } from 'pages/apis/projectGroup'
 
 export interface ProjectContextValue {
   project: ProjectDto | null
   projectGroup: ProjectGroupDto | null
+  /** What the caller may do with it: undefined until it is read, null when the server cannot tell or there is no such project. */
+  mine?: MyProjectPermissions | null
+  /** Reads `mine` again, after a change that may have changed it. */
+  reloadMine?: () => void
 }
 
 export const ProjectContext = createContext<ProjectContextValue>({
@@ -14,6 +20,13 @@ export const ProjectContext = createContext<ProjectContextValue>({
 
 export function useProjectContext(): ProjectContextValue {
   return useContext(ProjectContext)
+}
+
+/** The project a URL names, by its slug or its name. Reads only the projects that match, not every project of the space. */
+export async function findProject(projectName: string, config?: RequestConfig, spaceId = getCurrentSpaceId() ?? undefined): Promise<ProjectDto | null> {
+  const { projects } = await getProjects({ keyword: projectName, pageSize: 500, spaceId }, config)
+
+  return projects.find((p) => (spaceId == null || p.spaceId === spaceId) && (p.slug === projectName || p.name === projectName)) ?? null
 }
 
 /**
@@ -32,9 +45,5 @@ export async function resolveActiveProject(
   ) {
     return contextProject
   }
-  const { projects } = await getProjects(
-    { pageSize: 500 },
-    options?.silentLoading ? { silentLoading: true } : undefined,
-  )
-  return projects.find((p) => p.slug === projectName || p.name === projectName) ?? null
+  return findProject(projectName, options?.silentLoading ? { silentLoading: true } : undefined)
 }

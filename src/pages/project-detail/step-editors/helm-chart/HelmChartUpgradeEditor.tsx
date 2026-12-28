@@ -2,9 +2,7 @@ import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo
 import { AutoComplete, Button, Checkbox, Drawer, Input, Radio, Select, message } from 'antd'
 import { MoreOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons'
 import {
-  createDeploymentStep,
   getTargetRoles,
-  updateDeploymentStep,
   type DeploymentActionDto,
   type DeploymentActionPropertyDto,
   type DeploymentStepPropertyDto,
@@ -19,6 +17,7 @@ import type { StepEditorHandle, StepEditorProps } from '../shared/StepEditorType
 import { StepFormBody } from '../shared/StepFormBody'
 import { SectionGroup } from '../shared/SectionGroup'
 import { StepIcon } from '../shared/StepIcon'
+import { useSaveDeploymentStep } from '../shared/useSaveDeploymentStep'
 
 const ACTION_TYPE = 'Squid.HelmChartUpgrade'
 const DEFAULT_STEP_NAME = 'Deploy a Helm Chart'
@@ -572,7 +571,8 @@ function summarizeStepTimeout(minutes: number): React.ReactNode {
 }
 
 export const HelmChartUpgradeEditor = forwardRef<StepEditorHandle, StepEditorProps>(
-  function HelmChartUpgradeEditor({ step, processId, projectId, spaceId, stepIndex, onSave, onStepNameChange }, ref) {
+  function HelmChartUpgradeEditor({ step, processId, projectId, spaceId, stepIndex, onSave, onStepNameChange, onPermissionDenied }, ref) {
+    const saveStep = useSaveDeploymentStep({ processId, projectId, step, onSave, onPermissionDenied })
     const action = step?.actions[0]
     const initialTemplateValueSources = parseTemplateValueSources(
       getActionProperty(action, HelmProperties.valueSources),
@@ -829,15 +829,7 @@ export const HelmChartUpgradeEditor = forwardRef<StepEditorHandle, StepEditorPro
         actions: [nextAction],
       }
 
-      try {
-        const saved = step
-          ? await updateDeploymentStep({ id: step.id, step: nextStep })
-          : await createDeploymentStep({ processId, step: nextStep })
-        message.success(step ? 'Step updated' : 'Step created')
-        onSave(saved)
-      } catch {
-        message.error('Failed to save step')
-      }
+      return saveStep(nextStep)
     }
 
     useImperativeHandle(ref, () => ({ save: handleSave }), [
@@ -866,6 +858,7 @@ export const HelmChartUpgradeEditor = forwardRef<StepEditorHandle, StepEditorPro
       conditions,
       step,
       processId,
+      saveStep,
     ])
 
     const displayName = stepName.trim() || DEFAULT_STEP_NAME

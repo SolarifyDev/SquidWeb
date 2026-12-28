@@ -3,7 +3,7 @@ import { Button, Dropdown, Input, Modal, Spin, message } from 'antd'
 import type { MenuProps } from 'antd'
 import { MoreOutlined } from '@ant-design/icons'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { changeMyPassword, getCurrentUser, type CurrentUserDto } from 'pages/apis/account'
+import { changePassword, getCurrentUser, type CurrentUserDto } from 'pages/apis/account'
 import { MY_API_KEYS } from 'pages/apis/apiKey'
 import { ApiKeyList } from 'components/apiKeys/ApiKeyList'
 import { SettingsDetailPanel as DetailPanel } from 'pages/settings/components/DetailFormTemplate'
@@ -144,7 +144,7 @@ export default function PersonalSettingsPage() {
 
     try {
       setSavingPassword(true)
-      await changeMyPassword({ currentPassword, newPassword })
+      await changePassword({ userId, currentPassword, newPassword })
       clearMustChangePasswordRequirement()
       setPasswordDialogOpen(false)
       setPasswordForm(EMPTY_PASSWORD_FORM)

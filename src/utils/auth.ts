@@ -160,7 +160,16 @@ export function redirectToSignIn(redirectPath?: string | null, reason?: SignInRe
   }
 }
 
-export function handleUnauthorizedSession(redirectPath?: string | null, reason?: SignInReason) {
+/**
+ * Ends the session after a 401. `refused` is the Authorization header of the refused request: when the browser holds another sign-in
+ * by now, a password change or self-service MFA enrollment replaced the refused one while the request was on its way, and the session
+ * carries on with the new one.
+ */
+export function handleUnauthorizedSession(refused?: string, reason?: SignInReason) {
+  const current = getAuthToken()
+
+  if (refused && current && refused !== `Bearer ${current}`) return
+
   clearAuthSession()
-  redirectToSignIn(redirectPath, reason)
+  redirectToSignIn(undefined, reason)
 }

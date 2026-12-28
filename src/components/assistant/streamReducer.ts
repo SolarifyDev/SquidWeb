@@ -14,6 +14,8 @@ export interface LiveTool {
   name: string
   status: Exclude<ToolStatus, 'waiting'>
   preview?: string
+  /** The task this call waits for. */
+  taskId?: number
 }
 
 export type LiveItem = LiveText | LiveTool
@@ -151,7 +153,7 @@ function applyToPending(state: RunStreamState, event: RunEvent): RunStreamState 
       return {
         ...state,
         runStartedAt: state.runStartedAt ?? startedAt,
-        pending: upsertTool(state.pending, id, { name: text(payload.name), status: 'running' }),
+        pending: upsertTool(state.pending, id, { name: text(payload.name), status: 'running', ...(typeof payload.taskId === 'number' ? { taskId: payload.taskId } : {}) }),
         toolTimings: existing ? state.toolTimings : { ...state.toolTimings, [id]: { startedAt } },
       }
     }

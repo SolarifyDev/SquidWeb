@@ -1,3 +1,4 @@
+import { isAxiosError } from 'axios'
 import { ApiError } from 'utils/request'
 import { shouldLogoutOn401, signInReasonForErrorKind, type SignInReason } from 'utils/auth'
 
@@ -29,8 +30,7 @@ export interface ApiFieldError {
 }
 
 function envelopeOf(error: unknown): Record<string, unknown> | null {
-  if (!(error instanceof ApiError)) return null
-  const raw = error.raw
+  const raw = error instanceof ApiError ? error.raw : isAxiosError(error) ? error.response?.data : null
 
   return raw && typeof raw === 'object' ? raw as Record<string, unknown> : null
 }

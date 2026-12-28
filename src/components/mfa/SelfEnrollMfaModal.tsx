@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useState } from 'react'
 import { Alert, Button, Modal, Spin } from 'antd'
+import { ReloadOutlined } from '@ant-design/icons'
 import {
   confirmMyMfaEnrollment,
   startMyMfaEnrollment,
@@ -31,6 +32,7 @@ export function SelfEnrollMfaModal({
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [confirmed, setConfirmed] = useState<MfaEnrollmentConfirmData | null>(null)
+  const [setupReloadCount, setSetupReloadCount] = useState(0)
   const rateLimit = useRateLimitCountdown()
 
   useEffect(() => {
@@ -67,7 +69,7 @@ export function SelfEnrollMfaModal({
     return () => {
       cancelled = true
     }
-  }, [open, rateLimit.applyRateLimitFromError, rateLimit.resetCountdown])
+  }, [open, setupReloadCount, rateLimit.applyRateLimitFromError, rateLimit.resetCountdown])
 
   const canConfirm = code.length === 6 && !submitting && !rateLimit.isRateLimited && setup != null
 
@@ -146,12 +148,19 @@ export function SelfEnrollMfaModal({
         ) : setupError ? (
           <div className="space-y-4">
             <Alert type="error" showIcon message={setupError} />
-            <div className="flex justify-end">
+            <div className="flex justify-end gap-2">
+              <Button
+                icon={<ReloadOutlined />}
+                disabled={rateLimit.isRateLimited}
+                onClick={() => setSetupReloadCount((count) => count + 1)}
+              >
+                {rateLimit.isRateLimited ? `Retry in ${rateLimit.remainingSeconds}s` : 'Retry'}
+              </Button>
               <Button onClick={onCancel}>Close</Button>
             </div>
           </div>
         ) : setup ? (
-          <form onSubmit={(event) => void handleConfirm(event)}>
+          <form onSubmit={(event) => void handleConfirm(event)} className="space-y-2">
             <TotpQrSetupPanel
               setup={setup}
               code={code}
@@ -161,6 +170,18 @@ export function SelfEnrollMfaModal({
               disabled={submitting}
               inputId="self-enroll-totp-code"
             />
+            <div className="flex justify-end">
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => setSetupReloadCount((count) => count + 1)}
+                className="inline-flex items-center gap-1 border-0 bg-transparent text-xs text-[var(--sq-text-tertiary)] hover:text-[var(--sq-accent-text)] cursor-pointer disabled:opacity-50"
+              >
+                <ReloadOutlined />
+                <span>Refresh QR code</span>
+              </button>
+            </div>
+            <button type="submit" hidden aria-hidden="true" tabIndex={-1} />
           </form>
         ) : null}
       </div>

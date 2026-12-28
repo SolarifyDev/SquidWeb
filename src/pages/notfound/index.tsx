@@ -19,8 +19,8 @@ function NotFound() {
         <button type="button" className="sq-btn sq-btn-neutral" onClick={() => navigate(-1)}>
           <ArrowLeftOutlined />Go back
         </button>
-        <Link to="/Spaces-1/projects" className="sq-btn sq-btn-primary no-underline hover:no-underline">
-          <HomeOutlined />Back to Projects
+        <Link to="/" className="sq-btn sq-btn-primary no-underline hover:no-underline">
+          <HomeOutlined />Back to home
         </Link>
       </div>
     </div>

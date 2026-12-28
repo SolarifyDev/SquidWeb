@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { useSpace } from 'contexts/SpaceContext'
-import { getProjects, type ProjectDto } from 'pages/apis/project'
+import type { ProjectDto } from 'pages/apis/project'
+import { findProject } from 'pages/project-detail/ProjectContext'
 import { peekViewCache } from 'utils/readCache'
 import { parsePageContext, withResolvedProjectName, type PageContext } from './pageContext'
 
@@ -31,12 +32,9 @@ export function usePageContext(enabled = true): PageContext {
 
     let active = true
 
-    getProjects({ pageSize: 500, spaceId: space.id }, { silentLoading: true })
-      .then((res) => {
-        if (!active) return
-        const found = res.projects.find((item) => item.slug === slug || item.name === slug)
-
-        if (found?.name) setResolvedNames((prev) => ({ ...prev, [slugKey]: found.name }))
+    findProject(slug, { silentLoading: true })
+      .then((found) => {
+        if (active && found?.name) setResolvedNames((prev) => ({ ...prev, [slugKey]: found.name }))
       })
       .catch(() => {
         // Fallback humanized slug stays in place silently.

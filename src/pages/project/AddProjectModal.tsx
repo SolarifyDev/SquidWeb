@@ -8,7 +8,7 @@ import type { ProjectGroupDto } from 'pages/apis/projectGroup';
 import { apiErrorMessage } from 'utils/apiErrors';
 import { useFocusWhenOpen } from 'components/useFocusWhenOpen';
 import { projectNameProblem } from './projectsModel';
-import { ProjectAvatar } from './ProjectsGrid';
+import { ProjectAvatar } from './ProjectAvatar';
 
 interface AddProjectModalProps {
   open: boolean;

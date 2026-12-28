@@ -211,7 +211,7 @@ export async function confirmMyMfaEnrollment(
 
 export async function disableMyMfa(command: DisableMyMfaCommand): Promise<void> {
   ensureSignedIn()
-  await apiV2.post<void, DisableMyMfaCommand>('/v2/users/me/mfa/disable', command)
+  await apiV2.post<void, DisableMyMfaCommand>('/v2/users/me/mfa/disable', command, { checksPassword: true })
 }
 
 export async function rotateMyRecoveryCodes(
@@ -221,6 +221,7 @@ export async function rotateMyRecoveryCodes(
   return apiV2.post<RotateRecoveryCodesData, RotateMyRecoveryCodesCommand>(
     '/v2/users/me/mfa/recovery-codes/rotate',
     command,
+    { checksPassword: true },
   )
 }
 

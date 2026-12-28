@@ -83,7 +83,7 @@ function probeCandidates(targets: DeploymentTarget[], requested: Set<number>): n
   return targets.filter((target) => target.healthState !== 'Disabled' && isTentacleAgentStyle(target.rawCommunicationStyle) && !requested.has(target.id)).map((target) => target.id)
 }
 
-// Asks each enabled Tentacle target once whether a newer agent is available, so the row can say so.
+// Asks each enabled Tentacle target on screen once whether a newer agent is available, so the row can say so.
 export function useTentacleUpgradeInfo(targets: DeploymentTarget[], spaceId: number): Record<number, UpgradeInfoResponseData> {
   const [infoById, setInfoById] = useState<Record<number, UpgradeInfoResponseData>>({})
   const requested = useRef(new Set<number>())
