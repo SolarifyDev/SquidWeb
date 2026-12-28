@@ -927,6 +927,14 @@ describe('a publish that goes on by itself', () => {
       expect(await screen.findByText('This host is not allowed.')).toBeInTheDocument()
     })
 
+    it('anAnswerThatSomethingIsNotThere_IsShown_AndNotTakenForAServerWithoutRuns', async () => {
+      startSetup.mockRejectedValue(new ApiError('The server is no longer there', 404, 404))
+      fireEvent.click(await startNew())
+
+      expect(await screen.findByText('The server is no longer there')).toBeInTheDocument()
+      expect(publishApp).not.toHaveBeenCalled()
+    })
+
     it('whatIsMissingFromIt_IsSaidWhileItGoesOn_AndOnTheAppsPage', async () => {
       const source = { address: ADDRESS, leftOut: ['.env'], leftOutCount: 1, linksLeftOut: ['a', 'b', 'c', 'd', 'e', 'f'], linksLeftOutCount: 60, hasSubmodules: true, usesLfs: false }
       const fetching = [{ code: 'fetch', state: 'Active', actions: ['cancel'] }, ...items('Pending')]
