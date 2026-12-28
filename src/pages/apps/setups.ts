@@ -2,7 +2,7 @@ import { publishApp, type PublishAppCommand } from 'pages/apis/apps'
 import { listOpenAppSetups, startAppSetup, type AppSetup } from 'pages/apis/appSetups'
 import { isNotFound } from 'pages/packages/packageUi'
 import { fieldErrorFor, readFieldErrors } from 'utils/apiErrors'
-import { describeProblem, scriptsText, type ProblemText } from './appsModel'
+import { describeProblem, scriptsText, stepsText, type ProblemText } from './appsModel'
 
 /** `command` is kept with the page, to publish the same again once a question about it is answered. */
 export type Started = { setupId: number; command: PublishAppCommand } | { projectId: number }
@@ -23,6 +23,9 @@ export const scriptsRefusedBy = (error: unknown): string | null => fieldErrorFor
 
 /** The scripts a publish ended for; null when it ended otherwise. */
 export const scriptsThatEnded = ({ status, resultCode, resultDetail }: AppSetup) => (status === 'Failed' && resultCode === 'package_scripts_not_run' && resultDetail ? resultDetail : null)
+
+/** The steps a publish ended for because somebody changed them; empty when they are gone, null when it ended otherwise. */
+export const stepsThatEnded = ({ status, resultCode, resultDetail }: AppSetup) => (status === 'Failed' && resultCode === 'steps_changed_by_hand' ? (resultDetail ?? '').split(', ').filter(Boolean) : null)
 
 /** Where a publish that was started is shown. */
 export function pathOfStarted(spaceSlug: string, started: Started) {
@@ -75,6 +78,7 @@ const ENDS: Record<string, (setup: AppSetup) => ProblemText> = {
   access_lost: () => ({ title: 'Whoever started this may no longer publish it', help: 'Their role, sign-in or API key ended meanwhile. Somebody who may publish can start it again.' }),
   superseded: () => ({ title: 'Somebody published this app meanwhile', help: 'Squid never publishes over the work of somebody else. Look at the version that is there now, then publish again if you still want to.' }),
   package_scripts_not_run: ({ resultDetail }) => scriptsText(resultDetail || 'the scripts in this project'),
+  steps_changed_by_hand: (setup) => stepsText(stepsThatEnded(setup) ?? []),
   expired: () => ({ title: 'It waited too long', help: 'It did not get to publish within a day. Publish again.' }),
   interrupted: () => ({ title: 'Squid was interrupted too often', help: 'Publish again.' }),
   app_deleted: () => ({ title: 'The app is no longer there', help: 'It was deleted while it was being published.' }),

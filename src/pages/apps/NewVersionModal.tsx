@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Modal, Progress } from 'antd'
-import type { AppDetail } from 'pages/apis/apps'
+import { Checkbox, Modal, Progress } from 'antd'
+import type { AppDetail, AppSteps } from 'pages/apis/apps'
 import type { DroppedContent } from 'pages/packages/dropEntries'
 import { apiErrorMessage } from 'pages/packages/packageUi'
 import { fieldErrorFor, readFieldErrors } from 'utils/apiErrors'
@@ -16,16 +16,21 @@ interface NewVersionModalProps {
   /** Uploads to the app itself, not to the space's packages. */
   toApp: boolean
   spaceId: number
+  /** Absent when they are not known. */
+  steps?: AppSteps | null
+  onStepsStale: () => void
   open: boolean
   onClose: () => void
   onPublished: (started: Started) => void
 }
 
 /** A new version keeps the app's name, server and settings, so there is nothing to review: it is uploaded and published. */
-export function NewVersionModal({ app, toApp, spaceId, open, onClose, onPublished }: NewVersionModalProps) {
+export function NewVersionModal({ app, toApp, spaceId, steps, onStepsStale, open, onClose, onPublished }: NewVersionModalProps) {
   const [percent, setPercent] = useState<number | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
   const [scripts, setScripts] = useState<string | null>(null)
+  // The steps that may be lost, by what they were when somebody said so.
+  const [replaced, setReplaced] = useState<string | null>(null)
   const abort = useRef<AbortController | null>(null)
   // Uploaded, and not published while the question about its scripts is open. It is removed again unless it gets published.
   const asked = useRef<UploadedProject | null>(null)
@@ -42,9 +47,18 @@ export function NewVersionModal({ app, toApp, spaceId, open, onClose, onPublishe
 
   useEffect(() => forget, [forget])
 
+  const aboutSteps = replaced ? { steps: 'replace' as const, stepsSha256: replaced } : {}
+
+  // The answer was about these steps and no others.
+  const askAboutStepsAgain = () => {
+    if (!replaced) return
+    setReplaced(null)
+    onStepsStale()
+  }
+
   const start = async (project: UploadedProject, withoutScripts: boolean, openedAt: number) => {
     try {
-      const started = await startPublish({ spaceId, projectId: app.projectId, packageId: project.packageId, version: project.version, packageSha256: project.sha256, ...(withoutScripts ? { withoutPackageScripts: true } : {}) })
+      const started = await startPublish({ spaceId, projectId: app.projectId, packageId: project.packageId, version: project.version, packageSha256: project.sha256, ...aboutSteps, ...(withoutScripts ? { withoutPackageScripts: true } : {}) })
       setScripts(null)
       onPublished(started)
     } catch (error) {
@@ -57,6 +71,7 @@ export function NewVersionModal({ app, toApp, spaceId, open, onClose, onPublishe
       }
 
       setScripts(null)
+      askAboutStepsAgain()
       await discardProject(spaceId, project)
       throw error
     }
@@ -113,8 +128,9 @@ export function NewVersionModal({ app, toApp, spaceId, open, onClose, onPublishe
     setPercent(100)
 
     try {
-      onPublished(await startPublish({ spaceId, projectId: app.projectId, sourceAddress }))
+      onPublished(await startPublish({ spaceId, projectId: app.projectId, sourceAddress, ...aboutSteps }))
     } catch (error) {
+      askAboutStepsAgain()
       if (closed.current === openedAt) setFailure(fieldErrorFor(readFieldErrors(error), 'sourceAddress') ?? apiErrorMessage(error, 'The new version could not be published.'))
     } finally {
       setPercent(null)
@@ -125,6 +141,7 @@ export function NewVersionModal({ app, toApp, spaceId, open, onClose, onPublishe
     abort.current?.abort()
     forget()
     setFailure(null)
+    setReplaced(null)
     onClose()
   }
 
@@ -133,6 +150,12 @@ export function NewVersionModal({ app, toApp, spaceId, open, onClose, onPublishe
       <p className="apps-muted mb-3 mt-0">{app.version ? `Version ${app.version} stays online until the new one works.` : 'It goes online once it works.'}</p>
       {scripts ? <ScriptsQuestion files={scripts} busy={percent !== null} onWithout={() => void publishWithout()} /> : percent === null ? (
         <>
+          {steps?.kept && steps.sha256 ? (
+            <div className="mb-3">
+              <p className="m-0 text-[13.5px]">You manage the steps of this app. The new version goes online with them as they are.</p>
+              <Checkbox className="mt-1" checked={replaced !== null} onChange={(event) => setReplaced(event.target.checked ? steps.sha256 ?? null : null)}>Let Squid make them again. What was changed in them is lost.</Checkbox>
+            </div>
+          ) : null}
           <DropZone compact onChosen={(content) => void publish(content)} />
           {toApp ? <GitSource action="Publish" onChosen={(address) => void publishFrom(address)} /> : null}
         </>
