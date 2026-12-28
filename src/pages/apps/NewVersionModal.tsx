@@ -1,12 +1,13 @@
-import { useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Modal, Progress } from 'antd'
 import type { AppDetail } from 'pages/apis/apps'
 import type { DroppedContent } from 'pages/packages/dropEntries'
 import { apiErrorMessage } from 'pages/packages/packageUi'
 import { findingOf, packageProblemOf } from './appsModel'
 import { DropZone } from './DropZone'
-import { startPublish, type Started } from './setups'
-import { discardProject, uploadProject } from './uploadProject'
+import { ScriptsQuestion } from './ScriptsQuestion'
+import { scriptsRefusedBy, startPublish, type Started } from './setups'
+import { discardProject, uploadProject, type UploadedProject } from './uploadProject'
 
 interface NewVersionModalProps {
   app: AppDetail
@@ -22,7 +23,56 @@ interface NewVersionModalProps {
 export function NewVersionModal({ app, toApp, spaceId, open, onClose, onPublished }: NewVersionModalProps) {
   const [percent, setPercent] = useState<number | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
+  const [scripts, setScripts] = useState<string | null>(null)
   const abort = useRef<AbortController | null>(null)
+  // Uploaded, and not published while the question about its scripts is open. It is removed again unless it gets published.
+  const asked = useRef<UploadedProject | null>(null)
+
+  const forget = useCallback(() => {
+    if (asked.current) void discardProject(spaceId, asked.current)
+    asked.current = null
+    setScripts(null)
+  }, [spaceId])
+
+  useEffect(() => forget, [forget])
+
+  const start = async (project: UploadedProject, withoutScripts: boolean) => {
+    try {
+      const started = await startPublish({ spaceId, projectId: app.projectId, packageId: project.packageId, version: project.version, packageSha256: project.sha256, ...(withoutScripts ? { withoutPackageScripts: true } : {}) })
+      setScripts(null)
+      onPublished(started)
+    } catch (error) {
+      const refusedFor = scriptsRefusedBy(error)
+
+      if (refusedFor) {
+        asked.current = project
+        setScripts(refusedFor)
+        return
+      }
+
+      setScripts(null)
+      await discardProject(spaceId, project)
+      throw error
+    }
+  }
+
+  const publishWithout = async () => {
+    const project = asked.current
+    if (!project) return
+
+    // Closing the dialog now must not remove what is being published.
+    asked.current = null
+    setFailure(null)
+    setPercent(100)
+
+    try {
+      await start(project, true)
+    } catch (error) {
+      setFailure(apiErrorMessage(error, 'The new version could not be published.'))
+    } finally {
+      setPercent(null)
+    }
+  }
 
   const publish = async (content: DroppedContent) => {
     const controller = new AbortController()
@@ -40,11 +90,7 @@ export function NewVersionModal({ app, toApp, spaceId, open, onClose, onPublishe
         return
       }
 
-      const started = await startPublish({ spaceId, projectId: app.projectId, packageId: project.packageId, version: project.version, packageSha256: project.sha256 }).catch(async (error) => {
-        await discardProject(spaceId, project)
-        throw error
-      })
-      onPublished(started)
+      await start(project, false)
     } catch (error) {
       if (!controller.signal.aborted) setFailure(apiErrorMessage(error, 'The new version could not be published.'))
     } finally {
@@ -54,6 +100,7 @@ export function NewVersionModal({ app, toApp, spaceId, open, onClose, onPublishe
 
   const close = () => {
     abort.current?.abort()
+    forget()
     setFailure(null)
     onClose()
   }
@@ -61,7 +108,7 @@ export function NewVersionModal({ app, toApp, spaceId, open, onClose, onPublishe
   return (
     <Modal open={open} title={`Publish a new version of ${app.name}`} footer={null} width={620} destroyOnClose maskClosable={false} onCancel={close}>
       <p className="apps-muted mt-0">{app.version ? `Version ${app.version} stays online until the new one works.` : 'It goes online once it works.'}</p>
-      {percent === null ? <DropZone compact onChosen={(content) => void publish(content)} /> : (
+      {scripts ? <ScriptsQuestion files={scripts} busy={percent !== null} onWithout={() => void publishWithout()} /> : percent === null ? <DropZone compact onChosen={(content) => void publish(content)} /> : (
         <div className="py-8" aria-live="polite">
           <div className="mb-2 text-[13.5px]">{percent < 100 ? 'Uploading your project…' : 'Starting to publish…'}</div>
           <Progress percent={percent} showInfo={false} />

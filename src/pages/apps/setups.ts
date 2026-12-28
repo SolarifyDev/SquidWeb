@@ -1,7 +1,8 @@
 import { publishApp, type PublishAppCommand } from 'pages/apis/apps'
 import { listOpenAppSetups, startAppSetup, type AppSetup } from 'pages/apis/appSetups'
 import { isNotFound } from 'pages/packages/packageUi'
-import { describeProblem, type ProblemText } from './appsModel'
+import { fieldErrorFor, readFieldErrors } from 'utils/apiErrors'
+import { describeProblem, scriptsText, type ProblemText } from './appsModel'
 
 export type Started = { setupId: number } | { projectId: number }
 
@@ -15,6 +16,12 @@ export async function startPublish(command: PublishAppCommand): Promise<Started>
 
   return { projectId: (await publishApp(command)).projectId }
 }
+
+/** The scripts a publish was refused for, as the server names them; null when it was refused for something else. */
+export const scriptsRefusedBy = (error: unknown): string | null => fieldErrorFor(readFieldErrors(error), 'withoutPackageScripts') ?? null
+
+/** The scripts a publish ended for; null when it ended otherwise. */
+export const scriptsThatEnded = ({ status, resultCode, resultDetail }: AppSetup) => (status === 'Failed' && resultCode === 'package_scripts_not_run' && resultDetail ? resultDetail : null)
 
 /** Where a publish that was started is shown. */
 export function pathOfStarted(spaceSlug: string, started: Started) {
@@ -40,6 +47,7 @@ const ENDS: Record<string, (setup: AppSetup) => ProblemText> = {
   unexpected_error: () => ({ title: 'Something went wrong inside Squid', help: 'This is not a fault of your app. Publish again; if it happens again, ask a Squid administrator to look in its log.' }),
   access_lost: () => ({ title: 'Whoever started this may no longer publish it', help: 'Their role, sign-in or API key ended meanwhile. Somebody who may publish can start it again.' }),
   superseded: () => ({ title: 'Somebody published this app meanwhile', help: 'Squid never publishes over the work of somebody else. Look at the version that is there now, then publish again if you still want to.' }),
+  package_scripts_not_run: ({ resultDetail }) => scriptsText(resultDetail || 'the scripts in this project'),
   expired: () => ({ title: 'It waited too long', help: 'It did not get to publish within a day. Publish again.' }),
   interrupted: () => ({ title: 'Squid was interrupted too often', help: 'Publish again.' }),
   app_deleted: () => ({ title: 'The app is no longer there', help: 'It was deleted while it was being published.' }),

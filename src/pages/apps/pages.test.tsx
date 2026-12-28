@@ -718,6 +718,105 @@ describe('a publish that goes on by itself', () => {
     expect(setupStreams()).toEqual([])
   })
 
+  const SCRIPTS = 'deploy/PreDeploy.sh, deploy/PostDeploy.sh'
+  const refusedForScripts = () => new ApiError('refused', 409, 200, { code: 409, msg: 'refused', data: null, errorKind: 'package_scripts_not_run', fieldErrors: [{ field: 'withoutPackageScripts', message: SCRIPTS }] })
+  const question = async () => {
+    const alert = await screen.findByText(`Squid Apps does not run ${SCRIPTS}`)
+    expect(alert.closest('[role=alert]')).toHaveTextContent('the start command of your Dockerfile')
+  }
+
+  describe('scriptsInTheProject', () => {
+    const places: Array<[string, () => Promise<void>, object]> = [
+      ['a new app', async () => {
+        open('/Spaces-3/apps/new')
+        pick()
+        const publish = await screen.findByRole('button', { name: 'Publish' })
+        await waitFor(() => expect(publish).toBeEnabled())
+        fireEvent.click(publish)
+      }, { machineId: 41, version: '1.0.1' }],
+      ['a new version', async () => {
+        open('/Spaces-3/apps/7')
+        fireEvent.click(await screen.findByRole('button', { name: 'Publish new version' }))
+        pick('anything.zip')
+      }, { projectId: 7, version: '1.0.1' }],
+      ['changed settings', async () => {
+        open('/Spaces-3/apps/7')
+        fireEvent.click(await screen.findByRole('tab', { name: 'Settings' }))
+        fireEvent.change(screen.getByLabelText('Port'), { target: { value: '8081' } })
+        fireEvent.click(screen.getByRole('button', { name: 'Save and publish again' }))
+      }, { projectId: 7, containerPort: 8081 }],
+    ]
+
+    beforeEach(() => {
+      getApp.mockResolvedValue(detail())
+      startSetup.mockRejectedValueOnce(refusedForScripts())
+    })
+
+    it.each(places)('areNamed_AndPublishedWithoutOnlyWhenAsked: %s', async (_, publish, sent) => {
+      await publish()
+      await question()
+
+      expect(startSetup).toHaveBeenCalledTimes(1)
+      expect(startSetup.mock.calls[0][0]).not.toHaveProperty('withoutPackageScripts')
+
+      fireEvent.click(screen.getByRole('button', { name: 'Publish without running it' }))
+
+      await waitFor(() => expect(startSetup).toHaveBeenCalledTimes(2))
+      expect(startSetup.mock.calls[1][0]).toEqual({ ...startSetup.mock.calls[0][0], withoutPackageScripts: true })
+      expect(startSetup.mock.calls[1][0]).toMatchObject(sent)
+      expect(removeVersion).not.toHaveBeenCalled()
+    })
+
+    it.each(places)('anotherRefusalAfterwards_IsSaid_WithoutTheQuestion: %s', async (_, publish) => {
+      await publish()
+      await question()
+      startSetup.mockRejectedValueOnce(new ApiError('The server is off', 409, 409))
+      fireEvent.click(screen.getByRole('button', { name: 'Publish without running it' }))
+
+      expect(await screen.findByText('The server is off')).toBeInTheDocument()
+      expect(screen.queryByText(/Squid Apps does not run/)).toBeNull()
+    })
+
+    it('aVersionNobodyDecidedOn_IsRemovedWhenTheDialogIsClosed', async () => {
+      await places[1][1]()
+      await question()
+      expect(removeVersion).not.toHaveBeenCalled()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+      await waitFor(() => expect(removeVersion).toHaveBeenCalledTimes(1))
+    })
+
+    it('aVersionBeingPublished_IsNotRemovedWhenTheDialogIsClosed', async () => {
+      await places[1][1]()
+      await question()
+      startSetup.mockReturnValueOnce(new Promise(() => {}))
+      fireEvent.click(screen.getByRole('button', { name: 'Publish without running it' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+
+      await act(async () => {})
+      expect(startSetup).toHaveBeenCalledTimes(2)
+      expect(removeVersion).not.toHaveBeenCalled()
+    })
+
+    it.each([[[], false], [['MachineEdit'], true]])('deployIsOfferedOnlyToWhoMayOpenIt: %s', async (more, offered) => {
+      permissions = [...PUBLISH_PERMISSIONS, ...more]
+      await places[0][1]()
+      await question()
+
+      expect(screen.queryByRole('link', { name: 'Set it up in Deploy' })?.getAttribute('href') ?? null).toBe(offered ? '/Spaces-3/projects' : null)
+      expect(screen.queryByText(/Ask a space owner/) === null).toBe(offered)
+    })
+  })
+
+  it.each([[SCRIPTS, SCRIPTS], [null, 'the scripts in this project']])('aRunThatEndedForScripts_NamesThem: %s', async (resultDetail, named) => {
+    getSetup.mockResolvedValue(setup({ status: 'Failed', resultCode: 'package_scripts_not_run', resultDetail, items: items('Failed') }))
+    open('/Spaces-3/apps/publishing/12')
+
+    expect(await screen.findAllByRole('alert')).toHaveLength(1)
+    expect(screen.getByRole('alert')).toHaveTextContent(`Squid Apps does not run ${named}`)
+    expect(screen.queryByRole('button', { name: 'Publish without running it' })).toBeNull()
+  })
+
   const ports = (...pairs: Array<[string, string]>) => pairs.map(([from, to]) => ({ code: 'port_mismatch', changed: 'container_port', from, to }))
 
   it.each([

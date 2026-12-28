@@ -10,7 +10,8 @@ import type { DroppedContent } from 'pages/packages/dropEntries'
 import { apiErrorMessage } from 'pages/packages/packageUi'
 import { findingOf, packageProblemOf, portError, type Finding } from './appsModel'
 import { DropZone } from './DropZone'
-import { pathOfStarted, startPublish, type Started } from './setups'
+import { ScriptsQuestion } from './ScriptsQuestion'
+import { pathOfStarted, scriptsRefusedBy, startPublish, type Started } from './setups'
 import { StepRow } from './StepRow'
 import { discardProject, projectNameOf, uploadProject, type UploadedProject } from './uploadProject'
 import './apps.css'
@@ -73,6 +74,7 @@ function Review({ initialName, finding, project, onPublished, onRestart }: Revie
   const [tried, setTried] = useState(false)
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
+  const [scripts, setScripts] = useState<string | null>(null)
 
   useEffect(() => {
     let stopped = false
@@ -93,7 +95,7 @@ function Review({ initialName, finding, project, onPublished, onRestart }: Revie
   const portProblem = hasPort ? portError(port, finding.needsPort) : null
   const serverName = servers?.find((server) => server.id === machineId)?.name
 
-  const publish = async () => {
+  const publish = async (withoutScripts = false) => {
     setTried(true)
     if (portProblem) setDetails(true)
     if (nameProblem || portProblem || machineId === null) return
@@ -113,9 +115,12 @@ function Review({ initialName, finding, project, onPublished, onRestart }: Revie
         packageSha256: project.sha256,
         ...(changedPort ? { containerPort: Number(port) } : {}),
         ...(changedPath ? { healthPath: healthPath.trim() } : {}),
+        ...(withoutScripts ? { withoutPackageScripts: true } : {}),
       }))
     } catch (error) {
-      setFailure(apiErrorMessage(error, 'Publishing could not be started.'))
+      const refusedFor = scriptsRefusedBy(error)
+      setScripts(refusedFor)
+      if (!refusedFor) setFailure(apiErrorMessage(error, 'Publishing could not be started.'))
       setBusy(false)
     }
   }
@@ -124,6 +129,7 @@ function Review({ initialName, finding, project, onPublished, onRestart }: Revie
     <>
       <button type="button" className={`${BACK_CLASS} cursor-pointer border-0 bg-transparent p-0`} disabled={busy} onClick={onRestart}><LeftOutlined style={{ fontSize: 10 }} />Choose another project</button>
       <ListHeader title="Check and publish" description="Squid filled this in from your project. Nothing goes online until you publish." />
+      {scripts ? <ScriptsQuestion files={scripts} busy={busy} onWithout={() => void publish(true)} /> : null}
       <div className="apps-review">
         <div className="sq-list-card">
           <div className="apps-field">
