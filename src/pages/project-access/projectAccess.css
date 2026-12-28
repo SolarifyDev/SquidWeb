@@ -16,7 +16,7 @@
 .access-option:has(input:checked) { border-color: var(--sq-accent); background: var(--sq-accent-soft); }
 .access-option:has(input:focus-visible) { box-shadow: 0 0 0 3px var(--sq-accent-ring); }
 .access-options:disabled .access-option { cursor: not-allowed; opacity: 0.65; }
-.access-option input { margin-top: 3px; accent-color: var(--sq-accent); }
+.access-option input { flex: none; height: 1lh; margin: 0; accent-color: var(--sq-accent); }
 
 .access-person + .access-person { border-top: 1px solid var(--sq-border-hairline); }
 .access-person > summary { display: flex; align-items: center; gap: 14px; padding: 12px 20px; cursor: pointer; list-style: none; }

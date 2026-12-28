@@ -1,4 +1,4 @@
-import { apiV2, get, getPage, post } from 'utils/request'
+import { apiV2, get, getPage, post, type RequestConfig } from 'utils/request'
 
 export const BUILT_IN_FEED_TYPE = 'BuiltIn'
 
@@ -88,6 +88,8 @@ export interface RecipeCandidate {
   kind: string
   score: number
   reasons: string[]
+  /** Why this package cannot be published this way, in the server's words. */
+  problem?: string | null
 }
 
 export interface RecipeRecommendations {
@@ -222,6 +224,13 @@ export function buildPushParams(options: PushBuiltInPackageOptions) {
 export function pushBuiltInPackage(body: Blob, options: PushBuiltInPackageOptions) {
   return post<PushBuiltInPackageData>(`${BASE}/packages/push`, body, {
     params: buildPushParams(options),
+    ...fileBodyConfig(body, options),
+  })
+}
+
+/** How a request is sent whose body is the file itself. */
+export function fileBodyConfig(body: Blob, options: Pick<PushBuiltInPackageOptions, 'signal' | 'onProgress'>): RequestConfig<Blob> {
+  return {
     headers: { 'Content-Type': 'application/octet-stream' },
     timeout: 0,
     signal: options.signal,
@@ -229,5 +238,5 @@ export function pushBuiltInPackage(body: Blob, options: PushBuiltInPackageOption
     silentLoading: true,
     skipSpaceIdInjection: true,
     onUploadProgress: (event) => options.onProgress?.(event.loaded, event.total ?? body.size),
-  })
+  }
 }

@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
-import { Dropdown, Select, Switch, message, type MenuProps } from 'antd'
-import { CheckOutlined, CopyOutlined, DownloadOutlined, MoreOutlined, SearchOutlined, VerticalAlignBottomOutlined } from '@ant-design/icons'
+import { Dropdown, Select, message, type MenuProps } from 'antd'
+import { MoreOutlined } from '@ant-design/icons'
 import { getDeployment, type DeploymentDto } from 'pages/apis/deployment'
 import { getChannels } from 'pages/apis/channel'
 import { getEnvironments, type EnvironmentDto } from 'pages/apis/environment'
@@ -22,15 +22,13 @@ import {
 import { getAuthUser } from 'utils/auth'
 import { resolveActiveProject, useProjectContext } from './ProjectContext'
 import { findReleasesOfVersion } from './releaseLookup'
-import { chronologicalLogs, earliestStart, elapsedSeconds, finalizeNodeStatusForCompletedTask, formatStepDisplayName, isTaskActive, normalizeNodeStatus, normalizeNodeType, sortActivityNodes, stepClock, summaryNodesOf, taskTone } from './deploymentTaskModel'
-import { ConnectionNote, InterruptionCard, LiveStepRail, LogNode, StepList, TaskActivityBar, TaskAnnouncer, TaskFacts, TaskHeaderMeta, TaskSkeleton, TaskStatusTile, useNow, type InterruptionField, type LogTreeContext } from './deploymentTaskView'
+import { chronologicalLogs, earliestStart, elapsedSeconds, finalizeNodeStatusForCompletedTask, formatStepDisplayName, isLogIssue, isTaskActive, normalizeLogCategory, normalizeNodeStatus, normalizeNodeType, sortActivityNodes, stepClock, summaryNodesOf, taskTone } from './deploymentTaskModel'
+import { InterruptionCard, LiveStepRail, LogNode, StepList, TaskActivityBar, TaskAnnouncer, TaskDetailTabs, TaskFacts, TaskHeaderMeta, TaskSkeleton, TaskStatusTile, useNow, type InterruptionField, type LogTreeContext, type TaskDetailTab } from './deploymentTaskView'
 import { LogLines } from './LogLines'
 import { hold, isOver } from './liveTask'
-import { normalizeLogCategory } from './logLineText'
-import { useFollowEnd } from './useFollowEnd'
+import { TaskLogPanel, useTaskLogPanel } from './TaskLogPanel'
 import { useLiveTask, type FirstRead } from './useLiveTask'
 
-type ActiveTabKey = 'taskSummary' | 'taskLog'
 interface LocationState {
   taskId?: number
   environmentId?: number
@@ -204,26 +202,12 @@ function formatTaskLogsText(roots: ServerTaskActivityNodeDto[]): string {
   return lines.join('\n')
 }
 
-function exportTaskLogs(taskId: number, roots: ServerTaskActivityNodeDto[]) {
-  const content = formatTaskLogsText(roots)
-  const blob = new Blob([content], { type: 'text/plain;charset=utf-8' })
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = `task-${taskId}-log.txt`
-  document.body.appendChild(link)
-  link.click()
-  document.body.removeChild(link)
-  URL.revokeObjectURL(url)
-}
-
 function countLogIssues(nodes: ServerTaskActivityNodeDto[]): number {
   let count = 0
   const walk = (items: ServerTaskActivityNodeDto[]) => {
     for (const node of items) {
       for (const log of node.logElements ?? []) {
-        const cat = normalizeLogCategory(log.category)
-        if (cat === 'Warning' || cat === 'Error') count += 1
+        if (isLogIssue(normalizeLogCategory(log.category))) count += 1
       }
       if (node.children?.length) walk(node.children)
     }
@@ -250,13 +234,9 @@ const DeploymentDetail: React.FC = () => {
   const baseProjectPath = `/${spaceId}/projects/${encodedProjectName}`
 
   const [loading, setLoading] = useState(true)
-  const [activeTab, setActiveTab] = useState<ActiveTabKey>('taskLog')
-  const [verbose, setVerbose] = useState(false)
+  const [activeTab, setActiveTab] = useState<TaskDetailTab>('taskLog')
   const [tail, setTail] = useState<number>(DEFAULT_TAIL)
-  const [logFilter, setLogFilter] = useState('')
-  const [issuesOnly, setIssuesOnly] = useState(false)
-  const [copiedLog, setCopiedLog] = useState(false)
-  const logRef = useRef<HTMLDivElement>(null)
+  const [verbose, setVerbose] = useState(false)
   const [project, setProject] = useState<ProjectDto | null>(null)
   const [release, setRelease] = useState<ReleaseDto | null>(null)
   const [lifecycle, setLifecycle] = useState<LifecycleDto | null>(null)
@@ -508,7 +488,7 @@ const DeploymentDetail: React.FC = () => {
   const followedTaskId = useRef<number | null>(null)
   if (activeTask) followedTaskId.current = taskId
   const isFollowed = followedTaskId.current === taskId && taskDetails != null && !isOver(taskDetails)
-  const { following, follow } = useFollowEnd(logRef, isFollowed && activeTab === 'taskLog' && !loading)
+  const viewer = useTaskLogPanel(isFollowed && activeTab === 'taskLog' && !loading, verbose, setVerbose)
 
   // Every step opens when it first appears; after that it is as the person left it.
   const seenNodeIds = useRef(new Set<number>())
@@ -543,7 +523,7 @@ const DeploymentDetail: React.FC = () => {
     const path = getNodePath(parentMap, nodeId)
     setExpandedNodeIds((prev) => Array.from(new Set([...prev, ...path])))
     setActiveTab('taskLog')
-    follow(false)
+    viewer.follow(false)
 
     window.setTimeout(() => {
       const element = document.getElementById(`task-log-node-${nodeId}`)
@@ -705,21 +685,8 @@ const DeploymentDetail: React.FC = () => {
 
   const issueCount = useMemo(() => countLogIssues(rootNodes), [rootNodes])
 
-  const handleCopyAllLogs = async () => {
-    try {
-      await navigator.clipboard.writeText(formatTaskLogsText(rootNodes))
-      setCopiedLog(true)
-      message.success('Logs copied to clipboard')
-      window.setTimeout(() => setCopiedLog(false), 1800)
-    } catch {
-      message.error('Failed to copy logs')
-    }
-  }
-
-  const normalizedLogQuery = logFilter.trim().toLowerCase()
-
   const renderLogLines = (node: ServerTaskActivityNodeDto, depth: number) => (
-    <LogLines lines={node.logElements ?? []} depth={depth} verbose={verbose} issuesOnly={issuesOnly} query={normalizedLogQuery} />
+    <LogLines lines={node.logElements ?? []} depth={depth} verbose={verbose} issuesOnly={viewer.issuesOnly} query={viewer.normalizedQuery} />
   )
 
   const logTree: LogTreeContext = {
@@ -793,21 +760,11 @@ const DeploymentDetail: React.FC = () => {
       {/* Persistent live step timeline strip — instant clarity during and after deployment */}
       <LiveStepRail steps={steps} active={activeTask} paused={tone === 'paused'} tone={tone} now={stepNow} onJump={handleSummaryJump} />
 
-      <div className="flex items-center border-b border-black/[0.07] px-4" role="tablist">
-        <button type="button" role="tab" aria-selected={activeTab === 'taskLog'} className="sq-task-tab" onClick={() => setActiveTab('taskLog')}>
-          Live Output
-          {activeTask ? <span className="h-1.5 w-1.5 rounded-full bg-squid-blue" aria-hidden /> : null}
-        </button>
-        <button type="button" role="tab" aria-selected={activeTab === 'taskSummary'} className="sq-task-tab" onClick={() => setActiveTab('taskSummary')}>
-          Task Summary
-          {shouldShowInterruptionPanel && <span className="h-2 w-2 rounded-full bg-amber-500" aria-label="Needs your attention" />}
-        </button>
-        {activeTask ? <ConnectionNote connection={connection} /> : null}
-      </div>
+      <TaskDetailTabs selected={activeTab} onSelect={setActiveTab} active={activeTask} needsAttention={shouldShowInterruptionPanel} connection={connection} />
       <TaskAnnouncer tone={tone} state={taskState} steps={steps} />
 
       {activeTab === 'taskSummary' ? (
-        <div key="summary" className="animate-step-enter space-y-5 px-6 py-5">
+        <div key="summary" role="tabpanel" className="animate-step-enter space-y-5 px-6 py-5">
           {shouldShowInterruptionPanel && (
             <InterruptionCard
               title={activeInterruptionTitle}
@@ -836,75 +793,13 @@ const DeploymentDetail: React.FC = () => {
           <StepList steps={steps} active={activeTask} paused={tone === 'paused'} now={stepNow} onJump={handleSummaryJump} />
         </div>
       ) : (
-        <div key="log" className="animate-step-enter px-6 py-4">
-          <div className="sticky top-0 z-10 -mx-6 mb-3 flex flex-wrap items-center justify-between gap-2.5 border-b border-black/[0.06] bg-white/95 px-6 py-2.5 backdrop-blur-md">
-            <div className="flex flex-wrap items-center gap-2">
-              <label className="flex h-8 w-52 items-center gap-1.5 rounded-lg border border-black/[0.09] bg-[#fafaf9] px-2.5 transition-colors focus-within:border-squid-blue focus-within:bg-white focus-within:ring-[3px] focus-within:ring-squid-blue/12">
-                <SearchOutlined className="text-[12px] text-[#a1a1aa]" />
-                <input
-                  type="search"
-                  value={logFilter}
-                  onChange={(e) => setLogFilter(e.target.value)}
-                  placeholder="Filter logs..."
-                  className="w-full border-0 bg-transparent text-[12.5px] text-[#18181b] placeholder:text-[#a1a1aa] outline-none"
-                />
-              </label>
-
-              <div className="inline-flex items-center rounded-lg border border-black/[0.08] bg-[#fafaf9] p-0.5">
-                <button
-                  type="button"
-                  onClick={() => setIssuesOnly(false)}
-                  className={`rounded-[6px] border-0 px-2 py-0.5 text-[11.5px] font-medium transition-colors cursor-pointer ${!issuesOnly ? 'bg-white text-[#18181b] shadow-[0_1px_2px_rgba(24,24,27,0.06)]' : 'bg-transparent text-[#71717a] hover:text-[#18181b]'}`}
-                >
-                  All
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIssuesOnly(true)}
-                  className={`inline-flex items-center gap-1 rounded-[6px] border-0 px-2 py-0.5 text-[11.5px] font-medium transition-colors cursor-pointer ${issuesOnly ? 'bg-white text-rose-700 shadow-[0_1px_2px_rgba(24,24,27,0.06)]' : 'bg-transparent text-[#71717a] hover:text-[#18181b]'}`}
-                >
-                  <span>Issues</span>
-                  {issueCount > 0 ? <span className="rounded-full bg-rose-100 px-1.5 text-[10px] font-semibold tabular-nums text-rose-700">{issueCount}</span> : null}
-                </button>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              {activeTask ? (
-                <button
-                  type="button"
-                  aria-pressed={following}
-                  onClick={() => follow(!following)}
-                  className={`sq-btn sq-btn-sm ${following ? 'sq-btn-secondary !border-squid-blue/35 !bg-squid-blue/[0.06] !text-squid-blue' : 'sq-btn-quiet'}`}
-                  title="Automatically scroll to newest log output"
-                >
-                  <VerticalAlignBottomOutlined />
-                  <span>{following ? 'Following' : 'Follow'}</span>
-                </button>
-              ) : null}
-              <label className="mx-1 inline-flex cursor-pointer select-none items-center gap-1.5 text-[12.5px] text-[#52525b]">
-                <Switch size="small" checked={verbose} onChange={setVerbose} />
-                <span>Verbose</span>
-              </label>
-              <button type="button" className="sq-btn sq-btn-quiet sq-btn-sm" disabled={allNodeIds.length === 0} onClick={toggleAllNodes}>{allExpanded ? 'Collapse all' : 'Expand all'}</button>
-              <button type="button" className="sq-btn sq-btn-quiet sq-btn-sm" disabled={rootNodes.length === 0} onClick={handleCopyAllLogs}>
-                {copiedLog ? <CheckOutlined className="text-emerald-600" /> : <CopyOutlined />}
-                <span>{copiedLog ? 'Copied' : 'Copy'}</span>
-              </button>
-              <button type="button" className="sq-btn sq-btn-quiet sq-btn-sm" disabled={taskId == null || rootNodes.length === 0} onClick={() => taskId != null && exportTaskLogs(taskId, rootNodes)}>
-                <DownloadOutlined />
-                <span>Download</span>
-              </button>
-              <Select size="small" variant="borderless" value={tail} onChange={setTail} options={DETAIL_TAIL_OPTIONS.map((item) => ({ label: `Last ${item} lines`, value: item }))} popupMatchSelectWidth={false} />
-            </div>
-          </div>
-
-          <div ref={logRef} className="sq-task-log-surface rounded-[12px] border border-black/[0.06] bg-[#fafaf9]/65 p-2">
-            {rootNodes.length === 0
-              ? <div className="px-3 py-10 text-center text-[13px] text-[#a1a1aa]">{activeTask ? 'Waiting for live log stream…' : 'This task produced no log output.'}</div>
-              : rootNodes.map((node) => <LogNode key={node.id} ctx={logTree} node={node} depth={0} parentSeconds={elapsedSeconds(startedAt, activeTask ? null : taskSummary?.completedTime, now)} />)}
-          </div>
-        </div>
+        <TaskLogPanel key="log" viewer={viewer} active={activeTask} hasLogs={rootNodes.length > 0} issueCount={issueCount}
+          taskId={taskId} getLogText={() => formatTaskLogsText(rootNodes)}
+          treeActions={<button type="button" className="sq-btn sq-btn-quiet sq-btn-sm" disabled={allNodeIds.length === 0} onClick={toggleAllNodes}>{allExpanded ? 'Collapse all' : 'Expand all'}</button>}
+          pageActions={<Select size="small" variant="borderless" value={tail} onChange={setTail} options={DETAIL_TAIL_OPTIONS.map((item) => ({ label: `Last ${item} lines`, value: item }))} popupMatchSelectWidth={false} />}
+        >
+          {rootNodes.map((node) => <LogNode key={node.id} ctx={logTree} node={node} depth={0} parentSeconds={elapsedSeconds(startedAt, activeTask ? null : taskSummary?.completedTime, now)} />)}
+        </TaskLogPanel>
       )}
     </div>
   )

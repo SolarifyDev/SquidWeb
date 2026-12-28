@@ -1,3 +1,4 @@
+import { fileBodyConfig, type PushBuiltInPackageData, type PushBuiltInPackageOptions } from './builtInPackages'
 import { apiV2, getPage, type RequestConfig } from 'utils/request'
 
 export type AppStatus = 'Online' | 'Publishing' | 'NeedsAttention' | 'NotOnline'
@@ -42,11 +43,25 @@ export interface AppVersion {
   at: string
   isOnline: boolean
   canGoBackTo: boolean
+  /** The file the version has now. Absent when it is not known, and from a server that does not say. */
+  packageSha256?: string
   problem?: AppProblem | null
+  /** Where it came from. Absent when it is not known, and from a server that does not say. */
+  origin?: AppVersionOrigin | null
+}
+
+export interface AppVersionOrigin {
+  kind: string
+  uploadedBy?: string | null
+  commit?: string | null
 }
 
 export interface AppDetail extends AppDto {
   lastTaskId?: number | null
+  /** Whether they may upload a new version here, without the space's packages being theirs to edit. Absent when not, and from a server that cannot take one. */
+  canUpload?: boolean
+  /** Why nobody can upload one here: `used_elsewhere` or `no_single_package`. Absent for somebody who may not change the app anyway. */
+  uploadRefusal?: string | null
   containerPort?: number | null
   healthPath?: string | null
   versions: AppVersion[]
@@ -69,6 +84,10 @@ export interface PublishAppCommand {
   version: string
   containerPort?: number
   healthPath?: string
+  /** The file of the version that was shown: Squid publishes this one or nothing, as a version can be uploaded again with another file. An older server ignores it. */
+  packageSha256?: string
+  /** Publishes also when the project holds scripts meant for the server, which Squid Apps does not run. */
+  withoutPackageScripts?: boolean
 }
 
 export interface PublishAppResult {
@@ -103,6 +122,16 @@ export async function listAppServers() {
 
 export function publishApp(command: PublishAppCommand) {
   return apiV2.post<PublishAppResult>(`${BASE}/publish`, command)
+}
+
+/** Stores a new version of the app's own package; the server knows which package that is. */
+export function pushAppVersion(projectId: number, body: Blob, options: Pick<PushBuiltInPackageOptions, 'fileName' | 'signal' | 'onProgress'>) {
+  return apiV2.post<PushBuiltInPackageData, Blob>(`${BASE}/${projectId}/versions`, body, { params: { fileName: options.fileName }, ...fileBodyConfig(body, options) })
+}
+
+/** Takes back a version just uploaded with {@link pushAppVersion}. */
+export function deleteAppVersion(projectId: number, version: string) {
+  return apiV2.delete<{ deleted: boolean }>(`${BASE}/${projectId}/versions/${encodeURIComponent(version)}`)
 }
 
 /** Deploys an earlier version again, on the app's own servers only. */

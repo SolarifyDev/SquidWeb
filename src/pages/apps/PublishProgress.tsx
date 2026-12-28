@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ServerTaskDetailsDto } from 'pages/apis/serverTask'
 import { isStillChanging } from 'pages/project-detail/liveTask'
 import { useLiveTask } from 'pages/project-detail/useLiveTask'
-import { logLines, publishSteps } from './appsModel'
+import { logLines, publishSteps, type PublishStep } from './appsModel'
 import { StepRow } from './StepRow'
 
 const LOG_TAIL = 500
@@ -28,8 +28,8 @@ function TechnicalLog({ details }: { details: ServerTaskDetailsDto | null }) {
   )
 }
 
-/** The steps of one publish and, on request, its log. `onOver`: the publish has just ended. */
-export function PublishProgress({ taskId, onOver }: { taskId: number; onOver: () => void }) {
+/** The steps of one publish and, on request, its log. `before`: what came before its task. `onOver`: the publish has just ended. */
+export function PublishProgress({ taskId, before = [], onOver }: { taskId: number; before?: PublishStep[]; onOver: () => void }) {
   const [showLog, setShowLog] = useState(false)
   const { held } = useLiveTask(taskId, PARAMS, null, showStepsOnly, MANNER)
   const details = held?.details ?? null
@@ -45,7 +45,7 @@ export function PublishProgress({ taskId, onOver }: { taskId: number; onOver: ()
 
   return (
     <div className="sq-list-card mb-4 px-5 py-3">
-      <div aria-live="polite">{publishSteps(details).map((step) => <StepRow key={step.title} {...step} />)}</div>
+      <div aria-live="polite">{[...before, ...publishSteps(details)].map((step) => <StepRow key={step.title} {...step} />)}</div>
       <button type="button" className="sq-btn sq-btn-quiet sq-btn-sm -ml-2 mt-2" aria-expanded={showLog} onClick={() => setShowLog(!showLog)}>{showLog ? 'Hide' : 'Show'} technical log</button>
       {showLog ? <TechnicalLog details={details} /> : null}
     </div>

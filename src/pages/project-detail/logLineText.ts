@@ -1,25 +1,13 @@
-import type { ServerTaskLogCategoryValue, ServerTaskLogElementDto } from 'pages/apis/serverTask'
+import type { ServerTaskLogElementDto } from 'pages/apis/serverTask'
+import { normalizeLogCategory, type TaskLogCategory } from './deploymentTaskModel'
 
-export type NormalizedLogCategory = 'Info' | 'Warning' | 'Error' | 'Unknown'
 type HealthCheckEventKind = 'starting' | 'target' | 'completed'
 
 
 interface FormattedHealthCheckLog {
   messageText: string
   detail?: string | null
-  category?: NormalizedLogCategory
-}
-
-export function normalizeLogCategory(value: ServerTaskLogCategoryValue): NormalizedLogCategory {
-  if (typeof value === 'number') {
-    if (value === 0) return 'Info'
-    if (value === 1) return 'Warning'
-    if (value === 2) return 'Error'
-    return 'Unknown'
-  }
-
-  if (value === 'Info' || value === 'Warning' || value === 'Error') return value
-  return 'Unknown'
+  category?: TaskLogCategory
 }
 
 function parseJsonObject(value: string | null | undefined): Record<string, unknown> | null {
@@ -152,7 +140,7 @@ function formatHealthCheckLog(log: ServerTaskLogElementDto): FormattedHealthChec
 export interface FormattedLogLine {
   text: string
   detail?: string | null
-  category: NormalizedLogCategory
+  category: TaskLogCategory
 }
 
 /** A log line as people read it; health check events are written out. */

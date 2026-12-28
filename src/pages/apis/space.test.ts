@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { envelope, fakeApiServer } from 'utils/fakeApiServer'
-import { createSpace, deleteSpace, getSpace, getSpaceManagers, getSpaces, updateSpace } from './space'
+import { createSpace, deleteSpace, getAppRunRetention, getSpace, getSpaceManagers, getSpaces, setAppRunRetention, updateSpace } from './space'
 
 const SPACE = { id: 2, name: 'Team B', slug: 'team-b', description: 'd', isDefault: false, taskQueueStopped: false, isPrivate: true }
 const ok = (data: unknown, code = 200) => ({ status: code, body: envelope(data, code) })
@@ -53,5 +53,14 @@ describe('space api (canonical routes)', () => {
     await deleteSpace({ id: 2 })
     await expect(deleteSpace({ id: 1 })).rejects.toMatchObject({ code: 409, message: 'The default space cannot be deleted' })
     expect(server.sent.map((request) => `${request.method} ${request.url}`)).toEqual(['DELETE /v2/spaces/2', 'DELETE /v2/spaces/1'])
+  })
+
+  it('reads and sets how long app publish records are kept', async () => {
+    const policy = { mode: 'Days' as const, quantity: 7 }
+    server = fakeApiServer(ok({ mode: 'Default', quantity: null }), ok(policy))
+
+    await expect(getAppRunRetention(2)).resolves.toEqual({ mode: 'Default', quantity: null })
+    await expect(setAppRunRetention(2, policy)).resolves.toEqual(policy)
+    expect(server.sent[1]).toEqual({ method: 'PUT', url: '/v2/spaces/2/app-run-retention-policy', params: undefined, data: policy })
   })
 })
