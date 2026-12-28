@@ -255,11 +255,11 @@ describe('an answer', () => {
     expect((await publish()).variables).toEqual([{ name: 'DATABASE_URL', value: 'postgres://db', isSensitive: true }])
   })
 
-  it.each([['nothing', []], ['whatTheFormHas', [proposal({ value: '3000' })]], ['whatThisPageCannotUse', [proposal({ kind: 'dockerfile', value: 'docker/Dockerfile' }), proposal({ kind: 'later' })]]])('with_%s_SaysThatThereIsNothingToAdd', async (_, proposals) => {
+  it.each([['nothing', []], ['whatTheFormHas', [proposal({ value: '3000' })]], ['whatThisPageCannotUse', [proposal({ kind: 'dockerfile', value: 'docker/Dockerfile' }), proposal({ kind: 'later' })]]])('with_%s_SaysThatThereIsNothingToFillIn', async (_, proposals) => {
     getAdvice.mockResolvedValue(answered(...proposals))
     await review()
 
-    expect(card()).toHaveTextContent('The AI has nothing to add.')
+    expect(card()).toHaveTextContent('There is nothing the AI can fill in here.')
   })
 })
 

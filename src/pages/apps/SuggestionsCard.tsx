@@ -55,7 +55,7 @@ function Answer({ advice, form, disabled, onUse }: { advice: PackageAdvice; form
     return standing && (standing.state === 'open' || used.includes(proposal.id)) ? [{ suggestion: proposal as Suggestion, open: standing.state === 'open' ? { now: standing.now } : undefined }] : []
   })
 
-  if (shown.length === 0) return <p className="m-0 mt-2 text-[13.5px]" role="status">The AI has nothing to add.</p>
+  if (shown.length === 0) return <p className="m-0 mt-2 text-[13.5px]" role="status">There is nothing the AI can fill in here.</p>
 
   return (
     <>
