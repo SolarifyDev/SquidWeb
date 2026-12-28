@@ -22,6 +22,7 @@ describe('problems in plain words', () => {
     ['server_too_small', 'disk', /too little free disk space.*Free some disk space/, undefined],
     ['server_too_small', null, /too small to build/, undefined],
     ['build_failed', null, /could not be built The technical log shows the line in your Dockerfile/, undefined],
+    ['agent_too_old', null, /agent on the server is too old.*Update the agent, then publish again\./, undefined],
     ['build_too_long', '20', /took too long Squid gave up after 20 minutes\./, undefined],
     ['build_too_long', null, /took too long Squid gave up\. The technical log/, undefined],
     ['exited_at_start', '1', /exit code 1/, undefined],

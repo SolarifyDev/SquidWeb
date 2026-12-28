@@ -42,6 +42,7 @@ const PROBLEMS: Record<string, ProblemWriter> = {
     title: 'Your app could not be built',
     help: `${nodeVersion ? `It was built with Node ${nodeVersion}, but the project asks for another version. ` : ''}The technical log shows the ${kind === BUILT_BY_SQUID ? 'step' : 'line in your Dockerfile'} that failed. Fix it and publish a new version.`,
   }),
+  agent_too_old: () => ({ title: 'The Squid agent on the server is too old for this project', help: 'The project holds scripts that Squid Apps does not run, and this agent cannot leave them out. Nothing was changed on the server. Update the agent, then publish again.' }),
   build_too_long: (minutes) => ({ title: 'Building your app took too long', help: `Squid gave up${minutes ? ` after ${minutes} minutes` : ''}. The technical log shows how far it got. Make the build shorter or use a faster server, then publish again.` }),
   server_too_small: (detail) => ({
     title: detail === 'memory' ? 'The server has too little free memory to build your app' : detail === 'disk' ? 'The server has too little free disk space to build your app' : 'The server is too small to build your app',
@@ -63,6 +64,14 @@ const PROBLEMS: Record<string, ProblemWriter> = {
 
 export function describeProblem(problem: AppProblem, kind?: string): ProblemText {
   return PROBLEMS[problem.code]?.(problem.detail ?? null, kind) ?? { title: 'Publishing did not finish', help: 'The technical log shows what happened.' }
+}
+
+/** What to say about scripts in a project that are meant to run on the server itself. */
+export function scriptsText(files: string): ProblemText {
+  return {
+    title: `Squid Apps does not run ${files}`,
+    help: 'It never runs scripts on the server itself. Work your app needs before it starts, such as updating its database, can go into the start command of your Dockerfile.',
+  }
 }
 
 /** What the app's visitors get while there is a problem. */

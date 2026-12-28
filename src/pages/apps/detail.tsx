@@ -16,7 +16,8 @@ import { canDeployApp, canPublishStored, onlyPublishesApps, uploadsTo } from './
 import { consequenceOf, describeProblem, displayAddress, originOf, portError, STATUS, timeAgo, uploadRefusalOf, whereItRuns } from './appsModel'
 import { NewVersionModal } from './NewVersionModal'
 import { PublishProgress } from './PublishProgress'
-import { openSetups, pathOfSetup, pathOfStarted, reachedTheServer, startPublish, type Started } from './setups'
+import { openSetups, pathOfSetup, pathOfStarted, reachedTheServer, scriptsRefusedBy, startPublish, type Started } from './setups'
+import { ScriptsQuestion } from './ScriptsQuestion'
 import { usePolling } from './usePolling'
 import './apps.css'
 
@@ -77,19 +78,24 @@ function Settings({ app, spaceId, canPublish, onPublished }: { app: AppDetail; s
   const [healthPath, setHealthPath] = useState(app.healthPath ?? '')
   const [saving, setSaving] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
+  const [scripts, setScripts] = useState<string | null>(null)
   const portProblem = portError(port, false)
   const latest = app.versions[0]
   const isDockerfile = app.kind === 'dockerfile'
   const changed = (port.trim() !== '' && Number(port) !== app.containerPort) || (healthPath.trim() !== '' && healthPath.trim() !== app.healthPath)
 
-  const save = async () => {
+  const save = async (withoutScripts = false) => {
+    if (portProblem) return
+
     setSaving(true)
     setFailure(null)
 
     try {
-      onPublished(await startPublish({ spaceId, projectId: app.projectId, packageId: app.packageId, version: latest.version, packageSha256: latest.packageSha256, ...(isDockerfile && port.trim() ? { containerPort: Number(port) } : {}), ...(healthPath.trim() ? { healthPath: healthPath.trim() } : {}) }))
+      onPublished(await startPublish({ spaceId, projectId: app.projectId, packageId: app.packageId, version: latest.version, packageSha256: latest.packageSha256, ...(isDockerfile && port.trim() ? { containerPort: Number(port) } : {}), ...(healthPath.trim() ? { healthPath: healthPath.trim() } : {}), ...(withoutScripts ? { withoutPackageScripts: true } : {}) }))
     } catch (error) {
-      setFailure(apiErrorMessage(error, 'The change could not be published.'))
+      const refusedFor = scriptsRefusedBy(error)
+      setScripts(refusedFor)
+      if (!refusedFor) setFailure(apiErrorMessage(error, 'The change could not be published.'))
       setSaving(false)
     }
   }
@@ -97,34 +103,37 @@ function Settings({ app, spaceId, canPublish, onPublished }: { app: AppDetail; s
   const disabled = !canPublish || saving
 
   return (
-    <div className="sq-list-card">
-      {isDockerfile ? (
+    <>
+      {scripts ? <ScriptsQuestion files={scripts} busy={saving} onWithout={() => void save(true)} /> : null}
+      <div className="sq-list-card">
+        {isDockerfile ? (
+          <div className="apps-field">
+            <label className="apps-field-label" htmlFor="setting-port">Port</label>
+            <div>
+              <Input id="setting-port" inputMode="numeric" className="max-w-[160px]" value={port} placeholder="From your project" disabled={disabled} onChange={(event) => setPort(event.target.value)} />
+              <p className="apps-muted m-0 mt-1">The port your app listens on. Its web address does not change.</p>
+              {portProblem ? <p className="apps-error" role="alert">{portProblem}</p> : null}
+            </div>
+          </div>
+        ) : null}
         <div className="apps-field">
-          <label className="apps-field-label" htmlFor="setting-port">Port</label>
+          <label className="apps-field-label" htmlFor="setting-health">Page to check</label>
           <div>
-            <Input id="setting-port" inputMode="numeric" className="max-w-[160px]" value={port} placeholder="From your project" disabled={disabled} onChange={(event) => setPort(event.target.value)} />
-            <p className="apps-muted m-0 mt-1">The port your app listens on. Its web address does not change.</p>
-            {portProblem ? <p className="apps-error" role="alert">{portProblem}</p> : null}
+            <Input id="setting-health" className="max-w-[320px]" value={healthPath} placeholder="From your project, else /" disabled={disabled} onChange={(event) => setHealthPath(event.target.value)} />
+            <p className="apps-muted m-0 mt-1">Squid opens this page to see that a new version works before it replaces the old one.</p>
           </div>
         </div>
-      ) : null}
-      <div className="apps-field">
-        <label className="apps-field-label" htmlFor="setting-health">Page to check</label>
-        <div>
-          <Input id="setting-health" className="max-w-[320px]" value={healthPath} placeholder="From your project, else /" disabled={disabled} onChange={(event) => setHealthPath(event.target.value)} />
-          <p className="apps-muted m-0 mt-1">Squid opens this page to see that a new version works before it replaces the old one.</p>
-        </div>
+        {canPublish && latest ? (
+          <div className="flex flex-wrap items-center gap-3 border-t border-[var(--sq-border-hairline)] px-5 py-4">
+            <button type="button" className={`sq-btn sq-btn-primary ${saving ? 'is-loading' : ''}`} aria-busy={saving} disabled={saving || !changed || Boolean(portProblem) || app.status === 'Publishing'} onClick={() => void save()}>
+              {saving ? <span className="sq-btn-spinner" aria-hidden /> : null}Save and publish again
+            </button>
+            <span className="apps-muted">Publishes version {latest.version} with these settings.</span>
+            {failure ? <p className="apps-error m-0 w-full" role="alert">{failure}</p> : null}
+          </div>
+        ) : null}
       </div>
-      {canPublish && latest ? (
-        <div className="flex flex-wrap items-center gap-3 border-t border-[var(--sq-border-hairline)] px-5 py-4">
-          <button type="button" className={`sq-btn sq-btn-primary ${saving ? 'is-loading' : ''}`} aria-busy={saving} disabled={saving || !changed || Boolean(portProblem) || app.status === 'Publishing'} onClick={() => void save()}>
-            {saving ? <span className="sq-btn-spinner" aria-hidden /> : null}Save and publish again
-          </button>
-          <span className="apps-muted">Publishes version {latest.version} with these settings.</span>
-          {failure ? <p className="apps-error m-0 w-full" role="alert">{failure}</p> : null}
-        </div>
-      ) : null}
-    </div>
+    </>
   )
 }
 

@@ -11,7 +11,8 @@ import { cancelAppSetup, type AppSetup, type AppSetupItem, type AppSetupItemStat
 import { apiErrorMessage } from 'pages/packages/packageUi'
 import type { PublishStep, StepState } from './appsModel'
 import { PublishProgress } from './PublishProgress'
-import { endOfSetup, isSetupOver, nameOfSetup, portRepairOf, reachedTheServer } from './setups'
+import { endOfSetup, isSetupOver, nameOfSetup, portRepairOf, reachedTheServer, scriptsThatEnded } from './setups'
+import { ScriptsQuestion } from './ScriptsQuestion'
 import { StepRow } from './StepRow'
 import { useAppSetup } from './useAppSetup'
 import './apps.css'
@@ -86,6 +87,7 @@ const PublishingPage = () => {
   if (!setup || goesToApp) return <PageContainer><div className="sq-list-card"><ListSkeleton /></div></PageContainer>
 
   const end = endOfSetup(setup)
+  const scripts = scriptsThatEnded(setup)
   const name = app?.name ?? nameOfSetup(setup)
   const can = (action: string) => setup.items.some((item) => item.actions.includes(action))
   // Nothing can be done any more, so its deployment is over or being cancelled.
@@ -123,7 +125,8 @@ const PublishingPage = () => {
         title={`${end ? 'Publish of' : 'Publishing'} ${name}`}
         extra={canStop || (stopping && !end) ? <button type="button" className="sq-btn sq-btn-neutral" disabled={stopping} onClick={askToStop}>{stopping ? 'Stopping…' : 'Stop publishing'}</button> : null}
       />
-      {end ? (
+      {scripts ? <ScriptsQuestion files={scripts} /> : null}
+      {end && !scripts ? (
         <div className="apps-banner" data-tone={setup.status === 'Failed' ? 'danger' : 'warning'} role="alert">
           <WarningOutlined className="apps-banner-icon" aria-hidden />
           <div className="min-w-0 flex-1 basis-[280px]">

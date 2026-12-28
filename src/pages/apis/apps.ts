@@ -86,6 +86,8 @@ export interface PublishAppCommand {
   healthPath?: string
   /** The file of the version that was shown: Squid publishes this one or nothing, as a version can be uploaded again with another file. An older server ignores it. */
   packageSha256?: string
+  /** Publishes also when the project holds scripts meant for the server, which Squid Apps does not run. */
+  withoutPackageScripts?: boolean
 }
 
 export interface PublishAppResult {
