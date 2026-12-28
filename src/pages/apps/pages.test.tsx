@@ -87,7 +87,7 @@ async function pass(ms: number) {
   for (let left = ms; left > 0; left -= 100) await act(async () => { await vi.advanceTimersByTimeAsync(Math.min(left, 100)) })
 }
 
-function open(path: string) {
+function open(path: string | { pathname: string; state: object }) {
   return render(
     <StrictMode><MemoryRouter initialEntries={[path]}>
       <Routes>
@@ -708,7 +708,7 @@ describe('a publish that goes on by itself', () => {
     ['refused', 'It cannot be published like this', 'web-1 cannot be reached'],
     ['unexpected_error', 'Something went wrong inside Squid', 'This is not a fault of your app.'],
     ['superseded', 'Somebody published this app meanwhile', 'never publishes over'],
-    ['a_code_of_a_newer_server', 'Publishing did not finish', 'Publish again.'],
+    ['a_code_of_a_newer_server', 'Publishing did not finish', 'web-1 cannot be reached.'],
   ])('aPublishThatEndedBeforeTheServer_SaysWhy: %s', async (resultCode, title, help) => {
     getSetup.mockResolvedValue(setup({ status: 'Failed', resultCode, resultDetail: 'web-1 cannot be reached', items: items('Failed') }))
     open('/Spaces-3/apps/publishing/12')
@@ -716,7 +716,7 @@ describe('a publish that goes on by itself', () => {
     const banner = await screen.findByRole('alert')
     expect(banner).toHaveTextContent(title)
     expect(banner).toHaveTextContent(help)
-    expect(banner.textContent?.includes('web-1 cannot be reached')).toBe(resultCode === 'refused')
+    expect(banner.textContent?.includes('web-1 cannot be reached')).toBe(resultCode === 'refused' || resultCode.startsWith('a_code'))
     expect(screen.queryByRole('button', { name: 'Stop publishing' })).not.toBeInTheDocument()
     expect(setupStreams()).toEqual([])
   })

@@ -1,6 +1,7 @@
 import type { StatusTone } from 'components/listPage/ListPage'
 import type { AppDetail, AppDto, AppProblem, AppStatus, AppVersionOrigin } from 'pages/apis/apps'
 import type { PackageFacts, RecipeRecommendations } from 'pages/apis/builtInPackages'
+import { isFixedInSettings } from './help'
 import type { ServerTaskActivityNodeDto, ServerTaskDetailsDto } from 'pages/apis/serverTask'
 
 /** Why nobody can upload a new version of this app here, for somebody who could publish it. */
@@ -35,7 +36,7 @@ type ProblemWriter = (detail: string | null, kind?: string) => ProblemText
 /** The kind of an app whose Dockerfile Squid wrote, so the person has none to look at. */
 const BUILT_BY_SQUID = 'build'
 
-const PROBLEMS: Record<string, ProblemWriter> = {
+export const PROBLEMS: Record<string, ProblemWriter> = {
   no_docker: () => ({ title: 'The server has no Docker', help: 'Apps run in Docker. Install it on the server, then publish again.' }),
   docker_unreachable: () => ({ title: 'Docker on the server is not answering', help: 'Start Docker, or allow the account Squid uses there to use it, then publish again.' }),
   build_failed: (nodeVersion, kind) => ({
@@ -63,7 +64,9 @@ const PROBLEMS: Record<string, ProblemWriter> = {
 }
 
 export function describeProblem(problem: AppProblem, kind?: string): ProblemText {
-  return PROBLEMS[problem.code]?.(problem.detail ?? null, kind) ?? { title: 'Publishing did not finish', help: 'The technical log shows what happened.' }
+  const text = PROBLEMS[problem.code]?.(problem.detail ?? null, kind) ?? { title: 'Publishing did not finish', help: 'The technical log shows what happened.' }
+
+  return problem.help ? { ...text, fixInSettings: isFixedInSettings(problem.help) } : text
 }
 
 /** What to say about scripts in a project that are meant to run on the server itself. */

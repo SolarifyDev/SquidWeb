@@ -1,4 +1,4 @@
-import type { PublishAppCommand } from './apps'
+import type { PublishAppCommand, PublishHelp } from './apps'
 import { apiV2, getPage, type RequestConfig } from 'utils/request'
 
 export type AppSetupStatus = 'Queued' | 'Running' | 'Waiting' | 'Succeeded' | 'Failed' | 'Cancelled'
@@ -52,6 +52,8 @@ export interface AppSetup {
   taskId?: number | null
   resultCode?: string | null
   resultDetail?: string | null
+  /** Absent for one that did not fail, once the app was published again after it, and from a server that does not say. */
+  help?: PublishHelp | null
   items: AppSetupItem[]
   /** In order. Absent when nothing was changed, and from a server that repairs nothing. */
   repairs?: AppSetupRepair[] | null
