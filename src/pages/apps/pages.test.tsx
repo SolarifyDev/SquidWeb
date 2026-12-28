@@ -1015,8 +1015,19 @@ describe('a publish that goes on by itself', () => {
     const changedSince = () => new ApiError('They changed after somebody agreed.', 409, 200, { code: 409, msg: 'They changed after somebody agreed.', data: null, errorKind: 'steps_changed_by_hand', fieldErrors: [{ field: 'steps', message: 'Deploy shop' }, { field: 'stepsSha256', message: LATER }] })
     const keep = () => screen.queryByRole('button', { name: /^Keep (it|them) and publish$/ })
     const again = () => screen.queryByRole('button', { name: /^Let Squid make (it|them) again$/ })
-    // A question that was answered may still be fading out, so it is the last one.
-    const confirm = async (name = 'Make them again') => fireEvent.click((await screen.findAllByRole('button', { name })).at(-1)!)
+    // Answered questions stay in the document here, also those of the tests before, so this is the one that is new.
+    const askToReplace = async () => {
+      const before = screen.queryAllByRole('dialog')
+      await waitFor(() => expect(again()).toBeEnabled())
+      fireEvent.click(again()!)
+
+      return waitFor(() => {
+        const asked = screen.getAllByRole('dialog').find((dialog) => !before.includes(dialog))
+        expect(asked).toBeDefined()
+        return asked!
+      })
+    }
+    const answer = (asked: HTMLElement, name: string) => fireEvent.click(within(asked).getByRole('button', { name }))
 
     // Published from the app's page, so what was asked for is known to the page of the run.
     const publishAndEnd = async () => {
@@ -1049,11 +1060,10 @@ describe('a publish that goes on by itself', () => {
 
     it('areMadeAgain_OnlyAfterASecondYes_AndOnlyTheOnesShown', async () => {
       await publishAndEnd()
-      await waitFor(() => expect(again()).toBeEnabled())
-      fireEvent.click(again()!)
-      expect(await screen.findByText('What somebody changed in Deploy shop is lost.')).toBeInTheDocument()
+      const asked = await askToReplace()
+      expect(asked).toHaveTextContent('What somebody changed in Deploy shop is lost.')
       expect(startSetup).toHaveBeenCalledTimes(1)
-      await confirm()
+      answer(asked, 'Make them again')
 
       await waitFor(() => expect(startSetup).toHaveBeenCalledTimes(2))
       expect(startSetup.mock.calls[1][0]).toEqual({ ...startSetup.mock.calls[0][0], steps: 'replace', stepsSha256: SHA })
@@ -1061,9 +1071,7 @@ describe('a publish that goes on by itself', () => {
 
     it('stay_WhenTheSecondQuestionIsAnsweredWithNo', async () => {
       await publishAndEnd()
-      await waitFor(() => expect(again()).toBeEnabled())
-      fireEvent.click(again()!)
-      await confirm('Not now')
+      answer(await askToReplace(), 'Not now')
       await act(async () => {})
 
       expect(startSetup).toHaveBeenCalledTimes(1)
@@ -1076,14 +1084,13 @@ describe('a publish that goes on by itself', () => {
       startSetup.mockRejectedValueOnce(changedSince())
       startSetup.mockResolvedValue(setup({ id: 13, projectId: 7 }))
       appSteps.mockResolvedValue(stepsOf({ names: ['Deploy shop', 'Notify'], sha256: LATER }))
-      fireEvent.click(again()!)
-      await confirm()
+      answer(await askToReplace(), 'Make them again')
 
       expect(await screen.findByText('They changed after somebody agreed.')).toBeInTheDocument()
       expect(await screen.findByText('The steps of this app are not as Squid made them: Deploy shop, Notify')).toBeInTheDocument()
-      fireEvent.click(again()!)
-      expect(await screen.findByText('What somebody changed in Deploy shop, Notify is lost.')).toBeInTheDocument()
-      await confirm()
+      const asked = await askToReplace()
+      expect(asked).toHaveTextContent('What somebody changed in Deploy shop, Notify is lost.')
+      answer(asked, 'Make them again')
       await waitFor(() => expect(startSetup).toHaveBeenLastCalledWith(expect.objectContaining({ steps: 'replace', stepsSha256: LATER })))
     })
 
