@@ -199,7 +199,7 @@ const PublishingPage = () => {
           </div>
         </div>
       ) : null}
-      {asksAgain ? <p className="apps-muted mb-3 mt-0">Squid does not keep the values of variables of a publish that failed. Give them again to publish it again.</p> : null}
+      {end && !command && (asksAgain || setup.hadVariables) ? <p className="apps-muted mb-3 mt-0">Variables were given with this publish. Squid does not keep them after it ended, so they have to be given again with the next one.</p> : null}
       {asked && changes.length > 0 && !scripts && !changedSteps ? <ChangeFields key={setupId} fields={changes} command={asked} busy={starting} onPublish={(again) => void publishAgain(again)} /> : null}
       {portRepair && !end ? (
         <div className="apps-banner" data-tone="info" role="status">

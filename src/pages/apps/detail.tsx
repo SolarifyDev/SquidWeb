@@ -123,7 +123,7 @@ function VariablesRepair({ app, spaceId, variablesPage, onPublished }: { app: Ap
   const [failure, setFailure] = useState<string | null>(null)
   const [scripts, setScripts] = useState<string | null>(null)
 
-  if (!failed || answer.state === 'none' || answer.state === 'loading') return null
+  if (!failed || answer.state === 'none' || answer.state === 'new' || answer.state === 'loading') return null
 
   const canEdit = answer.state === 'shown' && answer.variables.canEdit
 

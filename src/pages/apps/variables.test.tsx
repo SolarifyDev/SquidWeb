@@ -163,7 +163,7 @@ describe('a new app', () => {
     expect(screen.getByLabelText('DATABASE_URL')).toBeInTheDocument()
     expect(screen.getByText(/Your project needs it\. Named in \.env\.example, line 3\. The example there says localhost/)).toBeInTheDocument()
     expect(screen.getByText('DATABASE_URL has no value. The app may not start without it.')).toBeInTheDocument()
-    expect(screen.getByText('VITE_API is read while your app is built. A value given here would come too late.')).toBeInTheDocument()
+    expect(screen.getByText(/^VITE_API is read while your app is built, so a value given here would come too late\. If everybody may see its value, put it into the \.env\.production file/)).toBeInTheDocument()
     expect(screen.queryByLabelText('THEME')).toBeNull()
     expect(screen.queryByRole('button', { name: /random/ })).toBeNull()
 
@@ -293,10 +293,23 @@ describe('the settings of an app', () => {
   it('oneTheOnlineVersionDoesNotUse_CanBePublishedAsItIs', async () => {
     await settings([stored('LOG_LEVEL', { inUse: false })])
 
-    expect(await screen.findByText(/Version 1\.0\.0, which is online, does not use this yet/)).toBeInTheDocument()
+    expect(await screen.findByText('Your app gets it from the next publish on.')).toBeInTheDocument()
     press('Save and publish again')
     await waitFor(() => expect(startSetup).toHaveBeenCalled())
     expect(sent()).not.toHaveProperty('variables')
+  })
+
+  it.each([[true, 'Version 1.0.0, which is online, has it.'], [false, 'Your app gets it from the next publish on.'], [null, 'It cannot be told whether version 1.0.0, which is online, has this value yet.']])('whetherItIsOnline_%s_IsSaidAsItIsKnown', async (inUse, sentence) => {
+    await settings([stored('LOG_LEVEL', { inUse })])
+
+    expect(await screen.findByText(sentence)).toBeInTheDocument()
+  })
+
+  it('anAppThatWasNeverDeployed_IsNotCalledForbidden', async () => {
+    await settings([], { versions: [], version: null, status: 'NotOnline', lastTaskId: null }, false)
+
+    expect(await screen.findByText(/Nothing of this app was deployed yet/)).toBeInTheDocument()
+    expect(screen.queryByText(/not change them|may not see/)).toBeNull()
   })
 
   it('whoMayOnlySeeThem_GetsNoFields', async () => {
@@ -410,7 +423,7 @@ describe('the values that were given', () => {
     cleanup()
 
     show('/Spaces-3/apps/publishing/23', state)
-    expect(await screen.findByText(/does not keep the values/)).toBeInTheDocument()
+    expect(await screen.findByText(/^Variables were given with this publish/)).toBeInTheDocument()
     const calls = startSetup.mock.calls.length
     press('Publish again')
     expect(await screen.findByText('Give DATABASE_URL a value, or leave it out.')).toBeInTheDocument()
@@ -435,6 +448,15 @@ describe('the values that were given', () => {
     show('/Spaces-3/apps/publishing/26', state)
     expect(await screen.findByText(/Publish it again, and Squid asks/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /without/i })).toBeNull()
+  })
+
+  it.each([[true, 1], [false, 0], [undefined, 0]])('inAnotherBrowser_ThatThereWereSome_%s_IsSaid', async (hadVariables, times) => {
+    getSetup.mockResolvedValue(refused({ id: 27, hadVariables }))
+    show('/Spaces-3/apps/publishing/27')
+
+    await screen.findByRole('alert')
+    expect(screen.queryAllByText(/^Variables were given with this publish/)).toHaveLength(times)
+    expect(screen.queryByRole('button', { name: 'Publish again' })).toBeNull()
   })
 
   it('goOnceThePublishWorked', async () => {

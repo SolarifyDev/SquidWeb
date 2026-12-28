@@ -48,6 +48,8 @@ export interface AppSetup {
   version?: string | null
   /** The version it was started with, when Squid stored the same files again as `version`. Absent otherwise. */
   copiedFrom?: string | null
+  /** Variables were given with it, which are gone once it ended. Absent from a server that cannot tell. */
+  hadVariables?: boolean | null
   status: AppSetupStatus
   taskId?: number | null
   resultCode?: string | null

@@ -49,8 +49,9 @@ function about(row: VariableRow, version?: string | null) {
     row.besidePage ? 'For the place this app runs in only. The one on the Variables page stays as it is.' : '',
     place ? `Named in ${place}.` : '',
     known?.namesLocalhost ? 'The example there says localhost. For your app that is the app itself, not your server.' : '',
-    stored && version && stored.inUse === false ? `Version ${version}, which is online, does not use this yet.` : '',
-    stored && version && stored.inUse === null ? `It was saved again after version ${version} went online, so that version may still use the one before.` : '',
+    stored && version && stored.inUse === true ? `Version ${version}, which is online, has it.` : '',
+    stored && version && stored.inUse === false ? 'Your app gets it from the next publish on.' : '',
+    stored && version && stored.inUse === null ? `It cannot be told whether version ${version}, which is online, has this value yet.` : '',
   ].filter(Boolean).join(' ')
 }
 
@@ -153,7 +154,7 @@ export function VariablesForm({ rows, onChange, tried, disabled = false, stored 
         {fixed.map((variable) => <Shown key={`${variable.part ?? ''}/${variable.name}/${variable.isFromVariablesPage}`} variable={variable} page={variablesPage} onOwn={variable.isFromVariablesPage && !variable.part && !disabled && !rows.some(({ name }) => name.toLowerCase() === variable.name.toLowerCase()) ? () => onChange([...rows, { ...newRow(variable.name), isSensitive: variable.isSensitive, required: true, besidePage: true }]) : undefined} />)}
         {showsOthers ? others.map(renderRow) : null}
       </ul>
-      {buildTime.length > 0 ? <p className="apps-muted m-0 mb-2">{listed(buildTime)} {buildTime.length === 1 ? 'is' : 'are'} read while your app is built. A value given here would come too late.</p> : null}
+      {buildTime.length > 0 ? <p className="apps-muted m-0 mb-2">{listed(buildTime)} {buildTime.length === 1 ? 'is' : 'are'} read while your app is built, so a value given here would come too late. If everybody may see {buildTime.length === 1 ? 'its value' : 'their values'}, put {buildTime.length === 1 ? 'it' : 'them'} into the .env.production file of your project and publish that.</p> : null}
       <div className="flex flex-wrap gap-2">
         <button type="button" className="sq-btn sq-btn-neutral sq-btn-sm" disabled={disabled} onClick={() => onChange([...rows, newRow()])}><span aria-hidden><PlusOutlined /></span> Add a variable</button>
         {others.length > 0 ? <button type="button" className="sq-btn sq-btn-quiet sq-btn-sm" aria-expanded={showsOthers} onClick={() => setShowsOthers(!showsOthers)}>{showsOthers ? 'Hide' : 'Show'} {others.length} more your project can use</button> : null}

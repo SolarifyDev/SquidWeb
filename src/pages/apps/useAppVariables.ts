@@ -4,8 +4,8 @@ import { getRecipeRecommendations, type PackageVariable } from 'pages/apis/built
 import { failureStatus } from 'pages/packages/packageUi'
 import { rowsOf, type VariableRow } from './variables'
 
-/** `none`: this server or this kind of app has no variables. `hidden`: the caller may not see them. */
-type Answer = { state: 'loading' | 'none' | 'hidden' | 'failed' } | { state: 'shown'; variables: AppVariables; known: PackageVariable[] }
+/** `none`: this server or this kind of app has no variables. `new`: it was never deployed, so nothing is known yet, also not what the caller may do. `hidden`: the caller may not see them. */
+type Answer = { state: 'loading' | 'none' | 'new' | 'hidden' | 'failed' } | { state: 'shown'; variables: AppVariables; known: PackageVariable[] }
 
 const TAKES_NONE = 'static-site'
 
@@ -26,10 +26,10 @@ async function read(app: Pick<AppDetail, 'projectId' | 'packageId'>, version: st
 }
 
 /** The variables of an app, with what the files of the version to publish name besides, and what the person changes in them. */
-export function useAppVariables({ projectId, packageId, kind }: AppDetail, version: string | undefined, enabled = true) {
+export function useAppVariables({ projectId, packageId, kind, versions }: AppDetail, version: string | undefined) {
   const [answer, setAnswer] = useState<Answer>({ state: 'loading' })
   const [changed, setRows] = useState<VariableRow[] | null>(null)
-  const wanted = enabled && kind !== TAKES_NONE
+  const wanted = kind !== TAKES_NONE && versions.length > 0
 
   useEffect(() => {
     if (!wanted) return
@@ -41,5 +41,5 @@ export function useAppVariables({ projectId, packageId, kind }: AppDetail, versi
 
   const rows = changed ?? (answer.state === 'shown' ? rowsOf(answer.known, answer.variables.items) : [])
 
-  return { answer: wanted ? answer : { state: 'none' as const }, rows, setRows }
+  return { answer: wanted ? answer : { state: kind === TAKES_NONE ? 'none' as const : 'new' as const }, rows, setRows }
 }

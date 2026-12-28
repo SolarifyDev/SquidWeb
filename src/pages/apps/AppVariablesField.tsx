@@ -15,6 +15,7 @@ interface AppVariablesFieldProps {
 
 const SAID: Record<string, string> = {
   loading: 'Looking for its variables…',
+  new: 'Nothing of this app was deployed yet, so its variables are not known. They are here after its next publish.',
   hidden: 'You may not see the variables of this app. Somebody who may edit the project\'s variables can change them.',
   failed: 'The variables of this app could not be loaded. Open the page again in a moment.',
 }
