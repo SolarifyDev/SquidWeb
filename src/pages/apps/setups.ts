@@ -3,15 +3,19 @@ import { listOpenAppSetups, startAppSetup, type AppSetup } from 'pages/apis/appS
 import { isNotFound } from 'pages/packages/packageUi'
 import { fieldErrorFor, readFieldErrors } from 'utils/apiErrors'
 import { whoHelps } from './help'
+import { rememberVariables, withoutValues } from './variables'
 import { describeProblem, scriptsText, stepsText, type ProblemText } from './appsModel'
 
-/** `command` is kept with the page, to publish the same again once a question about it is answered. */
+/** `command` is kept with the page, to publish the same again once a question about it is answered. It has no values of variables, as the browser writes it to its disk. */
 export type Started = { setupId: number; command: PublishAppCommand } | { projectId: number }
 
 /** Publishes as a run that goes on without this page; a server that has no runs yet publishes at once. */
 export async function startPublish(command: PublishAppCommand): Promise<Started> {
   try {
-    return { setupId: (await startAppSetup(command)).id, command }
+    const { id } = await startAppSetup(command)
+    rememberVariables(id, command.variables)
+
+    return { setupId: id, command: withoutValues(command) }
   } catch (error) {
     if (!isNotFound(error) || command.sourceAddress) throw error
   }

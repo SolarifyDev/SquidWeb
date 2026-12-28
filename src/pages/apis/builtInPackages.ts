@@ -9,6 +9,23 @@ export function isBuiltInFeedType(feedType: string | null | undefined) {
 /** What inspection found in a package: computed facts only (a file list is not part of the wire contract). */
 export interface PackageFacts {
   values: Record<string, string>
+  /** The environment variables the project says it reads. Absent when it names none, and from an older server. */
+  variables?: PackageVariable[] | null
+}
+
+/** A variable the project's own files name. Its value is a default worth using, never a secret. */
+export interface PackageVariable {
+  name: string
+  value?: string | null
+  /** Who can give it a value: `Platform`, `RandomSecret`, `Service`, `Default` or `Person`. */
+  kind: string
+  secret: boolean
+  /** Read while the app is built, so a value for the running app comes too late. */
+  buildTime: boolean
+  /** The example names localhost, which inside a container is the container itself. */
+  namesLocalhost: boolean
+  needsPerson: boolean
+  source?: { file: string; line?: number | null } | null
 }
 
 export interface BuiltInPackageDto {
@@ -90,6 +107,8 @@ export interface RecipeCandidate {
   reasons: string[]
   /** Why this package cannot be published this way, in the server's words. */
   problem?: string | null
+  /** An app of this kind gets the variables a publish gives. Absent when not, and from a server that would ignore them. */
+  passesVariables?: boolean
 }
 
 export interface RecipeRecommendations {

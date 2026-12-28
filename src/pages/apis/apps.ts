@@ -91,6 +91,35 @@ export interface AppServer {
   reason?: string | null
 }
 
+/** One of the variables an app itself runs with, as a publish gives it. One that is not named keeps what it has. */
+export interface AppVariableInput {
+  name: string
+  value?: string
+  isSensitive?: boolean
+  /** Squid makes a random secret, unless it has a value already. */
+  generate?: boolean
+  /** Takes it away. */
+  remove?: boolean
+}
+
+export interface AppVariable {
+  name: string
+  /** Absent when it is for the whole app. */
+  part?: string | null
+  /** Null for a secret. */
+  value?: string | null
+  isSensitive: boolean
+  /** Made on the project's Variables page, for more or less than where the app runs. A publish does not touch it. */
+  isFromVariablesPage: boolean
+  /** Whether the online version has it as it is now; null when that cannot be told. */
+  inUse?: boolean | null
+}
+
+export interface AppVariables {
+  canEdit: boolean
+  items: AppVariable[]
+}
+
 export interface PublishAppCommand {
   spaceId: number
   /** Left out for a new app. */
@@ -104,6 +133,7 @@ export interface PublishAppCommand {
   sourceAddress?: string
   containerPort?: number
   healthPath?: string
+  variables?: AppVariableInput[]
   /** The file of the version that was shown: Squid publishes this one or nothing, as a version can be uploaded again with another file. An older server ignores it. */
   packageSha256?: string
   /** Publishes also when the project holds scripts meant for the server, which Squid Apps does not run. */
@@ -155,6 +185,10 @@ export function findApp(projectId: number) {
 
 export function getAppSteps(projectId: number) {
   return apiV2.get<AppSteps>(`${BASE}/${projectId}/steps`, FRESH)
+}
+
+export function getAppVariables(projectId: number) {
+  return apiV2.get<AppVariables>(`${BASE}/${projectId}/variables`, FRESH)
 }
 
 export async function listAppServers() {

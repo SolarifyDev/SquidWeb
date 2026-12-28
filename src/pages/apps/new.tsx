@@ -16,6 +16,8 @@ import { ScriptsQuestion } from './ScriptsQuestion'
 import { ServerChoice } from './ServerChoice'
 import { pathOfStarted, scriptsRefusedBy, startPublish, stateOfStarted, type Started } from './setups'
 import { StepRow } from './StepRow'
+import { hasProblem, inputsOf, listed, missingIn, rowsOf } from './variables'
+import { VariablesForm } from './VariablesForm'
 import { discardProject, projectNameOf, uploadProject, type UploadedProject } from './uploadProject'
 import './apps.css'
 
@@ -58,6 +60,7 @@ function Review({ initialName, finding, what, onPublished, onRestart }: ReviewPr
   const [port, setPort] = useState(finding.port ? String(finding.port) : '')
   const [healthPath, setHealthPath] = useState(finding.healthPath)
   const [details, setDetails] = useState(finding.needsPort)
+  const [rows, setRows] = useState(() => rowsOf(finding.variables ?? []))
   const [tried, setTried] = useState(false)
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
@@ -80,18 +83,23 @@ function Review({ initialName, finding, what, onPublished, onRestart }: ReviewPr
   const hasPort = finding.kind !== 'static-site'
   const nameProblem = name.trim() ? null : 'Give your app a name.'
   const portProblem = hasPort ? portError(port, finding.needsPort) : null
+  // Shown at once when the project asks for something; else they wait with the run details.
+  const asksVariables = rowsOf(finding.variables ?? []).some(({ known }) => known?.needsPerson || known?.kind === 'RandomSecret')
+  const variablesProblem = hasProblem(rows)
+  const missing = missingIn(rows)
   const serverName = servers?.find((server) => server.id === machineId)?.name
 
   const publish = async (withoutScripts = false) => {
     setTried(true)
-    if (portProblem) setDetails(true)
-    if (nameProblem || portProblem || machineId === null) return
+    if (portProblem || (variablesProblem && !asksVariables)) setDetails(true)
+    if (nameProblem || portProblem || variablesProblem || machineId === null) return
 
     setBusy(true)
     setFailure(null)
 
     try {
       const changedPort = hasPort && port.trim() && Number(port) !== finding.port
+      const variables = inputsOf(rows)
       const changedPath = healthPath.trim() && healthPath.trim() !== finding.healthPath
       onPublished(await startPublish({
         spaceId: space.id,
@@ -100,6 +108,7 @@ function Review({ initialName, finding, what, onPublished, onRestart }: ReviewPr
         ...what,
         ...(changedPort ? { containerPort: Number(port) } : {}),
         ...(changedPath ? { healthPath: healthPath.trim() } : {}),
+        ...(variables.length > 0 ? { variables } : {}),
         ...(withoutScripts ? { withoutPackageScripts: true } : {}),
       }))
     } catch (error) {
@@ -109,6 +118,17 @@ function Review({ initialName, finding, what, onPublished, onRestart }: ReviewPr
       setBusy(false)
     }
   }
+
+  const buildTime = (finding.variables ?? []).filter((variable) => variable.buildTime).map((variable) => variable.name)
+  const variablesField = (
+    <div className="apps-field">
+      <span className="apps-field-label">Variables</span>
+      <div className="min-w-0">
+        <p className="apps-muted m-0 pt-1.5">Values your app reads when it starts, such as the address of its database.</p>
+        <VariablesForm rows={rows} onChange={setRows} tried={tried} disabled={busy} buildTime={buildTime} />
+      </div>
+    </div>
+  )
 
   return (
     <>
@@ -135,6 +155,7 @@ function Review({ initialName, finding, what, onPublished, onRestart }: ReviewPr
               {tried && servers && servers.length > 0 && machineId === null ? <p className="apps-error" role="alert">None of your servers can run it now.</p> : null}
             </div>
           </div>
+          {asksVariables ? variablesField : null}
           <div className="border-t border-[var(--sq-border-hairline)] px-5 py-3">
             <button type="button" className="sq-btn sq-btn-quiet sq-btn-sm -ml-2" aria-expanded={details} onClick={() => setDetails(!details)}>{details ? 'Hide' : 'Show'} run details</button>
           </div>
@@ -157,6 +178,7 @@ function Review({ initialName, finding, what, onPublished, onRestart }: ReviewPr
                   <p className="apps-muted m-0 mt-1">Squid opens this page to see that a new version works before it replaces the old one.</p>
                 </div>
               </div>
+              {finding.variables && !asksVariables ? variablesField : null}
             </>
           ) : null}
         </div>
@@ -169,6 +191,7 @@ function Review({ initialName, finding, what, onPublished, onRestart }: ReviewPr
             <li><CheckOutlined /><span>It goes online on {serverName ?? 'your server'}</span></li>
             <li><CheckOutlined /><span>You can go back to an older version at any time</span></li>
           </ul>
+          {missing.length > 0 ? <p className="apps-muted mb-0 mt-3">{listed(missing)} {missing.length === 1 ? 'has' : 'have'} no value. The app may not start without {missing.length === 1 ? 'it' : 'them'}.</p> : null}
           <button type="button" className={`sq-btn sq-btn-primary mt-4 w-full ${busy ? 'is-loading' : ''}`} aria-busy={busy} disabled={busy || !servers || servers.length === 0} onClick={() => void publish()}>
             {busy ? <span className="sq-btn-spinner" aria-hidden /> : null}{busy ? 'Starting…' : 'Publish'}
           </button>

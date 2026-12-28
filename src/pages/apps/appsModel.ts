@@ -1,6 +1,6 @@
 import type { StatusTone } from 'components/listPage/ListPage'
 import type { AppDetail, AppDto, AppProblem, AppStatus, AppVersionOrigin } from 'pages/apis/apps'
-import type { PackageFacts, RecipeRecommendations } from 'pages/apis/builtInPackages'
+import type { PackageFacts, PackageVariable, RecipeRecommendations } from 'pages/apis/builtInPackages'
 import { isFixedInSettings } from './help'
 import type { ServerTaskActivityNodeDto, ServerTaskDetailsDto } from 'pages/apis/serverTask'
 
@@ -157,10 +157,12 @@ export interface Finding {
   port: number | null
   needsPort: boolean
   healthPath: string
+  /** The variables its files name; null when it takes none. */
+  variables: PackageVariable[] | null
 }
 
 /** Nothing is known of a repository before it is published. */
-export const findingOfRepository = (address: string): Finding => ({ kind: 'git', title: 'A public Git repository', detail: address, port: null, needsPort: false, healthPath: '' })
+export const findingOfRepository = (address: string): Finding => ({ kind: 'git', title: 'A public Git repository', detail: address, port: null, needsPort: false, healthPath: '', variables: [] })
 
 function declaredPort(facts: PackageFacts | null | undefined) {
   const port = Number(facts?.values['squid.run.port'] ?? facts?.values['dockerfile.expose.port'])
@@ -182,15 +184,17 @@ export function findingOf(recommendations: RecipeRecommendations): Finding | nul
   const best = bestOf(recommendations)
   const healthPath = recommendations.facts?.values['squid.health.path'] ?? '/'
 
+  const variables = best?.passesVariables ? recommendations.facts?.variables ?? [] : null
+
   if (packageProblemOf(recommendations)) return null
 
   if (best?.kind === 'dockerfile') {
     const port = declaredPort(recommendations.facts)
 
-    return { kind: 'dockerfile', title: 'An app with a Dockerfile', detail: port ? `It listens on port ${port}` : 'It does not say which port it listens on', port, needsPort: port === null, healthPath }
+    return { kind: 'dockerfile', title: 'An app with a Dockerfile', detail: port ? `It listens on port ${port}` : 'It does not say which port it listens on', port, needsPort: port === null, healthPath, variables }
   }
 
-  if (best?.kind === 'static-site') return { kind: 'static-site', title: 'A ready-made website', detail: 'Its files are served as they are', port: null, needsPort: false, healthPath }
+  if (best?.kind === 'static-site') return { kind: 'static-site', title: 'A ready-made website', detail: 'Its files are served as they are', port: null, needsPort: false, healthPath, variables }
 
   return null
 }
