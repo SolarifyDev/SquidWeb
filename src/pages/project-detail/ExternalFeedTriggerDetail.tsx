@@ -23,17 +23,11 @@ import {
 } from 'pages/apis/projectTrigger'
 import { triggerErrorCode, triggerErrorMessage } from './projectTriggerUi'
 import {
-  buildExternalFeedConfiguration,
-  buildExternalFeedSourceRows,
   externalFeedCreateRelease,
   externalFeedSourceKey,
   externalFeedSourceLabel,
-  disabledExternalFeedSources,
   MAX_EXTERNAL_FEED_NAME_LENGTH,
   readExternalFeedConfiguration,
-  sameExternalFeedSources,
-  validateExternalFeedSources,
-  type ExternalFeedSource,
 } from './externalFeedTriggerModel'
 import {
   CreateReleaseTriggerHistory,
@@ -82,43 +76,13 @@ const ExternalFeedTriggerDetail = forwardRef<ExternalFeedTriggerDetailHandle, Ex
     const [name, setName] = useState(trigger.name)
     const [description, setDescription] = useState(trigger.description ?? '')
     const [channelId, setChannelId] = useState<number | null>(initialRead.channelId)
-    const [selectedKeys, setSelectedKeys] = useState<string[]>(initialRead.sources.map(externalFeedSourceKey))
     const [saving, setSaving] = useState(false)
     const [saveError, setSaveError] = useState('')
     const [reloadRequired, setReloadRequired] = useState(false)
 
-    const options = useExternalFeedTriggerOptions(scope.projectId, scope.spaceId, channelId)
+    const options = useExternalFeedTriggerOptions(scope.projectId, scope.spaceId, channelId, initialRead)
 
-    const candidateKeys = useMemo(
-      () => new Set(options.candidates.map(externalFeedSourceKey)),
-      [options.candidates],
-    )
-    const unmatchedSources = useMemo(
-      () => initialRead.sources.filter((source) => !candidateKeys.has(externalFeedSourceKey(source))),
-      [initialRead.sources, candidateKeys],
-    )
-    const sourceRows = useMemo(
-      () => buildExternalFeedSourceRows(options.candidates, channelId === initialRead.channelId ? unmatchedSources : []),
-      [options.candidates, channelId, initialRead.channelId, unmatchedSources],
-    )
-
-    const sourceByKey = useMemo(() => {
-      const map = new Map<string, ExternalFeedSource>()
-      sourceRows.forEach((row) => map.set(row.key, {
-        actionName: row.actionName,
-        packageReferenceName: row.packageReferenceName,
-      }))
-      return map
-    }, [sourceRows])
-
-    useEffect(() => {
-      if (options.loadingReferences || options.loadingFeeds) return
-      const available = new Set(sourceRows.map((row) => row.key))
-      setSelectedKeys((previous) => {
-        const next = previous.filter((key) => available.has(key))
-        return next.length === previous.length ? previous : next
-      })
-    }, [sourceRows, options.loadingReferences, options.loadingFeeds])
+    const { sourceRows, unmatchedSources, selectedKeys, setSelectedKeys, sourcesChanged, prepareConfiguration } = options
 
     useEffect(() => {
       const read = readExternalFeedConfiguration(trigger.configuration)
@@ -137,11 +101,9 @@ const ExternalFeedTriggerDetail = forwardRef<ExternalFeedTriggerDetailHandle, Ex
 
     const trimmedName = name.trim()
     const trimmedDescription = description.trim()
-    const sortedSelected = selectedKeys.slice().sort().join('|')
-    const sortedInitial = initialRead.sources.map(externalFeedSourceKey).sort().join('|')
     const nameChanged = trimmedName !== base.name.trim()
     const descriptionChanged = trimmedDescription !== (base.description ?? '').trim()
-    const sourcesChanged = channelId !== initialRead.channelId || sortedSelected !== sortedInitial
+    const editingDisabled = !canEdit || saving
     const dirty = nameChanged || descriptionChanged || sourcesChanged
 
     useEffect(() => { onDirtyChange?.(dirty) }, [dirty, onDirtyChange])
@@ -199,30 +161,15 @@ const ExternalFeedTriggerDetail = forwardRef<ExternalFeedTriggerDetailHandle, Ex
         setOpenPanels((current) => ({ ...current, channel: true }))
         return
       }
-      if (options.loadingReferences || options.loadingFeeds || options.referenceError || options.feedError) {
-        setSaveError('Wait for the package references and external feeds to load before saving.')
-        setOpenPanels((current) => ({ ...current, sources: true }))
+      if (options.sourceOptionsUnavailable) {
+        setSaveError('Wait for channels, package references and external feeds to load before saving.')
+        setOpenPanels((current) => ({ ...current, channel: true, sources: true }))
         return
       }
 
-      const unselectable = sourceRows.find((row) => selectedKeys.includes(row.key) && !row.selectable)
-      if (unselectable) {
-        setSaveError(unselectable.note ?? 'One or more selected package references are not valid.')
-        setOpenPanels((current) => ({ ...current, sources: true }))
-        return
-      }
-      const sources = selectedKeys
-        .map((key) => sourceByKey.get(key))
-        .filter((source): source is ExternalFeedSource => source != null)
-      const sourceProblem = validateExternalFeedSources(sources)
-      if (sourceProblem) {
-        setSaveError(sourceProblem)
-        setOpenPanels((current) => ({ ...current, sources: true }))
-        return
-      }
-      const disabledSources = disabledExternalFeedSources(sources, options.candidates)
-      if (disabledSources.length > 0) {
-        setSaveError(`These steps are disabled: ${disabledSources.map(externalFeedSourceLabel).join(', ')}. Remove them before saving.`)
+      const { configuration, problem } = prepareConfiguration(channelId, base.configuration)
+      if (!configuration) {
+        setSaveError(problem)
         setOpenPanels((current) => ({ ...current, sources: true }))
         return
       }
@@ -230,11 +177,6 @@ const ExternalFeedTriggerDetail = forwardRef<ExternalFeedTriggerDetailHandle, Ex
       setSaving(true)
       setSaveError('')
       try {
-        const configuration = base.configuration == null
-          || channelId !== initialRead.channelId
-          || !sameExternalFeedSources(sources, initialRead.sources)
-          ? buildExternalFeedConfiguration(channelId, sources)
-          : base.configuration
         await updateProjectTrigger({
           ...scope,
           ...externalFeedCreateRelease,
@@ -266,18 +208,10 @@ const ExternalFeedTriggerDetail = forwardRef<ExternalFeedTriggerDetailHandle, Ex
       reloadRevision,
       trimmedName,
       channelId,
-      options.loadingReferences,
-      options.loadingFeeds,
-      options.referenceError,
-      options.feedError,
-      options.candidates,
-      sourceRows,
-      selectedKeys,
-      sourceByKey,
+      options.sourceOptionsUnavailable,
+      prepareConfiguration,
       base.configuration,
       base.revision,
-      initialRead.channelId,
-      initialRead.sources,
       scope,
       trigger.id,
       trimmedDescription,
@@ -361,7 +295,7 @@ const ExternalFeedTriggerDetail = forwardRef<ExternalFeedTriggerDetailHandle, Ex
                 id="trigger-detail-name"
                 value={name}
                 maxLength={MAX_EXTERNAL_FEED_NAME_LENGTH}
-                disabled={!canEdit}
+                disabled={editingDisabled}
                 onChange={(event) => setName(event.target.value)}
               />
               <p className="m-0 text-[12px] leading-5 text-[var(--sq-text-tertiary)]">
@@ -377,7 +311,7 @@ const ExternalFeedTriggerDetail = forwardRef<ExternalFeedTriggerDetailHandle, Ex
                 id="trigger-detail-description"
                 autoSize={{ minRows: 2, maxRows: 6 }}
                 value={description}
-                disabled={!canEdit}
+                disabled={editingDisabled}
                 onChange={(event) => setDescription(event.target.value)}
               />
             </div>
@@ -398,14 +332,14 @@ const ExternalFeedTriggerDetail = forwardRef<ExternalFeedTriggerDetailHandle, Ex
                   }}
                   options={options.channels.map((channel) => ({ value: channel.id, label: channel.name }))}
                   loading={options.loadingChannels}
-                  disabled={!canEdit}
+                  disabled={editingDisabled}
                   placeholder="Select a channel"
                   className="max-w-[520px]"
                 />
                 <p className="m-0 text-[13px] text-[var(--sq-text-tertiary)]">
                   Releases will use this channel and the pushed package must satisfy the selected channel&apos;s versioning rules.
                 </p>
-                {options.channelError && <Alert type="error" showIcon message={options.channelError} />}
+                {options.channelError && <Alert type="error" showIcon message={options.channelError} action={<Button size="small" onClick={options.reloadChannels}>Retry</Button>} />}
                 <ExternalFeedLifecyclePreview lifecycleId={lifecycleId} phases={phases} failed={lifecycleFailed} />
               </div>
             ))}
@@ -418,8 +352,8 @@ const ExternalFeedTriggerDetail = forwardRef<ExternalFeedTriggerDetailHandle, Ex
                 rows={sourceRows}
                 selectedKeys={selectedKeys}
                 onSelectedKeysChange={setSelectedKeys}
-                selectionDisabled={!canEdit}
-                loading={options.loadingReferences}
+                selectionDisabled={editingDisabled}
+                loading={options.loadingCandidates}
                 emptyText="No package references are stored in this configuration."
                 loadingText="Loading package references…"
                 noMatchText="No package references match your search."

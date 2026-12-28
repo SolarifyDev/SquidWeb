@@ -32,6 +32,7 @@ export interface ExternalFeedConfigurationRead {
 export interface ExternalFeedPackageCandidate extends ExternalFeedSource {
   packageId: string
   stepDisabled: boolean
+  bindingProblem?: string
   feedId: number
   feedName: string | null
   kind: ExternalFeedKind
@@ -155,11 +156,19 @@ export function buildExternalFeedCandidates(
   feeds: ExternalFeedDto[],
 ): ExternalFeedPackageCandidate[] {
   const feedKinds = new Map<number, ExternalFeedKind>()
+  const helmOci = new Set<number>()
   for (const feed of feeds) {
     const kind = externalFeedKind(feed.feedType)
     if (kind) feedKinds.set(feed.id, kind)
+    if (kind === 'helm' && /^oci:\/\//i.test(feed.feedUri?.trimStart())) helmOci.add(feed.id)
   }
 
+  // The engine resolves a source by the action/reference pair across all channel bindings.
+  const counts = new Map<string, number>()
+  for (const reference of packageReferences) {
+    const key = externalFeedSourceKey({ actionName: reference.actionName, packageReferenceName: reference.packageReferenceName ?? '' })
+    counts.set(key, (counts.get(key) ?? 0) + 1)
+  }
   const seen = new Set<string>()
   const candidates: ExternalFeedPackageCandidate[] = []
   for (const reference of packageReferences) {
@@ -176,6 +185,9 @@ export function buildExternalFeedCandidates(
       ...source,
       packageId: reference.packageId,
       stepDisabled: reference.stepIsDisabled === true,
+      bindingProblem: counts.get(key) !== 1
+        ? 'Multiple package references match this action and reference name. Make the binding unique in the deployment process.'
+        : helmOci.has(reference.feedId) ? 'Helm OCI repositories are not supported for External Feed triggers.' : undefined,
       feedId: reference.feedId,
       feedName: reference.feedName ?? null,
       kind,
@@ -209,6 +221,7 @@ function sourceTextProblem(source: ExternalFeedSource): string | null {
 }
 
 function candidateProblem(candidate: ExternalFeedPackageCandidate): string | null {
+  if (candidate.bindingProblem) return candidate.bindingProblem
   const problem = sourceTextProblem(candidate)
   if (problem) return problem
   if (!candidate.packageId || candidate.packageId.includes('#{')) {

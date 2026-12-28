@@ -4,7 +4,11 @@ import { getChannels, type ChannelDto } from 'pages/apis/channel'
 import { getPackageReferences, type PackageReferenceItem } from 'pages/apis/deploymentProcess'
 import { getExternalFeeds, type ExternalFeedDto } from 'pages/apis/externalFeed'
 import type { RequestConfig } from 'utils/request'
-import { buildExternalFeedCandidates } from './externalFeedTriggerModel'
+import {
+  buildExternalFeedCandidates, buildExternalFeedConfiguration, buildExternalFeedSourceRows,
+  disabledExternalFeedSources, externalFeedSourceKey, externalFeedSourceLabel, sameExternalFeedSources,
+  validateExternalFeedSources, type ExternalFeedConfigurationRead,
+} from './externalFeedTriggerModel'
 import { triggerErrorMessage } from './projectTriggerUi'
 
 const OPTION_PAGE_SIZE = 100
@@ -50,7 +54,10 @@ export function loadExternalFeedTriggerPackageReferences(
     .then((response) => response.packageReferences ?? [])
 }
 
-export function useExternalFeedTriggerOptions(projectId: number, spaceId: number, channelId: number | null) {
+export function useExternalFeedTriggerOptions(
+  projectId: number, spaceId: number, channelId: number | null, initial: ExternalFeedConfigurationRead,
+) {
+  const [selectedKeys, setSelectedKeys] = useState(() => initial.sources.map(externalFeedSourceKey))
   const [channels, setChannels] = useState<ChannelDto[]>([])
   const [feeds, setFeeds] = useState<ExternalFeedDto[]>([])
   const [references, setReferences] = useState<PackageReferenceItem[]>([])
@@ -115,7 +122,45 @@ export function useExternalFeedTriggerOptions(projectId: number, spaceId: number
     [references, feeds],
   )
 
+  const unmatchedSources = useMemo(() => {
+    const keys = new Set(candidates.map(externalFeedSourceKey))
+    return initial.sources.filter((source) => !keys.has(externalFeedSourceKey(source)))
+  }, [candidates, initial.sources])
+  const sourceRows = useMemo(() => buildExternalFeedSourceRows(
+    candidates, channelId === initial.channelId ? unmatchedSources : [],
+  ), [candidates, channelId, initial.channelId, unmatchedSources])
+  const rowsByKey = useMemo(() => new Map(sourceRows.map((row) => [row.key, row])), [sourceRows])
+  useEffect(() => {
+    if (loadingReferences || loadingFeeds || referenceError || feedError) return
+    setSelectedKeys((previous) => {
+      const next = previous.filter((key) => rowsByKey.has(key))
+      return next.length === previous.length ? previous : next
+    })
+  }, [rowsByKey, loadingReferences, loadingFeeds, referenceError, feedError])
+
+  const initialKeys = initial.sources.map(externalFeedSourceKey)
+  const sourcesChanged = channelId !== initial.channelId || selectedKeys.length !== initialKeys.length
+    || selectedKeys.some((key) => !initialKeys.includes(key))
+  const loadingCandidates = loadingChannels || loadingFeeds || loadingReferences
+  const sourceOptionsUnavailable = loadingCandidates || !!feedError || !!referenceError || !!channelError
+
+  function prepareConfiguration(id: number, stored?: Record<string, unknown> | null) {
+    const rows = selectedKeys.map((key) => rowsByKey.get(key))
+    const sources = rows.flatMap((row) => row ? [{ actionName: row.actionName, packageReferenceName: row.packageReferenceName }] : [])
+    const disabled = disabledExternalFeedSources(sources, candidates)
+    const problem = sources.length !== selectedKeys.length ? 'Review the selected package references.'
+      : validateExternalFeedSources(sources)
+        ?? (disabled.length ? `These steps are disabled: ${disabled.map(externalFeedSourceLabel).join(', ')}. Remove them before saving.` : null)
+        ?? rows.find((row) => row && !row.selectable)?.note
+    if (problem) return { problem }
+    const configuration = stored && initial.channelId === id && sameExternalFeedSources(sources, initial.sources)
+      ? stored : buildExternalFeedConfiguration(id, sources)
+    return { configuration }
+  }
+
   return {
+    selectedKeys, setSelectedKeys, sourceRows, unmatchedSources, sourcesChanged, prepareConfiguration,
+    loadingCandidates, sourceOptionsUnavailable,
     channels,
     candidates,
     loadingChannels,

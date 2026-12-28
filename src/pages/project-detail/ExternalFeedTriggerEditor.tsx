@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Form, Alert, Button, Input, Select, message } from 'antd'
 import { isNotFound } from 'utils/request'
 import {
@@ -10,17 +10,11 @@ import {
 } from 'pages/apis/projectTrigger'
 import type { ProjectTriggerEditorProps } from './projectTriggerTypes'
 import {
-  buildExternalFeedConfiguration,
-  buildExternalFeedSourceRows,
-  disabledExternalFeedSources,
   externalFeedCreateRelease,
   externalFeedSourceKey,
   externalFeedSourceLabel,
   externalFeedTriggerLabel,
   readExternalFeedConfiguration,
-  sameExternalFeedSources,
-  validateExternalFeedSources,
-  type ExternalFeedSource,
 } from './externalFeedTriggerModel'
 import { ExternalFeedLifecyclePreview, ExternalFeedSourcesPicker, useExternalFeedLifecycle } from './externalFeedTriggerSections'
 import { formatTriggerLabel, triggerErrorCode, triggerErrorMessage } from './projectTriggerUi'
@@ -75,7 +69,6 @@ export default function ExternalFeedTriggerEditor({
     description: trigger?.description ?? '',
     channelId: initialRead.channelId ?? undefined,
   }))
-  const [selectedKeys, setSelectedKeys] = useState<string[]>(() => initialRead.sources.map(externalFeedSourceKey))
   const [sourceError, setSourceError] = useState('')
   const [saving, setSaving] = useState(false)
   const [refreshRequired, setRefreshRequired] = useState(false)
@@ -84,42 +77,14 @@ export default function ExternalFeedTriggerEditor({
   const [form] = Form.useForm<TriggerFormValues>()
   const [repairSelectionRequired, setRepairSelectionRequired] = useState(false)
   const selectedChannelId = Form.useWatch('channelId', form) ?? (repairSelectionRequired ? null : initial.channelId ?? null)
-  const options = useExternalFeedTriggerOptions(scope.projectId, scope.spaceId, selectedChannelId)
+  const options = useExternalFeedTriggerOptions(scope.projectId, scope.spaceId, selectedChannelId, initialRead)
 
   const selectedChannel = options.channels.find((channel) => channel.id === selectedChannelId)
   // Channels without their own lifecycle inherit the project lifecycle, matching the detail page.
   const lifecycleId = selectedChannel?.lifecycleId ?? projectLifecycleId ?? null
   const { phases: lifecyclePhases, failed: lifecycleFailed } = useExternalFeedLifecycle(lifecycleId)
 
-  const candidateKeys = useMemo(
-    () => new Set(options.candidates.map(externalFeedSourceKey)),
-    [options.candidates],
-  )
-  const unmatchedSources = useMemo(
-    () => initialRead.sources.filter((source) => !candidateKeys.has(externalFeedSourceKey(source))),
-    [initialRead.sources, candidateKeys],
-  )
-  const sourceRows = useMemo(() => buildExternalFeedSourceRows(
-    options.candidates,
-    selectedChannelId === initialRead.channelId ? unmatchedSources : [],
-  ), [options.candidates, selectedChannelId, initialRead.channelId, unmatchedSources])
-  const sourcesByKey = useMemo(() => {
-    const map = new Map<string, ExternalFeedSource>()
-    sourceRows.forEach((row) => map.set(row.key, {
-      actionName: row.actionName,
-      packageReferenceName: row.packageReferenceName,
-    }))
-    return map
-  }, [sourceRows])
-
-  useEffect(() => {
-    if (options.loadingReferences || options.loadingFeeds) return
-    const available = new Set(sourceRows.map((row) => row.key))
-    setSelectedKeys((previous) => {
-      const next = previous.filter((key) => available.has(key))
-      return next.length === previous.length ? previous : next
-    })
-  }, [sourceRows, options.loadingReferences, options.loadingFeeds])
+  const { sourceRows, unmatchedSources, selectedKeys, setSelectedKeys, sourcesChanged, prepareConfiguration } = options
 
   const channelOptions = useMemo(() => {
     const byId = new Map(options.channels.map((channel) => [channel.id, channel.name]))
@@ -149,8 +114,6 @@ export default function ExternalFeedTriggerEditor({
       if ((form.getFieldValue('description')?.trim() ?? '') === (current?.description?.trim() ?? '')) {
         form.setFieldValue('description', latest.description ?? '')
       }
-      const sourcesChanged = selectedChannelId !== initialRead.channelId
-        || selectedKeys.slice().sort().join('|') !== initialRead.sources.map(externalFeedSourceKey).sort().join('|')
       if (!sourcesChanged || latest.configuration == null) {
         const read = readExternalFeedConfiguration(latest.configuration)
         setRepairSelectionRequired(read.channelId == null)
@@ -169,8 +132,7 @@ export default function ExternalFeedTriggerEditor({
     }
   }
 
-  const loadingCandidates = options.loadingChannels || options.loadingFeeds || options.loadingReferences
-  const sourceOptionsUnavailable = loadingCandidates || !!options.feedError || !!options.referenceError
+  const { loadingCandidates, sourceOptionsUnavailable } = options
 
   const save = async (values: TriggerFormValues) => {
     if (saving || refreshRequired || !canUpdate) return
@@ -182,18 +144,9 @@ export default function ExternalFeedTriggerEditor({
       setSourceError('Wait for the package references and external feeds to load before saving.')
       return
     }
-    const sources = selectedKeys
-      .map((key) => sourcesByKey.get(key))
-      .filter((source): source is ExternalFeedSource => source != null)
-    const sourceProblem = validateExternalFeedSources(sources)
-    if (sourceProblem) {
-      setSourceError(sourceProblem)
-      document.getElementById('trigger-sources')?.scrollIntoView({ block: 'center' })
-      return
-    }
-    const disabledSources = disabledExternalFeedSources(sources, options.candidates)
-    if (disabledSources.length > 0) {
-      setSourceError(`These steps are disabled: ${disabledSources.map(externalFeedSourceLabel).join(', ')}. Remove them before saving.`)
+    const { configuration, problem } = prepareConfiguration(values.channelId, current?.configuration)
+    if (!configuration) {
+      setSourceError(problem)
       document.getElementById('trigger-sources')?.scrollIntoView({ block: 'center' })
       return
     }
@@ -206,11 +159,6 @@ export default function ExternalFeedTriggerEditor({
 
     try {
       if (current) {
-        const configurationChanged = current.configuration == null || initialRead.channelId !== values.channelId
-          || !sameExternalFeedSources(sources, initialRead.sources)
-        const configuration = configurationChanged
-          ? buildExternalFeedConfiguration(values.channelId, sources)
-          : current.configuration!
         const change = await updateProjectTrigger({
           ...scope,
           ...externalFeedCreateRelease,
@@ -230,7 +178,7 @@ export default function ExternalFeedTriggerEditor({
           description,
           // New triggers start enabled; use Enable/Disable on the trigger page to change it later.
           isDisabled: false,
-          configuration: buildExternalFeedConfiguration(values.channelId, sources),
+          configuration,
         })
         message.success('Trigger created.')
         onSaved(change)
@@ -337,6 +285,7 @@ export default function ExternalFeedTriggerEditor({
               setSelectedKeys(keys)
               setSourceError('')
             }}
+            selectionDisabled={saving}
             loading={loadingCandidates}
             emptyText={selectedChannelId == null
               ? 'Select a channel to load package references.'
@@ -368,7 +317,7 @@ export default function ExternalFeedTriggerEditor({
       cancelPath={cancelPath}
       saving={saving}
       saveDisabled={refreshRequired || !canUpdate || sourceOptionsUnavailable}
-      extraDirty={selectedKeys.slice().sort().join('|') !== initialRead.sources.map(externalFeedSourceKey).sort().join('|')}
+      extraDirty={sourcesChanged}
       onFinish={save}
       sections={sections}
     >

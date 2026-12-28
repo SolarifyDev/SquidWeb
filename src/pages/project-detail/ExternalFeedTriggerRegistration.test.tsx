@@ -2,6 +2,8 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { AxiosError, AxiosHeaders } from 'axios'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, expect, it, vi } from 'vitest'
+import { getEnvironments } from 'pages/apis/environment'
+import { getMachines } from 'pages/apis/machine'
 import { getChannels } from 'pages/apis/channel'
 import { getPackageReferences } from 'pages/apis/deploymentProcess'
 import { getExternalFeeds } from 'pages/apis/externalFeed'
@@ -213,6 +215,26 @@ it('edits an External Feed trigger inline and enables Save only after changes', 
   expect(await screen.findByText('Trigger updated.')).toBeInTheDocument()
 })
 
+it('locks all configuration fields while saving and restores editing after a failed request', async () => {
+  let rejectSave!: (error: Error) => void
+  vi.mocked(updateProjectTrigger).mockImplementationOnce(() => new Promise((_, reject) => { rejectSave = reject }))
+  renderAt('31')
+  await screen.findByText(/Latest packages in channel Production/)
+  fireEvent.click(screen.getByRole('button', { name: 'Expand all' }))
+  const name = screen.getByLabelText('Release trigger name')
+  const source = await screen.findByLabelText('Select api in Deploy API')
+  fireEvent.change(name, { target: { value: 'Pending update' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(name).toBeDisabled())
+  expect(screen.getByLabelText('Trigger description')).toBeDisabled()
+  expect(screen.getByRole('combobox')).toBeDisabled()
+  expect(source).toBeDisabled()
+  rejectSave(new Error('Save failed'))
+  await screen.findByText('Save failed')
+  expect(name).toBeEnabled()
+  expect(name).toHaveValue('Pending update')
+})
+
 it('keeps unavailable triggers read-only', async () => {
   vi.mocked(getProjectTrigger).mockResolvedValue({ ...detail, configuration: null, isAvailable: false, isDisabled: true })
   renderAt('31/edit')
@@ -327,6 +349,29 @@ it('keeps the inline draft if the user cancels disabling the trigger', async () 
   expect(changeProjectTrigger).not.toHaveBeenCalled()
 })
 
+it('shows a completed baseline check without a run or target lookups', async () => {
+  hasPermission.mockReturnValue(true)
+  vi.mocked(getProjectTrigger).mockResolvedValue({
+    ...detail, lastCheckedAt: '2026-12-07T02:00:00Z', lastOutcome: 'External feed baseline established.',
+    isDisabled: true, nextDueAt: '2026-12-07T02:01:00Z',
+  })
+  renderAt('31')
+  await waitFor(() => expect(screen.getAllByText(/Last checked .*External feed baseline established/).length).toBeGreaterThan(0))
+  expect(screen.queryByText(/Next check/)).toBeNull()
+  expect(getEnvironments).not.toHaveBeenCalled()
+  expect(getMachines).not.toHaveBeenCalled()
+})
+
+it('retries failed history reads without claiming the release history is empty', async () => {
+  vi.mocked(getProjectTriggerHistory).mockRejectedValueOnce(new Error('History read failed'))
+  renderAt('31')
+  await screen.findByText('History read failed')
+  expect(screen.queryByText(/hasn't created a release/)).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+  await waitFor(() => expect(screen.getAllByText(/hasn't created a release/).length).toBeGreaterThan(0))
+  expect(getProjectTriggerHistory).toHaveBeenCalledTimes(2)
+})
+
 it('renders discovered packages and the last release from history', async () => {
   const history: Awaited<ReturnType<typeof getProjectTriggerHistory>> = {
     totalCount: 1,
@@ -399,7 +444,7 @@ it('expands and collapses every detail section independently', async () => {
   expect(channelPanel).toBeDefined()
   if (!channelPanel) throw new Error('Channel section not found')
   expect(channelPanel).toHaveAttribute('aria-expanded', 'false')
-  expect(screen.getByText('This trigger hasn\'t executed yet.')).toBeInTheDocument()
+  expect(await screen.findAllByText('This trigger has not been checked yet.')).toHaveLength(2)
 
   fireEvent.click(screen.getByRole('button', { name: 'Expand all' }))
   expect(channelPanel).toHaveAttribute('aria-expanded', 'true')
@@ -413,7 +458,7 @@ it('expands and collapses every detail section independently', async () => {
   ]) {
     expect(screen.getByText(prompt)).toBeInTheDocument()
   }
-  expect(screen.getByText(/This trigger hasn't executed yet\. Squid will run it every minute/)).toBeInTheDocument()
+  expect(screen.getByText('This trigger has not been checked yet.')).toBeInTheDocument()
   expect(screen.getByText("This trigger hasn't created a release yet.")).toBeInTheDocument()
 
   fireEvent.click(screen.getByRole('button', { name: 'Collapse all' }))

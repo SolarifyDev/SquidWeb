@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom'
 import { ArrowRightOutlined, DownOutlined, MoreOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons'
 import { Alert, Descriptions, Dropdown, Input, Modal, Pagination, Select, message, type MenuProps } from 'antd'
@@ -26,7 +26,7 @@ import ProjectTriggerHistory from './ProjectTriggerHistory'
 import ExternalFeedTriggerDetail, { type ExternalFeedTriggerDetailHandle } from './ExternalFeedTriggerDetail'
 import { externalFeedCreateRelease } from './externalFeedTriggerModel'
 import { findProjectTriggerType, projectTriggerTypeLabel, projectTriggerTypes } from './projectTriggerTypes'
-import { formatTriggerDate, formatTriggerLabel, missingTriggerActionPermissions, triggerActionPermissions, triggerErrorCode, triggerErrorMessage, TRIGGER_PAGE_SIZE } from './projectTriggerUi'
+import { formatTriggerDate, formatTriggerLabel, missingTriggerActionPermissions, triggerErrorCode, triggerErrorMessage, TRIGGER_PAGE_SIZE } from './projectTriggerUi'
 import './triggerTypePicker.css'
 
 interface TriggerPageProps {
@@ -476,15 +476,19 @@ function NewTrigger({ scope, basePath, projectLifecycleId }: TriggerPageProps) {
   }))
   const preview = choices.find((choice) => choice.id === previewId) ?? choices.find((choice) => choice.supported) ?? choices[0]
   const selected = choices.find((choice) => choice.id === typeId)
-  const selectedRequirements = selected
-    ? Array.from(new Set(selected.registration.actionTypes.flatMap(triggerActionPermissions)))
-    : []
-  const selectedMissing = selectedRequirements.filter((permission) => !hasPermission(permission))
+  const permittedTypes = useMemo(() => types?.filter((type) =>
+    missingTriggerActionPermissions(hasPermission, type.actionType).length === 0,
+  ), [types, hasPermission])
+  // A single permitted action is enough to open a multi-action editor.
+  const selectedMissing = selected ? (types ?? [])
+    .filter((type) => findProjectTriggerType(type) === selected.registration)
+    .map((type) => missingTriggerActionPermissions(hasPermission, type.actionType))
+    .sort((a, b) => a.length - b.length)[0] ?? [] : []
   if (selected?.supported && canEdit && !loadingPermissions && selectedMissing.length === 0) {
     return (
       <selected.registration.Editor
         key={selected.id}
-        availableTypes={types ?? undefined}
+        availableTypes={permittedTypes}
         projectLifecycleId={projectLifecycleId}
         scope={scope}
         cancelPath={`${basePath}/new`}
@@ -815,7 +819,10 @@ function TriggerDetail({ scope, basePath, projectLifecycleId, triggerId, edit }:
           configurationWarning={configurationWarning}
           onDirtyChange={setDetailDirty}
           onSavingChange={setDetailSaving}
-          onSaved={() => setReload((value) => value + 1)}
+          onSaved={() => {
+            setLoading(true)
+            setReload((value) => value + 1)
+          }}
           onNotFound={() => {
             message.warning('The trigger or project is no longer available.')
             navigate(basePath, { replace: true })

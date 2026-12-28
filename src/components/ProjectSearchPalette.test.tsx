@@ -2,6 +2,7 @@ import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { UnsavedChangesProvider, useUnsavedChangesGuard } from 'contexts/UnsavedChangesContext';
 import ProjectSearchPalette from './ProjectSearchPalette';
 
 const getProjects = vi.fn();
@@ -36,6 +37,22 @@ describe('global search', () => {
     expect(await screen.findAllByText('Squid Engine')).toHaveLength(1);
     expect(screen.queryByText('Gone Project')).not.toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /Projects/ })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('keeps an unsaved trigger open when search navigation is cancelled', async () => {
+    function DirtyPage() {
+      useUnsavedChangesGuard(true);
+      return <ProjectSearchPalette />;
+    }
+    render(<MemoryRouter initialEntries={['/Spaces-1/projects/web/triggers/31']}>
+      <UnsavedChangesProvider><DirtyPage /><Where /></UnsavedChangesProvider>
+    </MemoryRouter>);
+    const input = screen.getByRole('combobox', { name: 'Search' });
+    fireEvent.focus(input);
+    await screen.findByText('Squid Engine');
+    fireEvent.keyDown(input, { key: 'Enter' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Continue Editing' }));
+    expect(screen.getByTestId('where')).toHaveTextContent('/Spaces-1/projects/web/triggers/31');
   });
 
   it('searches everything after Tab and opens the highlighted result with Enter', async () => {

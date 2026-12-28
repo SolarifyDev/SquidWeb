@@ -246,6 +246,7 @@ export interface CreateReleaseTriggerHistoryProps {
   runs: ProjectTriggerRun[]
   loading: boolean
   error: string
+  retry: () => void
   projectPath: string
   /** Lets the host page drive the section state (for Expand all / Collapse all). */
   openPanel?: (key: 'lastExecution' | 'lastRelease') => boolean
@@ -264,6 +265,7 @@ export function CreateReleaseTriggerHistory({
   runs,
   loading,
   error,
+  retry,
   projectPath,
   openPanel,
   onTogglePanel,
@@ -280,12 +282,16 @@ export function CreateReleaseTriggerHistory({
   const lastReleaseVersion = releaseMatchesSummary ? trigger.lastReleaseVersion : null
   const lastReleaseAt = (releaseMatchesSummary ? trigger.lastReleaseCreatedAt : null) ?? lastReleaseRun?.observedAt ?? null
   const latestOutcome = latestRun ? triggerRunStates[latestRun.status]?.label ?? latestRun.status : '—'
-  const executionSummary = latestRun
+  const checkSummary = trigger.lastCheckedAt
+    ? `Last checked ${formatTriggerDate(trigger.lastCheckedAt)}${trigger.lastOutcome ? ' · ' + trigger.lastOutcome : ''}`
+    : 'This trigger has not been checked yet.'
+  const historyStatus = loading ? 'Loading history…' : error ? 'History unavailable' : null
+  const executionSummary = historyStatus ?? (latestRun
     ? `${latestOutcome} · ${formatTriggerDate(latestRun.observedAt)}`
-    : 'This trigger hasn\'t executed yet.'
+    : checkSummary)
   const releaseSummary = lastReleaseId != null
     ? `Release ${lastReleaseVersion ?? `#${lastReleaseId}`} on ${formatTriggerDate(lastReleaseAt)}`
-    : 'This trigger hasn\'t created a release yet.'
+    : historyStatus ?? "This trigger hasn't created a release yet."
 
   const isOpen = (key: HistoryPanelKey) => (openPanel ? openPanel(key) : !!expanded[key])
   const toggle = (key: HistoryPanelKey) => {
@@ -299,6 +305,7 @@ export function CreateReleaseTriggerHistory({
   return (
     <>
       <TriggerGroupHeader title="History" />
+      {error && <Alert type="error" showIcon message={error} action={<Button size="small" onClick={retry}>Retry</Button>} />}
 
       <SettingsDetailPanel
         title="Last Trigger Execution"
@@ -307,15 +314,19 @@ export function CreateReleaseTriggerHistory({
         onToggle={() => toggle('lastExecution')}
       >
         {error ? (
-          <Alert type="error" showIcon message={error} />
+          <p>{checkSummary}</p>
         ) : loading ? (
           <CalmLoadingPlaceholder rows={2} minHeight={80} label="Loading trigger history" />
         ) : !latestRun ? (
           <p className="m-0 text-[13.5px] text-[var(--sq-text-secondary)]">
-            This trigger hasn&apos;t executed yet. Squid will run it every minute to check for new versions of the packages you&apos;ve selected.
+            {checkSummary}
+            {!trigger.isDisabled && trigger.isAvailable && trigger.nextDueAt && (
+              <span className="block">Next check {formatTriggerDate(trigger.nextDueAt)}</span>
+            )}
           </p>
         ) : (
           <dl className="m-0 grid grid-cols-[160px_minmax(0,1fr)] gap-x-4 gap-y-2">
+            {trigger.lastCheckedAt && <div className="col-span-2 text-[var(--sq-text-secondary)]">{checkSummary}</div>}
             <dt className="text-[13px] text-[var(--sq-text-tertiary)]">Outcome:</dt>
             <dd className="m-0 min-w-0 text-[13.5px] text-[var(--sq-text-secondary)]">
               <StatusChip tone={triggerRunStates[latestRun.status]?.tone ?? 'neutral'}>{latestOutcome}</StatusChip>
@@ -350,7 +361,7 @@ export function CreateReleaseTriggerHistory({
         onToggle={() => toggle('lastRelease')}
       >
         {lastReleaseId == null ? (
-          <p className="m-0 text-[13.5px] text-[var(--sq-text-secondary)]">This trigger hasn&apos;t created a release yet.</p>
+          <p className="m-0 text-[13.5px] text-[var(--sq-text-secondary)]">{releaseSummary}</p>
         ) : (
           <p className="m-0 text-[13.5px] text-[var(--sq-text-secondary)]">
             <Link

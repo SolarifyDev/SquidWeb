@@ -95,7 +95,7 @@ it('validates required sources, name lengths and case-insensitive duplicates', (
   ])).toBeNull()
 })
 
-it('only keeps container and Helm package references and deduplicates them case-insensitively', () => {
+it('only keeps container and Helm bindings and groups duplicate names case-insensitively', () => {
   const candidates = buildExternalFeedCandidates(
     [
       reference({}),
@@ -109,6 +109,25 @@ it('only keeps container and Helm package references and deduplicates them case-
   expect(candidates).toEqual([
     expect.objectContaining({ actionName: 'Deploy API', packageReferenceName: 'api', kind: 'container' }),
     expect.objectContaining({ actionName: 'Deploy Chart', packageReferenceName: 'platform-chart', kind: 'helm' }),
+  ])
+})
+
+it('rejects ambiguous channel bindings and Helm OCI while allowing HTTP Helm charts', () => {
+  const rows = buildExternalFeedSourceRows(buildExternalFeedCandidates([
+    reference({}),
+    reference({ actionName: 'deploy api', packageId: 'other' }),
+    reference({ actionName: 'OCI', feedId: 2 }),
+    reference({ actionName: 'HTTP', feedId: 3 }),
+  ], [
+    feed({}),
+    feed({ id: 2, feedType: 'Helm Feed', feedUri: '  OCI://registry.example.com/charts' }),
+    feed({ id: 3, feedType: 'Helm Feed', feedUri: 'https://charts.example.com' }),
+  ]))
+
+  expect(rows).toMatchObject([
+    { selectable: false, note: expect.stringContaining('Multiple package references') },
+    { selectable: false, note: expect.stringContaining('Helm OCI') },
+    { selectable: true },
   ])
 })
 

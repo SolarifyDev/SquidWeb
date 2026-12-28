@@ -55,8 +55,9 @@ export function triggerActionPermissions(actionType: string): string[] {
     case 'AutoDeploy':
     case 'DeployLatestRelease':
     case 'DeployLatestReleaseToEnvironment':
-    case 'DeployNewRelease':
       return ['DeploymentCreate']
+    case 'DeployNewRelease':
+      return ['DeploymentCreate', 'ReleaseCreate']
     default:
       return []
   }

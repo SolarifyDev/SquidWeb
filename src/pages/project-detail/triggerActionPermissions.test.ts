@@ -7,9 +7,15 @@ describe('trigger action permissions', () => {
   })
 
   it('requires DeploymentCreate for deployment actions', () => {
-    for (const action of ['AutoDeploy', 'DeployNewRelease', 'DeployLatestRelease', 'DeployLatestReleaseToEnvironment']) {
+    for (const action of ['AutoDeploy', 'DeployLatestRelease', 'DeployLatestReleaseToEnvironment']) {
       expect(triggerActionPermissions(action)).toEqual(['DeploymentCreate'])
     }
+  })
+
+  it('requires release creation only for schedules creating a new release', () => {
+    const canDeploy = (permission: string) => permission === 'DeploymentCreate'
+    expect(missingTriggerActionPermissions(canDeploy, 'DeployNewRelease')).toEqual(['ReleaseCreate'])
+    expect(missingTriggerActionPermissions(canDeploy, 'DeployLatestRelease')).toEqual([])
   })
 
   it('reports only the permissions the user is missing', () => {

@@ -210,6 +210,19 @@ it('filters the trigger sources by step or package name', async () => {
   expect(screen.getByRole('row', { name: /Deploy Chart/ })).toBeInTheDocument()
 })
 
+it('keeps Helm OCI sources visible but prevents choosing them for a new trigger', async () => {
+  vi.mocked(getExternalFeeds).mockResolvedValue({
+    count: 2,
+    externalFeeds: [feeds[0], { ...feeds[1], feedUri: 'oci://registry.example.com/charts' }],
+  })
+  renderEditor()
+  await chooseChannel('Production')
+  const row = await screen.findByRole('row', { name: /Deploy Chart/ })
+  expect(within(row).getByRole('checkbox')).toBeDisabled()
+  expect(within(row).getByText(/Helm OCI repositories are not supported/)).toBeInTheDocument()
+  expect(screen.getByLabelText('Select api in Deploy API')).toBeEnabled()
+})
+
 it('disables package sources whose package ID cannot be resolved', async () => {
   renderEditor()
   await chooseChannel('Production')

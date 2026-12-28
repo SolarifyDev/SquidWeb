@@ -41,13 +41,13 @@ interface RunHistorySummary {
 }
 
 export default function ProjectTriggerHistory({ projectId, spaceId, triggerId, renderSummary, showRunHistory = true }: ProjectTriggerKey & {
-  renderSummary?: (summary: RunHistorySummary) => ReactNode
+  renderSummary?: (summary: RunHistorySummary & { retry: () => void }) => ReactNode
   showRunHistory?: boolean
 }) {
   const { projectName = '' } = useParams()
   const { space } = useSpace()
   const { hasPermission } = usePermissions()
-  const { environments, machines } = useTriggerTargets(spaceId, hasPermission('MachineView'))
+  const { environments, machines } = useTriggerTargets(spaceId, hasPermission('MachineView'), showRunHistory)
   const [pageIndex, setPageIndex] = useState(1)
   const [result, setResult] = useState<ProjectTriggerPage<ProjectTriggerRun>>({ totalCount: 0, items: [] })
   const [loading, setLoading] = useState(true)
@@ -120,11 +120,12 @@ export default function ProjectTriggerHistory({ projectId, spaceId, triggerId, r
     return () => controller.abort()
   }, [projectId, spaceId, triggerId, pageIndex, reload, showSummary])
 
-  if (!showRunHistory) return <>{renderSummary?.(summary)}</>
+  const summaryContent = renderSummary?.({ ...summary, retry: () => setReload((value) => value + 1) })
+  if (!showRunHistory) return <>{summaryContent}</>
 
   return (
     <>
-      {renderSummary?.(summary)}
+      {summaryContent}
       <TriggerSection
         title="Run history" headingId="trigger-history-heading" delayMs={120}
         actions={
