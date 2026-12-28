@@ -1,5 +1,6 @@
 import { axiosInstance, post } from 'utils/request'
 import { getAuthToken, handleUnauthorizedSession } from 'utils/auth'
+import { signInReasonForErrorKind } from 'utils/apiErrors'
 
 export interface OpenClawChatMessageDto {
   role: 'system' | 'user' | 'assistant'
@@ -142,7 +143,10 @@ export async function streamOpenClawDirectChat(
   })
 
   if (response.status === 401) {
-    handleUnauthorizedSession()
+    const body = typeof response.json === 'function' ? await response.json().catch(() => null) : null
+    const reason = signInReasonForErrorKind(typeof body?.errorKind === 'string' ? body.errorKind : null)
+    if (reason) handleUnauthorizedSession(undefined, reason)
+    else handleUnauthorizedSession()
     return
   }
 

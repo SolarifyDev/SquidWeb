@@ -10,6 +10,7 @@ import { UserRolesSettings } from './UserRolesSettings'
 import { PackageStorageSettings } from './PackageStorageSettings'
 import { ApiKeysSettings } from './ApiKeysSettings'
 import { AssistantSettings } from './AssistantSettings'
+import { AuthenticationSettings } from './AuthenticationSettings'
 
 type SettingsSection = {
   key: string
@@ -25,6 +26,7 @@ const SETTINGS_SECTIONS: SettingsSection[] = [
   { key: 'user-roles', label: 'User Roles', description: 'Manage role definitions and granted permissions.', requiredPermission: 'UserRoleView' },
   { key: 'api-keys', label: 'API Keys', description: 'Review and revoke the API keys of every user.', requiredPermission: 'UserView' },
   { key: 'package-storage', label: 'Built-in feed storage', description: 'Choose where the built-in feed stores pushed packages.', requiredPermission: 'AdministerSystem' },
+  { key: 'authentication', label: 'Authentication', description: 'Configure instance-wide two-factor authentication policy.', requiredPermission: 'AdministerSystem' },
   { key: 'ai-agent', label: 'AI Agent', description: "Configure the model behind the in-product assistant.", requiredPermission: 'AdministerSystem' },
 ]
 
@@ -134,6 +136,8 @@ export default function SettingsPage() {
             <ApiKeysSettings spaceId={spaceId} canEdit={hasPermission('UserEdit')} />
           ) : activeSection?.key === 'package-storage' ? (
             <PackageStorageSettings />
+          ) : activeSection?.key === 'authentication' ? (
+            <AuthenticationSettings />
           ) : activeSection?.key === 'ai-agent' ? (
             <AssistantSettings />
           ) : (

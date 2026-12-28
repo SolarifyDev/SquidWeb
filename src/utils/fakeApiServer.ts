@@ -13,6 +13,7 @@ export interface SentRequest {
 export interface FakeAnswer {
   status: number
   body?: unknown
+  headers?: Record<string, string>
 }
 
 export const envelope = (data: unknown, code = 200, msg: string | null = null) => ({ code, msg, data })
@@ -41,8 +42,8 @@ export function fakeApiServer(...answers: FakeAnswer[]) {
   axiosInstance.defaults.adapter = (async (config: InternalAxiosRequestConfig) => {
     sent.push({ method: String(config.method).toUpperCase(), url: String(config.url), params: config.params, data: parseBody(config.data) })
 
-    const { status, body } = answers[Math.min(sent.length - 1, answers.length - 1)] ?? { status: 200, body: envelope(null) }
-    const response = { data: body, status, statusText: String(status), headers: {}, config }
+    const { status, body, headers } = answers[Math.min(sent.length - 1, answers.length - 1)] ?? { status: 200, body: envelope(null) }
+    const response = { data: body, status, statusText: String(status), headers: headers ?? {}, config }
 
     if (status >= 200 && status < 300) return response
 

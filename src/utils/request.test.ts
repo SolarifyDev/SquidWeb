@@ -40,7 +40,14 @@ describe('space id injection', () => {
     expect(await bodyOf('/package-stores-archive/create')).toEqual({ id: 1, spaceId: 1 })
   })
 
-  it.each(['/v2/users', '/v2/users/me/api-keys', '/api/v2/users/7/api-keys'])('scopes a versioned route by its resource: %s stays server-wide', async (url) => {
+  it.each([
+    '/v2/users',
+    '/v2/users/me/api-keys',
+    '/api/v2/users/7/api-keys',
+    '/v2/mfa-challenges/verify',
+    '/v2/mfa-challenges/enrollment/start',
+    '/v2/authentication-settings',
+  ])('scopes a versioned route by its resource: %s stays server-wide', async (url) => {
     expect(await bodyOf(url)).toEqual({ id: 1 })
   })
 })
@@ -114,6 +121,68 @@ describe('canonical (v2) requests', () => {
 
     await expect(apiV2.get('/v2/users/me/api-keys')).rejects.toMatchObject({ code: 401, status: 401 })
     expect(handleUnauthorizedSession).toHaveBeenCalledTimes(1)
+  })
+
+  it('signs out with two-factor-required reason on 401 TwoFactorRequired', async () => {
+    answer(401, { code: 401, msg: 'Two-factor required', errorKind: 'TwoFactorRequired', data: null })
+
+    await expect(apiV2.get('/v2/projects')).rejects.toMatchObject({ code: 401, status: 401 })
+    expect(handleUnauthorizedSession).toHaveBeenCalledWith(undefined, 'two-factor-required')
+  })
+
+  it('signs out with session-revoked reason on 401 SessionRevoked', async () => {
+    answer(401, { code: 401, msg: 'Session revoked', errorKind: 'SessionRevoked', data: null })
+
+    await expect(apiV2.get('/v2/projects')).rejects.toMatchObject({ code: 401, status: 401 })
+    expect(handleUnauthorizedSession).toHaveBeenCalledWith(undefined, 'session-revoked')
+  })
+
+  it.each(['MfaVerificationFailed', 'MfaChallengeInvalid'])(
+    'does not sign out on 401 with errorKind %s',
+    async (errorKind) => {
+      answer(401, { code: 401, msg: 'Invalid code', errorKind, data: null })
+
+      await expect(apiV2.post('/v2/users/me/mfa/disable', {})).rejects.toMatchObject({ code: 401, status: 401 })
+      expect(handleUnauthorizedSession).not.toHaveBeenCalled()
+    },
+  )
+
+  it('does not attach Authorization or sign out when skipAuth is true', async () => {
+    let receivedAuth: unknown
+    axiosInstance.defaults.adapter = (async (config: InternalAxiosRequestConfig) => {
+      receivedAuth = config.headers?.Authorization
+      const response = {
+        data: { code: 401, msg: 'Challenge invalid', errorKind: 'MfaChallengeInvalid', data: null },
+        status: 401,
+        statusText: '401',
+        headers: {},
+        config,
+      }
+      throw new AxiosError('Request failed with status code 401', 'ERR_BAD_REQUEST', config, null, response)
+    }) as AxiosAdapter
+
+    await expect(apiV2.post('/v2/mfa-challenges/verify', { challengeToken: 't', code: '123456' }, { skipAuth: true }))
+      .rejects.toMatchObject({ code: 401, status: 401 })
+    expect(receivedAuth).toBeUndefined()
+    expect(handleUnauthorizedSession).not.toHaveBeenCalled()
+  })
+
+  it('captures Retry-After header seconds on 429 rate-limit errors', async () => {
+    axiosInstance.defaults.adapter = (async (config: InternalAxiosRequestConfig) => {
+      const response = {
+        data: { code: 429, msg: 'Rate limited', errorKind: 'MfaRateLimited', data: null },
+        status: 429,
+        statusText: '429',
+        headers: { 'retry-after': '45' },
+        config,
+      }
+      throw new AxiosError('Request failed with status code 429', 'ERR_BAD_REQUEST', config, null, response)
+    }) as AxiosAdapter
+
+    const error = await apiV2.post('/v2/mfa-challenges/verify', {}, { skipAuth: true }).catch((caught) => caught)
+
+    expect(error).toBeInstanceOf(ApiError)
+    expect(error).toMatchObject({ code: 429, status: 429, retryAfterSeconds: 45 })
   })
 
   it('leaves legacy calls rejecting with the raw axios error on a non-2xx answer', async () => {

@@ -1,7 +1,20 @@
 import axios, { AxiosError, type Method } from 'axios'
-import { getAuthToken, handleUnauthorizedSession } from 'utils/auth'
-import { ApiError, apiV2, type ApiResponse } from 'utils/request'
+import {
+  getAuthToken,
+  getAuthUser,
+  handleUnauthorizedSession,
+  shouldLogoutOn401,
+  signInReasonForErrorKind,
+  updateAuthToken,
+} from 'utils/auth'
+import { ApiError, apiV2, parseRetryAfterHeader, type ApiResponse } from 'utils/request'
 import { resolveAuthBaseUrl } from 'utils/apiBase'
+
+export type LoginStage =
+  | 'authenticated'
+  | 'password-change-required'
+  | 'enrollment-required'
+  | 'mfa-required'
 
 export interface LoginRequestDto {
   userName: string
@@ -13,12 +26,19 @@ export interface UserAccountDto {
   userName: string
   displayName: string
   isSystem: boolean
+  isDisabled?: boolean
+  isService?: boolean
+  createdDate?: string
   createdAtUtc: string
 }
 
 export interface LoginResponseData {
-  accessToken: string
-  expiresAtUtc: string
+  stage: LoginStage
+  accessToken: string | null
+  expiresAtUtc: string | null
+  challengeToken: string | null
+  challengeExpiresAtUtc: string | null
+  factorType: string | null
   userAccount: UserAccountDto
   mustChangePassword: boolean
 }
@@ -36,6 +56,16 @@ export interface ChangePasswordCommand {
   userId: number
   currentPassword?: string | null
   newPassword: string
+}
+
+export interface ChangeMyPasswordCommand {
+  currentPassword: string
+  newPassword: string
+}
+
+export interface ChangePasswordResponseData {
+  accessToken?: string | null
+  expiresAtUtc?: string | null
 }
 
 export interface UpdateUserStatusCommand {
@@ -57,13 +87,33 @@ function buildAuthHeaders(includeJson = true) {
   return headers
 }
 
-function normalizeUserAccount(raw: any): UserAccountDto {
+export function normalizeUserAccount(raw: any): UserAccountDto {
+  const created = String(raw?.createdAtUtc ?? raw?.createdDate ?? '').trim()
   return {
     id: Number(raw?.id ?? 0),
     userName: String(raw?.userName ?? raw?.username ?? '').trim(),
     displayName: String(raw?.displayName ?? raw?.name ?? raw?.userName ?? '').trim(),
     isSystem: raw?.isSystem === true,
-    createdAtUtc: String(raw?.createdAtUtc ?? raw?.createdDate ?? '').trim(),
+    isDisabled: raw?.isDisabled === true,
+    isService: raw?.isService === true,
+    createdDate: created,
+    createdAtUtc: created,
+  }
+}
+
+export function normalizeLoginResponse(raw: any): LoginResponseData {
+  return {
+    stage: raw?.stage as LoginStage,
+    accessToken: typeof raw?.accessToken === 'string' && raw.accessToken ? raw.accessToken : null,
+    expiresAtUtc: typeof raw?.expiresAtUtc === 'string' && raw.expiresAtUtc ? raw.expiresAtUtc : null,
+    challengeToken: typeof raw?.challengeToken === 'string' && raw.challengeToken ? raw.challengeToken : null,
+    challengeExpiresAtUtc:
+      typeof raw?.challengeExpiresAtUtc === 'string' && raw.challengeExpiresAtUtc
+        ? raw.challengeExpiresAtUtc
+        : null,
+    factorType: typeof raw?.factorType === 'string' && raw.factorType.trim() ? raw.factorType.trim() : null,
+    mustChangePassword: raw?.mustChangePassword === true,
+    userAccount: normalizeUserAccount(raw?.userAccount),
   }
 }
 
@@ -94,13 +144,28 @@ async function requestAuth<T = any, D = any>(
     })
 
     if (res.data.code !== AUTH_SUCCESS_CODE) {
-      throw new ApiError(res.data.msg || 'Request failed', res.data.code, res.status, res.data)
+      throw new ApiError(
+        res.data.msg || 'Request failed',
+        res.data.code,
+        res.status,
+        res.data,
+        parseRetryAfterHeader(res.headers),
+      )
     }
 
     return res.data.data
   } catch (error) {
     const err = error as AxiosError<any>
-    if (err.response?.status === 401) handleUnauthorizedSession()
+    if (authRequired && err.response?.status === 401) {
+      const body = err.response.data as Record<string, unknown> | null | undefined
+      const rawKind = body?.errorKind ?? body?.ErrorKind
+      const errorKind = typeof rawKind === 'string' && rawKind.trim() ? rawKind.trim() : null
+      if (shouldLogoutOn401(errorKind)) {
+        const reason = signInReasonForErrorKind(errorKind)
+        if (reason) handleUnauthorizedSession(undefined, reason)
+        else handleUnauthorizedSession()
+      }
+    }
     if (err.response?.data) {
       const body = err.response.data
       throw new ApiError(
@@ -108,6 +173,7 @@ async function requestAuth<T = any, D = any>(
         Number(body.code ?? err.response.status ?? 500),
         err.response.status,
         body,
+        parseRetryAfterHeader(err.response.headers),
       )
     }
     throw error
@@ -116,11 +182,7 @@ async function requestAuth<T = any, D = any>(
 
 export async function login(request: LoginRequestDto): Promise<LoginResponseData> {
   const data = await requestAuth<LoginResponseData, LoginRequestDto>('POST', '/auth/login', request, false)
-  return {
-    ...data,
-    mustChangePassword: data?.mustChangePassword === true,
-    userAccount: normalizeUserAccount(data?.userAccount),
-  }
+  return normalizeLoginResponse(data)
 }
 
 // Signing in stays on the legacy auth root (it has no canonical route); the signed-in calls below use their canonical /v2/users routes.
@@ -136,10 +198,30 @@ export async function getCurrentUser(): Promise<CurrentUserDto> {
   return normalizeCurrentUser(data?.userAccount ?? data?.user ?? data)
 }
 
+/**
+ * Self-service password change via `/v2/users/me/password`.
+ * Immediately replaces the local JWT when the server issues an upgraded token for the new `sign_in_version`.
+ */
+export async function changeMyPassword(command: ChangeMyPasswordCommand): Promise<ChangePasswordResponseData | null> {
+  ensureSignedIn()
+
+  const data = await apiV2.post<ChangePasswordResponseData | null, ChangeMyPasswordCommand>('/v2/users/me/password', command)
+  if (data?.accessToken) {
+    updateAuthToken(data.accessToken, data.expiresAtUtc)
+  }
+  return data ?? null
+}
+
 export async function changePassword(command: ChangePasswordCommand): Promise<void> {
   ensureSignedIn()
 
-  await apiV2.post<void, ChangePasswordCommand>(`/v2/users/${command.userId}/password`, command)
+  const data = await apiV2.post<ChangePasswordResponseData | null, ChangePasswordCommand>(
+    `/v2/users/${command.userId}/password`,
+    command,
+  )
+  if (data?.accessToken && getAuthUser()?.id === command.userId) {
+    updateAuthToken(data.accessToken, data.expiresAtUtc)
+  }
 }
 
 export async function updateUserStatus(userId: number, command: UpdateUserStatusCommand): Promise<void> {

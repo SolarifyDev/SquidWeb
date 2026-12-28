@@ -1,7 +1,7 @@
 import { FormEvent, useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { ExclamationCircleFilled } from '@ant-design/icons'
-import { changePassword } from 'pages/apis/account'
+import { changeMyPassword } from 'pages/apis/account'
 import { clearMustChangePasswordRequirement, getAuthUser } from 'utils/auth'
 
 function readRedirect(search: string) {
@@ -49,8 +49,7 @@ export default function ChangePasswordPage() {
     try {
       setSubmitting(true)
       setError(null)
-      await changePassword({
-        userId: authUser.id,
+      await changeMyPassword({
         currentPassword,
         newPassword,
       })

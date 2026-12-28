@@ -5,6 +5,8 @@ export const AUTH_MUST_CHANGE_PASSWORD_KEY = 'AUTH_MUST_CHANGE_PASSWORD'
 
 const TOKEN_EXPIRY_SKEW_MS = 5 * 60 * 1000
 
+export type SignInReason = 'two-factor-required' | 'session-revoked'
+
 export interface AuthUser {
   id: number
   userName: string
@@ -81,6 +83,19 @@ export function setAuthSession(token: string, user?: AuthUser | null, options?: 
   }
 }
 
+export function updateAuthToken(token: string, expiresAtUtc?: string | null) {
+  try {
+    window.localStorage.setItem(AUTH_TOKEN_KEY, token)
+    if (expiresAtUtc) {
+      window.localStorage.setItem(AUTH_EXPIRES_AT_KEY, expiresAtUtc)
+    } else if (expiresAtUtc === null) {
+      window.localStorage.removeItem(AUTH_EXPIRES_AT_KEY)
+    }
+  } catch {
+    // ignore storage failures
+  }
+}
+
 export function clearAuthSession() {
   try {
     window.localStorage.removeItem(AUTH_TOKEN_KEY)
@@ -118,18 +133,34 @@ export function clearMustChangePasswordRequirement() {
   }
 }
 
-export function redirectToSignIn(redirectPath?: string | null) {
+const NON_LOGOUT_401_ERROR_KINDS = new Set<string>([
+  'MfaVerificationFailed',
+  'MfaChallengeInvalid',
+])
+
+export function shouldLogoutOn401(errorKind: string | null | undefined): boolean {
+  return !errorKind || !NON_LOGOUT_401_ERROR_KINDS.has(errorKind)
+}
+
+export function signInReasonForErrorKind(errorKind: string | null | undefined): SignInReason | undefined {
+  if (errorKind === 'TwoFactorRequired') return 'two-factor-required'
+  if (errorKind === 'SessionRevoked') return 'session-revoked'
+  return undefined
+}
+
+export function redirectToSignIn(redirectPath?: string | null, reason?: SignInReason) {
   try {
     const currentPath = redirectPath ?? `${window.location.pathname}${window.location.search}${window.location.hash}`
     if (window.location.pathname.startsWith('/users/sign-in')) return
     const redirect = encodeURIComponent(currentPath)
-    window.location.assign(`/users/sign-in?redirect=${redirect}`)
+    const reasonParam = reason ? `&reason=${encodeURIComponent(reason)}` : ''
+    window.location.assign(`/users/sign-in?redirect=${redirect}${reasonParam}`)
   } catch {
     // ignore navigation failures in non-browser contexts
   }
 }
 
-export function handleUnauthorizedSession(redirectPath?: string | null) {
+export function handleUnauthorizedSession(redirectPath?: string | null, reason?: SignInReason) {
   clearAuthSession()
-  redirectToSignIn(redirectPath)
+  redirectToSignIn(redirectPath, reason)
 }

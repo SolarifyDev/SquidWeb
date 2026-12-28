@@ -5,9 +5,12 @@ import * as apiKeys from 'pages/apis/apiKey'
 import PersonalSettingsPage from './PersonalSettingsPage'
 
 vi.mock('pages/apis/account', () => ({
+  changeMyPassword: vi.fn(),
   changePassword: vi.fn(),
   getCurrentUser: vi.fn().mockResolvedValue({ id: 1, userName: 'admin', displayName: 'Admin', isSystem: false }),
 }))
+
+vi.mock('./TwoFactorSection', () => ({ TwoFactorSection: ({ userName }: { userName: string }) => <div>{`2fa section for ${userName}`}</div> }))
 
 vi.mock('pages/apis/apiKey', async (importOriginal) => {
   const actual = await importOriginal<typeof import('pages/apis/apiKey')>()
@@ -42,5 +45,19 @@ describe('My API Keys', () => {
     expect(document.querySelector('a[href*="ExternalToolOctoTools"]')).toBeNull()
     expect(screen.getByRole('button', { name: 'New API Key' })).toBeInTheDocument()
     await waitFor(() => expect(apiKeys.listApiKeys).toHaveBeenCalledWith(apiKeys.MY_API_KEYS, { skip: 0, take: 30 }, {}))
+  })
+})
+
+describe('My Logins', () => {
+  afterEach(() => {
+    vi.clearAllMocks()
+    document.body.innerHTML = ''
+  })
+
+  it('replaces the LDAP placeholder with the real two-factor authentication section', async () => {
+    render(<MemoryRouter initialEntries={['/users/me?tab=logins']}><PersonalSettingsPage /></MemoryRouter>)
+
+    expect(await screen.findByText('2fa section for admin')).toBeInTheDocument()
+    expect(screen.queryByText('LDAP')).toBeNull()
   })
 })
