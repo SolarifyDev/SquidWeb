@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { envelope, fakeApiServer } from 'utils/fakeApiServer'
-import { deleteBuiltInPackageVersion, getBuiltInFeedSummary, getPackageRetention, getPackageVersionRule, getRecipeRecommendations, listBuiltInPackageVersions, listBuiltInPackages, previewPackageRetention, pushBuiltInPackage, setPackageRetention, setPackageVersionRule, type BuiltInPackageVersionDto } from './builtInPackages'
+import { askForPackageAdvice, cancelPackageAdvice, deleteBuiltInPackageVersion, getBuiltInFeedSummary, getPackageAdvice, getPackageRetention, getPackageVersionRule, getRecipeRecommendations, listBuiltInPackageVersions, listBuiltInPackages, packageAdviceEventsPath, previewPackageRetention, pushBuiltInPackage, setPackageRetention, setPackageVersionRule, type BuiltInPackageVersionDto } from './builtInPackages'
 
 const VERSION = { id: 1, packageId: 'Acme.Web', version: '1.2.3+build.5' } as BuiltInPackageVersionDto
 
@@ -55,6 +55,20 @@ describe('builtInPackages api (canonical routes)', () => {
     server = fakeApiServer({ status, body: envelope(null, status, msg) })
 
     await expect(deleteBuiltInPackageVersion(1, 'Acme.Web', '1.0.0')).rejects.toMatchObject({ code: status, message: msg })
+  })
+
+  it('asks for, reads and stops the advice about a version on its encoded path', async () => {
+    const question = { spaceId: 3, packageSha256: 'sha', provider: 'api.example.com', model: 'model-1' }
+    const advice = { available: true, id: 5, status: 'Running' }
+    server = fakeApiServer(...[1, 2, 3].map(() => ({ status: 200, body: envelope(advice) })))
+
+    await expect(getPackageAdvice('Acme.Web', '1.2.3+build.5')).resolves.toEqual(advice)
+    await askForPackageAdvice('Acme.Web', '1.2.3+build.5', question)
+    await cancelPackageAdvice('Acme.Web', '1.2.3+build.5', 3)
+
+    const path = '/v2/packages/Acme.Web/versions/1.2.3%2Bbuild.5/advice'
+    expect(server.sent.map(({ method, url, data }) => [method, url, data])).toEqual([['GET', path, undefined], ['POST', path, question], ['POST', `${path}/cancellation`, { spaceId: 3 }]])
+    expect(packageAdviceEventsPath('Acme.Web', '1.2.3+build.5')).toBe(`${path}/events`)
   })
 
   it('reads the recipe recommendations of a version', async () => {

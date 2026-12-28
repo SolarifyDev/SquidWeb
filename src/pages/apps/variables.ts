@@ -15,6 +15,8 @@ export interface VariableRow {
   required?: boolean
   /** Has the name of one from the Variables page, which stays as it is. */
   besidePage?: boolean
+  /** Taken from a suggestion, so it is in sight. */
+  suggested?: boolean
   stored?: AppVariable
   known?: PackageVariable
 }
@@ -57,6 +59,20 @@ export function inputsOf(rows: VariableRow[]): AppVariableInput[] {
 
 /** Named by the project as needed, and without a value. Whoever knows better may publish without it. */
 export const missingIn = (rows: VariableRow[]) => rows.filter((row) => row.known?.needsPerson && !row.stored && !isChanged(row)).map(({ name }) => name)
+
+/** What the project names and can do without waits behind a button, until it is used. */
+export const isOther = ({ key, known, stored, suggested }: VariableRow) => key.startsWith('known-') && !stored && !suggested && !known?.needsPerson && known?.kind !== 'RandomSecret'
+
+export const rowNamed = (rows: VariableRow[], name: string) => rows.find((row) => sameName(row.name.trim(), name))
+
+/** Fills the row of that name, or adds one. A value that is not given is typed by the person. */
+export function withSuggested(rows: VariableRow[], name: string, value: string | null, isSecret: boolean): VariableRow[] {
+  const row = rowNamed(rows, name)
+
+  if (!row) return [...rows, { ...newRow(name), value: value ?? '', isSensitive: isSecret || value === null, required: true, suggested: true }]
+
+  return rows.map((other) => (other === row ? { ...row, value: value ?? row.value, isSensitive: isSecret || row.isSensitive, suggested: true } : other))
+}
 
 /** Why a row cannot be sent as it is; null when it can. */
 export function rowProblem(row: VariableRow, rows: VariableRow[]) {

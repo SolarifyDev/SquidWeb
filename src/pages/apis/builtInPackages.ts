@@ -205,6 +205,52 @@ export function getRecipeRecommendations(packageId: string, version: string) {
   return apiV2.get<RecipeRecommendations>(`${versionPath(packageId, version)}/recipe-recommendations`)
 }
 
+/** Something the AI suggests, with the place in the project that shows it. Leave out a kind that is not known here. */
+export interface PackageProposal {
+  id: string
+  kind: string
+  /** The port, the page or the variable's value. Null for a secret, and when only a person can know it. */
+  value?: string | null
+  /** Of a variable. */
+  name?: string | null
+  isSecret?: boolean
+  /** In the AI's words. */
+  reason?: string | null
+  file?: string | null
+  line?: number | null
+  quote?: string | null
+}
+
+export interface PackageAdvice {
+  /** Whether it can be asked now. */
+  available: boolean
+  /** Where the project's files would go. */
+  provider?: string | null
+  model?: string | null
+  /** The question asked last about this very file; all that follows is empty when nobody asked. */
+  id?: number | null
+  status?: 'Waiting' | 'Running' | 'Done' | 'Failed' | null
+  resultCode?: string | null
+  proposals?: PackageProposal[] | null
+}
+
+const advicePath = (packageId: string, version: string) => `${versionPath(packageId, version)}/advice`
+
+export const packageAdviceEventsPath = (packageId: string, version: string) => `${advicePath(packageId, version)}/events`
+
+export function getPackageAdvice(packageId: string, version: string) {
+  return apiV2.get<PackageAdvice>(advicePath(packageId, version), { noCache: true, silentLoading: true })
+}
+
+/** Sends files of the version to the model. It is refused when that is not the named one any more. */
+export function askForPackageAdvice(packageId: string, version: string, question: { spaceId: number; packageSha256: string; provider: string; model: string }) {
+  return apiV2.post<PackageAdvice>(advicePath(packageId, version), question)
+}
+
+export function cancelPackageAdvice(packageId: string, version: string, spaceId: number) {
+  return apiV2.post<PackageAdvice>(`${advicePath(packageId, version)}/cancellation`, { spaceId })
+}
+
 const versionRulesPath = (feedId: number) => `/v2/external-feeds/${feedId}/package-version-rules`
 
 export function getPackageVersionRule(feedId: number, packageId: string) {

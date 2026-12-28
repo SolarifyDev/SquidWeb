@@ -112,3 +112,8 @@
 .apps-variable + .apps-variable { border-top: 1px solid var(--sq-border-hairline); }
 .apps-variable-label { display: block; padding: 5px 0; font: 500 12.5px/22px ui-monospace, Menlo, monospace; color: var(--sq-text-primary); overflow-wrap: anywhere; }
 .apps-secret { -webkit-text-security: disc; }
+
+.apps-suggestions { margin: 12px 0 0; padding: 0; list-style: none; }
+.apps-suggestion { padding: 14px 0; border-top: 1px solid var(--sq-border-hairline); }
+.apps-suggestion:last-child { padding-bottom: 0; }
+.apps-suggestion code { font: 12.5px/1.5 ui-monospace, Menlo, monospace; overflow-wrap: anywhere; white-space: pre-wrap; }
