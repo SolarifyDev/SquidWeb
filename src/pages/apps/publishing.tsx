@@ -11,10 +11,12 @@ import { cancelAppSetup, type AppSetup, type AppSetupItem, type AppSetupItemStat
 import { apiErrorMessage } from 'pages/packages/packageUi'
 import type { PublishStep, StepState } from './appsModel'
 import { PublishProgress } from './PublishProgress'
-import { endOfSetup, isSetupOver, nameOfSetup, notesOfSource, pathOfStarted, portRepairOf, reachedTheServer, scriptsThatEnded, startPublish, stateOfStarted } from './setups'
+import { endOfSetup, isSetupOver, nameOfSetup, notesOfSource, pathOfStarted, portRepairOf, reachedTheServer, scriptsThatEnded, startPublish, stateOfStarted, stepsThatEnded } from './setups'
 import { ScriptsQuestion } from './ScriptsQuestion'
 import { StepRow } from './StepRow'
+import { StepsQuestion } from './StepsQuestion'
 import { useAppSetup } from './useAppSetup'
+import { useAppSteps } from './useAppSteps'
 import './apps.css'
 
 const STEP_STATE: Record<AppSetupItemState, StepState> = { Pending: 'wait', Active: 'now', NeedsPerson: 'now', Done: 'done', Failed: 'failed', Cancelled: 'failed' }
@@ -73,6 +75,8 @@ const PublishingPage = () => {
   const setupId = Number(useParams().setupId)
   const { setup, error, reload } = useAppSetup(setupId)
   const app = useAppOf(setup?.projectId)
+  const changedSteps = setup ? stepsThatEnded(setup) : null
+  const { steps, reload: readSteps } = useAppSteps(changedSteps ? setup?.projectId : null, setupId)
   const [stopping, setStopping] = useState(false)
   const [starting, setStarting] = useState(false)
   // Only the page it was started from knows all that was asked for. Elsewhere, publishing again from the start asks the same question.
@@ -111,13 +115,15 @@ const PublishingPage = () => {
     }
   }
 
-  const publishWithoutScripts = async (again: PublishAppCommand) => {
+  const publishAgain = async (again: PublishAppCommand) => {
     setStarting(true)
     try {
-      const started = await startPublish({ ...again, withoutPackageScripts: true })
+      const started = await startPublish(again)
       navigate(pathOfStarted(space.slug, started), { replace: true, state: stateOfStarted(started) })
     } catch (failure) {
       message.error(apiErrorMessage(failure, 'Publishing could not be started.'))
+      // They may be others by now, and then the answer was about steps that are gone.
+      if (again.steps) readSteps()
     } finally {
       setStarting(false)
     }
@@ -142,8 +148,19 @@ const PublishingPage = () => {
         title={`${end ? 'Publish of' : 'Publishing'} ${name}`}
         extra={canStop || (stopping && !end) ? <button type="button" className="sq-btn sq-btn-neutral" disabled={stopping} onClick={askToStop}>{stopping ? 'Stopping…' : 'Stop publishing'}</button> : null}
       />
-      {scripts ? <ScriptsQuestion files={scripts} busy={starting} onWithout={command ? () => void publishWithoutScripts(command) : undefined} /> : null}
-      {end && !scripts ? (
+      {scripts ? <ScriptsQuestion files={scripts} busy={starting} onWithout={command ? () => void publishAgain({ ...command, withoutPackageScripts: true }) : undefined} /> : null}
+      {changedSteps ? (
+        <StepsQuestion
+          names={changedSteps}
+          steps={steps}
+          cannotKeep={command?.steps === 'keep' || Boolean(steps?.kept)}
+          slug={app?.slug}
+          busy={starting}
+          onKeep={command ? () => void publishAgain({ ...command, steps: 'keep', stepsSha256: undefined }) : undefined}
+          onReplace={command ? (stepsSha256) => void publishAgain({ ...command, steps: 'replace', stepsSha256 }) : undefined}
+        />
+      ) : null}
+      {end && !scripts && !changedSteps ? (
         <div className="apps-banner" data-tone={setup.status === 'Failed' ? 'danger' : 'warning'} role="alert">
           <WarningOutlined className="apps-banner-icon" aria-hidden />
           <div className="min-w-0 flex-1 basis-[280px]">

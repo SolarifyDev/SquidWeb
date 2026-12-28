@@ -95,6 +95,23 @@ export interface PublishAppCommand {
   packageSha256?: string
   /** Publishes also when the project holds scripts meant for the server, which Squid Apps does not run. */
   withoutPackageScripts?: boolean
+  /** What becomes of the app's steps when somebody changed them: they stay, or Squid makes them again and what was changed is lost. */
+  steps?: 'keep' | 'replace'
+  /** With `replace`: the steps that may be lost, as {@link AppSteps.sha256}. Others by now, and nothing is replaced. */
+  stepsSha256?: string
+}
+
+/** The steps Squid made for an app, and whether they are still its own. */
+export interface AppSteps {
+  /** Empty when somebody deleted them. */
+  names: string[]
+  /** They are not as Squid made them. */
+  changed: boolean
+  /** A person said that they stay, so Squid no longer makes them. */
+  kept: boolean
+  sha256?: string | null
+  /** The version that was published with the steps as they are now, so its release still shows them. */
+  versionWithThem?: string | null
 }
 
 export interface PublishAppResult {
@@ -121,6 +138,10 @@ export function getApp(projectId: number) {
 /** The app a project is, or null when it is not one (or the server has no apps yet). */
 export function findApp(projectId: number) {
   return apiV2.getOrNull<AppDetail>(`${BASE}/${projectId}`, FRESH)
+}
+
+export function getAppSteps(projectId: number) {
+  return apiV2.get<AppSteps>(`${BASE}/${projectId}/steps`, FRESH)
 }
 
 export async function listAppServers() {

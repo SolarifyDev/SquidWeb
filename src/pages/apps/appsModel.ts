@@ -74,6 +74,15 @@ export function scriptsText(files: string): ProblemText {
   }
 }
 
+/** What to say when a new version would replace steps that somebody changed. */
+export function stepsText(names: string[]): ProblemText {
+  if (names.length === 0) return { title: 'The steps Squid made for this app are gone', help: 'Without them this version cannot go online.' }
+
+  const [step, are] = names.length === 1 ? ['step', 'is'] : ['steps', 'are']
+
+  return { title: `The ${step} of this app ${are} not as Squid made ${names.length === 1 ? 'it' : 'them'}: ${names.join(', ')}`, help: 'This version needs new steps, and Squid does not replace what somebody changed without asking.' }
+}
+
 /** What the app's visitors get while there is a problem. */
 export function consequenceOf(app: AppDto): string {
   if (app.problem?.code === 'server_unreachable') return ''

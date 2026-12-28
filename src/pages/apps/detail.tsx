@@ -18,6 +18,7 @@ import { NewVersionModal } from './NewVersionModal'
 import { PublishProgress } from './PublishProgress'
 import { openSetups, pathOfSetup, pathOfStarted, reachedTheServer, scriptsRefusedBy, startPublish, stateOfStarted, type Started } from './setups'
 import { ScriptsQuestion } from './ScriptsQuestion'
+import { useAppSteps } from './useAppSteps'
 import { usePolling } from './usePolling'
 import './apps.css'
 
@@ -157,6 +158,7 @@ const AppPage = () => {
     return { app, setup: setups[0] ?? null }
   }, `${space.id}/${projectId}`, (shown) => (shown?.setup || shown?.app.status === 'Publishing' ? PUBLISHING_POLL_MS : IDLE_POLL_MS))
   const app = data?.app
+  const { steps, reload: readSteps } = useAppSteps(app?.canPublish ? app.projectId : null, app?.lastTaskId)
 
   if (error) return <PageContainer><div className="sq-list-card"><EmptyState icon={<AppstoreOutlined />} title="This app could not be loaded" description={apiErrorMessage(error, 'Try again in a moment.')} action={<Link className="sq-btn sq-btn-neutral" to={`/${space.slug}/apps`}>All apps</Link>} /></div></PageContainer>
   if (!app) return <PageContainer><div className="sq-list-card"><ListSkeleton /></div></PageContainer>
@@ -233,6 +235,7 @@ const AppPage = () => {
               <h2 className="apps-heading border-b border-[var(--sq-border-hairline)] px-5 py-3.5">Setup</h2>
               <Fact label="Runs on">{whereItRuns(app)}</Fact>
               <Fact label="Online version">{app.version ?? 'None yet'}</Fact>
+              {steps?.kept ? <Fact label="Steps">Managed by you. New versions use them as they are, until you let Squid make them again when you publish one.</Fact> : null}
               {onlyPublishesApps(access) ? null : <Fact label="Everything else"><Link to={`/${space.slug}/projects/${encodeURIComponent(app.slug)}`}>View in Deploy</Link></Fact>}
             </section>
           </div>
@@ -241,7 +244,7 @@ const AppPage = () => {
       {tab === 'versions' ? <div className="sq-list-card">{renderVersions(app.versions)}</div> : null}
       {tab === 'settings' ? <Settings key={app.lastTaskId ?? 0} app={app} spaceId={space.id} canPublish={canPublish && !setup} onPublished={follow} /> : null}
       {tab === 'access' && decides !== 'no' ? <ProjectAccess key={app.projectId} projectId={app.projectId} projectName={app.name} decides={decides} shared={shared} onChanged={() => { setShared(null); reloadMine() }} /> : null}
-      <NewVersionModal app={app} toApp={uploads === 'app'} spaceId={space.id} open={publishing} onClose={() => setPublishing(false)} onPublished={(started) => { setPublishing(false); follow(started) }} />
+      <NewVersionModal app={app} toApp={uploads === 'app'} spaceId={space.id} steps={steps} onStepsStale={readSteps} open={publishing} onClose={() => setPublishing(false)} onPublished={(started) => { setPublishing(false); follow(started) }} />
     </PageContainer>
   )
 }
