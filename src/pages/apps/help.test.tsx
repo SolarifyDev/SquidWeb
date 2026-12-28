@@ -154,6 +154,7 @@ describe('a publish that ended before the server', () => {
     await showRun(ended({ help: help(['change_field', 'retry'], { fields: ['machineId'] }) }), NEW_APP)
 
     expect(await screen.findByText('It is turned off')).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: /web-1/ })).toBeChecked()
     press('Publish again')
     await waitFor(() => expect(startSetup.mock.calls).toEqual([[NEW_APP]]))
   })
