@@ -133,7 +133,8 @@ const AppPage = () => {
   const access = usePermissions()
   const navigate = useNavigate()
   const projectId = Number(useParams().projectId)
-  const justPublished = Boolean((useLocation().state as { published?: boolean } | null)?.published)
+  const arrived = useLocation().state as { published?: boolean; portRepair?: { from: string; to: string } } | null
+  const justPublished = Boolean(arrived?.published)
   const [chosenTab, setTab] = useState<Tab>('overview')
   const [publishing, setPublishing] = useState(false)
   const [goingBack, setGoingBack] = useState(false)
@@ -206,6 +207,7 @@ const AppPage = () => {
       {tab === 'overview' ? (
         <>
           {showsSuccess ? <div className="apps-banner" data-tone="success" role="status"><CheckCircleOutlined className="apps-banner-icon" aria-hidden /><div className="apps-strong">{app.name} is online</div></div> : null}
+          {arrived?.portRepair ? <p className="apps-muted mb-3 mt-0">Squid changed the port your app listens on from {arrived.portRepair.from} to {arrived.portRepair.to} and published it again. Its web address did not change.</p> : null}
           {setup && !reachedTheServer(setup) ? <div className="apps-banner" data-tone="info" role="status"><div className="min-w-0 flex-1 basis-[280px]"><div className="apps-strong">Version {setup.version} is being published</div></div><Link className="sq-btn sq-btn-neutral" to={pathOfSetup(space.slug, setup.id)}>See how far it is</Link></div> : null}
           {refusal ? <p className="apps-muted mb-3 mt-0">{refusal}</p> : null}
           <ProblemBanner app={app} tasksPath={`/${space.slug}/projects/${encodeURIComponent(app.slug)}/tasks`} onSettings={canPublish ? () => setTab('settings') : null} />

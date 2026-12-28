@@ -1,7 +1,7 @@
 import { publishApp, type PublishAppCommand } from 'pages/apis/apps'
 import { listOpenAppSetups, startAppSetup, type AppSetup } from 'pages/apis/appSetups'
 import { isNotFound } from 'pages/packages/packageUi'
-import type { ProblemText } from './appsModel'
+import { describeProblem, type ProblemText } from './appsModel'
 
 export type Started = { setupId: number } | { projectId: number }
 
@@ -45,10 +45,23 @@ const ENDS: Record<string, (setup: AppSetup) => ProblemText> = {
   app_deleted: () => ({ title: 'The app is no longer there', help: 'It was deleted while it was being published.' }),
 }
 
+/** Which port Squid changed, from what was expected at first to what it uses now; null when it changed none. */
+export function portRepairOf({ repairs }: AppSetup) {
+  const ports = (repairs ?? []).filter((repair) => repair.changed === 'container_port')
+
+  return ports.length === 0 ? null : { from: ports[0].from, to: ports[ports.length - 1].to }
+}
+
 /** Why a publish ended without being online; null while it goes on, and when it worked. */
 export function endOfSetup(setup: AppSetup): ProblemText | null {
   if (setup.status === 'Cancelled') return { title: 'Publishing was stopped', help: 'Publish again when you are ready.' }
   if (setup.status !== 'Failed') return null
 
-  return ENDS[setup.resultCode ?? '']?.(setup) ?? { title: 'Publishing did not finish', help: 'Publish again.' }
+  const end = ENDS[setup.resultCode ?? '']?.(setup)
+  if (end) return end
+
+  // It was to be published again, and then could not be: the reason is still that of the publish before.
+  if (setup.resultCode && setup.repairs?.length) return describeProblem({ code: setup.resultCode, detail: setup.resultDetail, version: setup.version })
+
+  return { title: 'Publishing did not finish', help: 'Publish again.' }
 }
