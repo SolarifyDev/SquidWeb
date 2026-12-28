@@ -87,7 +87,7 @@ function ProblemBanner({ app, spaceId, tasksPath, onSettings, onNewVersion, onPu
         <div className="text-[13px] leading-5 text-[var(--sq-text-secondary)]">{[text.help, consequenceOf(app)].filter(Boolean).join(' ')}</div>
       </div>
       {text.fixInSettings && onSettings ? <button type="button" className="sq-btn sq-btn-neutral" onClick={onSettings}>Change settings</button> : null}
-      {helpsTo(help, 'new_version') && onNewVersion ? <button type="button" className="sq-btn sq-btn-neutral" onClick={onNewVersion}>Upload a fixed version</button> : null}
+      {helpsTo(help, 'new_version') && onNewVersion ? <button type="button" className="sq-btn sq-btn-neutral" onClick={onNewVersion}>Publish a fixed version</button> : null}
       {failed ? <button type="button" className="sq-btn sq-btn-neutral" disabled={starting} onClick={() => void publishAgain()}>Publish again</button> : null}
       {text.fixInTasks ? <Link className="sq-btn sq-btn-neutral" to={tasksPath}>Open its tasks</Link> : null}
     </div>

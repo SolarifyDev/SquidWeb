@@ -181,7 +181,7 @@ const PublishingPage = () => {
           </div>
           <div className="flex flex-wrap gap-2">
             {canRetry && command ? <button type="button" className="sq-btn sq-btn-primary" disabled={starting} onClick={() => void publishAgain(command)}>Publish again</button> : null}
-            {fixesApp && appPath ? <Link className="sq-btn sq-btn-primary" to={appPath} state={{ newVersion: true }}>Upload a fixed version</Link> : null}
+            {fixesApp && appPath ? <Link className="sq-btn sq-btn-primary" to={appPath} state={{ newVersion: true }}>Publish a fixed version</Link> : null}
             {startsAnew ? <Link className="sq-btn sq-btn-primary" to={`/${space.slug}/apps/new`}>{setup.projectId ? 'Publish it as a new app' : 'Choose the project again'}</Link> : null}
             <Link className="sq-btn sq-btn-neutral" to={appPath && setup.resultCode !== 'app_deleted' ? appPath : `/${space.slug}/apps`}>{appPath && setup.resultCode !== 'app_deleted' ? 'Open the app' : 'All apps'}</Link>
           </div>

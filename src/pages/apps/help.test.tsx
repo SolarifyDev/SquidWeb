@@ -220,7 +220,7 @@ describe('a publish that ended before the server', () => {
 
   it('leadsToTheUpload_OnTheAppsPage_Once', async () => {
     await showRun(ended({ projectId: 7, help: help(['new_version']) }))
-    fireEvent.click(await screen.findByRole('link', { name: 'Upload a fixed version' }))
+    fireEvent.click(await screen.findByRole('link', { name: 'Publish a fixed version' }))
 
     expect(await screen.findByText('Publish a new version of Shop')).toBeInTheDocument()
     expect(screen.getByTestId('where')).toHaveTextContent('{"pathname":"/Spaces-3/apps/7","state":null}')
@@ -231,7 +231,7 @@ describe('a publish that ended before the server', () => {
     await showRun(ended({ projectId: 7, help: help(['new_version']) }))
     await waitFor(() => expect(getApp).toHaveBeenCalled())
 
-    expect(screen.queryByRole('link', { name: 'Upload a fixed version' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Publish a fixed version' })).toBeNull()
   })
 })
 
@@ -263,7 +263,7 @@ describe('the app page', () => {
 
   it('opensTheUpload', async () => {
     await showApp(failed(['new_version']))
-    press('Upload a fixed version')
+    press('Publish a fixed version')
 
     expect(await screen.findByText('Publish a new version of Shop')).toBeInTheDocument()
   })
@@ -277,6 +277,6 @@ describe('the app page', () => {
   it('whoMayOnlyLook_IsOfferedNothing', async () => {
     await showApp({ ...failed(['new_version', 'retry', 'change_field'], { help: help(['new_version', 'retry', 'change_field'], { fields: ['containerPort'] }) }), canPublish: false })
 
-    for (const name of ['Publish again', 'Upload a fixed version', 'Change settings']) expect(screen.queryByRole('button', { name })).toBeNull()
+    for (const name of ['Publish again', 'Publish a fixed version', 'Change settings']) expect(screen.queryByRole('button', { name })).toBeNull()
   })
 })
