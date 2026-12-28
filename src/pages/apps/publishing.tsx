@@ -11,7 +11,7 @@ import { cancelAppSetup, type AppSetup, type AppSetupItem, type AppSetupItemStat
 import { apiErrorMessage } from 'pages/packages/packageUi'
 import type { PublishStep, StepState } from './appsModel'
 import { PublishProgress } from './PublishProgress'
-import { endOfSetup, isSetupOver, nameOfSetup, notesOfSource, pathOfStarted, portRepairOf, reachedTheServer, scriptsThatEnded, startPublish, stateOfStarted, stepsThatEnded } from './setups'
+import { copyNoteOf, endOfSetup, isSetupOver, nameOfSetup, notesOfSource, pathOfStarted, portRepairOf, reachedTheServer, scriptsThatEnded, startPublish, stateOfStarted, stepsThatEnded } from './setups'
 import { ScriptsQuestion } from './ScriptsQuestion'
 import { StepRow } from './StepRow'
 import { StepsQuestion } from './StepsQuestion'
@@ -86,11 +86,12 @@ const PublishingPage = () => {
   const worked = setup?.status === 'Succeeded'
   const portRepair = setup ? portRepairOf(setup) : null
   const [portFrom, portTo] = [portRepair?.from, portRepair?.to]
+  const copyNote = setup ? copyNoteOf(setup) : null
   const notes = setup ? notesOfSource(setup).join('\n') : ''
 
   useEffect(() => {
-    if (goesToApp && appPath) navigate(appPath, { replace: true, state: { published: worked, ...(portFrom && portTo ? { portRepair: { from: portFrom, to: portTo } } : {}), ...(notes ? { sourceNotes: notes.split('\n') } : {}) } })
-  }, [goesToApp, appPath, worked, portFrom, portTo, notes, navigate])
+    if (goesToApp && appPath) navigate(appPath, { replace: true, state: { published: worked, ...(portFrom && portTo ? { portRepair: { from: portFrom, to: portTo } } : {}), ...(copyNote ? { copyNote } : {}), ...(notes ? { sourceNotes: notes.split('\n') } : {}) } })
+  }, [goesToApp, appPath, worked, portFrom, portTo, copyNote, notes, navigate])
 
   if (error && !setup) return <PageContainer><div className="sq-list-card"><EmptyState icon={<AppstoreOutlined />} title="This publish could not be loaded" description={apiErrorMessage(error, 'Try again in a moment.')} action={<Link className="sq-btn sq-btn-neutral" to={`/${space.slug}/apps`}>All apps</Link>} /></div></PageContainer>
   if (!setup || goesToApp) return <PageContainer><div className="sq-list-card"><ListSkeleton /></div></PageContainer>
@@ -179,7 +180,7 @@ const PublishingPage = () => {
         </div>
       ) : null}
       {can('open_task') ? <WaitingBanner slug={app?.slug} spaceSlug={space.slug} /> : null}
-      {end ? null : <p className="apps-muted mb-3 mt-0">{setup.version ? `Version ${setup.version}. ` : ''}{stopping ? 'It is being stopped.' : isEnding ? 'It is about to end.' : 'You can leave this page, publishing carries on.'}</p>}
+      {end ? null : <p className="apps-muted mb-3 mt-0">{copyNote ? `${copyNote} ` : setup.version ? `Version ${setup.version}. ` : ''}{stopping ? 'It is being stopped.' : isEnding ? 'It is about to end.' : 'You can leave this page, publishing carries on.'}</p>}
       {notes ? <div className="apps-banner" data-tone="warning" role="status"><div className="min-w-0 flex-1 basis-[280px] break-words text-[13px] leading-5">{notes.split('\n').map((note) => <div key={note}>{note}</div>)}</div></div> : null}
       <Steps setup={setup} onOver={reload} />
     </PageContainer>

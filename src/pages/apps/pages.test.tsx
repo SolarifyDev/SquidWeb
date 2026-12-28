@@ -1295,6 +1295,36 @@ describe('a publish that goes on by itself', () => {
     expect(screen.queryByText(/changed the port/)).toBeNull()
   })
 
+  it.each([
+    ['1.0.1.1', '1.0.1', 'Published again as 1.0.1.1, with the same files. Version 1.0.1 was published with other settings and stays as it was.'],
+    ['1.0.1', undefined, null],
+  ])('theSameFilesUnderAnotherVersion_AreSaidWhileItGoesOn_AndOnTheAppsPage: %s', async (version, copiedFrom, told) => {
+    getSetup.mockResolvedValue(setup({ projectId: 7, version, copiedFrom }))
+    getApp.mockResolvedValue(detail())
+    open('/Spaces-3/apps/publishing/12')
+
+    expect(await screen.findByText(/You can leave this page/)).toHaveTextContent(told ?? 'Version 1.0.1. You can leave')
+
+    await waitFor(() => expect(setupStreams()).toHaveLength(1))
+    await tellSetup(deploying({ status: 'Succeeded', version, copiedFrom, items: items('Done', 'Done') }))
+
+    expect(await screen.findByText('Shop is online')).toBeInTheDocument()
+    if (told) expect(screen.getByText(told)).toBeInTheDocument()
+    else expect(screen.queryByText(/with the same files/)).toBeNull()
+  })
+
+  it.each([
+    ['variables', 'was published before without its variables, and stays as it was. Publish a new version.'],
+    ['parts', 'was published before with other parts,'],
+    ['steps', 'was published before with other steps,'],
+    ['something newer', 'was published before with other settings,'],
+  ])('aVersionThatCannotGetWhatWasChosen_SaysWhatItIsWithout: %s', async (resultDetail, told) => {
+    getSetup.mockResolvedValue(setup({ projectId: 7, status: 'Failed', resultCode: 'release_without_settings', resultDetail, items: items('Failed') }))
+    open('/Spaces-3/apps/publishing/12')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(told)
+  })
+
   it('aRepairThatCouldNotBePublished_SaysWhyItFailedBefore_AndNotThatThePortWasChanged', async () => {
     getSetup.mockResolvedValue(setup({ projectId: 7, status: 'Failed', resultCode: 'port_mismatch', resultDetail: '3000', items: items('Failed'), repairs: ports(['8080', '3000']) }))
     open('/Spaces-3/apps/publishing/12')
