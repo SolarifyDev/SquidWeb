@@ -137,6 +137,7 @@ describe('RunScriptEditor save payload', () => {
       'Squid.Action.Script.ScriptFileName': 'deploy',
     }],
   ] as const)('resaves an existing %s step without dropping or duplicating settings', async (source, sourceProperties) => {
+    getExternalFeeds.mockResolvedValue({ count: 1, externalFeeds: [{ id: 1, name: 'Archives', feedType: 'NuGet' }] })
     const ref = createRef<StepEditorHandle>()
     const expected: Record<string, string> = {
       ...sourceProperties,
@@ -153,6 +154,8 @@ describe('RunScriptEditor save payload', () => {
       actions: [{ ...action, properties }],
     }
     render(<RunScriptEditor ref={ref} step={step} processId={11} projectId={3} spaceId="1" stepIndex={0} onSave={vi.fn()} />)
+
+    if (source === 'Package') await screen.findByText('Archives', { selector: '.ant-select-selection-item' })
 
     await act(async () => {
       await ref.current?.save()
@@ -218,11 +221,12 @@ describe('RunScriptEditor save payload', () => {
       'Squid.Action.Script.ScriptFileName': 'deploy.ps1',
     }
     const properties = Object.entries(expected).map(([propertyName, propertyValue], id) => ({ id, actionId: action.id, propertyName, propertyValue }))
-    const step = { ...inlineStep, actions: [{ ...action, properties }] }
+    const step = { ...inlineStep, packageRequirement: 'BeforePackageAcquisition', actions: [{ ...action, properties }] }
     render(<RunScriptEditor ref={ref} step={step} processId={11} projectId={3} spaceId="1" stepIndex={0} onSave={vi.fn()} />)
 
     await act(async () => { await ref.current?.save() })
 
+    expect(savedStepOf(updateDeploymentStep).packageRequirement).toBe('AfterPackageAcquisition')
     expect(propertiesOf(savedStepOf(updateDeploymentStep).actions[0].properties)).toEqual(expected)
   })
 
@@ -261,12 +265,12 @@ describe('RunScriptEditor save payload', () => {
     return { ...inlineStep, actions: [{ ...action, properties: actionProperties }] }
   }
 
-  it('shows the language inferred from the Git script file extension when no override is stored', async () => {
+  it.each(['sh', 'csx', 'fsx'])('matches the engine Bash default for .%s without an override', async (extension) => {
     render(<RunScriptEditor ref={createRef<StepEditorHandle>()} step={gitStep({
       'Squid.Action.Script.ScriptSource': 'GitRepository',
       'Squid.Action.Git.RepositoryUrl': 'https://example.com/scripts.git',
       'Squid.Action.Git.Reference': 'main',
-      'Squid.Action.Script.ScriptPath': 'scripts/deploy.sh',
+      'Squid.Action.Script.ScriptPath': `scripts/deploy.${extension}`,
     })} processId={11} projectId={3} spaceId="1" stepIndex={0} onSave={vi.fn()} />)
 
     expect(await screen.findByText('Bash')).toBeInTheDocument()
@@ -283,7 +287,7 @@ describe('RunScriptEditor save payload', () => {
     fireEvent.change(screen.getByPlaceholderText('scripts/deploy.sh'), { target: { value: 'deploy' } })
     const languageField = screen.getByText('Script language').closest('[data-field-id="script-language"]') as HTMLElement
     fireEvent.mouseDown(within(languageField).getByRole('combobox'))
-    fireEvent.click(await screen.findByText('PowerShell'))
+    fireEvent.click(await screen.findByText('PowerShell', { selector: '.ant-select-item-option-content' }))
 
     await act(async () => { await ref.current?.save() })
 
@@ -316,7 +320,8 @@ describe('RunScriptEditor save payload', () => {
     const ref = createRef<StepEditorHandle>()
     render(<RunScriptEditor ref={ref} step={unrecognizedLanguageStep()} processId={11} projectId={3} spaceId="1" stepIndex={0} onSave={vi.fn()} />)
 
-    expect(screen.getAllByText('Pwsh').length).toBeGreaterThan(0)
+    expect(screen.getByText('Pwsh')).toBeInTheDocument()
+    expect(screen.getByText(/engine falls back to Bash/)).toBeInTheDocument()
 
     await act(async () => { await ref.current?.save() })
 
@@ -329,7 +334,7 @@ describe('RunScriptEditor save payload', () => {
 
     const languageField = screen.getByText('Script language').closest('[data-field-id="script-language"]') as HTMLElement
     fireEvent.mouseDown(within(languageField).getByRole('combobox'))
-    fireEvent.click(await screen.findByText('Bash'))
+    fireEvent.click(await screen.findByText('Bash', { selector: '.ant-select-item-option-content' }))
 
     await act(async () => { await ref.current?.save() })
 
@@ -352,8 +357,67 @@ describe('RunScriptEditor save payload', () => {
     expect(searchExternalFeedPackages).not.toHaveBeenCalled()
   })
 
-  it('opens a step with only a stray repository URL as Inline, like the server does', async () => {
-    const step = gitStep({ 'Squid.Action.Git.RepositoryUrl': 'https://example.com/legacy.git' })
+  it('does not search or save while a saved feed is loading, or search after a failed load', async () => {
+    const ref = createRef<StepEditorHandle>()
+    let fail!: () => void
+    getExternalFeeds.mockReturnValue(new Promise((_, reject) => { fail = () => reject(new Error('Unavailable')) }))
+    const step = gitStep({
+      'Squid.Action.Script.ScriptSource': 'Package',
+      'Squid.Action.Package.FeedId': '15',
+      'Squid.Action.Package.PackageId': 'scripts',
+      'Squid.Action.Script.ScriptFileName': 'deploy.sh',
+    })
+    render(<RunScriptEditor ref={ref} step={step} processId={11} projectId={3} spaceId="1" stepIndex={0} onSave={vi.fn()} />)
+    await act(async () => { await ref.current?.save() })
+    expect(updateDeploymentStep).not.toHaveBeenCalled()
+    await act(async () => { fail() })
+    expect(await screen.findByText(/Cannot verify this feed/)).toBeInTheDocument()
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 400)) })
+    expect(searchExternalFeedPackages).not.toHaveBeenCalled()
+  })
+
+  it('ignores an in-flight search when the feed is refreshed and becomes unsupported', async () => {
+    let finish!: (result: { packages: string[] }) => void
+    searchExternalFeedPackages.mockReturnValue(new Promise((resolve) => { finish = resolve }))
+    getExternalFeeds.mockResolvedValueOnce({ externalFeeds: [{ id: 15, name: 'Archives', feedType: 'NuGet' }] })
+      .mockResolvedValueOnce({ externalFeeds: [{ id: 15, name: 'Images', feedType: 'Docker' }] })
+    const step = gitStep({
+      'Squid.Action.Script.ScriptSource': 'Package',
+      'Squid.Action.Package.FeedId': '15',
+      'Squid.Action.Package.PackageId': 'scripts',
+      'Squid.Action.Script.ScriptFileName': 'deploy.sh',
+    })
+    render(<RunScriptEditor step={step} processId={11} projectId={3} spaceId="1" stepIndex={0} onSave={vi.fn()} />)
+    await vi.waitFor(() => expect(searchExternalFeedPackages).toHaveBeenCalledTimes(1))
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh feeds' }))
+    await screen.findByText('Images', { selector: '.ant-select-selection-item' })
+    await act(async () => { finish({ packages: ['scripts-old'] }) })
+    const packageField = screen.getByText('Package ID').closest('[data-field-id="package-id"]') as HTMLElement
+    fireEvent.mouseDown(within(packageField).getByRole('combobox'))
+    expect(screen.queryByText('scripts-old')).not.toBeInTheDocument()
+  })
+
+  it('preserves an unknown source instead of converting it to Git on save', async () => {
+    const ref = createRef<StepEditorHandle>()
+    const step = gitStep({
+      'Squid.Action.Script.ScriptSource': 'ImportedSource',
+      'Squid.Action.Script.ScriptPath': 'deploy.sh',
+    })
+    render(<RunScriptEditor ref={ref} step={step} processId={11} projectId={3} spaceId="1" stepIndex={0} onSave={vi.fn()} />)
+    await act(async () => { await ref.current?.save() })
+    expect(savedStepOf(updateDeploymentStep).actions[0].properties).toEqual(step.actions[0].properties)
+  })
+
+  it.each([
+    { 'Squid.Action.Git.RepositoryUrl': 'https://example.com/legacy.git' },
+    { 'Squid.Action.Script.ScriptPath': 'deploy.sh' },
+    {
+      'Squid.Action.Package.FeedId': '15',
+      'Squid.Action.Package.PackageId': 'scripts',
+      'Squid.Action.Script.ScriptFileName': 'deploy.sh',
+    },
+  ] as Record<string, string>[])('keeps a missing source Inline despite leftover fields %j', async (properties) => {
+    const step = gitStep(properties)
     render(<RunScriptEditor ref={createRef<StepEditorHandle>()} step={step} processId={11} projectId={3} spaceId="1" stepIndex={0} onSave={vi.fn()} />)
 
     expect(screen.getByText('Inline Source Code')).toBeInTheDocument()

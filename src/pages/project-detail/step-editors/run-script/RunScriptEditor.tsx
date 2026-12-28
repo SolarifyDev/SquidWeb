@@ -1,4 +1,4 @@
-import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
+import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useState } from 'react'
 import { Alert, AutoComplete, Checkbox, ConfigProvider, Input, Modal, Radio, Select, message } from 'antd'
 import { CopyOutlined, FullscreenExitOutlined, FullscreenOutlined, ReloadOutlined } from '@ant-design/icons'
 import CodeMirror from '@uiw/react-codemirror'
@@ -21,7 +21,7 @@ import { SectionGroup } from '../shared/SectionGroup'
 import { StepIcon } from '../shared/StepIcon'
 import { StepField, useStepValidation, type StepFieldIssue } from '../shared/StepValidation'
 import { Val, Default, Empty } from '../shared/Summary'
-import { useProcessCapabilities } from '../shared/RunbookProcessContext'
+import { useProcessCapabilities, useRunbookProcessContext } from '../shared/RunbookProcessContext'
 import { useSaveDeploymentStep } from '../shared/useSaveDeploymentStep'
 
 const ACTION_TYPE = 'Squid.Script'
@@ -67,7 +67,7 @@ const StepPropertyFilterSet = new Set<string>([
   ...TARGET_ROLE_PROPERTY_NAMES,
 ])
 
-type ScriptSource = 'Inline' | 'GitRepository' | 'Package' | 'Variable'
+type ScriptSource = 'Inline' | 'GitRepository' | 'Package' | 'Variable' | 'Unknown'
 type ScriptSyntax = 'PowerShell' | 'Bash' | 'CSharp' | 'FSharp' | 'Python'
 /** 'Auto', a known language, or an unrecognized stored value kept verbatim so saving never rewrites it. */
 type ScriptSyntaxOverride = string
@@ -167,21 +167,11 @@ function normalizeBoolean(value: string | undefined): boolean {
 }
 
 const SCRIPT_SYNTAX_LABELS: Record<ScriptSyntax, string> = { PowerShell: 'PowerShell', Bash: 'Bash', CSharp: 'C#', FSharp: 'F#', Python: 'Python' }
-const SCRIPT_LANGUAGE_OPTIONS: { label: string; value: ScriptSyntaxOverride }[] = [
-  { label: 'Auto-detect from file extension', value: 'Auto' },
-  { label: 'Bash', value: 'Bash' },
-  { label: 'PowerShell', value: 'PowerShell' },
-  { label: 'Python', value: 'Python' },
-]
 const SCRIPT_EXTENSION_SYNTAX: Record<string, ScriptSyntax> = {
   '.sh': 'Bash',
   '.bash': 'Bash',
   '.ps1': 'PowerShell',
   '.py': 'Python',
-  '.cs': 'CSharp',
-  '.csx': 'CSharp',
-  '.fs': 'FSharp',
-  '.fsx': 'FSharp',
 }
 
 function isKnownScriptSyntax(value: string): boolean {
@@ -210,9 +200,9 @@ function resolveScriptSyntax(
   inlineSyntax: ScriptSyntax,
   override: ScriptSyntaxOverride,
   scriptPath: string,
-): string {
+): ScriptSyntax {
   if (source !== 'GitRepository' && source !== 'Package') return inlineSyntax
-  return override === 'Auto' ? inferScriptSyntaxFromPath(scriptPath) ?? 'Bash' : override
+  return override === 'Auto' ? inferScriptSyntaxFromPath(scriptPath) ?? 'Bash' : normalizeScriptSyntax(override, 'Bash')
 }
 const RUN_CONDITION_PHRASES: Record<string, string> = { Success: 'when previous steps succeed', Failure: 'only when a previous step fails', Always: 'always', Variable: 'when a variable expression is true' }
 
@@ -222,6 +212,7 @@ function summarizeTargetTags(tags: string[]): React.ReactNode {
 }
 
 function summarizeScriptSource(source: ScriptSource, packageId: string): React.ReactNode {
+  if (source === 'Unknown') return <Empty>Unrecognized script source</Empty>
   if (source === 'Variable') return <>Script source resolved from a <Val>variable</Val> at deployment time</>
   if (source === 'GitRepository') return <>Script from <Val>Git repository</Val></>
   if (source === 'Package') return packageId.trim() ? <>Script from package <Val>{packageId.trim()}</Val></> : <Empty>No package has been selected</Empty>
@@ -280,7 +271,7 @@ function buildActionProperties(
   initialSource: ScriptSource,
   values: ScriptActionValues,
 ): DeploymentActionPropertyDto[] {
-  if (values.scriptSource === 'Variable') return existingAction?.properties ?? []
+  if (values.scriptSource === 'Variable' || values.scriptSource === 'Unknown') return existingAction?.properties ?? []
 
   const keepInlinePackageReferences = initialSource === 'Inline' && values.scriptSource === 'Inline'
   const preserved = (existingAction?.properties ?? []).filter(({ propertyName }) => {
@@ -410,6 +401,7 @@ function buildStepProperties(
 export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
   function RunScriptEditor({ step, processId, projectId, stepIndex, onSave, onStepNameChange, onPermissionDenied, readOnly = false }, ref) {
     const saveStep = useSaveDeploymentStep({ processId, projectId, step, onSave, onPermissionDenied })
+    const runbookContext = useRunbookProcessContext()
     const capabilities = useProcessCapabilities()
     const scriptCaps = capabilities.script
     const { resolvedTheme } = useTheme()
@@ -433,16 +425,13 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
     const storedSource = getActionProperty(action, ScriptProperties.scriptSource)
     const persistedSource = storedSource?.includes('#{') ? 'Variable' : normalizeScriptSource(storedSource)
     const storedScriptSyntax = getActionProperty(action, ScriptProperties.scriptSyntax)
-    const hasPackageScript = !!(initialPackageFeed.trim() && initialPackageId.trim() && initialPackageScriptFile.trim())
-    // A stray repository URL is not a Git step: the server treats a missing source with no script path as Inline.
-    const hasGitScript = !!initialGitScriptPath.trim()
     const legacyInlineBody = initialScriptBody.trim() && (
       (persistedSource === 'GitRepository' && storedGitScriptPath == null)
       || (persistedSource === 'Package' && storedPackageScriptFile == null)
     )
-    const initialScriptSource = legacyInlineBody ? 'Inline' : persistedSource ?? (
-      initialScriptBody.trim() ? 'Inline' : hasPackageScript ? 'Package' : hasGitScript ? 'GitRepository' : 'Inline'
-    )
+    // Do not promote leftover Git or package fields to an executable source.
+    const initialScriptSource: ScriptSource = legacyInlineBody ? 'Inline'
+      : persistedSource ?? (storedSource?.trim() ? 'Unknown' : 'Inline')
     const initialTargetTags = step ? getTargetRoles(step) : []
     const initialRunOnServer = normalizeBoolean(getStepProperty(step?.properties, [STEP_RUN_ON_SERVER_PROPERTY]))
     const persistedExecutionLocation = normalizeExecutionLocation(getActionProperty(action, ScriptProperties.executionLocation))
@@ -487,7 +476,9 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
       required: step?.isRequired ?? scriptCaps.defaultRequired,
       disabled: step?.isDisabled ?? false,
     })
-    const packageRequirement = scriptSource === 'Package'
+    const requiresAcquiredPackage = scriptSource === 'Package'
+      || (scriptSource === 'Variable' && !!initialPackageScriptFile.trim())
+    const packageRequirement = requiresAcquiredPackage
       && conditions.packageRequirement.toLowerCase() === BEFORE_PACKAGE_ACQUISITION.toLowerCase()
       ? AFTER_PACKAGE_ACQUISITION
       : conditions.packageRequirement
@@ -515,8 +506,9 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
     const [packageSearchOptions, setPackageSearchOptions] = useState<string[]>([])
     const [packageSearchLoading, setPackageSearchLoading] = useState(false)
     const [fullscreenEditor, setFullscreenEditor] = useState(false)
-    const packageSearchRequestId = useRef(0)
 
+    const validation = useStepValidation()
+    const { clearField } = validation
     const loadFeeds = useCallback(async () => {
       setFeedsLoading(true)
       try {
@@ -526,11 +518,14 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
         setPackageFeedOptions(sortedFeeds.filter((feed) => !isUnsupportedDeployPackageFeedType(feed.feedType))
           .map((feed) => ({ label: feed.name, value: String(feed.id) })))
       } catch {
+        setFeeds([])
+        setPackageFeedOptions([])
         message.error('Failed to load feeds')
       } finally {
         setFeedsLoading(false)
+        clearField('package-feed')
       }
-    }, [])
+    }, [clearField])
 
     useEffect(() => {
       onStepNameChange?.(stepName)
@@ -557,7 +552,8 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
     }, [feeds, packageFeed, packageFeedOptions])
 
     const selectedPackageFeedId = useMemo(() => {
-      const parsed = Number.parseInt(packageFeed.trim(), 10)
+      if (!/^\d+$/.test(packageFeed.trim())) return null
+      const parsed = Number(packageFeed.trim())
       if (!Number.isFinite(parsed) || parsed <= 0) return null
       return parsed
     }, [packageFeed])
@@ -566,36 +562,41 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
     const selectedFeedName = selectedPackageFeed?.name ?? ''
     // A feed that cannot host an archive never gets a package search, even for an already saved step.
     const unsupportedPackageFeed = isUnsupportedDeployPackageFeedType(selectedPackageFeed?.feedType)
+    const canSearchFeed = !feedsLoading && !!selectedPackageFeed?.feedType && !unsupportedPackageFeed
 
     useEffect(() => {
       const query = packageSearchTerm.trim()
       // Wait for the feed list so a saved Docker/Helm feed is known to be unsupported before searching.
-      if (readOnly || scriptSource !== 'Package' || !selectedPackageFeedId || !query || unsupportedPackageFeed || feedsLoading) {
+      if (readOnly || scriptSource !== 'Package' || !selectedPackageFeedId || !query || !canSearchFeed) {
         setPackageSearchOptions([])
         setPackageSearchLoading(false)
         return
       }
 
-      const requestId = ++packageSearchRequestId.current
+      let active = true
+      setPackageSearchOptions([])
       const timer = window.setTimeout(() => {
         setPackageSearchLoading(true)
         searchExternalFeedPackages({ feedId: selectedPackageFeedId, query, take: 20 })
           .then((response) => {
-            if (requestId !== packageSearchRequestId.current) return
+            if (!active) return
             setPackageSearchOptions((response.packages ?? []).filter(Boolean))
           })
           .catch(() => {
-            if (requestId !== packageSearchRequestId.current) return
+            if (!active) return
             setPackageSearchOptions([])
           })
           .finally(() => {
-            if (requestId !== packageSearchRequestId.current) return
+            if (!active) return
             setPackageSearchLoading(false)
           })
       }, 300)
 
-      return () => window.clearTimeout(timer)
-    }, [readOnly, scriptSource, selectedPackageFeedId, packageSearchTerm, unsupportedPackageFeed, feedsLoading])
+      return () => {
+        active = false
+        window.clearTimeout(timer)
+      }
+    }, [readOnly, scriptSource, selectedPackageFeedId, packageSearchTerm, canSearchFeed])
 
     const handleCopyScript = async () => {
       try {
@@ -606,7 +607,12 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
       }
     }
 
-    const validation = useStepValidation()
+    const displayedScriptSyntax = resolveScriptSyntax(
+      scriptSource,
+      scriptSyntax,
+      scriptSyntaxOverride,
+      scriptSource === 'GitRepository' ? gitScriptPath : packageScriptFile,
+    )
 
     const handleSave = async (): Promise<boolean> => {
       if (readOnly) return false
@@ -672,13 +678,14 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
       }
 
       if (!relaxedDisabledDraft && scriptSource === 'Package') {
-        if (!packageFeed.includes('#{') && (!/^\d+$/.test(packageFeed.trim()) || !selectedPackageFeedId
-          || isUnsupportedDeployPackageFeedType(selectedPackageFeed?.feedType))) {
+        const unchangedFeed = initialScriptSource === 'Package' && packageFeed === initialPackageFeed
+        if (!packageFeed.includes('#{') && (!selectedPackageFeedId || feedsLoading || unsupportedPackageFeed
+          || (!selectedPackageFeed?.feedType && !unchangedFeed))) {
           issues.push({
             sectionId: 'script-package',
             fieldId: 'package-feed',
             label: 'Package feed',
-            message: 'Select a feed that provides package archives',
+            message: feedsLoading ? 'Wait for the package feeds to load' : 'Select a feed that provides package archives',
           })
         }
         if (!packageId.trim()) {
@@ -734,10 +741,13 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
 
       validation.clearAll()
 
+      const sourceAllowed = scriptSource === 'Unknown' ? !runbookContext
+        : scriptSource === 'Variable' ? scriptCaps.allowVariableExpressions
+          : scriptCaps.allowedSources.includes(scriptSource)
       const violatesCapabilities = !relaxedDisabledDraft && (
         !scriptCaps.allowedExecutionLocations.includes(executionLocation)
-        || (scriptSource === 'Variable' ? !scriptCaps.allowVariableExpressions : !scriptCaps.allowedSources.includes(scriptSource))
-        || !scriptCaps.allowedSyntaxes.includes(scriptSyntax)
+        || !sourceAllowed
+        || !scriptCaps.allowedSyntaxes.includes(displayedScriptSyntax)
         || (!scriptCaps.allowParallelStartTrigger && startTrigger !== 'StartAfterPrevious')
         || (scriptCaps.requireSuccessCondition && (conditions.runCondition || 'Success') !== 'Success')
         || (scriptCaps.lockRequiredWhenEnabled && !conditions.required)
@@ -822,12 +832,15 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
 
     useImperativeHandle(ref, () => ({ save: handleSave }), [
       stepName,
+      runbookContext,
+      scriptCaps,
       scriptSource,
       initialScriptSource,
       scriptSyntax,
       scriptSyntaxOverride,
       inlineScript,
       packageFeed,
+      feedsLoading,
       selectedPackageFeed,
       selectedPackageFeedId,
       packageId,
@@ -851,24 +864,24 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
     ])
 
     const displayName = stepName.trim() || DEFAULT_STEP_NAME
-    const displayedScriptSyntax = resolveScriptSyntax(
-      scriptSource,
-      scriptSyntax,
-      scriptSyntaxOverride,
-      scriptSource === 'GitRepository' ? gitScriptPath : packageScriptFile,
-    )
-
-    const scriptLanguageOptions = scriptSyntaxOverride === 'Auto'
-      || SCRIPT_LANGUAGE_OPTIONS.some((option) => option.value === scriptSyntaxOverride)
-      ? SCRIPT_LANGUAGE_OPTIONS
-      // Keep an unrecognized stored language selectable instead of dropping it from the list.
-      : [{ label: scriptSyntaxOverride, value: scriptSyntaxOverride }, ...SCRIPT_LANGUAGE_OPTIONS]
+    const scriptLanguageOptions = [
+      { label: 'Auto-detect from file extension', value: 'Auto' },
+      ...scriptCaps.allowedSyntaxes
+        .filter((value) => Object.values(SCRIPT_EXTENSION_SYNTAX).includes(value))
+        .map((value) => ({ label: scriptSyntaxLabel(value), value })),
+    ]
+    const unknownLanguage = scriptSyntaxOverride !== 'Auto' && !isKnownScriptSyntax(scriptSyntaxOverride)
+    if (!scriptLanguageOptions.some(({ value }) => value === scriptSyntaxOverride)) {
+      scriptLanguageOptions.unshift({ label: scriptSyntaxLabel(scriptSyntaxOverride), value: scriptSyntaxOverride })
+    }
 
     const scriptLanguageField = (
       <StepField
         label="Script language"
         fieldId="script-language"
-        hint="Auto-detect uses the script file extension. Extensionless scripts run as Bash."
+        hint={unknownLanguage
+          ? 'Unrecognized script language. The engine falls back to Bash. The stored value is preserved until changed.'
+          : 'Auto-detect uses the script file extension. Unrecognized extensions default to Bash.'}
       >
         <Select
           value={scriptSyntaxOverride}
@@ -998,6 +1011,9 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
                 }}
                 className="flex flex-col gap-2"
               >
+                {initialScriptSource === 'Unknown' && (
+                  <Radio value="Unknown">Unrecognized source <code>{storedSource}</code> (preserved until changed)</Radio>
+                )}
                 {initialScriptSource === 'Variable' && (
                   <Radio value="Variable">
                     <span className="text-[13.5px] text-[#18181b]">Variable <code>{storedSource}</code></span>
@@ -1163,6 +1179,9 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
                     label="Package feed"
                     required
                     fieldId="package-feed"
+                    hint={!readOnly && selectedPackageFeedId && !feedsLoading && !selectedPackageFeed?.feedType
+                      ? 'Cannot verify this feed. Package search is unavailable. The server will validate the saved feed.'
+                      : undefined}
                     error={validation.fieldError('package-feed')}
                   >
                     <div className="flex items-center gap-2">
@@ -1233,7 +1252,7 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
                       filterOption={false}
                       allowClear
                       notFoundContent={
-                        selectedPackageFeedId && packageSearchTerm.trim()
+                        canSearchFeed && packageSearchTerm.trim()
                           ? packageSearchLoading
                             ? 'Searching packages...'
                             : 'No packages found'
@@ -1281,7 +1300,7 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
             <StepConditionsSection
               readOnly={readOnly}
               value={{ ...conditions, packageRequirement }}
-              requiresAcquiredPackage={scriptSource === 'Package'}
+              requiresAcquiredPackage={requiresAcquiredPackage}
               onChange={setConditions}
               projectId={projectId}
               successOnly={scriptCaps.requireSuccessCondition}
