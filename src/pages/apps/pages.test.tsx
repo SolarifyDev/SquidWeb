@@ -927,11 +927,26 @@ describe('a publish that goes on by itself', () => {
       expect(await screen.findByRole('alert')).toHaveTextContent('Paste the https address of the repository')
     })
 
-    it('whatTheServerSaysOfTheAddress_IsShown', async () => {
+    const newVersion = async () => {
+      getApp.mockResolvedValue(detail({ canUpload: true }))
+      open('/Spaces-3/apps/7')
+      fireEvent.click(await screen.findByRole('button', { name: 'Publish new version' }))
+      await paste(ADDRESS, 'Publish')
+    }
+
+    it.each([['a new app', async () => { fireEvent.click(await startNew()) }], ['a new version', newVersion]])('whatTheServerSaysOfTheAddress_IsShown: %s', async (_, publish) => {
       startSetup.mockRejectedValue(new ApiError('Validation failed', 400, 200, { code: 400, msg: 'Validation failed', fieldErrors: [{ field: 'SourceAddress', message: 'This host is not allowed.' }] }))
-      fireEvent.click(await startNew())
+      await publish()
 
       expect(await screen.findByText('This host is not allowed.')).toBeInTheDocument()
+    })
+
+    it('aNewVersionThatEndedForScripts_IsPublishedWithoutThem', async () => {
+      getSetup.mockResolvedValue(setup({ status: 'Failed', resultCode: 'package_scripts_not_run', resultDetail: SCRIPTS, items: items('Failed') }))
+      await newVersion()
+      fireEvent.click(await screen.findByRole('button', { name: 'Publish without running them' }))
+
+      await waitFor(() => expect(startSetup).toHaveBeenLastCalledWith({ spaceId: 3, projectId: 7, sourceAddress: ADDRESS, withoutPackageScripts: true }))
     })
 
     it('anAnswerThatSomethingIsNotThere_IsShown_AndNotTakenForAServerWithoutRuns', async () => {
