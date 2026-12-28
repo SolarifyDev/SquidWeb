@@ -44,7 +44,7 @@ export function StepsQuestion({ names: named, steps, cannotKeep, slug, busy, onK
 
     Modal.confirm({
       title: 'Let Squid make the steps again?',
-      content: names.length === 0 ? 'Squid makes new ones and publishes the app.' : `What somebody changed in ${names.join(', ')} is lost.`,
+      content: names.length === 0 ? 'Squid makes new ones and publishes the app.' : `Whatever was changed in ${names.join(', ')} is lost.`,
       okText: 'Make them again',
       cancelText: 'Not now',
       centered: true,

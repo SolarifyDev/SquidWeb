@@ -1061,7 +1061,7 @@ describe('a publish that goes on by itself', () => {
     it('areMadeAgain_OnlyAfterASecondYes_AndOnlyTheOnesShown', async () => {
       await publishAndEnd()
       const asked = await askToReplace()
-      expect(asked).toHaveTextContent('What somebody changed in Deploy shop is lost.')
+      expect(asked).toHaveTextContent('Whatever was changed in Deploy shop is lost.')
       expect(startSetup).toHaveBeenCalledTimes(1)
       answer(asked, 'Make them again')
 
@@ -1089,7 +1089,7 @@ describe('a publish that goes on by itself', () => {
       expect(await screen.findByText('They changed after somebody agreed.')).toBeInTheDocument()
       expect(await screen.findByText('The steps of this app are not as Squid made them: Deploy shop, Notify')).toBeInTheDocument()
       const asked = await askToReplace()
-      expect(asked).toHaveTextContent('What somebody changed in Deploy shop, Notify is lost.')
+      expect(asked).toHaveTextContent('Whatever was changed in Deploy shop, Notify is lost.')
       answer(asked, 'Make them again')
       await waitFor(() => expect(startSetup).toHaveBeenLastCalledWith(expect.objectContaining({ steps: 'replace', stepsSha256: LATER })))
     })
