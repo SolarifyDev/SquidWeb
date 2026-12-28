@@ -5,13 +5,15 @@ import { CheckOutlined, LeftOutlined } from '@ant-design/icons'
 import PageContainer from 'components/PageContainer'
 import { ListHeader } from 'components/listPage/ListPage'
 import { useSpace } from 'contexts/SpaceContext'
-import { listAppServers, type AppServer } from 'pages/apis/apps'
+import { listAppServers, type AppServer, type PublishAppCommand } from 'pages/apis/apps'
+import { fieldErrorFor, readFieldErrors } from 'utils/apiErrors'
 import type { DroppedContent } from 'pages/packages/dropEntries'
 import { apiErrorMessage } from 'pages/packages/packageUi'
-import { findingOf, packageProblemOf, portError, type Finding } from './appsModel'
+import { findingOf, findingOfRepository, nameOfRepository, packageProblemOf, portError, type Finding } from './appsModel'
 import { DropZone } from './DropZone'
+import { GitSource } from './GitSource'
 import { ScriptsQuestion } from './ScriptsQuestion'
-import { pathOfStarted, scriptsRefusedBy, startPublish, type Started } from './setups'
+import { pathOfStarted, scriptsRefusedBy, startPublish, stateOfStarted, type Started } from './setups'
 import { StepRow } from './StepRow'
 import { discardProject, projectNameOf, uploadProject, type UploadedProject } from './uploadProject'
 import './apps.css'
@@ -55,15 +57,18 @@ function ServerChoice({ servers, chosen, slug, onChoose }: { servers: AppServer[
   )
 }
 
+/** What a publish is of: an uploaded version, or a repository. */
+type Published = Pick<PublishAppCommand, 'packageId' | 'version' | 'packageSha256' | 'sourceAddress'>
+
 interface ReviewProps {
   initialName: string
   finding: Finding
-  project: UploadedProject
+  what: Published
   onPublished: (started: Started) => void
   onRestart: () => void
 }
 
-function Review({ initialName, finding, project, onPublished, onRestart }: ReviewProps) {
+function Review({ initialName, finding, what, onPublished, onRestart }: ReviewProps) {
   const { space } = useSpace()
   const [name, setName] = useState(initialName)
   const [servers, setServers] = useState<AppServer[] | null>(null)
@@ -90,7 +95,7 @@ function Review({ initialName, finding, project, onPublished, onRestart }: Revie
     return () => { stopped = true }
   }, [space.id])
 
-  const hasPort = finding.kind === 'dockerfile'
+  const hasPort = finding.kind !== 'static-site'
   const nameProblem = name.trim() ? null : 'Give your app a name.'
   const portProblem = hasPort ? portError(port, finding.needsPort) : null
   const serverName = servers?.find((server) => server.id === machineId)?.name
@@ -110,9 +115,7 @@ function Review({ initialName, finding, project, onPublished, onRestart }: Revie
         spaceId: space.id,
         name: name.trim(),
         machineId,
-        packageId: project.packageId,
-        version: project.version,
-        packageSha256: project.sha256,
+        ...what,
         ...(changedPort ? { containerPort: Number(port) } : {}),
         ...(changedPath ? { healthPath: healthPath.trim() } : {}),
         ...(withoutScripts ? { withoutPackageScripts: true } : {}),
@@ -120,7 +123,7 @@ function Review({ initialName, finding, project, onPublished, onRestart }: Revie
     } catch (error) {
       const refusedFor = scriptsRefusedBy(error)
       setScripts(refusedFor)
-      if (!refusedFor) setFailure(apiErrorMessage(error, 'Publishing could not be started.'))
+      if (!refusedFor) setFailure(fieldErrorFor(readFieldErrors(error), 'sourceAddress') ?? apiErrorMessage(error, 'Publishing could not be started.'))
       setBusy(false)
     }
   }
@@ -128,7 +131,7 @@ function Review({ initialName, finding, project, onPublished, onRestart }: Revie
   return (
     <>
       <button type="button" className={`${BACK_CLASS} cursor-pointer border-0 bg-transparent p-0`} disabled={busy} onClick={onRestart}><LeftOutlined style={{ fontSize: 10 }} />Choose another project</button>
-      <ListHeader title="Check and publish" description="Squid filled this in from your project. Nothing goes online until you publish." />
+      <ListHeader title="Check and publish" description={finding.kind === 'git' ? 'Squid gets the project from the repository when you publish, and works out how to run it.' : 'Squid filled this in from your project. Nothing goes online until you publish.'} />
       {scripts ? <ScriptsQuestion files={scripts} busy={busy} onWithout={() => void publish(true)} /> : null}
       <div className="apps-review">
         <div className="sq-list-card">
@@ -160,7 +163,7 @@ function Review({ initialName, finding, project, onPublished, onRestart }: Revie
                   <label className="apps-field-label" htmlFor="app-port">Port</label>
                   <div>
                     <Input id="app-port" inputMode="numeric" className="max-w-[160px]" value={port} disabled={busy} status={tried && portProblem ? 'error' : undefined} onChange={(event) => setPort(event.target.value)} />
-                    <p className="apps-muted m-0 mt-1">The port your app listens on. Its web address gets a port of its own.</p>
+                    <p className="apps-muted m-0 mt-1">The port your app listens on. {finding.kind === 'git' ? 'Leave it empty to use the one its Dockerfile names. ' : ''}Its web address gets a port of its own.</p>
                     {tried && portProblem ? <p className="apps-error" role="alert">{portProblem}</p> : null}
                   </div>
                 </div>
@@ -178,6 +181,7 @@ function Review({ initialName, finding, project, onPublished, onRestart }: Revie
         <aside className="sq-list-card apps-summary">
           <h2 className="apps-heading">When you publish</h2>
           <ul>
+            {finding.kind === 'git' ? <li><CheckOutlined /><span>Squid gets what the repository holds now</span></li> : null}
             {finding.kind === 'dockerfile' ? <li><CheckOutlined /><span>Your server builds the app</span></li> : null}
             <li><CheckOutlined /><span>It is checked before anyone sees it</span></li>
             <li><CheckOutlined /><span>It goes online on {serverName ?? 'your server'}</span></li>
@@ -196,15 +200,18 @@ function Review({ initialName, finding, project, onPublished, onRestart }: Revie
 type Stage =
   | { step: 'choose'; error?: string }
   | { step: 'scan'; name: string }
-  | { step: 'review'; name: string; project: UploadedProject; finding: Finding }
+  | { step: 'review'; name: string; what: Published; finding: Finding }
 
 const NOT_AN_APP = 'Squid found neither a Dockerfile nor an index.html in it, so it does not know how to run it. Add a Dockerfile, or drop the folder your website is built into (often called dist, build or public).'
+
+const reviewOf = (address: string): Stage => ({ step: 'review', name: nameOfRepository(address), what: { sourceAddress: address }, finding: findingOfRepository(address) })
 
 const NewApp = () => {
   const { space } = useSpace()
   const navigate = useNavigate()
-  const dropped = (useLocation().state as { content?: DroppedContent } | null)?.content
-  const [stage, setStage] = useState<Stage>({ step: 'choose' })
+  const given = useLocation().state as { content?: DroppedContent; sourceAddress?: string } | null
+  const dropped = given?.content
+  const [stage, setStage] = useState<Stage>(() => (given?.sourceAddress ? reviewOf(given.sourceAddress) : { step: 'choose' }))
   const [percent, setPercent] = useState(0)
   const abort = useRef<AbortController | null>(null)
   // A version uploaded to be looked at; it is removed again unless it gets published.
@@ -233,7 +240,7 @@ const NewApp = () => {
 
       if (finding) {
         unpublished.current = project
-        setStage({ step: 'review', name, project, finding })
+        setStage({ step: 'review', name, what: { packageId: project.packageId, version: project.version, packageSha256: project.sha256 }, finding })
       } else {
         void discardProject(space.id, project)
         setStage({ step: 'choose', error: packageProblemOf(project.recommendations) ?? NOT_AN_APP })
@@ -258,7 +265,7 @@ const NewApp = () => {
 
   const published = (started: Started) => {
     unpublished.current = null
-    navigate(pathOfStarted(space.slug, started), { replace: true, state: { published: true } })
+    navigate(pathOfStarted(space.slug, started), { replace: true, state: stateOfStarted(started) })
   }
 
   return (
@@ -269,10 +276,11 @@ const NewApp = () => {
           <ListHeader title="New app" description="Give Squid your project. It works out the rest and shows you before anything goes online." />
           {stage.error ? <div className="apps-banner" data-tone="danger" role="alert">{stage.error}</div> : null}
           <DropZone onChosen={(content) => void look(content)} />
+          <GitSource action="Continue" onChosen={(address) => setStage(reviewOf(address))} />
         </>
       ) : null}
       {stage.step === 'scan' ? <Scanning name={stage.name} percent={percent} /> : null}
-      {stage.step === 'review' ? <Review initialName={stage.name} finding={stage.finding} project={stage.project} onPublished={published} onRestart={() => { discard(); setStage({ step: 'choose' }) }} /> : null}
+      {stage.step === 'review' ? <Review initialName={stage.name} finding={stage.finding} what={stage.what} onPublished={published} onRestart={() => { discard(); setStage({ step: 'choose' }) }} /> : null}
     </PageContainer>
   )
 }

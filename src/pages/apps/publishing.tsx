@@ -1,17 +1,17 @@
 import { useEffect, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { message, Modal } from 'antd'
 import { AppstoreOutlined, WarningOutlined } from '@ant-design/icons'
 import PageContainer from 'components/PageContainer'
 import { DetailHeader, EmptyState, ListSkeleton } from 'components/listPage/ListPage'
 import { usePermissions } from 'contexts/PermissionContext'
 import { useSpace } from 'contexts/SpaceContext'
-import { getApp, type AppDto } from 'pages/apis/apps'
+import { getApp, type AppDto, type PublishAppCommand } from 'pages/apis/apps'
 import { cancelAppSetup, type AppSetup, type AppSetupItem, type AppSetupItemState } from 'pages/apis/appSetups'
 import { apiErrorMessage } from 'pages/packages/packageUi'
 import type { PublishStep, StepState } from './appsModel'
 import { PublishProgress } from './PublishProgress'
-import { endOfSetup, isSetupOver, nameOfSetup, portRepairOf, reachedTheServer, scriptsThatEnded } from './setups'
+import { endOfSetup, isSetupOver, nameOfSetup, notesOfSource, pathOfStarted, portRepairOf, reachedTheServer, scriptsThatEnded, startPublish, stateOfStarted } from './setups'
 import { ScriptsQuestion } from './ScriptsQuestion'
 import { StepRow } from './StepRow'
 import { useAppSetup } from './useAppSetup'
@@ -20,6 +20,7 @@ import './apps.css'
 const STEP_STATE: Record<AppSetupItemState, StepState> = { Pending: 'wait', Active: 'now', NeedsPerson: 'now', Done: 'done', Failed: 'failed', Cancelled: 'failed' }
 
 const ITEM_TEXT: Record<string, { title: string; detail: string }> = {
+  fetch: { title: 'Getting your project from the repository', detail: 'Secret files are left out' },
   prepare: { title: 'Getting your app ready', detail: 'Squid checks the project and sets the app up' },
   deploy: { title: 'Putting it online', detail: 'Your server gets the project and starts it' },
 }
@@ -73,15 +74,19 @@ const PublishingPage = () => {
   const { setup, error, reload } = useAppSetup(setupId)
   const app = useAppOf(setup?.projectId)
   const [stopping, setStopping] = useState(false)
+  const [starting, setStarting] = useState(false)
+  // Only the page it was started from knows all that was asked for. Elsewhere, publishing again from the start asks the same question.
+  const command = (useLocation().state as { command?: PublishAppCommand } | null)?.command
   const appPath = setup?.projectId ? `/${space.slug}/apps/${setup.projectId}` : null
   const goesToApp = Boolean(setup && appPath && isSetupOver(setup) && setup.resultCode !== 'app_deleted' && reachedTheServer(setup))
   const worked = setup?.status === 'Succeeded'
   const portRepair = setup ? portRepairOf(setup) : null
   const [portFrom, portTo] = [portRepair?.from, portRepair?.to]
+  const notes = setup ? notesOfSource(setup).join('\n') : ''
 
   useEffect(() => {
-    if (goesToApp && appPath) navigate(appPath, { replace: true, state: { published: worked, ...(portFrom && portTo ? { portRepair: { from: portFrom, to: portTo } } : {}) } })
-  }, [goesToApp, appPath, worked, portFrom, portTo, navigate])
+    if (goesToApp && appPath) navigate(appPath, { replace: true, state: { published: worked, ...(portFrom && portTo ? { portRepair: { from: portFrom, to: portTo } } : {}), ...(notes ? { sourceNotes: notes.split('\n') } : {}) } })
+  }, [goesToApp, appPath, worked, portFrom, portTo, notes, navigate])
 
   if (error && !setup) return <PageContainer><div className="sq-list-card"><EmptyState icon={<AppstoreOutlined />} title="This publish could not be loaded" description={apiErrorMessage(error, 'Try again in a moment.')} action={<Link className="sq-btn sq-btn-neutral" to={`/${space.slug}/apps`}>All apps</Link>} /></div></PageContainer>
   if (!setup || goesToApp) return <PageContainer><div className="sq-list-card"><ListSkeleton /></div></PageContainer>
@@ -106,6 +111,18 @@ const PublishingPage = () => {
     }
   }
 
+  const publishWithoutScripts = async (again: PublishAppCommand) => {
+    setStarting(true)
+    try {
+      const started = await startPublish({ ...again, withoutPackageScripts: true })
+      navigate(pathOfStarted(space.slug, started), { replace: true, state: stateOfStarted(started) })
+    } catch (failure) {
+      message.error(apiErrorMessage(failure, 'Publishing could not be started.'))
+    } finally {
+      setStarting(false)
+    }
+  }
+
   const askToStop = () => {
     Modal.confirm({
       title: `Stop publishing ${name}?`,
@@ -125,7 +142,7 @@ const PublishingPage = () => {
         title={`${end ? 'Publish of' : 'Publishing'} ${name}`}
         extra={canStop || (stopping && !end) ? <button type="button" className="sq-btn sq-btn-neutral" disabled={stopping} onClick={askToStop}>{stopping ? 'Stopping…' : 'Stop publishing'}</button> : null}
       />
-      {scripts ? <ScriptsQuestion files={scripts} /> : null}
+      {scripts ? <ScriptsQuestion files={scripts} busy={starting} onWithout={command ? () => void publishWithoutScripts(command) : undefined} /> : null}
       {end && !scripts ? (
         <div className="apps-banner" data-tone={setup.status === 'Failed' ? 'danger' : 'warning'} role="alert">
           <WarningOutlined className="apps-banner-icon" aria-hidden />
@@ -145,7 +162,8 @@ const PublishingPage = () => {
         </div>
       ) : null}
       {can('open_task') ? <WaitingBanner slug={app?.slug} spaceSlug={space.slug} /> : null}
-      {end ? null : <p className="apps-muted mb-3 mt-0">Version {setup.version}. {stopping ? 'It is being stopped.' : isEnding ? 'It is about to end.' : 'You can leave this page, publishing carries on.'}</p>}
+      {end ? null : <p className="apps-muted mb-3 mt-0">{setup.version ? `Version ${setup.version}. ` : ''}{stopping ? 'It is being stopped.' : isEnding ? 'It is about to end.' : 'You can leave this page, publishing carries on.'}</p>}
+      {notes ? <div className="apps-banner" data-tone="warning" role="status"><div className="min-w-0 flex-1 basis-[280px] break-words text-[13px] leading-5">{notes.split('\n').map((note) => <div key={note}>{note}</div>)}</div></div> : null}
       <Steps setup={setup} onOver={reload} />
     </PageContainer>
   )

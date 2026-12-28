@@ -22,6 +22,21 @@ export interface AppSetupRepair {
   to: string
 }
 
+/** Where a publish gets what it publishes. All but the address is known only once it was fetched. */
+export interface AppSetupSource {
+  address: string
+  reference?: string | null
+  folder?: string | null
+  commit?: string | null
+  /** Files that look like they hold a secret; the first ones, the count says how many. */
+  leftOut?: string[]
+  leftOutCount?: number
+  linksLeftOut?: string[]
+  linksLeftOutCount?: number
+  hasSubmodules?: boolean
+  usesLfs?: boolean
+}
+
 /** One publish of an app that goes on without the page that started it. */
 export interface AppSetup {
   id: number
@@ -29,7 +44,8 @@ export interface AppSetup {
   projectId?: number | null
   name?: string | null
   packageId: string
-  version: string
+  /** Null while it is still being fetched. */
+  version?: string | null
   status: AppSetupStatus
   taskId?: number | null
   resultCode?: string | null
@@ -37,6 +53,8 @@ export interface AppSetup {
   items: AppSetupItem[]
   /** In order. Absent when nothing was changed, and from a server that repairs nothing. */
   repairs?: AppSetupRepair[] | null
+  /** Absent for an uploaded project. */
+  source?: AppSetupSource | null
 }
 
 const BASE = '/v2/apps/setups'

@@ -12,6 +12,7 @@
   text-align: center;
   transition: border-color 150ms ease, background-color 150ms ease;
 }
+.apps-git { margin-top: 20px; }
 .apps-drop.is-compact { min-height: 220px; }
 .apps-drop.is-over { border-color: var(--sq-accent); background: var(--sq-accent-soft); }
 .apps-drop strong { font-size: 18px; font-weight: 600; letter-spacing: -0.015em; color: var(--sq-text-primary); }

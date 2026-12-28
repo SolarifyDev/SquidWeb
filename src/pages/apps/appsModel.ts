@@ -98,6 +98,7 @@ const UNITS: Array<[Intl.RelativeTimeFormatUnit, number]> = [['day', 86_400_000]
 export function originOf(origin: AppVersionOrigin | null | undefined) {
   const parts = [
     origin?.kind === 'upload' && origin.uploadedBy ? `uploaded by ${origin.uploadedBy}` : '',
+    origin?.kind === 'git' && origin.repository ? `from ${origin.repository.replace(/^https:\/\/|\.git$/g, '')}${origin.folder ? `, folder ${origin.folder}` : ''}` : '',
     origin?.commit ? `commit ${origin.commit.slice(0, 7)}` : '',
   ]
 
@@ -137,7 +138,7 @@ export function freePackageId(wanted: string, taken: string[]) {
 }
 
 export interface Finding {
-  kind: 'dockerfile' | 'static-site'
+  kind: 'dockerfile' | 'static-site' | 'git'
   title: string
   detail: string
   /** The port its package declares; null when it declares none and the person has to say it. */
@@ -145,6 +146,9 @@ export interface Finding {
   needsPort: boolean
   healthPath: string
 }
+
+/** Nothing is known of a repository before it is published. */
+export const findingOfRepository = (address: string): Finding => ({ kind: 'git', title: 'A public Git repository', detail: address, port: null, needsPort: false, healthPath: '' })
 
 function declaredPort(facts: PackageFacts | null | undefined) {
   const port = Number(facts?.values['squid.run.port'] ?? facts?.values['dockerfile.expose.port'])
@@ -177,6 +181,30 @@ export function findingOf(recommendations: RecipeRecommendations): Finding | nul
   if (best?.kind === 'static-site') return { kind: 'static-site', title: 'A ready-made website', detail: 'Its files are served as they are', port: null, needsPort: false, healthPath }
 
   return null
+}
+
+/** The https address somebody typed, without a password, query or fragment; null when it is none. What it leads to only the server can tell. */
+export function readGitAddress(text: string) {
+  let url: URL
+  try {
+    url = new URL(text.trim())
+  } catch {
+    return null
+  }
+
+  return url.protocol === 'https:' && url.pathname.length > 1 ? url.origin + url.pathname.replace(/\/+$/, '') : null
+}
+
+/** The repository's name in its address, which may be that of a branch or a folder in it. */
+export function nameOfRepository(address: string) {
+  const path = new URL(address).pathname.split(/\/(?:-|tree|blob|src)\//)[0]
+  const last = path.split('/').filter(Boolean).pop() ?? ''
+
+  try {
+    return decodeURIComponent(last).replace(/\.git$/i, '')
+  } catch {
+    return last
+  }
 }
 
 export function portError(value: string, required: boolean) {

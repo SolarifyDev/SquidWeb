@@ -851,6 +851,129 @@ describe('a publish that goes on by itself', () => {
     expect(screen.queryByRole('button', { name: 'Publish without running it' })).toBeNull()
   })
 
+  describe('fromARepository', () => {
+    const ADDRESS = 'https://github.com/acme/web-shop/tree/main/apps/web'
+    const paste = async (address: string, action: string) => {
+      fireEvent.change(await screen.findByLabelText('Or publish from a public Git repository'), { target: { value: address } })
+      fireEvent.click(screen.getByRole('button', { name: action }))
+    }
+    const startNew = async (path = '/Spaces-3/apps/new') => {
+      open(path)
+      await paste(`${ADDRESS.replace('://', '://me:pass@')}/?tab=readme#top`, 'Continue')
+      const publish = await screen.findByRole('button', { name: 'Publish' })
+      await waitFor(() => expect(publish).toBeEnabled())
+      return publish
+    }
+
+    beforeEach(() => { openSetups.mockResolvedValue([]) })
+
+    it.each([['the page of a new app', '/Spaces-3/apps/new'], ['the first page', '/Spaces-3/apps']])('aNewApp_IsPublishedFromTheAddress_WithoutItsPassword: %s', async (_, path) => {
+      listApps.mockResolvedValue([])
+      const publish = await startNew(path)
+
+      expect(screen.getByLabelText('Name')).toHaveValue('web-shop')
+      expect(document.body.textContent).not.toContain('me:pass')
+      fireEvent.click(publish)
+
+      await waitFor(() => expect(startSetup).toHaveBeenCalledWith({ spaceId: 3, name: 'web-shop', machineId: 41, sourceAddress: ADDRESS }))
+      expect(push).not.toHaveBeenCalled()
+    })
+
+    it('aPort_IsSentOnlyWhenOneIsTyped_AndHasToBeOne', async () => {
+      const publish = await startNew()
+      fireEvent.click(screen.getByRole('button', { name: 'Show run details' }))
+      fireEvent.change(screen.getByLabelText('Port'), { target: { value: 'abc' } })
+      fireEvent.click(publish)
+      expect(startSetup).not.toHaveBeenCalled()
+
+      fireEvent.change(screen.getByLabelText('Port'), { target: { value: '3000' } })
+      fireEvent.click(publish)
+      await waitFor(() => expect(startSetup).toHaveBeenCalledWith(expect.objectContaining({ containerPort: 3000 })))
+    })
+
+    it.each([[true], [false]])('aNewVersion_IsPublishedFromIt_WhereTheAppTakesItsOwn: %s', async (canUpload) => {
+      getApp.mockResolvedValue(detail({ canUpload }))
+      open('/Spaces-3/apps/7')
+      fireEvent.click(await screen.findByRole('button', { name: 'Publish new version' }))
+      await act(async () => {})
+
+      if (!canUpload) return expect(screen.queryByLabelText('Or publish from a public Git repository')).toBeNull()
+
+      await paste(ADDRESS, 'Publish')
+      await waitFor(() => expect(startSetup).toHaveBeenCalledWith({ spaceId: 3, projectId: 7, sourceAddress: ADDRESS }))
+      expect(pushToApp).not.toHaveBeenCalled()
+    })
+
+    it('aServerWithoutRuns_IsNotOfferedOne', async () => {
+      openSetups.mockRejectedValue(new ApiError('Not found', 404, 404))
+      open('/Spaces-3/apps/new')
+      await act(async () => {})
+
+      expect(screen.getByTestId('app-drop-zone')).toBeInTheDocument()
+      expect(screen.queryByLabelText('Or publish from a public Git repository')).toBeNull()
+    })
+
+    it('whatIsNoAddress_IsSaidAtOnce', async () => {
+      open('/Spaces-3/apps/new')
+      await paste('git@github.com:acme/shop.git', 'Continue')
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('Paste the https address of the repository')
+    })
+
+    it('whatTheServerSaysOfTheAddress_IsShown', async () => {
+      startSetup.mockRejectedValue(new ApiError('Validation failed', 400, 200, { code: 400, msg: 'Validation failed', fieldErrors: [{ field: 'SourceAddress', message: 'This host is not allowed.' }] }))
+      fireEvent.click(await startNew())
+
+      expect(await screen.findByText('This host is not allowed.')).toBeInTheDocument()
+    })
+
+    it('whatIsMissingFromIt_IsSaidWhileItGoesOn_AndOnTheAppsPage', async () => {
+      const source = { address: ADDRESS, leftOut: ['.env'], leftOutCount: 1, linksLeftOut: ['a', 'b', 'c', 'd', 'e', 'f'], linksLeftOutCount: 60, hasSubmodules: true, usesLfs: false }
+      const fetching = [{ code: 'fetch', state: 'Active', actions: ['cancel'] }, ...items('Pending')]
+      getSetup.mockResolvedValue(setup({ projectId: 7, version: null, items: fetching, source: { address: ADDRESS } }))
+      getApp.mockResolvedValue(detail())
+      open('/Spaces-3/apps/publishing/12')
+
+      expect(await screen.findByText('Getting your project from the repository')).toBeInTheDocument()
+      expect(document.body.textContent).not.toMatch(/Version null|Version \./)
+      expect(screen.queryByText(/Left out/)).toBeNull()
+
+      const said = ['Left out because it looks like a secret: .env.', 'Left out because they are links to a place outside: a, b, c, d, e, 55 more.', 'The repository has submodules. Their files are missing.']
+      await waitFor(() => expect(setupStreams()).toHaveLength(1))
+      await tellSetup(deploying({ source }))
+      for (const note of said) expect(screen.getByText(note)).toBeInTheDocument()
+      expect(screen.queryByText(/Git LFS/)).toBeNull()
+
+      await tellSetup(deploying({ status: 'Succeeded', items: items('Done', 'Done'), source }))
+      expect(await screen.findByText('Shop is online')).toBeInTheDocument()
+      for (const note of said) expect(screen.getByText(note)).toBeInTheDocument()
+    })
+
+    it('aRepositoryThatCannotBeRead_SaysWhy', async () => {
+      getSetup.mockResolvedValue(setup({ status: 'Failed', resultCode: 'source_unusable', resultDetail: 'There is no such branch.', items: items('Failed') }))
+      open('/Spaces-3/apps/publishing/12')
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('Squid could not get your project from the repositoryThere is no such branch.')
+    })
+
+    it('aRunThatEndedForScripts_IsPublishedWithoutThem_WithAllThatWasAskedFor', async () => {
+      const publish = await startNew()
+      fireEvent.click(screen.getByRole('button', { name: 'Show run details' }))
+      fireEvent.change(screen.getByLabelText('Port'), { target: { value: '3000' } })
+      getSetup.mockImplementation((id: number) => Promise.resolve(id === 12 ? setup({ status: 'Failed', resultCode: 'package_scripts_not_run', resultDetail: SCRIPTS, items: items('Failed') }) : setup({ id })))
+      fireEvent.click(publish)
+      await question()
+
+      startSetup.mockResolvedValue(setup({ id: 13 }))
+      fireEvent.click(screen.getByRole('button', { name: 'Publish without running it' }))
+
+      await waitFor(() => expect(startSetup).toHaveBeenLastCalledWith({ spaceId: 3, name: 'web-shop', machineId: 41, sourceAddress: ADDRESS, containerPort: 3000, withoutPackageScripts: true }))
+      await waitFor(() => expect(getSetup).toHaveBeenLastCalledWith(13))
+      expect(await screen.findByText(/You can leave this page/)).toBeInTheDocument()
+      expect(screen.queryByText(/Squid Apps does not run/)).toBeNull()
+    })
+  })
+
   const ports = (...pairs: Array<[string, string]>) => pairs.map(([from, to]) => ({ code: 'port_mismatch', changed: 'container_port', from, to }))
 
   it.each([

@@ -4,14 +4,15 @@ import { isNotFound } from 'pages/packages/packageUi'
 import { fieldErrorFor, readFieldErrors } from 'utils/apiErrors'
 import { describeProblem, scriptsText, type ProblemText } from './appsModel'
 
-export type Started = { setupId: number } | { projectId: number }
+/** `command` is kept with the page, to publish the same again once a question about it is answered. */
+export type Started = { setupId: number; command: PublishAppCommand } | { projectId: number }
 
 /** Publishes as a run that goes on without this page; a server that has no runs yet publishes at once. */
 export async function startPublish(command: PublishAppCommand): Promise<Started> {
   try {
-    return { setupId: (await startAppSetup(command)).id }
+    return { setupId: (await startAppSetup(command)).id, command }
   } catch (error) {
-    if (!isNotFound(error)) throw error
+    if (!isNotFound(error) || command.sourceAddress) throw error
   }
 
   return { projectId: (await publishApp(command)).projectId }
@@ -30,6 +31,31 @@ export function pathOfStarted(spaceSlug: string, started: Started) {
 
 export const pathOfSetup = (spaceSlug: string, setupId: number) => `/${spaceSlug}/apps/publishing/${setupId}`
 
+/** What the page of a started publish is given. */
+export const stateOfStarted = (started: Started) => ({ published: true, ...('setupId' in started ? { command: started.command } : {}) })
+
+/** What the person may not expect of what was fetched from a repository, in sentences. */
+export function notesOfSource({ source }: AppSetup): string[] {
+  if (!source) return []
+
+  const secrets = source.leftOutCount ?? 0
+  const links = source.linksLeftOutCount ?? 0
+
+  return [
+    secrets > 0 ? `Left out because ${secrets === 1 ? 'it looks' : 'they look'} like a secret: ${namesOf(source.leftOut, secrets)}.` : '',
+    links > 0 ? `Left out because ${links === 1 ? 'it is a link' : 'they are links'} to a place outside: ${namesOf(source.linksLeftOut, links)}.` : '',
+    source.hasSubmodules ? 'The repository has submodules. Their files are missing.' : '',
+    source.usesLfs ? 'The repository keeps files in Git LFS. Those files are missing, only their pointers are there.' : '',
+  ].filter(Boolean)
+}
+
+function namesOf(names: string[] | undefined, count: number) {
+  const shown = (names ?? []).slice(0, 5)
+  const more = count - shown.length
+
+  return [...shown, ...(more > 0 ? [shown.length > 0 ? `${more} more` : `${more} files`] : [])].join(', ')
+}
+
 /** The publishes that go on now. They stand beside what the page is about, so a server without them, or a failure, shows none. */
 export function openSetups(projectId?: number): Promise<AppSetup[]> {
   return listOpenAppSetups(projectId).catch(() => [])
@@ -44,6 +70,7 @@ export const reachedTheServer = ({ items }: AppSetup) => items.some((item) => it
 
 const ENDS: Record<string, (setup: AppSetup) => ProblemText> = {
   refused: ({ resultDetail }) => ({ title: 'It cannot be published like this', help: resultDetail || 'Check the project, then publish again.' }),
+  source_unusable: ({ resultDetail }) => ({ title: 'Squid could not get your project from the repository', help: resultDetail || 'Check the address, then publish again.' }),
   unexpected_error: () => ({ title: 'Something went wrong inside Squid', help: 'This is not a fault of your app. Publish again; if it happens again, ask a Squid administrator to look in its log.' }),
   access_lost: () => ({ title: 'Whoever started this may no longer publish it', help: 'Their role, sign-in or API key ended meanwhile. Somebody who may publish can start it again.' }),
   superseded: () => ({ title: 'Somebody published this app meanwhile', help: 'Squid never publishes over the work of somebody else. Look at the version that is there now, then publish again if you still want to.' }),

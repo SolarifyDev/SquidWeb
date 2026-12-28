@@ -16,7 +16,7 @@ import { canDeployApp, canPublishStored, onlyPublishesApps, uploadsTo } from './
 import { consequenceOf, describeProblem, displayAddress, originOf, portError, STATUS, timeAgo, uploadRefusalOf, whereItRuns } from './appsModel'
 import { NewVersionModal } from './NewVersionModal'
 import { PublishProgress } from './PublishProgress'
-import { openSetups, pathOfSetup, pathOfStarted, reachedTheServer, scriptsRefusedBy, startPublish, type Started } from './setups'
+import { openSetups, pathOfSetup, pathOfStarted, reachedTheServer, scriptsRefusedBy, startPublish, stateOfStarted, type Started } from './setups'
 import { ScriptsQuestion } from './ScriptsQuestion'
 import { usePolling } from './usePolling'
 import './apps.css'
@@ -142,7 +142,7 @@ const AppPage = () => {
   const access = usePermissions()
   const navigate = useNavigate()
   const projectId = Number(useParams().projectId)
-  const arrived = useLocation().state as { published?: boolean; portRepair?: { from: string; to: string } } | null
+  const arrived = useLocation().state as { published?: boolean; portRepair?: { from: string; to: string }; sourceNotes?: string[] } | null
   const justPublished = Boolean(arrived?.published)
   const [chosenTab, setTab] = useState<Tab>('overview')
   const [publishing, setPublishing] = useState(false)
@@ -171,7 +171,7 @@ const AppPage = () => {
   const showsSuccess = justPublished && app.status === 'Online'
 
   const refresh = () => { setTab('overview'); reload() }
-  const follow = (started: Started) => ('setupId' in started ? navigate(pathOfStarted(space.slug, started)) : refresh())
+  const follow = (started: Started) => ('setupId' in started ? navigate(pathOfStarted(space.slug, started), { state: stateOfStarted(started) }) : refresh())
 
   const goBack = (version: AppVersion) => {
     Modal.confirm({
@@ -217,7 +217,8 @@ const AppPage = () => {
         <>
           {showsSuccess ? <div className="apps-banner" data-tone="success" role="status"><CheckCircleOutlined className="apps-banner-icon" aria-hidden /><div className="apps-strong">{app.name} is online</div></div> : null}
           {arrived?.portRepair ? <p className="apps-muted mb-3 mt-0">Squid changed the port your app listens on from {arrived.portRepair.from} to {arrived.portRepair.to} and published it again. Its web address did not change.</p> : null}
-          {setup && !reachedTheServer(setup) ? <div className="apps-banner" data-tone="info" role="status"><div className="min-w-0 flex-1 basis-[280px]"><div className="apps-strong">Version {setup.version} is being published</div></div><Link className="sq-btn sq-btn-neutral" to={pathOfSetup(space.slug, setup.id)}>See how far it is</Link></div> : null}
+          {arrived?.sourceNotes?.map((note) => <p key={note} className="apps-muted mb-3 mt-0 break-words">{note}</p>)}
+          {setup && !reachedTheServer(setup) ? <div className="apps-banner" data-tone="info" role="status"><div className="min-w-0 flex-1 basis-[280px]"><div className="apps-strong">{setup.version ? `Version ${setup.version}` : 'A new version'} is being published</div></div><Link className="sq-btn sq-btn-neutral" to={pathOfSetup(space.slug, setup.id)}>See how far it is</Link></div> : null}
           {refusal ? <p className="apps-muted mb-3 mt-0">{refusal}</p> : null}
           <ProblemBanner app={app} tasksPath={`/${space.slug}/projects/${encodeURIComponent(app.slug)}/tasks`} onSettings={canPublish ? () => setTab('settings') : null} />
           {isPublishing ? <p className="apps-muted mb-3 mt-0">You can leave this page, publishing carries on.{app.version ? ` Version ${app.version} stays online until the new one works.` : ''}</p> : null}
