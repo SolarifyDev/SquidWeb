@@ -759,7 +759,7 @@ describe('a publish that goes on by itself', () => {
       expect(startSetup).toHaveBeenCalledTimes(1)
       expect(startSetup.mock.calls[0][0]).not.toHaveProperty('withoutPackageScripts')
 
-      fireEvent.click(screen.getByRole('button', { name: 'Publish without running it' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Publish without running them' }))
 
       await waitFor(() => expect(startSetup).toHaveBeenCalledTimes(2))
       expect(startSetup.mock.calls[1][0]).toEqual({ ...startSetup.mock.calls[0][0], withoutPackageScripts: true })
@@ -771,7 +771,7 @@ describe('a publish that goes on by itself', () => {
       await publish()
       await question()
       startSetup.mockRejectedValueOnce(new ApiError('The server is off', 409, 409))
-      fireEvent.click(screen.getByRole('button', { name: 'Publish without running it' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Publish without running them' }))
 
       expect(await screen.findByText('The server is off')).toBeInTheDocument()
       expect(screen.queryByText(/Squid Apps does not run/)).toBeNull()
@@ -790,7 +790,7 @@ describe('a publish that goes on by itself', () => {
       await places[1][1]()
       await question()
       startSetup.mockReturnValueOnce(new Promise(() => {}))
-      fireEvent.click(screen.getByRole('button', { name: 'Publish without running it' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Publish without running them' }))
       fireEvent.click(screen.getByRole('button', { name: 'Close' }))
 
       await act(async () => {})
@@ -822,13 +822,13 @@ describe('a publish that goes on by itself', () => {
       await places[2][1]()
       await question()
       fireEvent.change(screen.getByLabelText('Port'), { target: { value: 'abc' } })
-      fireEvent.click(screen.getByRole('button', { name: 'Publish without running it' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Publish without running them' }))
 
       await act(async () => {})
       expect(startSetup).toHaveBeenCalledTimes(1)
 
       fireEvent.change(screen.getByLabelText('Port'), { target: { value: '8082' } })
-      fireEvent.click(screen.getByRole('button', { name: 'Publish without running it' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Publish without running them' }))
       await waitFor(() => expect(startSetup).toHaveBeenLastCalledWith(expect.objectContaining({ containerPort: 8082, withoutPackageScripts: true })))
     })
 
@@ -848,7 +848,14 @@ describe('a publish that goes on by itself', () => {
 
     expect(await screen.findAllByRole('alert')).toHaveLength(1)
     expect(screen.getByRole('alert')).toHaveTextContent(`Squid Apps does not run ${named}`)
-    expect(screen.queryByRole('button', { name: 'Publish without running it' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Publish without running/ })).toBeNull()
+  })
+
+  it.each([['PreDeploy.sh', 'it'], [SCRIPTS, 'them']])('aRunThatEndedForScripts_SaysHowMany: %s', async (resultDetail, word) => {
+    getSetup.mockResolvedValue(setup({ status: 'Failed', resultCode: 'package_scripts_not_run', resultDetail, items: items('Failed') }))
+    open('/Spaces-3/apps/publishing/12')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(`Squid asks whether to go on without ${word}.`)
   })
 
   describe('fromARepository', () => {
@@ -973,7 +980,7 @@ describe('a publish that goes on by itself', () => {
       await question()
 
       startSetup.mockResolvedValue(setup({ id: 13 }))
-      fireEvent.click(screen.getByRole('button', { name: 'Publish without running it' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Publish without running them' }))
 
       await waitFor(() => expect(startSetup).toHaveBeenLastCalledWith({ spaceId: 3, name: 'web-shop', machineId: 41, sourceAddress: ADDRESS, containerPort: 3000, withoutPackageScripts: true }))
       await waitFor(() => expect(getSetup).toHaveBeenLastCalledWith(13))
