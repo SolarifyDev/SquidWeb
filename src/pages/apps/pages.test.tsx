@@ -1,5 +1,5 @@
 import { StrictMode } from 'react'
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within, cleanup } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { followLive, type FollowLiveRequest, type LiveOutcome } from 'utils/followLive'
@@ -796,6 +796,40 @@ describe('a publish that goes on by itself', () => {
       await act(async () => {})
       expect(startSetup).toHaveBeenCalledTimes(2)
       expect(removeVersion).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['closed', () => fireEvent.click(screen.getByRole('button', { name: 'Close' }))],
+      ['left', () => cleanup()],
+    ])('aRefusalThatComesAfterTheDialogWas_RemovesTheVersion_AndAsksNothing: %s', async (how, go) => {
+      let refuse: (error: Error) => void = () => {}
+      startSetup.mockReset()
+      startSetup.mockReturnValueOnce(new Promise((_, reject) => { refuse = reject }))
+      await places[1][1]()
+      await waitFor(() => expect(startSetup).toHaveBeenCalledTimes(1))
+
+      go()
+      await act(async () => refuse(refusedForScripts()))
+      await waitFor(() => expect(removeVersion).toHaveBeenCalledTimes(1))
+
+      if (how === 'left') return
+      fireEvent.click(screen.getByRole('button', { name: 'Publish new version' }))
+      expect(await screen.findByTestId('app-file-input')).toBeInTheDocument()
+      expect(screen.queryByText(/Squid Apps does not run/)).toBeNull()
+    })
+
+    it('aPortThatIsNone_IsNotPublishedWithoutThemEither', async () => {
+      await places[2][1]()
+      await question()
+      fireEvent.change(screen.getByLabelText('Port'), { target: { value: 'abc' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Publish without running it' }))
+
+      await act(async () => {})
+      expect(startSetup).toHaveBeenCalledTimes(1)
+
+      fireEvent.change(screen.getByLabelText('Port'), { target: { value: '8082' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Publish without running it' }))
+      await waitFor(() => expect(startSetup).toHaveBeenLastCalledWith(expect.objectContaining({ containerPort: 8082, withoutPackageScripts: true })))
     })
 
     it.each([[[], false], [['MachineEdit'], true]])('deployIsOfferedOnlyToWhoMayOpenIt: %s', async (more, offered) => {

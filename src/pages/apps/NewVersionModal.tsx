@@ -28,7 +28,11 @@ export function NewVersionModal({ app, toApp, spaceId, open, onClose, onPublishe
   // Uploaded, and not published while the question about its scripts is open. It is removed again unless it gets published.
   const asked = useRef<UploadedProject | null>(null)
 
+  // How often the dialog was closed or left: an answer that comes after that has nobody to ask.
+  const closed = useRef(0)
+
   const forget = useCallback(() => {
+    closed.current += 1
     if (asked.current) void discardProject(spaceId, asked.current)
     asked.current = null
     setScripts(null)
@@ -36,7 +40,7 @@ export function NewVersionModal({ app, toApp, spaceId, open, onClose, onPublishe
 
   useEffect(() => forget, [forget])
 
-  const start = async (project: UploadedProject, withoutScripts: boolean) => {
+  const start = async (project: UploadedProject, withoutScripts: boolean, openedAt: number) => {
     try {
       const started = await startPublish({ spaceId, projectId: app.projectId, packageId: project.packageId, version: project.version, packageSha256: project.sha256, ...(withoutScripts ? { withoutPackageScripts: true } : {}) })
       setScripts(null)
@@ -44,7 +48,7 @@ export function NewVersionModal({ app, toApp, spaceId, open, onClose, onPublishe
     } catch (error) {
       const refusedFor = scriptsRefusedBy(error)
 
-      if (refusedFor) {
+      if (refusedFor && closed.current === openedAt) {
         asked.current = project
         setScripts(refusedFor)
         return
@@ -62,13 +66,14 @@ export function NewVersionModal({ app, toApp, spaceId, open, onClose, onPublishe
 
     // Closing the dialog now must not remove what is being published.
     asked.current = null
+    const openedAt = closed.current
     setFailure(null)
     setPercent(100)
 
     try {
-      await start(project, true)
+      await start(project, true, openedAt)
     } catch (error) {
-      setFailure(apiErrorMessage(error, 'The new version could not be published.'))
+      if (closed.current === openedAt) setFailure(apiErrorMessage(error, 'The new version could not be published.'))
     } finally {
       setPercent(null)
     }
@@ -76,6 +81,7 @@ export function NewVersionModal({ app, toApp, spaceId, open, onClose, onPublishe
 
   const publish = async (content: DroppedContent) => {
     const controller = new AbortController()
+    const openedAt = closed.current
 
     abort.current = controller
     setFailure(null)
@@ -90,7 +96,7 @@ export function NewVersionModal({ app, toApp, spaceId, open, onClose, onPublishe
         return
       }
 
-      await start(project, false)
+      await start(project, false, openedAt)
     } catch (error) {
       if (!controller.signal.aborted) setFailure(apiErrorMessage(error, 'The new version could not be published.'))
     } finally {

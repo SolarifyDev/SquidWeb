@@ -85,6 +85,8 @@ function Settings({ app, spaceId, canPublish, onPublished }: { app: AppDetail; s
   const changed = (port.trim() !== '' && Number(port) !== app.containerPort) || (healthPath.trim() !== '' && healthPath.trim() !== app.healthPath)
 
   const save = async (withoutScripts = false) => {
+    if (portProblem) return
+
     setSaving(true)
     setFailure(null)
 
