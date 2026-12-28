@@ -43,8 +43,8 @@ export function SidebarGroupLabel({ children, className = '' }: { children: Reac
   )
 }
 
-export function SidebarDivider() {
-  return <div role="separator" className="mx-2 my-3 h-px bg-[var(--sq-border-hairline)]" />
+export function SidebarDivider({ className = '' }: { className?: string }) {
+  return <div role="separator" className={`mx-2 my-3 h-px bg-[var(--sq-border-hairline)] ${className}`} />
 }
 
 export function SidebarNavLink({

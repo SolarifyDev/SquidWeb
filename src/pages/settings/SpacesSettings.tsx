@@ -15,6 +15,7 @@ import {
   type SpaceManagerTeamDto,
   type SpaceManagerUserDto,
 } from 'pages/apis/space'
+import { AppRunRetentionPanel } from './components/AppRunRetentionPanel'
 import { SettingsDetailPanel as DetailPanel } from './components/DetailFormTemplate'
 
 interface SpacesSettingsProps {
@@ -747,6 +748,8 @@ export function SpacesSettings({
               />
             </div>
           </DetailPanel>
+
+          <AppRunRetentionPanel key={spaceDetail.id} spaceId={spaceDetail.id} canEdit={canEdit} />
         </div>
       </div>
       </>

@@ -57,7 +57,7 @@ export function ChangeAccessModal({ projectId, next, me, onClose, onChanged }: {
   }
 
   return (
-    <Modal open centered title={`${setting.confirm}?`} okText={setting.confirm} okButtonProps={{ disabled: !data || !mine }} confirmLoading={saving} onOk={() => void save()} onCancel={onClose} maskClosable={!saving} cancelButtonProps={{ disabled: saving }}>
+    <Modal open centered title={setting.title} okText={setting.confirm} okButtonProps={{ disabled: !data || !mine }} confirmLoading={saving} onOk={() => void save()} onCancel={onClose} maskClosable={!saving} cancelButtonProps={{ disabled: saving }}>
       <p className="access-muted mt-0">{setting.description}</p>
       {affected()}
       {losesIt ? <p className="access-note access-loss" role="note">{OWN_LOSS}</p> : null}

@@ -1,8 +1,7 @@
 import React, { useState, useEffect, forwardRef, useImperativeHandle } from 'react'
-import { message } from 'antd'
 import { MoreOutlined } from '@ant-design/icons'
 import type { DeploymentStepDto } from 'pages/apis/deploymentProcess'
-import { createDeploymentStep, updateDeploymentStep } from 'pages/apis/deploymentProcess'
+import { useSaveDeploymentStep } from '../shared/useSaveDeploymentStep'
 import { useContainersEditorState, serializeToStep } from './useContainersEditorState'
 import { StepNameSection } from './sections/StepNameSection'
 import { TargetTagsSection } from './sections/TargetTagsSection'
@@ -30,10 +29,12 @@ interface KubernetesContainersEditorProps {
   stepIndex: number | null
   onSave: (savedStep: DeploymentStepDto) => void
   onStepNameChange?: (name: string) => void
+  onPermissionDenied?: (message: string) => void
 }
 
 export const KubernetesContainersEditor = forwardRef<KubernetesContainersEditorHandle, KubernetesContainersEditorProps>(
-  function KubernetesContainersEditor({ step, processId, projectId, spaceId, stepIndex, onSave, onStepNameChange }, ref) {
+  function KubernetesContainersEditor({ step, processId, projectId, spaceId, stepIndex, onSave, onStepNameChange, onPermissionDenied }, ref) {
+    const saveStep = useSaveDeploymentStep({ processId, projectId, step, onSave, onPermissionDenied })
     const { state, updateField } = useContainersEditorState(step)
     const [saving, setSaving] = useState(false)
     const validation = useStepValidation()
@@ -74,26 +75,13 @@ export const KubernetesContainersEditor = forwardRef<KubernetesContainersEditorH
       setSaving(true)
       try {
         const stepDto = serializeToStep(state, processId, step ?? undefined)
-
-        let saved: DeploymentStepDto
-        if (step) {
-          saved = await updateDeploymentStep({ id: step.id, step: stepDto })
-        } else {
-          saved = await createDeploymentStep({ processId, step: stepDto })
-        }
-
-        message.success(step ? 'Step updated' : 'Step created')
-        onSave(saved)
-        return true
-      } catch {
-        message.error('Failed to save step')
-        return false
+        return await saveStep(stepDto)
       } finally {
         setSaving(false)
       }
     }
 
-    useImperativeHandle(ref, () => ({ save: handleSave }), [state, processId, step])
+    useImperativeHandle(ref, () => ({ save: handleSave }), [state, processId, saveStep, step])
 
     const displayName = state.stepName || 'Configure and apply Kubernetes resources'
 

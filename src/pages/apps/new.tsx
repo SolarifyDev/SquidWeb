@@ -5,11 +5,13 @@ import { CheckOutlined, LeftOutlined } from '@ant-design/icons'
 import PageContainer from 'components/PageContainer'
 import { ListHeader } from 'components/listPage/ListPage'
 import { useSpace } from 'contexts/SpaceContext'
-import { listAppServers, publishApp, type AppServer } from 'pages/apis/apps'
+import { listAppServers, type AppServer } from 'pages/apis/apps'
 import type { DroppedContent } from 'pages/packages/dropEntries'
 import { apiErrorMessage } from 'pages/packages/packageUi'
-import { findingOf, portError, type Finding } from './appsModel'
+import { findingOf, packageProblemOf, portError, type Finding } from './appsModel'
 import { DropZone } from './DropZone'
+import { ScriptsQuestion } from './ScriptsQuestion'
+import { pathOfStarted, scriptsRefusedBy, startPublish, type Started } from './setups'
 import { StepRow } from './StepRow'
 import { discardProject, projectNameOf, uploadProject, type UploadedProject } from './uploadProject'
 import './apps.css'
@@ -57,7 +59,7 @@ interface ReviewProps {
   initialName: string
   finding: Finding
   project: UploadedProject
-  onPublished: (projectId: number) => void
+  onPublished: (started: Started) => void
   onRestart: () => void
 }
 
@@ -72,6 +74,7 @@ function Review({ initialName, finding, project, onPublished, onRestart }: Revie
   const [tried, setTried] = useState(false)
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
+  const [scripts, setScripts] = useState<string | null>(null)
 
   useEffect(() => {
     let stopped = false
@@ -92,7 +95,7 @@ function Review({ initialName, finding, project, onPublished, onRestart }: Revie
   const portProblem = hasPort ? portError(port, finding.needsPort) : null
   const serverName = servers?.find((server) => server.id === machineId)?.name
 
-  const publish = async () => {
+  const publish = async (withoutScripts = false) => {
     setTried(true)
     if (portProblem) setDetails(true)
     if (nameProblem || portProblem || machineId === null) return
@@ -103,18 +106,21 @@ function Review({ initialName, finding, project, onPublished, onRestart }: Revie
     try {
       const changedPort = hasPort && port.trim() && Number(port) !== finding.port
       const changedPath = healthPath.trim() && healthPath.trim() !== finding.healthPath
-      const published = await publishApp({
+      onPublished(await startPublish({
         spaceId: space.id,
         name: name.trim(),
         machineId,
         packageId: project.packageId,
         version: project.version,
+        packageSha256: project.sha256,
         ...(changedPort ? { containerPort: Number(port) } : {}),
         ...(changedPath ? { healthPath: healthPath.trim() } : {}),
-      })
-      onPublished(published.projectId)
+        ...(withoutScripts ? { withoutPackageScripts: true } : {}),
+      }))
     } catch (error) {
-      setFailure(apiErrorMessage(error, 'Publishing could not be started.'))
+      const refusedFor = scriptsRefusedBy(error)
+      setScripts(refusedFor)
+      if (!refusedFor) setFailure(apiErrorMessage(error, 'Publishing could not be started.'))
       setBusy(false)
     }
   }
@@ -123,6 +129,7 @@ function Review({ initialName, finding, project, onPublished, onRestart }: Revie
     <>
       <button type="button" className={`${BACK_CLASS} cursor-pointer border-0 bg-transparent p-0`} disabled={busy} onClick={onRestart}><LeftOutlined style={{ fontSize: 10 }} />Choose another project</button>
       <ListHeader title="Check and publish" description="Squid filled this in from your project. Nothing goes online until you publish." />
+      {scripts ? <ScriptsQuestion files={scripts} busy={busy} onWithout={() => void publish(true)} /> : null}
       <div className="apps-review">
         <div className="sq-list-card">
           <div className="apps-field">
@@ -229,7 +236,7 @@ const NewApp = () => {
         setStage({ step: 'review', name, project, finding })
       } else {
         void discardProject(space.id, project)
-        setStage({ step: 'choose', error: NOT_AN_APP })
+        setStage({ step: 'choose', error: packageProblemOf(project.recommendations) ?? NOT_AN_APP })
       }
     } catch (error) {
       if (!controller.signal.aborted) setStage({ step: 'choose', error: apiErrorMessage(error, 'Your project could not be uploaded.') })
@@ -249,9 +256,9 @@ const NewApp = () => {
     discard()
   }, [discard])
 
-  const published = (projectId: number) => {
+  const published = (started: Started) => {
     unpublished.current = null
-    navigate(`/${space.slug}/apps/${projectId}`, { replace: true, state: { published: true } })
+    navigate(pathOfStarted(space.slug, started), { replace: true, state: { published: true } })
   }
 
   return (

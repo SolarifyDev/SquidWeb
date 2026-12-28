@@ -1,47 +1,102 @@
-import { useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Modal, Progress } from 'antd'
-import { publishApp, type AppDetail } from 'pages/apis/apps'
+import type { AppDetail } from 'pages/apis/apps'
 import type { DroppedContent } from 'pages/packages/dropEntries'
 import { apiErrorMessage } from 'pages/packages/packageUi'
-import { findingOf } from './appsModel'
+import { findingOf, packageProblemOf } from './appsModel'
 import { DropZone } from './DropZone'
-import { discardProject, uploadProject } from './uploadProject'
+import { ScriptsQuestion } from './ScriptsQuestion'
+import { scriptsRefusedBy, startPublish, type Started } from './setups'
+import { discardProject, uploadProject, type UploadedProject } from './uploadProject'
 
 interface NewVersionModalProps {
   app: AppDetail
+  /** Uploads to the app itself, not to the space's packages. */
+  toApp: boolean
   spaceId: number
   open: boolean
   onClose: () => void
-  onPublished: () => void
+  onPublished: (started: Started) => void
 }
 
 /** A new version keeps the app's name, server and settings, so there is nothing to review: it is uploaded and published. */
-export function NewVersionModal({ app, spaceId, open, onClose, onPublished }: NewVersionModalProps) {
+export function NewVersionModal({ app, toApp, spaceId, open, onClose, onPublished }: NewVersionModalProps) {
   const [percent, setPercent] = useState<number | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
+  const [scripts, setScripts] = useState<string | null>(null)
   const abort = useRef<AbortController | null>(null)
+  // Uploaded, and not published while the question about its scripts is open. It is removed again unless it gets published.
+  const asked = useRef<UploadedProject | null>(null)
+
+  // How often the dialog was closed or left: an answer that comes after that has nobody to ask.
+  const closed = useRef(0)
+
+  const forget = useCallback(() => {
+    closed.current += 1
+    if (asked.current) void discardProject(spaceId, asked.current)
+    asked.current = null
+    setScripts(null)
+  }, [spaceId])
+
+  useEffect(() => forget, [forget])
+
+  const start = async (project: UploadedProject, withoutScripts: boolean, openedAt: number) => {
+    try {
+      const started = await startPublish({ spaceId, projectId: app.projectId, packageId: project.packageId, version: project.version, packageSha256: project.sha256, ...(withoutScripts ? { withoutPackageScripts: true } : {}) })
+      setScripts(null)
+      onPublished(started)
+    } catch (error) {
+      const refusedFor = scriptsRefusedBy(error)
+
+      if (refusedFor && closed.current === openedAt) {
+        asked.current = project
+        setScripts(refusedFor)
+        return
+      }
+
+      setScripts(null)
+      await discardProject(spaceId, project)
+      throw error
+    }
+  }
+
+  const publishWithout = async () => {
+    const project = asked.current
+    if (!project) return
+
+    // Closing the dialog now must not remove what is being published.
+    asked.current = null
+    const openedAt = closed.current
+    setFailure(null)
+    setPercent(100)
+
+    try {
+      await start(project, true, openedAt)
+    } catch (error) {
+      if (closed.current === openedAt) setFailure(apiErrorMessage(error, 'The new version could not be published.'))
+    } finally {
+      setPercent(null)
+    }
+  }
 
   const publish = async (content: DroppedContent) => {
     const controller = new AbortController()
+    const openedAt = closed.current
 
     abort.current = controller
     setFailure(null)
     setPercent(0)
 
     try {
-      const project = await uploadProject(content, spaceId, { packageId: app.packageId, onProgress: setPercent, signal: controller.signal })
+      const project = await uploadProject(content, spaceId, { ...(toApp ? { appId: app.projectId } : { packageId: app.packageId }), onProgress: setPercent, signal: controller.signal })
 
       if (controller.signal.aborted || !findingOf(project.recommendations)) {
         await discardProject(spaceId, project)
-        if (!controller.signal.aborted) setFailure('Squid found neither a Dockerfile nor an index.html in it, so it was not published.')
+        if (!controller.signal.aborted) setFailure(packageProblemOf(project.recommendations) ?? 'Squid found neither a Dockerfile nor an index.html in it, so it was not published.')
         return
       }
 
-      await publishApp({ spaceId, projectId: app.projectId, packageId: project.packageId, version: project.version }).catch(async (error) => {
-        await discardProject(spaceId, project)
-        throw error
-      })
-      onPublished()
+      await start(project, false, openedAt)
     } catch (error) {
       if (!controller.signal.aborted) setFailure(apiErrorMessage(error, 'The new version could not be published.'))
     } finally {
@@ -51,6 +106,7 @@ export function NewVersionModal({ app, spaceId, open, onClose, onPublished }: Ne
 
   const close = () => {
     abort.current?.abort()
+    forget()
     setFailure(null)
     onClose()
   }
@@ -58,7 +114,7 @@ export function NewVersionModal({ app, spaceId, open, onClose, onPublished }: Ne
   return (
     <Modal open={open} title={`Publish a new version of ${app.name}`} footer={null} width={620} destroyOnClose maskClosable={false} onCancel={close}>
       <p className="apps-muted mt-0">{app.version ? `Version ${app.version} stays online until the new one works.` : 'It goes online once it works.'}</p>
-      {percent === null ? <DropZone compact onChosen={(content) => void publish(content)} /> : (
+      {scripts ? <ScriptsQuestion files={scripts} busy={percent !== null} onWithout={() => void publishWithout()} /> : percent === null ? <DropZone compact onChosen={(content) => void publish(content)} /> : (
         <div className="py-8" aria-live="polite">
           <div className="mb-2 text-[13.5px]">{percent < 100 ? 'Uploading your project…' : 'Starting to publish…'}</div>
           <Progress percent={percent} showInfo={false} />

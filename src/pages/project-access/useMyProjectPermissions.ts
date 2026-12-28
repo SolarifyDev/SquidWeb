@@ -25,13 +25,13 @@ export function useMyProjectPermissions(projectId: number | null | undefined): M
 
     let stopped = false
 
-    getMyProjectPermissions(projectId).then(
+    getMyProjectPermissions(projectId, space.id).then(
       (mine) => { if (!stopped) setAnswer({ key, mine }) },
       (error) => { if (!stopped) setAnswer((shown) => (shown?.key === key && !(error instanceof ApiError) ? shown : { key, mine: null })) },
     )
 
     return () => { stopped = true }
-  }, [projectId, key, round])
+  }, [projectId, space.id, key, round])
 
   return { mine: answer?.key === key ? answer.mine : undefined, reload }
 }

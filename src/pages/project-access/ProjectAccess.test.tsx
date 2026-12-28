@@ -72,7 +72,7 @@ describe('ProjectAccess', () => {
     expect(await screen.findByText('1 person can see it')).toBeInTheDocument()
     expect(await screen.findByText('See it, in Test only')).toBeInTheDocument()
     expect(screen.getByText(/through Ops, on the space or a group, in Test only/)).toHaveTextContent('Project Viewer through Ops')
-    expect(screen.getByRole('radio', { name: /Follows the space/ })).toBeChecked()
+    expect(screen.getByRole('radio', { name: /People with a role in this space/ })).toBeChecked()
   })
 
   it('saysWhatMembershipAdds_BesideARoleThatOnlyShowsTheProject', async () => {
@@ -80,12 +80,21 @@ describe('ProjectAccess', () => {
     show()
 
     expect(await screen.findByText('See its releases · See what runs where')).toBeInTheDocument()
-    expect(screen.getByText(/which this project is open to/)).toHaveTextContent('Member of the space, which this project is open to, in all environments')
+    expect(screen.getByText(/this project is shown to everyone in it/)).toHaveTextContent('Member of this space, and this project is shown to everyone in it, in all environments')
+  })
+
+  it('saysWhoSeesTheProject_NotHowTheRuleIsCalled', async () => {
+    show()
+
+    const choices = within(await screen.findByRole('group', { name: 'Who else can see it' })).getAllByRole('radio')
+    expect(choices.map((choice) => [choice.getAttribute('value'), choice.closest('label')!.querySelector('.access-strong')!.textContent])).toEqual([['Private', 'Only people added here'], ['FollowsSpace', 'People with a role in this space'], ['Open', 'Everyone in this space']])
+    expect(screen.getByText('Default').closest('label')).toBe(choices[1].closest('label'))
+    expect(screen.getByText('People added above can always see it.')).toBeInTheDocument()
   })
 
   it('namesWhoAnotherSettingAffects_BeforeItIsSet', async () => {
     show()
-    await clickSetting(/Private/)
+    await clickSetting(/Only people added here/)
 
     const dialog = await screen.findByRole('dialog')
     expect(await within(dialog).findByText('Ben')).toBeInTheDocument()
@@ -94,9 +103,10 @@ describe('ProjectAccess', () => {
     expect(api.setProjectAccess).not.toHaveBeenCalled()
 
     api.getProjectAccess.mockResolvedValue('Private')
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Make it private' }))
+    expect(within(dialog).getByText('Show it only to people added here?')).toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Limit to people added' }))
 
-    await waitFor(() => expect(screen.getByRole('radio', { name: /Private/ })).toBeChecked())
+    await waitFor(() => expect(screen.getByRole('radio', { name: /Only people added here/ })).toBeChecked())
     expect(api.setProjectAccess).toHaveBeenCalledWith(7, 'Private')
     expect(api.getProjectPeople).toHaveBeenCalledTimes(2)
     expect(onChanged).toHaveBeenCalledTimes(1)
@@ -105,10 +115,10 @@ describe('ProjectAccess', () => {
   it('isNotSet_WhileWhoItAffectsIsUnknown', async () => {
     api.getProjectAccessChanges.mockRejectedValue(new ApiError('Busy', 500, 500))
     show()
-    await clickSetting(/Private/)
+    await clickSetting(/Only people added here/)
 
     expect(await screen.findByText('Who this affects could not be loaded')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Make it private' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Limit to people added' })).toBeDisabled()
   })
 
   it('changesARole_OnlyToOneTheyMayGive_WhereTheyMayGiveIt', async () => {
@@ -156,7 +166,7 @@ describe('ProjectAccess', () => {
     expect(await screen.findByText(/A space owner can change it for you/)).toBeInTheDocument()
     expect(await screen.findByText('Project Viewer, in all environments')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Change what Amy may do' })).toBeNull()
-    expect(await screen.findByRole('radio', { name: /Private/ })).toBeDisabled()
+    expect(await screen.findByRole('radio', { name: /Only people added here/ })).toBeDisabled()
     expect(api.getAvailableProjectRoles).not.toHaveBeenCalled()
   })
 
@@ -201,9 +211,9 @@ describe('ProjectAccess', () => {
       me(other())
       api.getProjectAccessChange.mockResolvedValue({ userId: 1, name: 'Amy', isService: false, seesItNow: true, wouldSeeIt: false, lostRoles: lost.map((id) => other({ id })), gainedRoles: [], lostAsMember: [], gainedAsMember: [] })
       show()
-      await clickSetting(/Private/)
+      await clickSetting(/Only people added here/)
       const dialog = await screen.findByRole('dialog')
-      await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Make it private' })).toBeEnabled())
+      await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Limit to people added' })).toBeEnabled())
 
       expect(within(dialog).queryByText(OWN_LOSS) !== null).toBe(warned)
       expect(api.getProjectAccessChange).toHaveBeenCalledWith(7, 'Private', 1)
@@ -213,10 +223,10 @@ describe('ProjectAccess', () => {
       me(other())
       api.getProjectAccessChange.mockRejectedValue(new ApiError('Busy', 500, 500))
       show()
-      await clickSetting(/Private/)
+      await clickSetting(/Only people added here/)
 
       expect(await screen.findByText('Who this affects could not be loaded')).toBeInTheDocument()
-      expect(screen.getByRole('button', { name: 'Make it private' })).toBeDisabled()
+      expect(screen.getByRole('button', { name: 'Limit to people added' })).toBeDisabled()
     })
 
     it('mustBeKnown_BeforeAnythingCanBeChanged', async () => {
@@ -225,8 +235,41 @@ describe('ProjectAccess', () => {
       await screen.findByText('Project Viewer, in all environments')
 
       expect(screen.queryByRole('button', { name: 'Change what Amy may do' })).toBeNull()
-      expect(await screen.findByRole('radio', { name: /Private/ })).toBeDisabled()
+      expect(await screen.findByRole('radio', { name: /Only people added here/ })).toBeDisabled()
     })
+  })
+
+  it('changesNothing_WhileWhatTheCallerHoldsCannotBeRead_ButTriesAgain', async () => {
+    api.getProjectPerson.mockRejectedValueOnce(new ApiError('Busy', 500, 500))
+    show()
+
+    const again = await screen.findByRole('button', { name: 'Try again' })
+    await screen.findByText('Project Viewer, in all environments')
+    expect(screen.queryByRole('button', { name: 'Change what Amy may do' })).toBeNull()
+    expect(await screen.findByRole('radio', { name: /Only people added here/ })).toBeDisabled()
+
+    fireEvent.click(again)
+
+    expect(await screen.findByRole('button', { name: 'Change what Amy may do' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+  })
+
+  it('showsWhatWasShared_ReadsTheListsAgain_AndTakesItBack', async () => {
+    const undo = vi.fn().mockResolvedValue(undefined)
+    const { rerender } = show()
+    await screen.findByText('Project Viewer, in all environments')
+    const read = api.getProjectRoles.mock.calls.length
+
+    rerender(<ProjectAccess projectId={7} projectName="Shop" decides="everywhere" shared={{ text: 'Shared with Ben.', undo }} onChanged={onChanged} />)
+    expect(await screen.findByText('Shared with Ben.')).toBeInTheDocument()
+    await waitFor(() => expect(api.getProjectRoles.mock.calls.length).toBe(read + 1))
+    expect(onChanged).toHaveBeenCalledTimes(1)
+
+    rerender(<ProjectAccess projectId={7} projectName="Shop" decides="everywhere" shared={null} onChanged={onChanged} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+
+    expect(await screen.findByText('It was put back.')).toBeInTheDocument()
+    expect(undo).toHaveBeenCalledTimes(1)
   })
 
   describe('undo', () => {
@@ -261,11 +304,11 @@ describe('ProjectAccess', () => {
 
     it('putsTheSettingBack_AndSaysWhyItCannot', async () => {
       show()
-      await clickSetting(/Private/)
-      const button = await screen.findByRole('button', { name: 'Make it private' })
+      await clickSetting(/Only people added here/)
+      const button = await screen.findByRole('button', { name: 'Limit to people added' })
       await waitFor(() => expect(button).toBeEnabled())
       fireEvent.click(button)
-      expect(await screen.findByText('It is now: Private.')).toBeInTheDocument()
+      expect(await screen.findByText('It is now: Only people added here.')).toBeInTheDocument()
 
       api.setProjectAccess.mockRejectedValue(new ApiError('Not any more', 403, 403))
       await undo()

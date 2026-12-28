@@ -3,6 +3,14 @@ import { apiV2, getPage, type PageWindow } from 'utils/request'
 // The legacy list answered every space, so the canonical pages are read to the end.
 const ALL_SPACES: PageWindow = { skip: 0, take: Number.POSITIVE_INFINITY }
 
+export type AppRunRetentionMode = 'Default' | 'Forever' | 'Runs' | 'Days'
+
+export interface AppRunRetentionPolicy {
+  mode: AppRunRetentionMode
+  /** How many records of each app, or how many days; null for the other modes. */
+  quantity: number | null
+}
+
 export interface SpaceDto {
   id: number
   name: string
@@ -158,4 +166,13 @@ export async function updateSpace(command: UpdateSpaceCommand): Promise<SpaceDto
 
 export async function deleteSpace(command: DeleteSpaceCommand): Promise<void> {
   await apiV2.delete<void>(`/v2/spaces/${command.id}`)
+}
+
+/** How long the records of finished app publishes are kept. A server without the setting answers 404. */
+export function getAppRunRetention(spaceId: number) {
+  return apiV2.get<AppRunRetentionPolicy>(`/v2/spaces/${spaceId}/app-run-retention-policy`)
+}
+
+export function setAppRunRetention(spaceId: number, policy: AppRunRetentionPolicy) {
+  return apiV2.put<AppRunRetentionPolicy, AppRunRetentionPolicy>(`/v2/spaces/${spaceId}/app-run-retention-policy`, policy)
 }

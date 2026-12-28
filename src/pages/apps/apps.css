@@ -87,6 +87,7 @@
 .apps-banner[data-tone='danger'] { background: var(--sq-danger-soft); }
 .apps-banner[data-tone='warning'] { background: var(--sq-warning-soft); }
 .apps-banner[data-tone='success'] { background: var(--sq-success-soft); }
+.apps-banner[data-tone='info'] { background: var(--sq-accent-soft); }
 .apps-banner-icon { font-size: 20px; }
 .apps-banner[data-tone='danger'] .apps-banner-icon { color: var(--sq-danger); }
 .apps-banner[data-tone='warning'] .apps-banner-icon { color: var(--sq-warning); }

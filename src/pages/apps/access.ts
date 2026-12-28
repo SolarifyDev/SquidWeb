@@ -1,4 +1,5 @@
 import type { MyProjectPermissions } from 'pages/apis/projectAccess'
+import type { AppDetail } from 'pages/apis/apps'
 import { PUBLISH_PERMISSIONS } from './appsModel'
 
 /** What the server asks for before it shows an app. */
@@ -19,7 +20,7 @@ export function canOpenApps({ loaded, hasPermission }: Access) {
   return !loaded || VIEW_PERMISSIONS.every(hasPermission)
 }
 
-/** Uploading is asked of the space, not of one app: a role for anything in it will do. */
+/** Editing the space's packages is asked of the space, not of one app: a role for anything in it will do. */
 const UPLOAD_PERMISSION = 'FeedEdit'
 
 /** What publishing a new version asks for on the app itself. It makes no project. */
@@ -33,11 +34,18 @@ export function canDeployApp(mine: MyProjectPermissions | null | undefined, envi
   return mine.permissions.some(({ permission, allEnvironments, environmentIds }) => permission === 'DeploymentCreate' && (allEnvironments || (!!environmentId && environmentIds.includes(environmentId))))
 }
 
-/** Whether the caller may publish a new version of the app. A server that cannot tell is older, and asks for making projects too. */
-export function canPublishVersion(mine: MyProjectPermissions | null | undefined, environmentId: number | null | undefined, access: Access) {
+/** Where a new version of the app is uploaded to: the app itself, the space's packages, or nowhere. */
+export function uploadsTo(app: AppDetail, { hasPermission }: Access): 'app' | 'packages' | null {
+  if (app.canUpload) return 'app'
+
+  return hasPermission(UPLOAD_PERMISSION) ? 'packages' : null
+}
+
+/** Whether the caller may publish a version of the app that is stored already. A server that cannot tell is older, and asks for making projects too. */
+export function canPublishStored(mine: MyProjectPermissions | null | undefined, environmentId: number | null | undefined, access: Access) {
   if (mine === null) return PUBLISH_PERMISSIONS.every(access.hasPermission)
 
-  return access.hasPermission(UPLOAD_PERMISSION) && canDeployApp(mine, environmentId, access) && NEW_VERSION_PERMISSIONS.every((permission) => mine?.permissions.some((held) => held.permission === permission))
+  return canDeployApp(mine, environmentId, access) && NEW_VERSION_PERMISSIONS.every((permission) => mine?.permissions.some((held) => held.permission === permission))
 }
 
 /** Can publish apps and has no permission beyond that, so the other pages hold nothing for them. Any other permission keeps every entry. */

@@ -9,6 +9,7 @@ import { isProjectFavorited, subscribeFavoriteProjects, toggleFavoriteProject } 
 import { SidebarDivider, SidebarNavLink } from "components/ui/SidebarNav";
 import { prefetchProjectSiblingRoutes } from "routes/prefetch";
 import { peekViewCache, writeViewCache } from "utils/readCache";
+import { useSpace } from "contexts/SpaceContext";
 import { decidesOf } from "pages/project-access/accessModel";
 import { useMyProjectPermissions } from "pages/project-access/useMyProjectPermissions";
 import { AppPageLink } from "./AppPageLink";
@@ -49,6 +50,13 @@ const ProcessIcon = () => (
     <circle cx="15" cy="10" r="2" />
     <circle cx="5" cy="14.5" r="2" />
     <path d="M7 5.5h2.5a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H7M11.5 10H13" />
+  </NavSvg>
+);
+
+const RunbooksIcon = () => (
+  <NavSvg>
+    <path d="M4.5 3.8A1.8 1.8 0 0 1 6.3 2h9.2v14.2H6.3a1.8 1.8 0 0 0-1.8 1.8V3.8Z" />
+    <path d="M4.5 16.2A1.8 1.8 0 0 1 6.3 14.4h9.2M8.8 6.8l3.2 2.2-3.2 2.2V6.8Z" />
   </NavSvg>
 );
 
@@ -157,6 +165,12 @@ const navSections: NavSectionDef[] = [
     ],
   },
   {
+    id: "runbooks",
+    items: [
+      { label: "Runbooks", path: "operations/runbooks", icon: <RunbooksIcon /> },
+    ],
+  },
+  {
     id: "variables",
     items: [
       { label: "Project Variables", path: "variables", icon: <BracesIcon /> },
@@ -186,14 +200,22 @@ const navSections: NavSectionDef[] = [
 const ProjectDetail: React.FC = () => {
   const location = useLocation();
   const { spaceId, projectName } = useParams<{ spaceId: string; projectName: string }>();
+  const { space } = useSpace();
   const currentSpaceSlug = spaceId ?? "Spaces-1";
+  const projectScope = `${space.id}:${projectName ?? ""}`;
   const projectCacheKey = projectName ? `project-shell:${currentSpaceSlug}:${projectName}` : "";
   const cachedShell = projectCacheKey
     ? peekViewCache<{ project: ProjectDto | null; projectGroup: ProjectGroupDto | null }>(projectCacheKey)
     : undefined;
-  const [project, setProject] = useState<ProjectDto | null>(() => cachedShell?.project ?? null);
-  const [projectGroup, setProjectGroup] = useState<ProjectGroupDto | null>(() => cachedShell?.projectGroup ?? null);
-  const [missing, setMissing] = useState(false);
+  const [projectData, setProjectData] = useState<{ scope: string; project: ProjectDto | null; projectGroup: ProjectGroupDto | null } | null>(() =>
+    cachedShell?.project != null && cachedShell.project.spaceId === space.id
+      ? { scope: projectScope, project: cachedShell.project, projectGroup: cachedShell.projectGroup ?? null }
+      : null,
+  );
+  const scopedProjectData = projectData?.scope === projectScope ? projectData : null;
+  const project = scopedProjectData?.project ?? null;
+  const projectGroup = scopedProjectData?.projectGroup ?? null;
+  const missing = scopedProjectData?.project === null;
   const projectKey = project?.slug || projectName || "";
 
   const [isFavorite, setIsFavorite] = useState(() => isProjectFavorited(currentSpaceSlug, projectKey));
@@ -208,30 +230,31 @@ const ProjectDetail: React.FC = () => {
 
   useEffect(() => {
     if (!projectName) return;
-    const warm = projectCacheKey
+    const cached = projectCacheKey
       ? peekViewCache<{ project: ProjectDto | null; projectGroup: ProjectGroupDto | null }>(projectCacheKey)
       : undefined;
-    if (warm) {
-      setProject(warm.project);
-      setProjectGroup(warm.projectGroup);
+    const warm = cached?.project != null && cached.project.spaceId === space.id ? cached : undefined;
+    if (warm?.project) {
+      setProjectData({ scope: projectScope, project: warm.project, projectGroup: warm.projectGroup ?? null });
     }
 
     let cancelled = false;
-    setMissing(false);
     const config = warm ? { silentLoading: true } : undefined;
-    const groupsRequest = getProjectGroups({ pageSize: 1000 }, config).catch(() => null);
+    const groupsRequest = getProjectGroups({ pageSize: 1000, spaceId: space.id }, config).catch(() => null);
 
-    findProject(projectName, config)
+    findProject(projectName, config, space.id)
       .then(async (found) => {
         if (cancelled) return;
-        if (!found) return setMissing(true);
-        setProject(found);
+        setProjectData({ scope: projectScope, project: found, projectGroup: null });
+        if (!found) return;
 
         const groups = await groupsRequest;
         if (cancelled || !groups) return;
 
-        const group = groups.projectGroups.find((g) => g.id === found.projectGroupId) ?? null;
-        setProjectGroup(group);
+        const group = groups.projectGroups.find((g) => g.id === found.projectGroupId && g.spaceId === space.id) ?? null;
+        setProjectData((current) => current?.scope === projectScope && current.project?.id === found.id
+          ? { ...current, projectGroup: group }
+          : current);
         if (projectCacheKey) writeViewCache(projectCacheKey, { project: found, projectGroup: group });
       })
       .catch(() => {});
@@ -239,7 +262,7 @@ const ProjectDetail: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [projectName, projectCacheKey]);
+  }, [projectName, projectCacheKey, projectScope, space.id]);
 
   const { mine: held, reload: reloadMine } = useMyProjectPermissions(project?.id);
   const mine = missing ? null : held;
@@ -255,11 +278,11 @@ const ProjectDetail: React.FC = () => {
   }, [project, projectGroup, spaceId]);
 
   useEffect(() => subscribeProjectUpdated((updatedProject) => {
-    setProject((currentProject) => {
-      if (currentProject && currentProject.id !== updatedProject.id) return currentProject;
-      return updatedProject;
-    });
-  }), []);
+    setProjectData((current) => current?.scope === projectScope && current.project?.id === updatedProject.id
+      && updatedProject.spaceId === space.id
+      ? { ...current, project: updatedProject }
+      : current);
+  }), [projectScope, space.id]);
 
   const encodedProjectName = encodeURIComponent(projectName ?? "");
   const base = `/${spaceId}/projects/${encodedProjectName}`;
@@ -284,6 +307,7 @@ const ProjectDetail: React.FC = () => {
     .filter((path) => currentSubPath === path || currentSubPath.startsWith(`${path}/`))
     .sort((a, b) => b.length - a.length)[0];
 
+  const isRunbookLayout = /^operations\/runbooks\/\d+(?:\/|$)/.test(currentSubPath);
   const isActive = (path: string) => activeNavPath === path;
   const displayName = project?.name || projectName || "";
 
@@ -376,7 +400,7 @@ const ProjectDetail: React.FC = () => {
             <nav aria-label="Project navigation" className="max-md:flex max-md:w-max">
               {navSections.map((section, sectionIdx) => (
                 <React.Fragment key={section.id}>
-                  {sectionIdx > 0 && <div className="max-md:hidden"><SidebarDivider /></div>}
+                  {sectionIdx > 0 && <SidebarDivider className="max-md:hidden" />}
                   <div className="max-md:flex">
                     {section.items.filter((item) => item.path !== ACCESS_PATH || showsAccess).map((item) => (
                       <SidebarNavLink
@@ -395,7 +419,7 @@ const ProjectDetail: React.FC = () => {
           </aside>
 
           {/* Unified rounded-top-left surface sheet (exact Octopus × Squid pattern) */}
-          <div className="sq-project-sheet flex-1 min-w-0 min-h-0 overflow-y-auto [scrollbar-gutter:stable] rounded-tl-[16px] border-t border-l border-[var(--sq-border-hairline)] bg-[var(--sq-bg-surface)]">
+          <div className={`sq-project-sheet flex-1 min-w-0 min-h-0 [scrollbar-gutter:stable] rounded-tl-[16px] border-t border-l border-[var(--sq-border-hairline)] bg-[var(--sq-bg-surface)] ${isRunbookLayout ? 'overflow-hidden' : 'overflow-y-auto'}`}>
             <Suspense fallback={<PageFallback />}>
               <Outlet />
             </Suspense>

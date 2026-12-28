@@ -6,7 +6,7 @@ import { EmptyState, ListHeader, ListSearch, NoMatches } from 'components/listPa
 import { rangeLabel } from 'components/listPage/listModel';
 import { lazyDialog } from 'components/ui/lazyDialog';
 import { useGradualCount } from 'components/ui/useGradualRows';
-import { useSpace } from 'contexts/SpaceContext';
+import { useSpace, type SpaceInfo } from 'contexts/SpaceContext';
 import { getProjectSummaries, type GetProjectSummariesResponseData, type ProjectDto } from 'pages/apis/project';
 import type { ProjectGroupDto } from 'pages/apis/projectGroup';
 import { peekViewCache, writeViewCache } from 'utils/readCache';
@@ -134,8 +134,12 @@ function useQueryAndPage() {
 // ── Page ─────────────────────────────────────────────────────────────────────
 
 const Projects: React.FC = () => {
-  const navigate = useNavigate();
   const { space } = useSpace();
+  return <ProjectsInSpace key={space.id} space={space} />;
+};
+
+function ProjectsInSpace({ space }: { space: SpaceInfo }) {
+  const navigate = useNavigate();
   const { data, loading, failed, live, reload } = useProjectSummaries(space.id);
   const { query, page, setQuery, setPage } = useQueryAndPage();
   const [savedFilter, setSavedFilter] = useStoredState<Omit<ProjectsFilter, 'query'>>(`squid:projectsFilter:${space.slug}`, { groupIds: [], environmentIds: [] });

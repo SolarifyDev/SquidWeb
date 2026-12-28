@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter, useLocation } from 'react-router-dom'
+import { createMemoryRouter, RouterProvider, useLocation } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { PUBLISH_PERMISSIONS } from 'pages/apps/appsModel'
 import App from './App'
@@ -9,6 +9,7 @@ const getProjects = vi.fn()
 const findApp = vi.fn()
 
 vi.mock('pages/apis/permission', () => ({ getMyPermissions: () => getMyPermissions() }))
+vi.mock('pages/apis/projectAccess', () => ({ getMyProjectPermissions: async (projectId: number) => ({ projectId, permissions: [], asMember: [] }) }))
 vi.mock('pages/apis/space', () => ({ getSpaces: async () => [{ id: 1, name: 'Default', slug: 'default' }, { id: 2, name: 'Second', slug: 'second' }] }))
 vi.mock('pages/apis/project', async (importActual) => ({ ...(await importActual<object>()), getProjects: (...args: unknown[]) => getProjects(...args) }))
 vi.mock('pages/apis/projectGroup', async (importActual) => ({ ...(await importActual<object>()), getProjectGroups: async () => ({ projectGroups: [] }) }))
@@ -37,14 +38,15 @@ const ROLES: Array<[string, string[], string[]]> = [
   ['Agent Publisher', ['FeedView', 'FeedEdit', 'ProjectView', 'ProjectCreate', 'ProcessView', 'ProcessEdit', 'VariableView', 'ReleaseView', 'ReleaseCreate', 'ReleaseEdit', 'DeploymentView', 'DeploymentCreate', 'EnvironmentView', 'MachineView', 'LifecycleView', 'TaskView'], ['Apps', ...BEFORE]],
 ]
 
-const ONE_PROJECT = { count: 1, projects: [{ id: 7, name: 'Shop', slug: 'shop', projectGroupId: 1 }] }
+const ONE_PROJECT = { count: 1, projects: [{ id: 7, spaceId: 1, name: 'Shop', slug: 'shop', projectGroupId: 1 }] }
 
 function Where() {
   return <output aria-label="address">{useLocation().pathname}</output>
 }
 
 function open(path: string) {
-  return render(<MemoryRouter initialEntries={[path]}><App /><Where /></MemoryRouter>)
+  const router = createMemoryRouter([{ path: '*', element: <><App /><Where /></> }], { initialEntries: [path] })
+  return render(<RouterProvider router={router} />)
 }
 
 const arrivesAt = (path: string) => waitFor(() => expect(screen.getByLabelText('address').textContent).toBe(path))
