@@ -3,8 +3,10 @@ import { Modal, Progress } from 'antd'
 import type { AppDetail } from 'pages/apis/apps'
 import type { DroppedContent } from 'pages/packages/dropEntries'
 import { apiErrorMessage } from 'pages/packages/packageUi'
+import { fieldErrorFor, readFieldErrors } from 'utils/apiErrors'
 import { findingOf, packageProblemOf } from './appsModel'
 import { DropZone } from './DropZone'
+import { GitSource } from './GitSource'
 import { ScriptsQuestion } from './ScriptsQuestion'
 import { scriptsRefusedBy, startPublish, type Started } from './setups'
 import { discardProject, uploadProject, type UploadedProject } from './uploadProject'
@@ -104,6 +106,21 @@ export function NewVersionModal({ app, toApp, spaceId, open, onClose, onPublishe
     }
   }
 
+  // Nothing is uploaded, so there is nothing to take back either: a question about it is asked by its own page.
+  const publishFrom = async (sourceAddress: string) => {
+    const openedAt = closed.current
+    setFailure(null)
+    setPercent(100)
+
+    try {
+      onPublished(await startPublish({ spaceId, projectId: app.projectId, sourceAddress }))
+    } catch (error) {
+      if (closed.current === openedAt) setFailure(fieldErrorFor(readFieldErrors(error), 'sourceAddress') ?? apiErrorMessage(error, 'The new version could not be published.'))
+    } finally {
+      setPercent(null)
+    }
+  }
+
   const close = () => {
     abort.current?.abort()
     forget()
@@ -113,8 +130,13 @@ export function NewVersionModal({ app, toApp, spaceId, open, onClose, onPublishe
 
   return (
     <Modal open={open} title={`Publish a new version of ${app.name}`} footer={null} width={620} destroyOnClose maskClosable={false} onCancel={close}>
-      <p className="apps-muted mt-0">{app.version ? `Version ${app.version} stays online until the new one works.` : 'It goes online once it works.'}</p>
-      {scripts ? <ScriptsQuestion files={scripts} busy={percent !== null} onWithout={() => void publishWithout()} /> : percent === null ? <DropZone compact onChosen={(content) => void publish(content)} /> : (
+      <p className="apps-muted mb-3 mt-0">{app.version ? `Version ${app.version} stays online until the new one works.` : 'It goes online once it works.'}</p>
+      {scripts ? <ScriptsQuestion files={scripts} busy={percent !== null} onWithout={() => void publishWithout()} /> : percent === null ? (
+        <>
+          <DropZone compact onChosen={(content) => void publish(content)} />
+          {toApp ? <GitSource action="Publish" onChosen={(address) => void publishFrom(address)} /> : null}
+        </>
+      ) : (
         <div className="py-8" aria-live="polite">
           <div className="mb-2 text-[13.5px]">{percent < 100 ? 'Uploading your project…' : 'Starting to publish…'}</div>
           <Progress percent={percent} showInfo={false} />

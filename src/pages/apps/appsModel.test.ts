@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { AppDto } from 'pages/apis/apps'
 import type { RecipeRecommendations } from 'pages/apis/builtInPackages'
 import type { ServerTaskActivityNodeDto, ServerTaskDetailsDto } from 'pages/apis/serverTask'
-import { consequenceOf, describeProblem, findingOf, freePackageId, logLines, originOf, packageIdFrom, packageProblemOf, portError, publishSteps, timeAgo, whereItRuns } from './appsModel'
+import { consequenceOf, describeProblem, findingOf, freePackageId, logLines, nameOfRepository, originOf, packageIdFrom, packageProblemOf, portError, publishSteps, readGitAddress, timeAgo, whereItRuns } from './appsModel'
 
 const app = (over: Partial<AppDto> = {}): AppDto => ({ projectId: 7, name: 'Shop', slug: 'shop', packageId: 'shop', kind: 'dockerfile', status: 'Online', version: '1.0.1', servers: [{ id: 1, name: 'web-1' }], canPublish: true, ...over })
 
@@ -134,4 +134,32 @@ it('whereItRuns', () => {
   expect(whereItRuns(app())).toBe('web-1')
   expect(whereItRuns(app({ servers: [] }))).toBe('Several servers')
   expect(whereItRuns(app({ servers: [], canPublish: false }))).toBe('Kubernetes')
+})
+
+describe('the address of a repository', () => {
+  it.each([
+    [' https://github.com/acme/shop ', 'https://github.com/acme/shop', 'shop'],
+    ['https://github.com/acme/shop.git/', 'https://github.com/acme/shop.git', 'shop'],
+    ['https://me:pass@git.acme.io/team/sub/shop?a=b#c', 'https://git.acme.io/team/sub/shop', 'shop'],
+    ['https://gitlab.com/group/sub/shop/-/tree/feature/x/web', 'https://gitlab.com/group/sub/shop/-/tree/feature/x/web', 'shop'],
+    ['https://gitee.com/acme/shop/blob/master/index.html', 'https://gitee.com/acme/shop/blob/master/index.html', 'shop'],
+    ['https://bitbucket.org/acme/shop/src/main/web', 'https://bitbucket.org/acme/shop/src/main/web', 'shop'],
+    ['https://git.acme.io:8443/a/%E5%95%86%E5%BA%97', 'https://git.acme.io:8443/a/%E5%95%86%E5%BA%97', '商店'],
+    ['https://git.acme.io/a/50%', 'https://git.acme.io/a/50%', '50%'],
+  ])('isReadWithoutWhatDoesNotBelong_AndGivesTheName: %s', (typed, address, name) => {
+    expect(readGitAddress(typed)).toBe(address)
+    expect(nameOfRepository(address)).toBe(name)
+  })
+
+  it.each(['', 'shop', 'http://github.com/a/b', 'git@github.com:a/b.git', 'ssh://git@github.com/a/b', 'https://github.com', 'https://github.com/', 'javascript:alert(1)'])('isNone: %s', (typed) => {
+    expect(readGitAddress(typed)).toBeNull()
+  })
+
+  it.each([
+    [{ kind: 'git', repository: 'https://github.com/acme/shop.git', reference: 'main', folder: 'web', commit: '0123456789' }, 'from github.com/acme/shop, folder web, commit 0123456'],
+    [{ kind: 'git', repository: 'https://github.com/acme/shop' }, 'from github.com/acme/shop'],
+    [{ kind: 'upload', repository: 'https://github.com/acme/shop' }, ''],
+  ])('isShownWithAVersion', (origin, shown) => {
+    expect(originOf(origin)).toBe(shown)
+  })
 })

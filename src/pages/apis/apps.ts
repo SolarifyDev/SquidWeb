@@ -54,6 +54,10 @@ export interface AppVersionOrigin {
   kind: string
   uploadedBy?: string | null
   commit?: string | null
+  /** The repository Squid fetched it from. Absent, with the two below, for an uploaded file. */
+  repository?: string | null
+  reference?: string | null
+  folder?: string | null
 }
 
 export interface AppDetail extends AppDto {
@@ -80,8 +84,11 @@ export interface PublishAppCommand {
   projectId?: number
   name?: string
   machineId?: number
-  packageId: string
-  version: string
+  /** With `version`, a package that was uploaded. Left out with `sourceAddress`. */
+  packageId?: string
+  version?: string
+  /** Instead of a version: a public repository, or a folder in it. Only for a server that has publishes that go on by themselves. */
+  sourceAddress?: string
   containerPort?: number
   healthPath?: string
   /** The file of the version that was shown: Squid publishes this one or nothing, as a version can be uploaded again with another file. An older server ignores it. */
