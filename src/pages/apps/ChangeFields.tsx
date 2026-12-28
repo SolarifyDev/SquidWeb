@@ -1,0 +1,89 @@
+import { useEffect, useState } from 'react'
+import { Input } from 'antd'
+import { listAppServers, type AppServer, type PublishAppCommand } from 'pages/apis/apps'
+import { useSpace } from 'contexts/SpaceContext'
+import { portError, readGitAddress } from './appsModel'
+import type { ChangeableField } from './help'
+import { ServerChoice } from './ServerChoice'
+
+interface ChangeFieldsProps {
+  fields: ChangeableField[]
+  /** What was published, so everything else stays as it was. */
+  command: PublishAppCommand
+  busy: boolean
+  onPublish: (command: PublishAppCommand) => void
+}
+
+type TextField = Exclude<ChangeableField, 'machineId'>
+
+const TEXTS: Record<TextField, { label: string; help: string; numeric?: boolean; problem: (value: string) => string | null }> = {
+  name: { label: 'Name', help: 'Every app in a space has a name of its own.', problem: (value) => (value ? null : 'Give your app a name.') },
+  sourceAddress: { label: 'Repository', help: 'The https address of a public repository, or of a folder in it.', problem: (value) => (readGitAddress(value) ? null : 'Use the https address of a public repository.') },
+  containerPort: { label: 'Port', help: 'The port your app listens on. Leave it empty to use the one its project names.', numeric: true, problem: (value) => portError(value, false) },
+  healthPath: { label: 'Page to check', help: 'Squid opens this page to see that a new version works.', problem: () => null },
+}
+
+const valueOf = (field: TextField, text: string) => (text === '' ? undefined : field === 'containerPort' ? Number(text) : field === 'sourceAddress' ? readGitAddress(text) ?? text : text)
+
+/** Asks again for what was refused, and publishes the same with it. */
+export function ChangeFields({ fields, command, busy, onPublish }: ChangeFieldsProps) {
+  const { space } = useSpace()
+  const [texts, setTexts] = useState(() => ({ name: command.name ?? '', sourceAddress: command.sourceAddress ?? '', containerPort: command.containerPort ? String(command.containerPort) : '', healthPath: command.healthPath ?? '' }))
+  const [servers, setServers] = useState<AppServer[] | null>(null)
+  const [machineId, setMachineId] = useState(command.machineId ?? null)
+  const [tried, setTried] = useState(false)
+  const textFields = fields.filter((field): field is TextField => field !== 'machineId')
+  const asksServer = fields.includes('machineId')
+  const problemOf = (field: TextField) => TEXTS[field].problem(texts[field].trim())
+
+  useEffect(() => {
+    if (!asksServer) return
+    let stopped = false
+
+    listAppServers().then((found) => {
+      if (stopped) return
+      setServers(found)
+      // The one that was refused stays chosen when there is no other: it may work by the time they publish.
+      setMachineId((chosen) => (found.some((server) => server.id === chosen && server.available) ? chosen : found.find((server) => server.available)?.id ?? chosen))
+    }, () => { if (!stopped) setServers([]) })
+
+    return () => { stopped = true }
+  }, [asksServer])
+
+  const publish = () => {
+    setTried(true)
+    if (textFields.some(problemOf)) return
+
+    onPublish({ ...command, ...Object.fromEntries(textFields.map((field) => [field, valueOf(field, texts[field].trim())])), ...(asksServer && machineId ? { machineId } : {}) })
+  }
+
+  return (
+    <div className="sq-list-card mb-4">
+      {textFields.map((field) => {
+        const problem = tried ? problemOf(field) : null
+
+        return (
+          <div key={field} className="apps-field">
+            <label className="apps-field-label" htmlFor={`change-${field}`}>{TEXTS[field].label}</label>
+            <div>
+              <Input id={`change-${field}`} inputMode={TEXTS[field].numeric ? 'numeric' : undefined} className="max-w-[420px]" value={texts[field]} disabled={busy} status={problem ? 'error' : undefined} onChange={(event) => setTexts({ ...texts, [field]: event.target.value })} />
+              <p className="apps-muted m-0 mt-1">{TEXTS[field].help}</p>
+              {problem ? <p className="apps-error" role="alert">{problem}</p> : null}
+            </div>
+          </div>
+        )
+      })}
+      {asksServer ? (
+        <div className="apps-field">
+          <span className="apps-field-label">Where it runs</span>
+          <ServerChoice servers={servers} chosen={machineId} slug={space.slug} onChoose={setMachineId} />
+        </div>
+      ) : null}
+      <div className="border-t border-[var(--sq-border-hairline)] px-5 py-4">
+        <button type="button" className={`sq-btn sq-btn-primary ${busy ? 'is-loading' : ''}`} aria-busy={busy} disabled={busy} onClick={publish}>
+          {busy ? <span className="sq-btn-spinner" aria-hidden /> : null}Publish again
+        </button>
+      </div>
+    </div>
+  )
+}

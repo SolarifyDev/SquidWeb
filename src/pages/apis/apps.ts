@@ -3,10 +3,23 @@ import { apiV2, getPage, type RequestConfig } from 'utils/request'
 
 export type AppStatus = 'Online' | 'Publishing' | 'NeedsAttention' | 'NotOnline'
 
+/** What helps after a publish that did not work, for whoever may publish the app. The server decides it. */
+export interface PublishHelp {
+  /** The best first. One this page does not know is left out. */
+  actions: string[]
+  /** What `change_field` or `answer` is about, by its name in {@link PublishAppCommand}. */
+  fields?: string[]
+  repair?: string
+  /** Who has to do something first: `publisher`, `server` or `administrator`. */
+  who: string
+}
+
 export interface AppProblem {
   code: string
   detail?: string | null
   version?: string | null
+  /** Absent for an older publish, and from a server that does not say. */
+  help?: PublishHelp | null
 }
 
 export interface AppServerRef {

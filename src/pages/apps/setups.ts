@@ -2,6 +2,7 @@ import { publishApp, type PublishAppCommand } from 'pages/apis/apps'
 import { listOpenAppSetups, startAppSetup, type AppSetup } from 'pages/apis/appSetups'
 import { isNotFound } from 'pages/packages/packageUi'
 import { fieldErrorFor, readFieldErrors } from 'utils/apiErrors'
+import { whoHelps } from './help'
 import { describeProblem, scriptsText, stepsText, type ProblemText } from './appsModel'
 
 /** `command` is kept with the page, to publish the same again once a question about it is answered. */
@@ -76,8 +77,10 @@ export const copyNoteOf = ({ version, copiedFrom }: Pick<AppSetup, 'version' | '
 
 const WITHOUT: Record<string, string> = { variables: 'without its variables', parts: 'with other parts', steps: 'with other steps' }
 
-const ENDS: Record<string, (setup: AppSetup) => ProblemText> = {
-  refused: ({ resultDetail }) => ({ title: 'It cannot be published like this', help: resultDetail || 'Check the project, then publish again.' }),
+const sentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`)
+
+export const ENDS: Record<string, (setup: AppSetup) => ProblemText> = {
+  refused: ({ resultDetail, help }) => ({ title: 'It cannot be published like this', help: [resultDetail ? sentence(resultDetail) : 'Check the project, then publish again.', whoHelps(help)].filter(Boolean).join(' ') }),
   source_unusable: ({ resultDetail }) => ({ title: 'Squid could not get your project from the repository', help: resultDetail || 'Check the address, then publish again.' }),
   unexpected_error: () => ({ title: 'Something went wrong inside Squid', help: 'This is not a fault of your app. Publish again; if it happens again, ask a Squid administrator to look in its log.' }),
   access_lost: () => ({ title: 'Whoever started this may no longer publish it', help: 'Their role, sign-in or API key ended meanwhile. Somebody who may publish can start it again.' }),
@@ -108,5 +111,8 @@ export function endOfSetup(setup: AppSetup): ProblemText | null {
   // It was to be published again, and then could not be: the reason is still that of the publish before.
   if (setup.resultCode && setup.repairs?.length) return describeProblem({ code: setup.resultCode, detail: setup.resultDetail, version: setup.version })
 
-  return { title: 'Publishing did not finish', help: 'Publish again.' }
+  // A newer server has more reasons than this page knows words for. Its own are shown when they are words, not a value for the page.
+  const said = setup.resultDetail && /\s/.test(setup.resultDetail) ? sentence(setup.resultDetail) : ''
+
+  return { title: 'Publishing did not finish', help: [said, whoHelps(setup.help)].filter(Boolean).join(' ') || 'Publish again.' }
 }

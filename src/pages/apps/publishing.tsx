@@ -6,10 +6,13 @@ import PageContainer from 'components/PageContainer'
 import { DetailHeader, EmptyState, ListSkeleton } from 'components/listPage/ListPage'
 import { usePermissions } from 'contexts/PermissionContext'
 import { useSpace } from 'contexts/SpaceContext'
-import { getApp, type AppDto, type PublishAppCommand } from 'pages/apis/apps'
+import { getApp, type AppDetail, type PublishAppCommand } from 'pages/apis/apps'
 import { cancelAppSetup, type AppSetup, type AppSetupItem, type AppSetupItemState } from 'pages/apis/appSetups'
 import { apiErrorMessage } from 'pages/packages/packageUi'
-import type { PublishStep, StepState } from './appsModel'
+import { PUBLISH_PERMISSIONS, type PublishStep, type StepState } from './appsModel'
+import { uploadsTo } from './access'
+import { ChangeFields } from './ChangeFields'
+import { fieldsToChange, helpsTo } from './help'
 import { PublishProgress } from './PublishProgress'
 import { copyNoteOf, endOfSetup, isSetupOver, nameOfSetup, notesOfSource, pathOfStarted, portRepairOf, reachedTheServer, scriptsThatEnded, startPublish, stateOfStarted, stepsThatEnded } from './setups'
 import { ScriptsQuestion } from './ScriptsQuestion'
@@ -41,7 +44,7 @@ function Steps({ setup, onOver }: { setup: AppSetup; onOver: () => void }) {
 
 /** The app a publish belongs to, once it has one. Without it the page has the package's name and no link to the tasks. */
 function useAppOf(projectId: number | null | undefined) {
-  const [app, setApp] = useState<AppDto | null>(null)
+  const [app, setApp] = useState<AppDetail | null>(null)
 
   useEffect(() => {
     if (!projectId) return
@@ -70,7 +73,8 @@ function WaitingBanner({ slug, spaceSlug }: { slug?: string; spaceSlug: string }
 
 const PublishingPage = () => {
   const { space } = useSpace()
-  const { hasPermission } = usePermissions()
+  const access = usePermissions()
+  const { hasPermission } = access
   const navigate = useNavigate()
   const setupId = Number(useParams().setupId)
   const { setup, error, reload } = useAppSetup(setupId)
@@ -103,6 +107,13 @@ const PublishingPage = () => {
   // Nothing can be done any more, so its deployment is over or being cancelled.
   const isEnding = Boolean(setup.taskId) && setup.items.every((item) => item.actions.length === 0)
   const canStop = can('cancel') && hasPermission('DeploymentCreate') && (!setup.taskId || hasPermission('TaskCancel'))
+
+  // What helps, as far as the reader may do it. Only who started it here has all that was asked for, so only they can send it again.
+  const changes = end ? fieldsToChange(setup.help, command) : []
+  const mayMakeApps = PUBLISH_PERMISSIONS.every(hasPermission)
+  const canRetry = Boolean(command) && changes.length === 0 && helpsTo(setup.help, 'retry')
+  const fixesApp = helpsTo(setup.help, 'new_version') && Boolean(appPath && app?.canPublish && uploadsTo(app, access))
+  const startsAnew = mayMakeApps && (helpsTo(setup.help, 'new_app') || (helpsTo(setup.help, 'new_version') && !setup.projectId))
 
   // A server that does not answer can keep this waiting, so the question does not stay open until then. Accepted, it stays "being stopped" until the publish is over.
   const stop = async () => {
@@ -168,9 +179,15 @@ const PublishingPage = () => {
             <div className="apps-strong">{end.title}</div>
             <div className="text-[13px] leading-5 text-[var(--sq-text-secondary)]">{end.help}</div>
           </div>
-          <Link className="sq-btn sq-btn-neutral" to={appPath && setup.resultCode !== 'app_deleted' ? appPath : `/${space.slug}/apps`}>{appPath && setup.resultCode !== 'app_deleted' ? 'Open the app' : 'All apps'}</Link>
+          <div className="flex flex-wrap gap-2">
+            {canRetry && command ? <button type="button" className="sq-btn sq-btn-primary" disabled={starting} onClick={() => void publishAgain(command)}>Publish again</button> : null}
+            {fixesApp && appPath ? <Link className="sq-btn sq-btn-primary" to={appPath} state={{ newVersion: true }}>Publish a fixed version</Link> : null}
+            {startsAnew ? <Link className="sq-btn sq-btn-primary" to={`/${space.slug}/apps/new`}>{setup.projectId ? 'Publish it as a new app' : 'Choose the project again'}</Link> : null}
+            <Link className="sq-btn sq-btn-neutral" to={appPath && setup.resultCode !== 'app_deleted' ? appPath : `/${space.slug}/apps`}>{appPath && setup.resultCode !== 'app_deleted' ? 'Open the app' : 'All apps'}</Link>
+          </div>
         </div>
       ) : null}
+      {command && changes.length > 0 && !scripts && !changedSteps ? <ChangeFields key={setupId} fields={changes} command={command} busy={starting} onPublish={(again) => void publishAgain(again)} /> : null}
       {portRepair && !end ? (
         <div className="apps-banner" data-tone="info" role="status">
           <div className="min-w-0 flex-1 basis-[280px]">

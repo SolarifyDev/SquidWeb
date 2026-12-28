@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { Input, message, Modal } from 'antd'
 import { AppstoreOutlined, CheckCircleOutlined, CopyOutlined, ExportOutlined, WarningOutlined } from '@ant-design/icons'
@@ -14,6 +14,7 @@ import { ShareButton } from 'pages/project-access/ShareProject'
 import { useMyProjectPermissions } from 'pages/project-access/useMyProjectPermissions'
 import { canDeployApp, canPublishStored, onlyPublishesApps, uploadsTo } from './access'
 import { consequenceOf, describeProblem, displayAddress, originOf, portError, STATUS, timeAgo, uploadRefusalOf, whereItRuns } from './appsModel'
+import { helpsTo } from './help'
 import { NewVersionModal } from './NewVersionModal'
 import { PublishProgress } from './PublishProgress'
 import { openSetups, pathOfSetup, pathOfStarted, reachedTheServer, scriptsRefusedBy, startPublish, stateOfStarted, type Started } from './setups'
@@ -39,8 +40,42 @@ function Address({ address }: { address: string }) {
   )
 }
 
-function ProblemBanner({ app, tasksPath, onSettings }: { app: AppDetail; tasksPath: string; onSettings: (() => void) | null }) {
+interface ProblemBannerProps {
+  app: AppDetail
+  spaceId: number
+  tasksPath: string
+  /** Each absent where the reader may not do it. */
+  onSettings: (() => void) | null
+  onNewVersion: (() => void) | null
+  onPublished: ((started: Started) => void) | null
+}
+
+function ProblemBanner({ app, spaceId, tasksPath, onSettings, onNewVersion, onPublished }: ProblemBannerProps) {
+  const [starting, setStarting] = useState(false)
+  const [scripts, setScripts] = useState<string | null>(null)
+
   if (!app.problem || app.status === 'Publishing') return null
+
+  const { help, version: failedVersion } = app.problem
+  // About the server alone there is nothing to publish again.
+  const failed = helpsTo(help, 'retry') && onPublished ? app.versions.find(({ version }) => version === failedVersion) : undefined
+
+  const publishAgain = async (withoutScripts = false) => {
+    if (!failed || !onPublished) return
+    setStarting(true)
+
+    try {
+      onPublished(await startPublish({ spaceId, projectId: app.projectId, packageId: app.packageId, version: failed.version, packageSha256: failed.packageSha256, ...(withoutScripts ? { withoutPackageScripts: true } : {}) }))
+    } catch (error) {
+      const refusedFor = scriptsRefusedBy(error)
+      setScripts(refusedFor)
+      if (!refusedFor) message.error(apiErrorMessage(error, 'Publishing could not be started.'))
+    } finally {
+      setStarting(false)
+    }
+  }
+
+  if (scripts) return <ScriptsQuestion files={scripts} busy={starting} onWithout={() => void publishAgain(true)} />
 
   const text = describeProblem(app.problem, app.kind)
 
@@ -52,6 +87,8 @@ function ProblemBanner({ app, tasksPath, onSettings }: { app: AppDetail; tasksPa
         <div className="text-[13px] leading-5 text-[var(--sq-text-secondary)]">{[text.help, consequenceOf(app)].filter(Boolean).join(' ')}</div>
       </div>
       {text.fixInSettings && onSettings ? <button type="button" className="sq-btn sq-btn-neutral" onClick={onSettings}>Change settings</button> : null}
+      {helpsTo(help, 'new_version') && onNewVersion ? <button type="button" className="sq-btn sq-btn-neutral" onClick={onNewVersion}>Publish a fixed version</button> : null}
+      {failed ? <button type="button" className="sq-btn sq-btn-neutral" disabled={starting} onClick={() => void publishAgain()}>Publish again</button> : null}
       {text.fixInTasks ? <Link className="sq-btn sq-btn-neutral" to={tasksPath}>Open its tasks</Link> : null}
     </div>
   )
@@ -143,10 +180,11 @@ const AppPage = () => {
   const access = usePermissions()
   const navigate = useNavigate()
   const projectId = Number(useParams().projectId)
-  const arrived = useLocation().state as { published?: boolean; portRepair?: { from: string; to: string }; copyNote?: string; sourceNotes?: string[] } | null
+  const arrived = useLocation().state as { published?: boolean; newVersion?: boolean; portRepair?: { from: string; to: string }; copyNote?: string; sourceNotes?: string[] } | null
+  const opensUpload = Boolean(arrived?.newVersion)
   const justPublished = Boolean(arrived?.published)
   const [chosenTab, setTab] = useState<Tab>('overview')
-  const [publishing, setPublishing] = useState(false)
+  const [publishing, setPublishing] = useState(opensUpload)
   const [goingBack, setGoingBack] = useState(false)
   const [shared, setShared] = useState<AccessChange | null>(null)
   const { mine, reload: reloadMine } = useMyProjectPermissions(projectId)
@@ -159,6 +197,11 @@ const AppPage = () => {
   }, `${space.id}/${projectId}`, (shown) => (shown?.setup || shown?.app.status === 'Publishing' ? PUBLISHING_POLL_MS : IDLE_POLL_MS))
   const app = data?.app
   const { steps, reload: readSteps } = useAppSteps(app?.canPublish ? app.projectId : null, app?.lastTaskId)
+
+  // Once: the browser keeps it with the page, and would open the dialog again after a reload.
+  useEffect(() => {
+    if (opensUpload) navigate(`/${space.slug}/apps/${projectId}`, { replace: true, state: null })
+  }, [opensUpload, navigate, space.slug, projectId])
 
   if (error) return <PageContainer><div className="sq-list-card"><EmptyState icon={<AppstoreOutlined />} title="This app could not be loaded" description={apiErrorMessage(error, 'Try again in a moment.')} action={<Link className="sq-btn sq-btn-neutral" to={`/${space.slug}/apps`}>All apps</Link>} /></div></PageContainer>
   if (!app) return <PageContainer><div className="sq-list-card"><ListSkeleton /></div></PageContainer>
@@ -223,7 +266,7 @@ const AppPage = () => {
           {arrived?.sourceNotes?.map((note) => <p key={note} className="apps-muted mb-3 mt-0 break-words">{note}</p>)}
           {setup && !reachedTheServer(setup) ? <div className="apps-banner" data-tone="info" role="status"><div className="min-w-0 flex-1 basis-[280px]"><div className="apps-strong">{setup.version ? `Version ${setup.version}` : 'A new version'} is being published</div></div><Link className="sq-btn sq-btn-neutral" to={pathOfSetup(space.slug, setup.id)}>See how far it is</Link></div> : null}
           {refusal ? <p className="apps-muted mb-3 mt-0">{refusal}</p> : null}
-          <ProblemBanner app={app} tasksPath={`/${space.slug}/projects/${encodeURIComponent(app.slug)}/tasks`} onSettings={canPublish ? () => setTab('settings') : null} />
+          <ProblemBanner key={`problem-${app.lastTaskId}`} app={app} spaceId={space.id} onNewVersion={uploads && !setup ? () => setPublishing(true) : null} onPublished={canPublish && !setup ? follow : null} tasksPath={`/${space.slug}/projects/${encodeURIComponent(app.slug)}/tasks`} onSettings={canPublish ? () => setTab('settings') : null} />
           {isPublishing ? <p className="apps-muted mb-3 mt-0">You can leave this page, publishing carries on.{app.version ? ` Version ${app.version} stays online until the new one works.` : ''}</p> : null}
           {app.lastTaskId && (isPublishing || failedNow) ? <PublishProgress key={app.lastTaskId} taskId={app.lastTaskId} onOver={reload} /> : null}
           {app.address ? <div className="mb-4"><Address address={app.address} /></div> : null}
@@ -245,7 +288,7 @@ const AppPage = () => {
       {tab === 'versions' ? <div className="sq-list-card">{renderVersions(app.versions)}</div> : null}
       {tab === 'settings' ? <Settings key={app.lastTaskId ?? 0} app={app} spaceId={space.id} canPublish={canPublish && !setup} onPublished={follow} /> : null}
       {tab === 'access' && decides !== 'no' ? <ProjectAccess key={app.projectId} projectId={app.projectId} projectName={app.name} decides={decides} shared={shared} onChanged={() => { setShared(null); reloadMine() }} /> : null}
-      <NewVersionModal app={app} toApp={uploads === 'app'} spaceId={space.id} steps={steps} onStepsStale={readSteps} open={publishing} onClose={() => setPublishing(false)} onPublished={(started) => { setPublishing(false); follow(started) }} />
+      <NewVersionModal app={app} toApp={uploads === 'app'} spaceId={space.id} steps={steps} onStepsStale={readSteps} open={publishing && Boolean(uploads)} onClose={() => setPublishing(false)} onPublished={(started) => { setPublishing(false); follow(started) }} />
     </PageContainer>
   )
 }
