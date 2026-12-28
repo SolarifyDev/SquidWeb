@@ -16,7 +16,9 @@ import { ScriptsQuestion } from './ScriptsQuestion'
 import { ServerChoice } from './ServerChoice'
 import { pathOfStarted, scriptsRefusedBy, startPublish, stateOfStarted, type Started } from './setups'
 import { StepRow } from './StepRow'
-import { hasProblem, inputsOf, listed, missingIn, rowsOf } from './variables'
+import { SuggestionsCard } from './SuggestionsCard'
+import type { Suggestion } from './suggestions'
+import { hasProblem, inputsOf, listed, missingIn, rowsOf, withSuggested } from './variables'
 import { VariablesForm } from './VariablesForm'
 import { discardProject, projectNameOf, uploadProject, type UploadedProject } from './uploadProject'
 import './apps.css'
@@ -119,6 +121,14 @@ function Review({ initialName, finding, what, onPublished, onRestart }: ReviewPr
     }
   }
 
+  // Only fills the form; the person can change it, and publishes it.
+  const takeSuggestion = ({ kind, name, value, isSecret }: Suggestion) => {
+    if (kind === 'port') setPort(value ?? '')
+    if (kind === 'healthPath') setHealthPath(value ?? '')
+    if (kind === 'variable') setRows((now) => withSuggested(now, name ?? '', value ?? null, Boolean(isSecret)))
+    if (kind !== 'variable' || !asksVariables) setDetails(true)
+  }
+
   const buildTime = (finding.variables ?? []).filter((variable) => variable.buildTime).map((variable) => variable.name)
   const variablesField = (
     <div className="apps-field">
@@ -136,51 +146,54 @@ function Review({ initialName, finding, what, onPublished, onRestart }: ReviewPr
       <ListHeader title="Check and publish" description={finding.kind === 'git' ? 'Squid gets the project from the repository when you publish, and works out how to run it.' : 'Squid filled this in from your project. Nothing goes online until you publish.'} />
       {scripts ? <ScriptsQuestion files={scripts} busy={busy} onWithout={() => void publish(true)} /> : null}
       <div className="apps-review">
-        <div className="sq-list-card">
-          <div className="apps-field">
-            <span className="apps-field-label">What we found</span>
-            <div className="pt-1.5"><span className="apps-strong block">{finding.title}</span><span className="apps-muted block">{finding.detail}</span></div>
-          </div>
-          <div className="apps-field">
-            <label className="apps-field-label" htmlFor="app-name">Name</label>
-            <div>
-              <Input id="app-name" value={name} maxLength={200} disabled={busy} status={tried && nameProblem ? 'error' : undefined} onChange={(event) => setName(event.target.value)} />
-              {tried && nameProblem ? <p className="apps-error" role="alert">{nameProblem}</p> : null}
+        <div className="min-w-0">
+          <div className="sq-list-card">
+            <div className="apps-field">
+              <span className="apps-field-label">What we found</span>
+              <div className="pt-1.5"><span className="apps-strong block">{finding.title}</span><span className="apps-muted block">{finding.detail}</span></div>
             </div>
-          </div>
-          <div className="apps-field">
-            <span className="apps-field-label">Where it runs</span>
-            <div>
-              <ServerChoice servers={servers} chosen={machineId} slug={space.slug} onChoose={setMachineId} />
-              {tried && servers && servers.length > 0 && machineId === null ? <p className="apps-error" role="alert">None of your servers can run it now.</p> : null}
+            <div className="apps-field">
+              <label className="apps-field-label" htmlFor="app-name">Name</label>
+              <div>
+                <Input id="app-name" value={name} maxLength={200} disabled={busy} status={tried && nameProblem ? 'error' : undefined} onChange={(event) => setName(event.target.value)} />
+                {tried && nameProblem ? <p className="apps-error" role="alert">{nameProblem}</p> : null}
+              </div>
             </div>
-          </div>
-          {asksVariables ? variablesField : null}
-          <div className="border-t border-[var(--sq-border-hairline)] px-5 py-3">
-            <button type="button" className="sq-btn sq-btn-quiet sq-btn-sm -ml-2" aria-expanded={details} onClick={() => setDetails(!details)}>{details ? 'Hide' : 'Show'} run details</button>
-          </div>
-          {details ? (
-            <>
-              {hasPort ? (
+            <div className="apps-field">
+              <span className="apps-field-label">Where it runs</span>
+              <div>
+                <ServerChoice servers={servers} chosen={machineId} slug={space.slug} onChoose={setMachineId} />
+                {tried && servers && servers.length > 0 && machineId === null ? <p className="apps-error" role="alert">None of your servers can run it now.</p> : null}
+              </div>
+            </div>
+            {asksVariables ? variablesField : null}
+            <div className="border-t border-[var(--sq-border-hairline)] px-5 py-3">
+              <button type="button" className="sq-btn sq-btn-quiet sq-btn-sm -ml-2" aria-expanded={details} onClick={() => setDetails(!details)}>{details ? 'Hide' : 'Show'} run details</button>
+            </div>
+            {details ? (
+              <>
+                {hasPort ? (
+                  <div className="apps-field">
+                    <label className="apps-field-label" htmlFor="app-port">Port</label>
+                    <div>
+                      <Input id="app-port" inputMode="numeric" className="max-w-[160px]" value={port} disabled={busy} status={tried && portProblem ? 'error' : undefined} onChange={(event) => setPort(event.target.value)} />
+                      <p className="apps-muted m-0 mt-1">The port your app listens on. {finding.kind === 'git' ? 'Leave it empty to use the one its Dockerfile names. ' : ''}Its web address gets a port of its own.</p>
+                      {tried && portProblem ? <p className="apps-error" role="alert">{portProblem}</p> : null}
+                    </div>
+                  </div>
+                ) : null}
                 <div className="apps-field">
-                  <label className="apps-field-label" htmlFor="app-port">Port</label>
+                  <label className="apps-field-label" htmlFor="app-health">Page to check</label>
                   <div>
-                    <Input id="app-port" inputMode="numeric" className="max-w-[160px]" value={port} disabled={busy} status={tried && portProblem ? 'error' : undefined} onChange={(event) => setPort(event.target.value)} />
-                    <p className="apps-muted m-0 mt-1">The port your app listens on. {finding.kind === 'git' ? 'Leave it empty to use the one its Dockerfile names. ' : ''}Its web address gets a port of its own.</p>
-                    {tried && portProblem ? <p className="apps-error" role="alert">{portProblem}</p> : null}
+                    <Input id="app-health" className="max-w-[320px]" value={healthPath} disabled={busy} onChange={(event) => setHealthPath(event.target.value)} />
+                    <p className="apps-muted m-0 mt-1">Squid opens this page to see that a new version works before it replaces the old one.</p>
                   </div>
                 </div>
-              ) : null}
-              <div className="apps-field">
-                <label className="apps-field-label" htmlFor="app-health">Page to check</label>
-                <div>
-                  <Input id="app-health" className="max-w-[320px]" value={healthPath} disabled={busy} onChange={(event) => setHealthPath(event.target.value)} />
-                  <p className="apps-muted m-0 mt-1">Squid opens this page to see that a new version works before it replaces the old one.</p>
-                </div>
-              </div>
-              {finding.variables && !asksVariables ? variablesField : null}
-            </>
-          ) : null}
+                {finding.variables && !asksVariables ? variablesField : null}
+              </>
+            ) : null}
+          </div>
+          {what.packageId && what.version && what.packageSha256 ? <SuggestionsCard spaceId={space.id} packageId={what.packageId} version={what.version} packageSha256={what.packageSha256} form={{ port: hasPort ? port : null, healthPath, rows: finding.variables ? rows : null, buildTime }} disabled={busy} onUse={takeSuggestion} /> : null}
         </div>
         <aside className="sq-list-card apps-summary">
           <h2 className="apps-heading">When you publish</h2>

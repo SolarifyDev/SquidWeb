@@ -4,7 +4,7 @@ import { Checkbox, Input } from 'antd'
 import { PlusOutlined } from '@ant-design/icons'
 import type { AppVariable } from 'pages/apis/apps'
 import { canMaskMultilineText } from 'utils/maskText'
-import { isOwnVariable, listed, newRow, rowProblem, type VariableRow } from './variables'
+import { isOther, isOwnVariable, listed, newRow, rowProblem, type VariableRow } from './variables'
 
 /** Neither the browser nor a password manager may keep, correct or send what is typed. */
 const PRIVATE = { autoComplete: 'off', autoCorrect: 'off', autoCapitalize: 'off', spellCheck: false, 'data-1p-ignore': true, 'data-lpignore': 'true' } as const
@@ -140,8 +140,6 @@ export interface VariablesFormProps {
 export function VariablesForm({ rows, onChange, tried, disabled = false, stored = [], buildTime = [], version, variablesPage }: VariablesFormProps) {
   const [showsOthers, setShowsOthers] = useState(false)
   const change = (row: VariableRow, by: Partial<VariableRow>) => onChange(rows.map((other) => (other === row ? { ...row, ...by } : other)))
-  // What the project names and can do without waits behind a button, until it is used.
-  const isOther = ({ key, known, stored: has }: VariableRow) => key.startsWith('known-') && !has && !known?.needsPerson && known?.kind !== 'RandomSecret'
   const others = rows.filter(isOther)
   const main = rows.filter((row) => !isOther(row))
   const fixed = stored.filter((variable) => !isOwnVariable(variable))
