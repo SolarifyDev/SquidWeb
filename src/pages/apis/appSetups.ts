@@ -46,6 +46,8 @@ export interface AppSetup {
   packageId: string
   /** Null while it is still being fetched. */
   version?: string | null
+  /** The version it was started with, when Squid stored the same files again as `version`. Absent otherwise. */
+  copiedFrom?: string | null
   status: AppSetupStatus
   taskId?: number | null
   resultCode?: string | null

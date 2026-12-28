@@ -143,7 +143,7 @@ const AppPage = () => {
   const access = usePermissions()
   const navigate = useNavigate()
   const projectId = Number(useParams().projectId)
-  const arrived = useLocation().state as { published?: boolean; portRepair?: { from: string; to: string }; sourceNotes?: string[] } | null
+  const arrived = useLocation().state as { published?: boolean; portRepair?: { from: string; to: string }; copyNote?: string; sourceNotes?: string[] } | null
   const justPublished = Boolean(arrived?.published)
   const [chosenTab, setTab] = useState<Tab>('overview')
   const [publishing, setPublishing] = useState(false)
@@ -219,6 +219,7 @@ const AppPage = () => {
         <>
           {showsSuccess ? <div className="apps-banner" data-tone="success" role="status"><CheckCircleOutlined className="apps-banner-icon" aria-hidden /><div className="apps-strong">{app.name} is online</div></div> : null}
           {arrived?.portRepair ? <p className="apps-muted mb-3 mt-0">Squid changed the port your app listens on from {arrived.portRepair.from} to {arrived.portRepair.to} and published it again. Its web address did not change.</p> : null}
+          {arrived?.copyNote ? <p className="apps-muted mb-3 mt-0">{arrived.copyNote}</p> : null}
           {arrived?.sourceNotes?.map((note) => <p key={note} className="apps-muted mb-3 mt-0 break-words">{note}</p>)}
           {setup && !reachedTheServer(setup) ? <div className="apps-banner" data-tone="info" role="status"><div className="min-w-0 flex-1 basis-[280px]"><div className="apps-strong">{setup.version ? `Version ${setup.version}` : 'A new version'} is being published</div></div><Link className="sq-btn sq-btn-neutral" to={pathOfSetup(space.slug, setup.id)}>See how far it is</Link></div> : null}
           {refusal ? <p className="apps-muted mb-3 mt-0">{refusal}</p> : null}

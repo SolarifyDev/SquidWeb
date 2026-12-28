@@ -71,6 +71,11 @@ export const nameOfSetup = ({ name, packageId }: AppSetup) => name || packageId
 /** Its deployment began, so the app's own page tells how that ended, and what to do. */
 export const reachedTheServer = ({ items }: AppSetup) => items.some((item) => item.code === 'deploy' && item.state !== 'Pending')
 
+/** That the same files got another version; null when they kept theirs. */
+export const copyNoteOf = ({ version, copiedFrom }: Pick<AppSetup, 'version' | 'copiedFrom'>) => (version && copiedFrom ? `Published again as ${version}, with the same files. Version ${copiedFrom} was published with other settings and stays as it was.` : null)
+
+const WITHOUT: Record<string, string> = { variables: 'without its variables', parts: 'with other parts', steps: 'with other steps' }
+
 const ENDS: Record<string, (setup: AppSetup) => ProblemText> = {
   refused: ({ resultDetail }) => ({ title: 'It cannot be published like this', help: resultDetail || 'Check the project, then publish again.' }),
   source_unusable: ({ resultDetail }) => ({ title: 'Squid could not get your project from the repository', help: resultDetail || 'Check the address, then publish again.' }),
@@ -79,6 +84,7 @@ const ENDS: Record<string, (setup: AppSetup) => ProblemText> = {
   superseded: () => ({ title: 'Somebody published this app meanwhile', help: 'Squid never publishes over the work of somebody else. Look at the version that is there now, then publish again if you still want to.' }),
   package_scripts_not_run: ({ resultDetail }) => scriptsText(resultDetail || 'the scripts in this project'),
   steps_changed_by_hand: (setup) => stepsText(stepsThatEnded(setup) ?? []),
+  release_without_settings: ({ version, resultDetail }) => ({ title: 'This version cannot get what you chose', help: `${version ? `Version ${version}` : 'It'} was published before ${WITHOUT[resultDetail ?? ''] ?? 'with other settings'}, and stays as it was. Publish a new version.` }),
   expired: () => ({ title: 'It waited too long', help: 'It did not get to publish within a day. Publish again.' }),
   interrupted: () => ({ title: 'Squid was interrupted too often', help: 'Publish again.' }),
   app_deleted: () => ({ title: 'The app is no longer there', help: 'It was deleted while it was being published.' }),
