@@ -108,6 +108,14 @@ describe('the rows', () => {
     expect(rows.map(({ name, isSensitive, value }) => [name, isSensitive, value])).toEqual([['LOG_LEVEL', false, 'info'], ['DATABASE_URL', true, '']])
   })
 
+  it('whatTheVariablesPageGives_IsNotAskedFor_WhileWhatOnlyOnePartHas_Is', () => {
+    const needed = { needsPerson: true }
+    const rows = rowsOf([known('DATABASE_URL', needed), known('API_KEY', needed)], [stored('database_url', { isFromVariablesPage: true }), stored('API_KEY', { isFromVariablesPage: true, part: 'api' })])
+
+    expect(rows.map(({ name }) => name)).toEqual(['API_KEY'])
+    expect(missingIn(rows)).toEqual(['API_KEY'])
+  })
+
   it('onlyWhatChanges_IsSent', () => {
     const rows = rowsOf([known('EMPTY'), known('KEY', { secret: true })], [stored('SAME'), stored('OTHER'), stored('GONE'), stored('HIDDEN', { isSensitive: true, value: null }), stored('NOW_SECRET')])
     const by: Record<string, object> = { OTHER: { value: 'debug' }, GONE: { remove: true }, KEY: { generate: true }, NOW_SECRET: { isSensitive: true } }

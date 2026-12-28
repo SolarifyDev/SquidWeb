@@ -26,10 +26,10 @@ const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 /** One the app itself has here. The others are read only: made on the Variables page, or for one part of the app. */
 export const isOwnVariable = (variable: AppVariable) => !variable.isFromVariablesPage && !variable.part
 
-/** What the app has, then what the project's files name besides. Those read while it is built are left out: a value given here would come too late. */
+/** What the app has, then what the project's files name besides. Those read while it is built are left out: a value given here would come too late. So are those the Variables page gives: they are shown with it, and have a value. */
 export function rowsOf(known: PackageVariable[] = [], stored: AppVariable[] = []): VariableRow[] {
   const own = stored.filter(isOwnVariable)
-  const named = known.filter((variable) => !variable.buildTime && !own.some(({ name }) => sameName(name, variable.name)))
+  const named = known.filter((variable) => !variable.buildTime && !stored.some(({ name, part }) => !part && sameName(name, variable.name)))
 
   return [
     ...own.map((variable) => ({ ...EMPTY, key: `stored-${variable.name}`, name: variable.name, isOwnName: false, value: variable.value ?? '', isSensitive: variable.isSensitive, stored: variable, known: known.find(({ name }) => name === variable.name) })),
@@ -57,8 +57,6 @@ export function inputsOf(rows: VariableRow[]): AppVariableInput[] {
 
 /** Named by the project as needed, and without a value. Whoever knows better may publish without it. */
 export const missingIn = (rows: VariableRow[]) => rows.filter((row) => row.known?.needsPerson && !row.stored && !isChanged(row)).map(({ name }) => name)
-
-export const removedIn = (rows: VariableRow[]) => rows.filter(({ remove }) => remove).map(({ name }) => name)
 
 /** Why a row cannot be sent as it is; null when it can. */
 export function rowProblem(row: VariableRow, rows: VariableRow[]) {
