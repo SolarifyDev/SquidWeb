@@ -72,6 +72,9 @@ function TriggerActions({
   disabled?: boolean
   dirty?: boolean
 }) {
+  const { hasPermission } = usePermissions()
+  const enableBlocked = trigger.isDisabled && trigger.triggerType === gitRepositoryCreateRelease.triggerType
+    && !hasPermission('ReleaseCreate')
   const [action, setAction] = useState<ProjectTriggerAction | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -87,7 +90,7 @@ function TriggerActions({
   }
 
   const submit = async () => {
-    if (!action || saving) return
+    if (!action || saving || (action === 'enable' && enableBlocked)) return
     setSaving(true)
     setError('')
     try {
@@ -136,7 +139,8 @@ function TriggerActions({
         placement="bottomRight"
         menu={{
           items: actions.map((item) => ({
-            key: item, label: actionLabels[item], danger: item === 'delete', onClick: () => selectAction(item),
+            key: item, disabled: item === 'enable' && enableBlocked,
+            label: item === 'enable' && enableBlocked ? 'Enable (requires ReleaseCreate)' : actionLabels[item], danger: item === 'delete', onClick: () => selectAction(item),
           })),
         }}
       >
@@ -471,7 +475,8 @@ function NewTrigger({ scope, basePath, projectLifecycleId }: TriggerPageProps) {
   const choices = projectTriggerTypes.filter((type) => supported.has(type))
   const preview = choices.find((type) => type.id === previewId) ?? choices[0]
   const selected = choices.find((type) => type.id === typeId)
-  if (selected && canEdit) {
+  const missingReleaseCreate = selected?.triggerType === gitRepositoryCreateRelease.triggerType && !hasPermission('ReleaseCreate')
+  if (selected && canEdit && !missingReleaseCreate) {
     return (
       <selected.Editor
         key={selected.id}
@@ -492,6 +497,8 @@ function NewTrigger({ scope, basePath, projectLifecycleId }: TriggerPageProps) {
     notice = <CalmLoadingPlaceholder rows={3} minHeight={176} label="Loading trigger permissions" variant="detail" />
   } else if (!canEdit) {
     notice = <Alert type="warning" showIcon message="Creating triggers requires ProjectEdit." />
+  } else if (missingReleaseCreate) {
+    notice = <Alert type="warning" showIcon message="Creating Git triggers requires ReleaseCreate." />
   } else if (error) {
     notice = (
       <Alert
@@ -649,7 +656,7 @@ function TriggerDetail({ scope, basePath, projectLifecycleId, triggerId, edit }:
    * Octopus has a single trigger page: opening a Git Repository trigger shows the editable
    * Name / Description / Trigger Action / History rows instead of a separate read-only summary.
    */
-  if (!loading && trigger && registration && canEdit && isGitRepository) {
+  if (!loading && trigger && registration && canEdit && hasPermission('ReleaseCreate') && isGitRepository) {
     return (
       <GitRepositoryTriggerEditor
         key={`${trigger.id}:${trigger.revision}`}
@@ -709,7 +716,7 @@ function TriggerDetail({ scope, basePath, projectLifecycleId, triggerId, edit }:
         description={trigger && projectTriggerTypeLabel(trigger)}
         actions={!busy && canEdit && trigger && (
           <>
-            {!edit && registration && (
+            {!edit && registration && !isGitRepository && (
               <button type="button" className="sq-btn sq-btn-primary" onClick={() => navigate(`${detailPath}/edit`)}>Edit</button>
             )}
             <TriggerActions

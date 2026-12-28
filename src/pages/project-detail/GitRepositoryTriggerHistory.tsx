@@ -8,6 +8,7 @@ import {
   CodeOutlined,
   MinusCircleFilled,
 } from '@ant-design/icons'
+import { usePermissions } from 'contexts/PermissionContext'
 import { useSpace } from 'contexts/SpaceContext'
 import { getRelease } from 'pages/apis/release'
 import { getProjectTriggerHistory, type ProjectTriggerDetail, type ProjectTriggerRun, type ProjectTriggerScope } from 'pages/apis/projectTrigger'
@@ -94,8 +95,11 @@ export default function GitRepositoryTriggerHistory({
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const projectPath = `/${space.slug}/projects/${encodeURIComponent(projectName)}`
+  const [reload, setReload] = useState(0)
+  const { hasPermission } = usePermissions()
+  const canViewRelease = hasPermission('ReleaseView')
   const latestRun = runs[0]
-  const latestReleaseId = trigger.lastReleaseId ?? runs.find((run) => (
+  const latestReleaseId = !canViewRelease ? null : trigger.lastReleaseId ?? runs.find((run) => (
     run.actionType === 'CreateRelease' && run.status === 'ReleaseCreated' && run.releaseId != null
   ))?.releaseId ?? null
   const hasDetailReleaseFields = latestReleaseId != null && trigger.lastReleaseId === latestReleaseId
@@ -124,7 +128,7 @@ export default function GitRepositoryTriggerHistory({
       if (!controller.signal.aborted) setLoading(false)
     })
     return () => controller.abort()
-  }, [projectId, spaceId, trigger.id])
+  }, [projectId, spaceId, trigger.id, trigger.revision, reload])
 
   useEffect(() => {
     if (hasDetailReleaseFields) {
@@ -168,12 +172,16 @@ export default function GitRepositoryTriggerHistory({
       >
         <div className="max-w-[640px]" aria-hidden={!executionOpen} ref={(node) => { if (node) node.inert = !executionOpen }}>
           {error ? (
-            <Alert type="error" showIcon message={error} />
+            <Alert type="error" showIcon message={error} action={<button type="button" className="sq-btn sq-btn-neutral" onClick={() => setReload((value) => value + 1)}>Retry</button>} />
           ) : loading ? (
             <p className="m-0 text-[13.5px] text-[var(--sq-text-tertiary)]">Loading trigger history…</p>
           ) : !latestRun ? (
             <p className="m-0 text-[13.5px] leading-6 text-[var(--sq-text-secondary)]">
-              This trigger hasn&apos;t executed yet. It runs every three minutes to check the repositories you&apos;ve selected for new commits.
+              {trigger.lastCheckedAt ? <>Last checked {formatTriggerLongDate(trigger.lastCheckedAt)}</> : 'No recorded checks yet.'}
+              {trigger.lastOutcome && <span className="block">{trigger.lastOutcome}</span>}
+              {trigger.isAvailable && !trigger.isDisabled && trigger.nextDueAt && (
+                <span className="block">Next check {formatTriggerLongDate(trigger.nextDueAt)}</span>
+              )}
             </p>
           ) : (
             <div className="flex flex-col gap-1">
@@ -193,9 +201,15 @@ export default function GitRepositoryTriggerHistory({
         hasBorder={false}
       >
         <div className="max-w-[640px]" aria-hidden={!releaseOpen} ref={(node) => { if (node) node.inert = !releaseOpen }}>
-          {latestReleaseId == null ? (
+          {!canViewRelease ? (
+            <p>Viewing releases requires ReleaseView.</p>
+          ) : latestReleaseId == null && loading ? (
+            <p>Loading release history…</p>
+          ) : latestReleaseId == null && error ? (
+            <p>Release history unavailable.</p>
+          ) : latestReleaseId == null ? (
             <p className="m-0 text-[13.5px] leading-6 text-[var(--sq-text-secondary)]">
-              This trigger hasn&apos;t created a release yet.
+              No release found in recent runs.
             </p>
           ) : releaseError ? (
             <Alert type="error" showIcon message={releaseError} />

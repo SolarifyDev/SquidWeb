@@ -137,14 +137,14 @@ export function inspectGitRepositoryTriggers(steps: DeploymentStepDto[] | null |
       }
       const reference = (propertyValue(properties, isGitReferencePropertyName)
         ?? propertyValue(stepProperties, isGitReferencePropertyName)
-        ?? 'main').replace(/^refs\/heads\//, '')
-      const branch = isGitBranch(reference) ? reference : 'main'
+        ?? '').replace(/^refs\/heads\//, '')
+      const branch = isGitBranch(reference) && !reference.includes('#{') ? reference : ''
       const id = triggerSourceKey(url, branch)
       const stepName = step.name?.trim() || `Step ${stepIndex + 1}`
       const actionName = action.name?.trim() || `Action ${actionIndex + 1}`
-      const isSupported = isEngineSupportedGitUrl(url)
-      const unsupportedReason = isSupported
-        ? null
+      const isSupported = isEngineSupportedGitUrl(url) && !!branch
+      const unsupportedReason = isEngineSupportedGitUrl(url)
+        ? branch ? null : 'Specify a short branch name in the deployment step.'
         : isVariableExpression(url) ? UNRESOLVED_EXPRESSION_REASON : UNSUPPORTED_PROTOCOL_REASON
       const existing = sources.get(id)
       if (existing) {
@@ -205,9 +205,10 @@ export function gitRepositorySourcesFromApi(items: ProjectTriggerGitSource[] | n
   const sources = new Map<string, GitRepositorySourceOption>()
   for (const item of items ?? []) {
     const url = String(item.repositoryUrl ?? '').trim()
-    if (!url) continue
-    const branch = String(item.defaultBranch ?? '').trim() || 'main'
-    const id = triggerSourceKey(url, branch)
+    const branch = String(item.defaultBranch ?? '').trim()
+    const supported = item.isAvailable && isEngineSupportedGitUrl(url) && isGitBranch(branch) && !branch.includes('#{')
+    const id = supported ? triggerSourceKey(url, branch)
+      : 'unavailable:' + (item.deploymentActionId ?? item.deploymentActionSlug ?? sources.size)
     const stepIds = item.stepIds?.length ? item.stepIds : item.stepId != null ? [item.stepId] : []
     const stepNames = item.stepNames?.length ? item.stepNames : item.stepName ? [item.stepName] : []
     const actionNames = item.actionNames?.length ? item.actionNames : item.actionName ? [item.actionName] : []
@@ -216,7 +217,7 @@ export function gitRepositorySourcesFromApi(items: ProjectTriggerGitSource[] | n
       for (const value of stepIds) if (!existing.stepIds.includes(value)) existing.stepIds.push(value)
       for (const value of stepNames) if (!existing.stepNames.includes(value)) existing.stepNames.push(value)
       for (const value of actionNames) if (!existing.actionNames.includes(value)) existing.actionNames.push(value)
-      if (item.isAvailable) {
+      if (supported) {
         existing.isSupported = true
         existing.unsupportedReason = null
       }
@@ -229,8 +230,8 @@ export function gitRepositorySourcesFromApi(items: ProjectTriggerGitSource[] | n
       stepIds,
       stepNames,
       actionNames,
-      isSupported: item.isAvailable,
-      unsupportedReason: item.isAvailable ? null : item.unavailableReason ?? UNSUPPORTED_PROTOCOL_REASON,
+      isSupported: supported,
+      unsupportedReason: supported ? null : item.unavailableReason ?? (isEngineSupportedGitUrl(url) ? 'Specify a short branch name in the deployment step.' : UNSUPPORTED_PROTOCOL_REASON),
     })
   }
   return [...sources.values()]

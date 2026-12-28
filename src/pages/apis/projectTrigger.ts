@@ -57,8 +57,8 @@ export interface ProjectTriggerGitSource {
   actionName?: string
   actionNames?: string[]
   gitDependencyName?: string
-  repositoryUrl: string
-  defaultBranch: string
+  repositoryUrl: string | null
+  defaultBranch: string | null
   isAvailable: boolean
   unavailableReason: string | null
 }

@@ -9,7 +9,7 @@ import { getLifecycles, type LifecycleDto } from 'pages/apis/lifecycle'
 import { getProject, getProjects, type ProjectDto } from 'pages/apis/project'
 import { changeProjectTrigger, createProjectTrigger, getProjectGitTriggerSources, getProjectTrigger, getProjectTriggerHistory, getProjectTriggers, updateProjectTrigger, type ProjectTriggerDetail } from 'pages/apis/projectTrigger'
 import GitRepositoryTriggerEditor, { gitRepositoryCreateRelease, GitRepositoryTriggerSummary } from './GitRepositoryTriggerEditor'
-import { isEngineSupportedGitUrl, isGitBranch, isGitRepositoryUrl, readGitRepositorySources } from './gitRepositoryTriggerModel'
+import { gitRepositorySourcesFromApi, isEngineSupportedGitUrl, isGitBranch, isGitRepositoryUrl, readGitRepositorySources } from './gitRepositoryTriggerModel'
 import ProjectTriggers from './ProjectTriggers'
 
 const { hasPermission } = vi.hoisted(() => ({ hasPermission: vi.fn<[permission: string], boolean>() }))
@@ -152,7 +152,7 @@ async function addPrimarySource() {
 
 beforeEach(() => {
   vi.resetAllMocks()
-  hasPermission.mockImplementation((permission) => permission === 'ProjectEdit')
+  hasPermission.mockImplementation((permission) => ['ProjectEdit', 'ReleaseCreate', 'ReleaseView'].includes(permission))
   vi.mocked(getProjectGitTriggerSources).mockRejectedValue(requestError(404, { msg: 'Route unavailable' }))
   vi.mocked(getProject).mockResolvedValue(project)
   vi.mocked(getProjects).mockResolvedValue({ count: 1, projects: [project] })
@@ -203,7 +203,7 @@ it.each([
   { page: 'editable', canEdit: true },
   { page: 'read-only', canEdit: false },
 ])('shows the latest run and the last release by ID on the $page detail page', async ({ canEdit }) => {
-  hasPermission.mockImplementation((permission) => canEdit && permission === 'ProjectEdit')
+  hasPermission.mockImplementation((permission) => permission === 'ReleaseView' || (canEdit && ['ProjectEdit', 'ReleaseCreate'].includes(permission)))
   vi.mocked(getProjectTrigger).mockResolvedValue({ ...trigger, lastReleaseId: 42, lastReleaseVersion: null })
   vi.mocked(getProjectTriggerHistory).mockResolvedValue({
     totalCount: 1,
@@ -370,7 +370,7 @@ it('adds file path filters and submits them with the selected repository', async
 
   fireEvent.click(screen.getByRole('button', { name: /Add file path filters/ }))
   const dialog = screen.getByRole('dialog')
-  fireEvent.change(within(dialog).getByLabelText('Include'), { target: { value: 'src/**, scripts/**' } })
+  fireEvent.change(within(dialog).getByLabelText('Include'), { target: { value: 'src/**\nscripts/**' } })
   fireEvent.change(within(dialog).getByLabelText('Exclude'), { target: { value: 'docs/**' } })
   fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
 
@@ -380,7 +380,7 @@ it('adds file path filters and submits them with the selected repository', async
 
   fireEvent.click(screen.getByRole('button', { name: /Edit file path filters/ }))
   const reopened = screen.getByRole('dialog')
-  expect(within(reopened).getByLabelText('Include')).toHaveValue('src/**, scripts/**')
+  expect(within(reopened).getByLabelText('Include')).toHaveValue('src/**\nscripts/**')
   expect(within(reopened).getByLabelText('Exclude')).toHaveValue('docs/**')
   fireEvent.click(within(reopened).getByRole('button', { name: 'Cancel' }))
 
@@ -404,7 +404,7 @@ it('rejects more than 100 patterns in a repository path filter', async () => {
   fireEvent.click(screen.getByRole('button', { name: /Add file path filters/ }))
   const dialog = screen.getByRole('dialog')
   const paths = Array.from({ length: 101 }, (_, index) => 'src/' + index + '/**')
-  fireEvent.change(within(dialog).getByLabelText('Include'), { target: { value: paths.join(', ') } })
+  fireEvent.change(within(dialog).getByLabelText('Include'), { target: { value: paths.join('\n') } })
   fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
 
   expect(within(dialog).getByText('Each repository supports up to 100 include and 100 exclude path patterns.')).toBeInTheDocument()
@@ -566,12 +566,15 @@ it('shows saved values and saves an edited name while keeping stored path filter
 
 it('saves edited path filters on an existing trigger', async () => {
   renderEditor(trigger)
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Pending draft' } })
   expect(await screen.findByRole('checkbox', { name: 'repo (main)' })).toBeChecked()
 
   fireEvent.click(screen.getByRole('button', { name: /Edit file path filters/ }))
   const dialog = screen.getByRole('dialog')
-  fireEvent.change(within(dialog).getByLabelText('Include'), { target: { value: 'src/**, scripts/**' } })
+  fireEvent.change(within(dialog).getByLabelText('Include'), { target: { value: 'src/a,b/**\nscripts/**' } })
   fireEvent.change(within(dialog).getByLabelText('Exclude'), { target: { value: 'tests/**' } })
+  fireEvent.keyDown(window, { key: 's', ctrlKey: true })
+  expect(updateProjectTrigger).not.toHaveBeenCalled()
   fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
 
   const save = screen.getAllByRole('button', { name: 'Save' })
@@ -585,7 +588,7 @@ it('saves edited path filters on an existing trigger', async () => {
     configuration: {
       schemaVersion: 1,
       channelId: 4,
-      repositories: [{ ...repository, includePaths: ['src/**', 'scripts/**'], excludePaths: ['tests/**'] }],
+      repositories: [{ ...repository, includePaths: ['src/a,b/**', 'scripts/**'], excludePaths: ['tests/**'] }],
     },
   })))
 })
@@ -700,6 +703,58 @@ it('retries failed channel and source requests', async () => {
 
   await waitFor(() => expect(screen.getByRole('combobox', { name: 'Channel' })).not.toBeDisabled())
   await waitFor(() => expect(screen.getByRole('textbox', { name: 'Search by step or repository' })).toBeInTheDocument())
+})
+
+it('requires explicit recovery when both users changed repositories', async () => {
+  vi.mocked(updateProjectTrigger).mockRejectedValueOnce(requestError(409, { msg: 'Revision conflict' }))
+  vi.mocked(getProjectTrigger).mockResolvedValue({
+    ...trigger, revision: 5, configuration: { schemaVersion: 1, channelId: 4, repositories: [repository, { ...repository, branch: 'server' }] },
+  })
+  renderEditor(trigger)
+  fireEvent.change(await screen.findByLabelText('Branch for repo'), { target: { value: 'local' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  const reload = await screen.findByRole('button', { name: /Discard local repository edits/ })
+  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+  fireEvent.click(reload)
+  expect(await screen.findByDisplayValue('server')).toBeInTheDocument()
+  expect(updateProjectTrigger).toHaveBeenCalledTimes(1)
+})
+
+it('locks repository selection and path filters while a save is pending', async () => {
+  vi.mocked(updateProjectTrigger).mockImplementationOnce(() => new Promise(() => {}))
+  renderEditor(trigger)
+  const checkbox = await screen.findByRole('checkbox', { name: 'repo (main)' })
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'New name' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(checkbox).toBeDisabled())
+  expect(screen.getByRole('button', { name: /Edit file path filters/ })).toBeDisabled()
+})
+
+it('keeps redacted and missing branch sources separate from main', () => {
+  const unavailable = { repositoryUrl: repository.url, defaultBranch: null, isAvailable: false, unavailableReason: 'Branch required' }
+  const sources = gitRepositorySourcesFromApi([
+    unavailable, { ...unavailable, repositoryUrl: null, deploymentActionId: 42 },
+    { ...unavailable, defaultBranch: 'main', isAvailable: true },
+  ])
+  expect(sources.map((source) => source.isSupported)).toEqual([false, false, true])
+  expect(readGitRepositorySources([step(9, 'Deploy', 'Script', repository.url, '#{Branch}')])[0].isSupported).toBe(false)
+})
+
+it('keeps Git details read-only for project editors without ReleaseCreate', async () => {
+  hasPermission.mockImplementation((permission) => permission === 'ProjectEdit')
+  vi.mocked(getProjectTrigger).mockResolvedValue(trigger)
+  renderTriggerDetail()
+  await screen.findByText('Last Trigger Execution')
+  expect(screen.queryByLabelText('Name')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull()
+})
+
+it('reports baseline checks without a run and respects release permissions', async () => {
+  hasPermission.mockReturnValue(false)
+  vi.mocked(getProjectTrigger).mockResolvedValue({ ...trigger, lastCheckedAt: '2026-12-08T01:00:00Z', lastOutcome: 'Git repository baseline recorded.' })
+  renderTriggerDetail()
+  expect(await screen.findByText('Git repository baseline recorded.', { selector: 'p > span' })).toBeInTheDocument()
+  expect(screen.getByText(/Viewing releases requires/)).toBeInTheDocument()
 })
 
 it('keeps the draft after a 409 and saves against the reloaded revision', async () => {
@@ -833,7 +888,7 @@ it('falls back to step properties and accepts variable expressions', () => {
       stepIds: [8], stepNames: ['Deploy k8s'], actionNames: ['Apply manifests'], isSupported: true, unsupportedReason: null,
     },
     {
-      id: '#{Project.GitUrl}#main', url: '#{Project.GitUrl}', branch: 'main',
+      id: '#{Project.GitUrl}#', url: '#{Project.GitUrl}', branch: '',
       stepIds: [9], stepNames: ['Deploy var'], actionNames: ['Run script'], isSupported: false,
       unsupportedReason: 'This step uses a variable expression. Replace it with an absolute HTTPS URL before selecting it.',
     },

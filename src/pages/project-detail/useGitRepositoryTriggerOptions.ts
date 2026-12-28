@@ -200,9 +200,12 @@ export function useGitRepositoryTriggerOptions(
     const controller = new AbortController()
     setLoadingLifecycles(true)
     setLifecycleError('')
-    getLifecycles({ pageIndex: 1, pageSize: 1000 }, { signal: controller.signal, silentLoading: true })
-      .then((result) => {
-        if (!controller.signal.aborted) setLifecycles(result.lifecycles)
+    loadPages(async (pageIndex, pageSize) => {
+      const { count, lifecycles } = await getLifecycles({ pageIndex, pageSize }, { signal: controller.signal, silentLoading: true })
+      return { count, items: lifecycles }
+    })
+      .then((items) => {
+        if (!controller.signal.aborted) setLifecycles(items)
       })
       .catch((err: unknown) => {
         if (!controller.signal.aborted) setLifecycleError(triggerErrorMessage(err, 'Failed to load lifecycles.'))
@@ -217,13 +220,16 @@ export function useGitRepositoryTriggerOptions(
     const controller = new AbortController()
     setLoadingAccounts(true)
     setAccountError('')
-    getDeploymentAccounts(
-      { spaceId: scope.spaceId, pageIndex: 1, pageSize: 1000 },
-      { signal: controller.signal, silentLoading: true },
-    ).then((result) => {
+    loadPages(async (pageIndex, pageSize) => {
+      const { count, deploymentAccounts } = await getDeploymentAccounts(
+        { spaceId: scope.spaceId, pageIndex, pageSize },
+        { signal: controller.signal, silentLoading: true },
+      )
+      return { count, items: deploymentAccounts }
+    }).then((items) => {
       if (controller.signal.aborted) return
       // Git credentials must belong to this space and be usable before an environment is chosen.
-      setAccounts(result.deploymentAccounts.filter((account) => (
+      setAccounts(items.filter((account) => (
         account.spaceId === scope.spaceId
         && (account.accountType === DeploymentAccountType.UsernamePassword || account.accountType === DeploymentAccountType.Token)
         && (account.environmentIds?.length ?? 0) === 0

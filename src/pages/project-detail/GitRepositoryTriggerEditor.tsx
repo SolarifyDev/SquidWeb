@@ -35,7 +35,7 @@ const MAX_REPOSITORIES = 10
 const MAX_PATH_FILTERS = 100
 /** Octopus accepts a comma-separated list; new lines are a friendlier alternative for longer rules. */
 function parsePathFilters(value: string) {
-  return [...new Set(String(value ?? '').split(/[\n,]+/).map((pattern) => pattern.trim()).filter(Boolean))]
+  return [...new Set(String(value ?? '').split(/\r?\n/).filter((pattern) => pattern.trim()))]
 }
 
 function repositorySignature(repositories: GitRepositorySource[]) {
@@ -127,6 +127,8 @@ export default function GitRepositoryTriggerEditor({
   const canUpdate = !current || (current.isAvailable
     && current.triggerType === gitRepositoryCreateRelease.triggerType
     && current.actionType === gitRepositoryCreateRelease.actionType)
+  const [repositoryConflict, setRepositoryConflict] = useState(false)
+  const editingDisabled = saving || refreshRequired || repositoryConflict || !canUpdate
   const selectedChannel = options.channels.find((channel) => channel.id === channelId)
   const lifecycleId = selectedChannel?.lifecycleId ?? projectLifecycleId
   const lifecycle = options.lifecycles.find((item) => item.id === lifecycleId)
@@ -144,8 +146,8 @@ export default function GitRepositoryTriggerEditor({
   )
   const openFilterDialog = (repository: GitRepositorySource) => {
     setFilterRepositoryId(repositoryKey(repository))
-    setFilterInclude(repository.includePaths.join(', '))
-    setFilterExclude(repository.excludePaths.join(', '))
+    setFilterInclude(repository.includePaths.join('\n'))
+    setFilterExclude(repository.excludePaths.join('\n'))
     setFilterError('')
   }
   const closeFilterDialog = () => {
@@ -153,6 +155,7 @@ export default function GitRepositoryTriggerEditor({
     setFilterError('')
   }
   const saveFilterDialog = () => {
+    if (editingDisabled) return
     const includePaths = parsePathFilters(filterInclude)
     const excludePaths = parsePathFilters(filterExclude)
     const validation = validatePathFilters(includePaths, excludePaths)
@@ -234,12 +237,16 @@ export default function GitRepositoryTriggerEditor({
         description: latest.description ?? '',
         isDisabled: latest.isDisabled,
       }
+      const original = repositorySignature(initial.repositories)
+      const draft = repositorySignature(values.repositories)
+      const server = repositorySignature(baseline.repositories)
+      setRepositoryConflict(draft !== original && server !== original && draft !== server)
+      removedRepositories.current.clear()
       form.setFieldsValue({
         name: values.name.trim() === initial.name.trim() ? baseline.name : values.name,
         description: values.description === initial.description ? baseline.description : values.description,
         channelId: values.channelId === initial.channelId ? baseline.channelId : values.channelId,
-        repositories: repositorySignature(values.repositories) === repositorySignature(initial.repositories)
-          ? baseline.repositories : values.repositories,
+        repositories: draft === original ? baseline.repositories : values.repositories,
       })
       setInitial(baseline)
       setCurrent(latest)
@@ -253,6 +260,7 @@ export default function GitRepositoryTriggerEditor({
 
   /** Toggles one repository without touching the rest: the search text never changes what is selected. */
   const toggleSource = (sourceId: string) => {
+    if (editingDisabled) return
     const source = availableSources.find((item) => item.id === sourceId)
     if (!source) return
     const currentRepositories = (form.getFieldValue('repositories') ?? []) as GitRepositorySource[]
@@ -285,6 +293,7 @@ export default function GitRepositoryTriggerEditor({
 
   /** Updates one selected repository without rebuilding the whole list, so branch/account edits keep filters intact. */
   const updateRepository = (repository: GitRepositorySource, patch: Partial<GitRepositorySource>) => {
+    if (editingDisabled) return
     const key = repositoryKey(repository)
     const currentRepositories = (form.getFieldValue('repositories') ?? []) as GitRepositorySource[]
     form.setFieldsValue({
@@ -295,7 +304,7 @@ export default function GitRepositoryTriggerEditor({
   }
 
   const save = async (values: Values) => {
-    if (saving || refreshRequired || !canUpdate || !dirty) return
+    if (editingDisabled || filterRepositoryId != null || !dirty) return
     const trimmedName = values.name.trim()
     if (!trimmedName) {
       setError('Enter a name for your release trigger.')
@@ -383,7 +392,7 @@ export default function GitRepositoryTriggerEditor({
 
   const repositoriesDirty = repositorySignature(repositories) !== repositorySignature(initial.repositories)
   const dirty = repositoriesDirty || displayName !== initial.name.trim() || description !== initial.description || channelId !== initial.channelId
-  const saveDisabled = saving || refreshRequired || !canUpdate || !String(name ?? '').trim() || channelId == null
+  const saveDisabled = editingDisabled || filterRepositoryId != null || !String(name ?? '').trim() || channelId == null
     || repositories.length < 1 || repositories.some(invalidRepository)
     || (!!options.channelError && options.channels.length === 0)
   const filterRepository = repositories.find((repository) => repositoryKey(repository) === filterRepositoryId)
@@ -457,7 +466,7 @@ export default function GitRepositoryTriggerEditor({
                 placeholder="Select a channel"
                 options={channelOptions}
                 loading={options.loadingChannels}
-                disabled={options.loadingChannels || (!!options.channelError && options.channels.length === 0)}
+                disabled={editingDisabled || options.loadingChannels || (!!options.channelError && options.channels.length === 0)}
                 showSearch
                 optionFilterProp="label"
               />
@@ -603,9 +612,9 @@ export default function GitRepositoryTriggerEditor({
                                     type="checkbox"
                                     className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-[var(--sq-accent-text)]"
                                     checked={checked}
-                                    disabled={!source.isSupported && !checked}
+                                    disabled={editingDisabled || (!source.isSupported && !checked)}
                                     onChange={() => toggleSource(source.id)}
-                                    aria-label={`${gitRepositorySourceLabel(source)} (${source.branch})`}
+                                    aria-label={`${gitRepositorySourceLabel(source)} (${source.branch || 'branch unavailable'})`}
                                   />
                                   <span className="min-w-0">
                                     <span className="flex flex-wrap items-center gap-1.5 text-[13px] text-[var(--sq-text-primary)]">
@@ -617,7 +626,7 @@ export default function GitRepositoryTriggerEditor({
                                       <span>{gitRepositorySourceLabel(source)}</span>
                                       <span className="inline-flex items-center gap-1 rounded-full bg-[var(--sq-bg-subtle)] px-2 py-0.5 text-[11.5px] font-normal text-[var(--sq-text-secondary)]">
                                         <BranchesOutlined aria-hidden />
-                                        {selectedRepository?.branch || source.branch}
+                                        {selectedRepository?.branch || source.branch || 'Branch unavailable'}
                                       </span>
                                     </span>
                                     {source.unsupportedReason && (
@@ -648,6 +657,7 @@ export default function GitRepositoryTriggerEditor({
                                     <button
                                       type="button"
                                       className="sq-btn sq-btn-neutral sq-btn-sm"
+                                      disabled={editingDisabled}
                                       onClick={() => openFilterDialog(selectedRepository)}
                                     >
                                       <FilterOutlined aria-hidden />
@@ -658,6 +668,7 @@ export default function GitRepositoryTriggerEditor({
                                         <div className="mb-1 text-[12px] font-medium text-[var(--sq-text-secondary)]">Branch</div>
                                         <Input
                                           aria-label={`Branch for ${gitRepositorySourceLabel(source)}`}
+                                          disabled={editingDisabled}
                                           value={selectedRepository.branch}
                                           onChange={(event) => updateRepository(selectedRepository, { branch: event.target.value })}
                                           placeholder="main"
@@ -670,6 +681,7 @@ export default function GitRepositoryTriggerEditor({
                                         <div className="mb-1 text-[12px] font-medium text-[var(--sq-text-secondary)]">Credential</div>
                                         <Select
                                           aria-label={`Credential for ${gitRepositorySourceLabel(source)}`}
+                                          disabled={editingDisabled}
                                           allowClear
                                           placeholder="None (public repository)"
                                           value={selectedRepository.accountId ?? undefined}
@@ -742,12 +754,23 @@ export default function GitRepositoryTriggerEditor({
       banner={current?.isDisabled ? 'This trigger is currently disabled' : undefined}
       requireDirty
       dirty={dirty}
-      headerActions={current && renderActions?.(current, dirty, saving || refreshRequired)}
+      headerActions={current && renderActions?.(current, dirty, editingDisabled)}
       onFinish={save}
       sections={sections}
       afterSections={current && ((expansion) => <GitRepositoryTriggerHistory scope={scope} trigger={current} expansion={expansion} />)}
     >
-      {conflict && (
+      {repositoryConflict && (
+        <Alert type="warning" showIcon
+          message="Repository settings changed on the server and in your draft."
+          description="Review your draft before loading the latest repositories. Reapply your repository changes afterwards."
+          action={<button type="button" className="sq-btn sq-btn-neutral sq-btn-sm" onClick={() => {
+            form.setFieldValue('repositories', initial.repositories)
+            setRepositoryConflict(false)
+            setConflict('')
+          }}>Discard local repository edits and reload</button>}
+        />
+      )}
+      {conflict && !repositoryConflict && (
         <Alert
           type="warning"
           showIcon
@@ -780,7 +803,7 @@ export default function GitRepositoryTriggerEditor({
         onCancel={closeFilterDialog}
       >
         <p className="m-0 text-[13px] leading-5 text-[var(--sq-text-secondary)]">
-          Enter paths relative to the repository root, separated by commas or new lines. Use <code>*</code> and <code>?</code> within a path segment,{' '}
+          Enter paths relative to the repository root, one pattern per line. Use <code>*</code> and <code>?</code> within a path segment,{' '}
           <code>**</code> across directories, and ranges such as <code>[0-9]</code> for one character. Use the Exclude field for paths to ignore.
           Clear both fields to watch all paths.
         </p>
@@ -792,7 +815,7 @@ export default function GitRepositoryTriggerEditor({
           aria-label="Include"
           value={filterInclude}
           onChange={(event) => setFilterInclude(event.target.value)}
-          placeholder="src/Api/**, src/Web/**"
+          placeholder="src/Api/**"
           autoSize={{ minRows: 3, maxRows: 8 }}
         />
         <label htmlFor="git-trigger-exclude-paths" className="mb-1 mt-4 block text-[13px] font-medium text-[var(--sq-text-secondary)]">
@@ -803,7 +826,7 @@ export default function GitRepositoryTriggerEditor({
           aria-label="Exclude"
           value={filterExclude}
           onChange={(event) => setFilterExclude(event.target.value)}
-          placeholder="tests/**, *.json"
+          placeholder="tests/**"
           autoSize={{ minRows: 3, maxRows: 8 }}
         />
         {filterError && <Alert className="mt-3" type="error" showIcon message={filterError} />}
@@ -811,7 +834,7 @@ export default function GitRepositoryTriggerEditor({
           <button type="button" className="sq-btn sq-btn-neutral" onClick={closeFilterDialog}>
             Cancel
           </button>
-          <button type="button" className="sq-btn sq-btn-primary" onClick={saveFilterDialog}>
+          <button type="button" className="sq-btn sq-btn-primary" disabled={editingDisabled} onClick={saveFilterDialog}>
             Save
           </button>
         </div>
