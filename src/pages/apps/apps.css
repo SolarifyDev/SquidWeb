@@ -105,3 +105,10 @@
   .apps-field { grid-template-columns: minmax(0, 1fr); }
   .apps-field-label { padding-top: 0; }
 }
+
+.apps-variables { margin: 0 0 12px; padding: 0; list-style: none; }
+.apps-variables:empty { margin: 0; }
+.apps-variable { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 10px 0; }
+.apps-variable + .apps-variable { border-top: 1px solid var(--sq-border-hairline); }
+.apps-variable-label { display: block; padding: 5px 0; font: 500 12.5px/22px ui-monospace, Menlo, monospace; color: var(--sq-text-primary); overflow-wrap: anywhere; }
+.apps-secret { -webkit-text-security: disc; }

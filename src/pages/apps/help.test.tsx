@@ -190,7 +190,7 @@ describe('a publish that ended before the server', () => {
   it.each([
     ['opened elsewhere, where nobody knows what was asked for', ['retry', 'change_field'], ['name'], undefined],
     ['the name of an app that exists', ['change_field'], ['name', 'machineId'], NEW_VERSION],
-    ['a field this page cannot ask for', ['change_field'], ['variables'], NEW_APP],
+    ['a field this page cannot ask for', ['change_field'], ['parts'], NEW_APP],
     ['an action of a newer server', ['call_a_friend'], undefined, NEW_APP],
   ])('offersNothingItCannotDo: %s', async (_, actions, fields, command) => {
     await showRun(ended({ help: help(actions, { fields }) }), command)

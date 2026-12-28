@@ -5,6 +5,8 @@ import { useSpace } from 'contexts/SpaceContext'
 import { portError, readGitAddress } from './appsModel'
 import type { ChangeableField } from './help'
 import { ServerChoice } from './ServerChoice'
+import { hasProblem, inputsOf, rowsAgain } from './variables'
+import { VariablesForm } from './VariablesForm'
 
 interface ChangeFieldsProps {
   fields: ChangeableField[]
@@ -14,7 +16,7 @@ interface ChangeFieldsProps {
   onPublish: (command: PublishAppCommand) => void
 }
 
-type TextField = Exclude<ChangeableField, 'machineId'>
+type TextField = Exclude<ChangeableField, 'machineId' | 'variables'>
 
 const TEXTS: Record<TextField, { label: string; help: string; numeric?: boolean; problem: (value: string) => string | null }> = {
   name: { label: 'Name', help: 'Every app in a space has a name of its own.', problem: (value) => (value ? null : 'Give your app a name.') },
@@ -31,9 +33,11 @@ export function ChangeFields({ fields, command, busy, onPublish }: ChangeFieldsP
   const [texts, setTexts] = useState(() => ({ name: command.name ?? '', sourceAddress: command.sourceAddress ?? '', containerPort: command.containerPort ? String(command.containerPort) : '', healthPath: command.healthPath ?? '' }))
   const [servers, setServers] = useState<AppServer[] | null>(null)
   const [machineId, setMachineId] = useState(command.machineId ?? null)
+  const [rows, setRows] = useState(() => rowsAgain(command.variables ?? []))
   const [tried, setTried] = useState(false)
-  const textFields = fields.filter((field): field is TextField => field !== 'machineId')
+  const textFields = fields.filter((field): field is TextField => field !== 'machineId' && field !== 'variables')
   const asksServer = fields.includes('machineId')
+  const asksVariables = fields.includes('variables')
   const problemOf = (field: TextField) => TEXTS[field].problem(texts[field].trim())
 
   useEffect(() => {
@@ -52,9 +56,11 @@ export function ChangeFields({ fields, command, busy, onPublish }: ChangeFieldsP
 
   const publish = () => {
     setTried(true)
-    if (textFields.some(problemOf)) return
+    if (textFields.some(problemOf) || (asksVariables && hasProblem(rows))) return
 
-    onPublish({ ...command, ...Object.fromEntries(textFields.map((field) => [field, valueOf(field, texts[field].trim())])), ...(asksServer && machineId ? { machineId } : {}) })
+    const variables = inputsOf(rows)
+
+    onPublish({ ...command, ...Object.fromEntries(textFields.map((field) => [field, valueOf(field, texts[field].trim())])), ...(asksServer && machineId ? { machineId } : {}), ...(asksVariables ? { variables: variables.length > 0 ? variables : undefined } : {}) })
   }
 
   return (
@@ -77,6 +83,12 @@ export function ChangeFields({ fields, command, busy, onPublish }: ChangeFieldsP
         <div className="apps-field">
           <span className="apps-field-label">Where it runs</span>
           <ServerChoice servers={servers} chosen={machineId} slug={space.slug} onChoose={setMachineId} />
+        </div>
+      ) : null}
+      {asksVariables ? (
+        <div className="apps-field">
+          <span className="apps-field-label">Variables</span>
+          <VariablesForm rows={rows} onChange={setRows} tried={tried} disabled={busy} />
         </div>
       ) : null}
       <div className="border-t border-[var(--sq-border-hairline)] px-5 py-4">

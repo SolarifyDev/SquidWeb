@@ -14,13 +14,16 @@ import { ShareButton } from 'pages/project-access/ShareProject'
 import { useMyProjectPermissions } from 'pages/project-access/useMyProjectPermissions'
 import { canDeployApp, canPublishStored, onlyPublishesApps, uploadsTo } from './access'
 import { consequenceOf, describeProblem, displayAddress, originOf, portError, STATUS, timeAgo, uploadRefusalOf, whereItRuns } from './appsModel'
-import { helpsTo } from './help'
+import { helpsTo, needsVariables } from './help'
 import { NewVersionModal } from './NewVersionModal'
 import { PublishProgress } from './PublishProgress'
 import { openSetups, pathOfSetup, pathOfStarted, reachedTheServer, scriptsRefusedBy, startPublish, stateOfStarted, type Started } from './setups'
 import { ScriptsQuestion } from './ScriptsQuestion'
 import { useAppSteps } from './useAppSteps'
+import { useAppVariables } from './useAppVariables'
 import { usePolling } from './usePolling'
+import { hasProblem, inputsOf, isOwnVariable } from './variables'
+import { AppVariablesField } from './AppVariablesField'
 import './apps.css'
 
 const PUBLISHING_POLL_MS = 2_000
@@ -111,25 +114,79 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
   return <div className="flex gap-3 border-t border-[var(--sq-border-hairline)] px-5 py-2.5 text-[13.5px] first:border-t-0"><span className="apps-muted w-28 flex-none">{label}</span><span className="min-w-0 break-words">{children}</span></div>
 }
 
-function Settings({ app, spaceId, canPublish, onPublished }: { app: AppDetail; spaceId: number; canPublish: boolean; onPublished: (started: Started) => void }) {
+/** The app may have stopped for want of a variable: what it has and what its files name, and the same version again with it. */
+function VariablesRepair({ app, spaceId, variablesPage, onPublished }: { app: AppDetail; spaceId: number; variablesPage: string; onPublished: (started: Started) => void }) {
+  const failed = versionToPublish(app)
+  const { answer, rows, setRows } = useAppVariables(app, failed?.version)
+  const [tried, setTried] = useState(false)
+  const [starting, setStarting] = useState(false)
+  const [failure, setFailure] = useState<string | null>(null)
+  const [scripts, setScripts] = useState<string | null>(null)
+
+  if (!failed || answer.state === 'none' || answer.state === 'new' || answer.state === 'loading') return null
+
+  const canEdit = answer.state === 'shown' && answer.variables.canEdit
+
+  const publish = async (withoutScripts = false) => {
+    setTried(true)
+    if (hasProblem(rows)) return
+    setStarting(true)
+    setFailure(null)
+
+    try {
+      const variables = inputsOf(rows)
+      onPublished(await startPublish({ spaceId, projectId: app.projectId, packageId: app.packageId, version: failed.version, packageSha256: failed.packageSha256, ...(variables.length > 0 ? { variables } : {}), ...(withoutScripts ? { withoutPackageScripts: true } : {}) }))
+    } catch (error) {
+      const refusedFor = scriptsRefusedBy(error)
+      setScripts(refusedFor)
+      if (!refusedFor) setFailure(apiErrorMessage(error, 'Publishing could not be started.'))
+      setStarting(false)
+    }
+  }
+
+  return (
+    <>
+      {scripts ? <ScriptsQuestion files={scripts} busy={starting} onWithout={() => void publish(true)} /> : null}
+      <section className="sq-list-card mb-4" aria-label="Variables of the app">
+        <AppVariablesField answer={answer} rows={rows} tried={tried} disabled={starting} version={app.version} variablesPage={variablesPage} onChange={setRows} />
+        {canEdit ? (
+          <div className="flex flex-wrap items-center gap-3 border-t border-[var(--sq-border-hairline)] px-5 py-4">
+            <button type="button" className={`sq-btn sq-btn-primary ${starting ? 'is-loading' : ''}`} aria-busy={starting} disabled={starting} onClick={() => void publish()}>
+              {starting ? <span className="sq-btn-spinner" aria-hidden /> : null}Publish version {failed.version} again
+            </button>
+            {failure ? <p className="apps-error m-0 w-full" role="alert">{failure}</p> : null}
+          </div>
+        ) : null}
+      </section>
+    </>
+  )
+}
+
+function Settings({ app, spaceId, canPublish, variablesPage, onPublished }: { app: AppDetail; spaceId: number; canPublish: boolean; variablesPage: string; onPublished: (started: Started) => void }) {
   const [port, setPort] = useState(app.containerPort ? String(app.containerPort) : '')
   const [healthPath, setHealthPath] = useState(app.healthPath ?? '')
   const [saving, setSaving] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
   const [scripts, setScripts] = useState<string | null>(null)
   const portProblem = portError(port, false)
-  const latest = app.versions[0]
+  const chosen = versionToPublish(app)
+  const { answer, rows, setRows } = useAppVariables(app, chosen?.version)
+  const [tried, setTried] = useState(false)
+  const variables = inputsOf(rows)
+  // Stored since, on the Variables page or with a publish that failed: publishing gives them to the app.
+  const waits = answer.state === 'shown' && answer.variables.items.some((variable) => isOwnVariable(variable) && variable.inUse === false)
   const isDockerfile = app.kind === 'dockerfile'
-  const changed = (port.trim() !== '' && Number(port) !== app.containerPort) || (healthPath.trim() !== '' && healthPath.trim() !== app.healthPath)
+  const changed = (port.trim() !== '' && Number(port) !== app.containerPort) || (healthPath.trim() !== '' && healthPath.trim() !== app.healthPath) || variables.length > 0 || waits
 
   const save = async (withoutScripts = false) => {
-    if (portProblem) return
+    setTried(true)
+    if (!chosen || portProblem || hasProblem(rows)) return
 
     setSaving(true)
     setFailure(null)
 
     try {
-      onPublished(await startPublish({ spaceId, projectId: app.projectId, packageId: app.packageId, version: latest.version, packageSha256: latest.packageSha256, ...(isDockerfile && port.trim() ? { containerPort: Number(port) } : {}), ...(healthPath.trim() ? { healthPath: healthPath.trim() } : {}), ...(withoutScripts ? { withoutPackageScripts: true } : {}) }))
+      onPublished(await startPublish({ spaceId, projectId: app.projectId, packageId: app.packageId, version: chosen.version, packageSha256: chosen.packageSha256, ...(variables.length > 0 ? { variables } : {}), ...(isDockerfile && port.trim() ? { containerPort: Number(port) } : {}), ...(healthPath.trim() ? { healthPath: healthPath.trim() } : {}), ...(withoutScripts ? { withoutPackageScripts: true } : {}) }))
     } catch (error) {
       const refusedFor = scriptsRefusedBy(error)
       setScripts(refusedFor)
@@ -161,18 +218,24 @@ function Settings({ app, spaceId, canPublish, onPublished }: { app: AppDetail; s
             <p className="apps-muted m-0 mt-1">Squid opens this page to see that a new version works before it replaces the old one.</p>
           </div>
         </div>
-        {canPublish && latest ? (
+        <AppVariablesField answer={answer} rows={rows} tried={tried} disabled={disabled} version={app.version} variablesPage={variablesPage} onChange={setRows} />
+        {canPublish && chosen ? (
           <div className="flex flex-wrap items-center gap-3 border-t border-[var(--sq-border-hairline)] px-5 py-4">
             <button type="button" className={`sq-btn sq-btn-primary ${saving ? 'is-loading' : ''}`} aria-busy={saving} disabled={saving || !changed || Boolean(portProblem) || app.status === 'Publishing'} onClick={() => void save()}>
               {saving ? <span className="sq-btn-spinner" aria-hidden /> : null}Save and publish again
             </button>
-            <span className="apps-muted">Publishes version {latest.version} with these settings.</span>
+            <span className="apps-muted">Publishes version {chosen.version} with these settings.</span>
             {failure ? <p className="apps-error m-0 w-full" role="alert">{failure}</p> : null}
           </div>
         ) : null}
       </div>
     </>
   )
+}
+
+/** The one that failed after a failure, else the one that is online: never one that nobody asked for. */
+function versionToPublish({ versions, problem }: AppDetail) {
+  return versions.find(({ version }) => version === problem?.version) ?? versions.find(({ isOnline }) => isOnline) ?? versions[0]
 }
 
 const AppPage = () => {
@@ -214,6 +277,8 @@ const AppPage = () => {
   const setup = data.setup
   const failedNow = Boolean(app.problem && app.problem.code !== 'server_unreachable')
   const showsSuccess = justPublished && app.status === 'Online'
+
+  const variablesPage = `/${space.slug}/projects/${encodeURIComponent(app.slug)}/variables`
 
   const refresh = () => { setTab('overview'); reload() }
   const follow = (started: Started) => ('setupId' in started ? navigate(pathOfStarted(space.slug, started), { state: stateOfStarted(started) }) : refresh())
@@ -267,6 +332,7 @@ const AppPage = () => {
           {setup && !reachedTheServer(setup) ? <div className="apps-banner" data-tone="info" role="status"><div className="min-w-0 flex-1 basis-[280px]"><div className="apps-strong">{setup.version ? `Version ${setup.version}` : 'A new version'} is being published</div></div><Link className="sq-btn sq-btn-neutral" to={pathOfSetup(space.slug, setup.id)}>See how far it is</Link></div> : null}
           {refusal ? <p className="apps-muted mb-3 mt-0">{refusal}</p> : null}
           <ProblemBanner key={`problem-${app.lastTaskId}`} app={app} spaceId={space.id} onNewVersion={uploads && !setup ? () => setPublishing(true) : null} onPublished={canPublish && !setup ? follow : null} tasksPath={`/${space.slug}/projects/${encodeURIComponent(app.slug)}/tasks`} onSettings={canPublish ? () => setTab('settings') : null} />
+          {app.problem && !isPublishing && needsVariables(app.problem.help) && canPublish && !setup ? <VariablesRepair key={`variables-${app.lastTaskId}`} app={app} spaceId={space.id} variablesPage={variablesPage} onPublished={follow} /> : null}
           {isPublishing ? <p className="apps-muted mb-3 mt-0">You can leave this page, publishing carries on.{app.version ? ` Version ${app.version} stays online until the new one works.` : ''}</p> : null}
           {app.lastTaskId && (isPublishing || failedNow) ? <PublishProgress key={app.lastTaskId} taskId={app.lastTaskId} onOver={reload} /> : null}
           {app.address ? <div className="mb-4"><Address address={app.address} /></div> : null}
@@ -286,7 +352,7 @@ const AppPage = () => {
         </>
       ) : null}
       {tab === 'versions' ? <div className="sq-list-card">{renderVersions(app.versions)}</div> : null}
-      {tab === 'settings' ? <Settings key={app.lastTaskId ?? 0} app={app} spaceId={space.id} canPublish={canPublish && !setup} onPublished={follow} /> : null}
+      {tab === 'settings' ? <Settings key={app.lastTaskId ?? 0} app={app} spaceId={space.id} canPublish={canPublish && !setup} variablesPage={variablesPage} onPublished={follow} /> : null}
       {tab === 'access' && decides !== 'no' ? <ProjectAccess key={app.projectId} projectId={app.projectId} projectName={app.name} decides={decides} shared={shared} onChanged={() => { setShared(null); reloadMine() }} /> : null}
       <NewVersionModal app={app} toApp={uploads === 'app'} spaceId={space.id} steps={steps} onStepsStale={readSteps} open={publishing && Boolean(uploads)} onClose={() => setPublishing(false)} onPublished={(started) => { setPublishing(false); follow(started) }} />
     </PageContainer>

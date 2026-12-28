@@ -20,6 +20,7 @@ import { StepRow } from './StepRow'
 import { StepsQuestion } from './StepsQuestion'
 import { useAppSetup } from './useAppSetup'
 import { useAppSteps } from './useAppSteps'
+import { forgetVariables, holdVariables, withValues } from './variables'
 import './apps.css'
 
 const STEP_STATE: Record<AppSetupItemState, StepState> = { Pending: 'wait', Active: 'now', NeedsPerson: 'now', Done: 'done', Failed: 'failed', Cancelled: 'failed' }
@@ -84,7 +85,10 @@ const PublishingPage = () => {
   const [stopping, setStopping] = useState(false)
   const [starting, setStarting] = useState(false)
   // Only the page it was started from knows all that was asked for. Elsewhere, publishing again from the start asks the same question.
-  const command = (useLocation().state as { command?: PublishAppCommand } | null)?.command
+  const kept = (useLocation().state as { command?: PublishAppCommand } | null)?.command
+  // The values of its variables are only in memory. Once they are gone it is asked for them again, and never sent without.
+  const { command: asked, lost } = withValues(kept, setupId)
+  const command = lost ? undefined : asked
   const appPath = setup?.projectId ? `/${space.slug}/apps/${setup.projectId}` : null
   const goesToApp = Boolean(setup && appPath && isSetupOver(setup) && setup.resultCode !== 'app_deleted' && reachedTheServer(setup))
   const worked = setup?.status === 'Succeeded'
@@ -92,6 +96,12 @@ const PublishingPage = () => {
   const [portFrom, portTo] = [portRepair?.from, portRepair?.to]
   const copyNote = setup ? copyNoteOf(setup) : null
   const notes = setup ? notesOfSource(setup).join('\n') : ''
+
+  useEffect(() => holdVariables(setupId), [setupId])
+
+  useEffect(() => {
+    if (worked) forgetVariables(setupId)
+  }, [worked, setupId])
 
   useEffect(() => {
     if (goesToApp && appPath) navigate(appPath, { replace: true, state: { published: worked, ...(portFrom && portTo ? { portRepair: { from: portFrom, to: portTo } } : {}), ...(copyNote ? { copyNote } : {}), ...(notes ? { sourceNotes: notes.split('\n') } : {}) } })
@@ -109,7 +119,9 @@ const PublishingPage = () => {
   const canStop = can('cancel') && hasPermission('DeploymentCreate') && (!setup.taskId || hasPermission('TaskCancel'))
 
   // What helps, as far as the reader may do it. Only who started it here has all that was asked for, so only they can send it again.
-  const changes = end ? fieldsToChange(setup.help, command) : []
+  const fields = end ? fieldsToChange(setup.help, asked) : []
+  const asksAgain = lost && Boolean(end) && (fields.length > 0 || helpsTo(setup.help, 'retry'))
+  const changes = asksAgain && !fields.includes('variables') ? [...fields, 'variables' as const] : fields
   const mayMakeApps = PUBLISH_PERMISSIONS.every(hasPermission)
   const canRetry = Boolean(command) && changes.length === 0 && helpsTo(setup.help, 'retry')
   const fixesApp = helpsTo(setup.help, 'new_version') && Boolean(appPath && app?.canPublish && uploadsTo(app, access))
@@ -187,7 +199,8 @@ const PublishingPage = () => {
           </div>
         </div>
       ) : null}
-      {command && changes.length > 0 && !scripts && !changedSteps ? <ChangeFields key={setupId} fields={changes} command={command} busy={starting} onPublish={(again) => void publishAgain(again)} /> : null}
+      {end && !command && (asksAgain || setup.hadVariables) ? <p className="apps-muted mb-3 mt-0">Variables were given with this publish. Squid does not keep them after it ended, so they have to be given again with the next one.</p> : null}
+      {asked && changes.length > 0 && !scripts && !changedSteps ? <ChangeFields key={setupId} fields={changes} command={asked} busy={starting} onPublish={(again) => void publishAgain(again)} /> : null}
       {portRepair && !end ? (
         <div className="apps-banner" data-tone="info" role="status">
           <div className="min-w-0 flex-1 basis-[280px]">
