@@ -153,7 +153,7 @@ const PublishingPage = () => {
         <StepsQuestion
           names={changedSteps}
           steps={steps}
-          cannotKeep={command?.steps === 'keep' || Boolean(steps?.kept)}
+          cannotKeep={command?.steps === 'keep' || (command?.steps !== 'replace' && Boolean(steps?.kept))}
           slug={app?.slug}
           busy={starting}
           onKeep={command ? () => void publishAgain({ ...command, steps: 'keep', stepsSha256: undefined }) : undefined}

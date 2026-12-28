@@ -1117,6 +1117,23 @@ describe('a publish that goes on by itself', () => {
       expect(again()).toBeEnabled()
     })
 
+    // The server refused because they are other ones by now, which says nothing of keeping these.
+    it('thatChangedBeforeTheyWereReplaced_CanStillBeKept', async () => {
+      appSteps.mockResolvedValue(stepsOf({ kept: true }))
+      getSetup.mockResolvedValue(ended())
+      await publishAndEnd()
+      await screen.findByText(/It cannot go online with it as it is/)
+      await waitFor(() => expect(again()).toBeEnabled())
+      answer(await askToReplace(), 'Make them again')
+
+      await waitFor(() => expect(startSetup).toHaveBeenLastCalledWith(expect.objectContaining({ steps: 'replace' })))
+      await waitFor(() => {
+        expect(screen.queryByText(/It cannot go online with it as it is/)).toBeNull()
+        expect(keep()).toBeEnabled()
+        expect(again()).toBeEnabled()
+      })
+    })
+
     it('thatCannotBeRead_CanOnlyBeKept', async () => {
       appSteps.mockRejectedValue(new ApiError('No', 403, 403))
       await publishAndEnd()
