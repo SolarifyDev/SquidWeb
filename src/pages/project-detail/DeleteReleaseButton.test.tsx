@@ -5,11 +5,14 @@ import { usePermissions } from 'contexts/PermissionContext'
 import { deleteRelease, type ReleaseDto } from 'pages/apis/release'
 import { ApiError } from 'utils/request'
 import DeleteReleaseButton from './DeleteReleaseButton'
+import { useProjectContext } from './ProjectContext'
 
+vi.mock('./ProjectContext', () => ({ useProjectContext: vi.fn() }))
 vi.mock('contexts/PermissionContext', () => ({ usePermissions: vi.fn() }))
 vi.mock('pages/apis/release', () => ({ deleteRelease: vi.fn() }))
 
 const release: ReleaseDto = { id: 12, version: '1.2.3', channelId: 2, projectId: 3, spaceId: 4, assembled: '2026-01-01' }
+const mine = { projectId: 3, permissions: [{ permission: 'ReleaseDelete', allEnvironments: true, environmentIds: [] }], asMember: [] }
 
 function httpError(status: number) {
   const response = { status, statusText: String(status), headers: {}, config: {} as InternalAxiosRequestConfig, data: {} } as AxiosResponse
@@ -26,6 +29,7 @@ async function openDialog(onDeleted = vi.fn()) {
 }
 
 beforeEach(() => {
+  vi.mocked(useProjectContext).mockReturnValue({ project: null, projectGroup: null, mine })
   vi.mocked(usePermissions).mockReturnValue({
     loading: false, loaded: true, error: null, permissions: ['ReleaseDelete'], isAdmin: false,
     hasPermission: (permission) => permission === 'ReleaseDelete', refreshPermissions: vi.fn(),
@@ -35,12 +39,21 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('DeleteReleaseButton', () => {
-  it('hides deletion without permission', () => {
+  it.each([undefined, { ...mine, permissions: [] }, { ...mine, projectId: 5 }])('ignores global permission while loading or without a matching project grant (%j)', (held) => {
+    vi.mocked(useProjectContext).mockReturnValue({ project: null, projectGroup: null, mine: held })
+    render(<DeleteReleaseButton release={release} onDeleted={vi.fn()} />)
+    expect(screen.queryByRole('button')).toBeNull()
+  })
+
+  it('falls back to global permission only when the server cannot report project permissions', () => {
+    vi.mocked(useProjectContext).mockReturnValue({ project: null, projectGroup: null, mine: null })
+    const view = render(<DeleteReleaseButton release={release} onDeleted={vi.fn()} />)
+    expect(screen.getByRole('button')).toBeInTheDocument()
     vi.mocked(usePermissions).mockReturnValue({
       loading: false, loaded: true, error: null, permissions: [], isAdmin: false,
       hasPermission: () => false, refreshPermissions: vi.fn(),
     })
-    render(<DeleteReleaseButton release={release} onDeleted={vi.fn()} />)
+    view.rerender(<DeleteReleaseButton release={release} onDeleted={vi.fn()} />)
     expect(screen.queryByRole('button')).toBeNull()
   })
 

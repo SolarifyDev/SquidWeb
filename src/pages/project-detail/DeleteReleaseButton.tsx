@@ -5,6 +5,7 @@ import axios from 'axios'
 import { usePermissions } from 'contexts/PermissionContext'
 import { deleteRelease, type ReleaseDto } from 'pages/apis/release'
 import { apiErrorCode, apiErrorMessage, permissionDeniedMessage } from 'utils/apiErrors'
+import { useProjectContext } from './ProjectContext'
 
 interface DeleteReleaseButtonProps {
   release: ReleaseDto
@@ -33,6 +34,7 @@ function hasDeployments(error: unknown): boolean {
 
 export default function DeleteReleaseButton({ release, onDeleted }: DeleteReleaseButtonProps) {
   const { hasPermission } = usePermissions()
+  const { mine } = useProjectContext()
   const [open, setOpen] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [blocked, setBlocked] = useState(false)
@@ -62,7 +64,10 @@ export default function DeleteReleaseButton({ release, onDeleted }: DeleteReleas
     setDeleting(false)
   }, [release.id])
 
-  if (!hasPermission('ReleaseDelete')) return null
+  const canDelete = mine === null
+    ? hasPermission('ReleaseDelete')
+    : mine?.projectId === release.projectId && mine.permissions.some(({ permission }) => permission === 'ReleaseDelete')
+  if (!canDelete) return null
 
   async function confirmDelete() {
     if (pending.current === release.id) return
