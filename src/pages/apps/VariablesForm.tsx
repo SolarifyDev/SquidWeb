@@ -49,6 +49,7 @@ function about(row: VariableRow, version?: string | null) {
     known?.needsPerson && !stored ? 'Your project needs it.' : '',
     row.besidePage ? 'For the place this app runs in only. The one on the Variables page stays as it is.' : '',
     place ? `Named in ${place}.` : '',
+    known?.givenBySquid && !stored && !row.value ? `Leave it empty, and Squid sets it to the port of your app${known.givenBySquid === 'always' ? '' : ', if your image does not set one'}.` : '',
     known?.namesLocalhost ? 'The example there says localhost. For your app that is the app itself, not your server.' : '',
     stored && version && stored.inUse === true ? `Version ${version}, which is online, has it.` : '',
     stored && version && stored.inUse === false ? 'Your app gets it from the next publish on.' : '',

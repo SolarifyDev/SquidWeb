@@ -4,12 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from 'utils/request'
 import type { AppDetail, AppVariable, AppVariableInput, PublishAppCommand } from 'pages/apis/apps'
 import type { AppSetup } from 'pages/apis/appSetups'
-import type { PackageVariable } from 'pages/apis/builtInPackages'
+import type { PackageFacts, PackageVariable } from 'pages/apis/builtInPackages'
 import AppPage from './detail'
 import NewApp from './new'
 import PublishingPage from './publishing'
 import { startPublish, stateOfStarted } from './setups'
-import { inputsOf, missingIn, newRow, rowProblem, rowsOf, withValues } from './variables'
+import { inputsOf, missingIn, namedIn, newRow, rowProblem, rowsOf, withValues } from './variables'
 
 const SECRET = 'postgres://shop:do-not-keep-me@db/shop'
 
@@ -153,6 +153,77 @@ describe('the rows', () => {
     const rows = rowsOf([known('HAS', needed), known('NEEDED', needed), known('TYPED', needed), known('OPTIONAL')], [stored('HAS')])
 
     expect(missingIn(rows.map((row) => (row.name === 'TYPED' ? { ...row, value: 'x' } : row)))).toEqual(['NEEDED'])
+  })
+})
+
+describe('the port of an app', () => {
+  const PORT = known('PORT', { kind: 'Platform', value: '3000' })
+  const factsOf = (values: Record<string, string>, ...variables: PackageVariable[]) => ({ schemaVersion: 1, values, variables }) as unknown as PackageFacts
+  const NAMED = { 'port.named': 'true' }
+
+  it.each([
+    ['of a project that Squid builds', NAMED, PORT, 'build', false, 'always'],
+    ['of a project with its own Dockerfile', NAMED, PORT, 'dockerfile', false, 'unless-the-image-does'],
+    ['on a server that sets none', {}, PORT, 'dockerfile', false, undefined],
+    ['of an app of several parts', NAMED, PORT, 'dockerfile', true, undefined],
+    ['of an app that Squid does not run', NAMED, PORT, 'static-site', false, undefined],
+    ['that a person has to give', NAMED, known('PORT'), 'dockerfile', false, undefined],
+    ['of something else', NAMED, known('API_PORT', { kind: 'Platform' }), 'build', false, undefined],
+  ] as const)('%s', (_, values, variable, kind, hasParts, given) => {
+    expect(namedIn(factsOf(values, variable), kind, hasParts)).toEqual([given ? { ...variable, givenBySquid: given } : variable])
+  })
+
+  const settings = async (over: Partial<AppDetail>, values: Record<string, string>) => {
+    getApp.mockResolvedValue(detail(over))
+    recommend.mockResolvedValue({ facts: factsOf(values, PORT) })
+    show('/Spaces-3/apps/7')
+    fireEvent.click(await screen.findByText('Settings'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Show 1 more your project can use' }))
+  }
+
+  it.each([
+    ['build', 'Leave it empty, and Squid sets it to the port of your app.'],
+    ['dockerfile', 'Leave it empty, and Squid sets it to the port of your app, if your image does not set one.'],
+  ])('isSaidInTheSettings_UntilOneIsTyped: %s', async (kind, text) => {
+    await settings({ kind }, NAMED)
+    expect(screen.getByText(text)).toBeInTheDocument()
+
+    type('PORT', '5000')
+    expect(screen.queryByText(/Squid sets it/)).toBeNull()
+  })
+
+  it('isNotSaidOnAServerThatSetsNone', async () => {
+    await settings({}, {})
+
+    expect(screen.getByLabelText('PORT')).toBeInTheDocument()
+    expect(screen.queryByText(/Squid sets it/)).toBeNull()
+  })
+
+  it('isNotSaidForAnAppOfSeveralParts', async () => {
+    await settings({ parts: [{ name: 'web', public: true }, { name: 'worker' }] as AppDetail['parts'] }, NAMED)
+
+    expect(screen.getByLabelText('PORT')).toBeInTheDocument()
+    expect(screen.queryByText(/Squid sets it/)).toBeNull()
+  })
+
+  it('isNotSaidOfOneThatIsStored', async () => {
+    getApp.mockResolvedValue(detail())
+    getVariables.mockResolvedValue({ canEdit: true, items: [stored('PORT', { value: '', isSensitive: true })] })
+    recommend.mockResolvedValue({ facts: factsOf(NAMED, PORT) })
+    show('/Spaces-3/apps/7')
+    fireEvent.click(await screen.findByText('Settings'))
+
+    expect(await screen.findByLabelText('PORT')).toBeInTheDocument()
+    expect(screen.queryByText(/Squid sets it/)).toBeNull()
+  })
+
+  it('isSaidForANewApp', async () => {
+    upload.mockResolvedValue({ packageId: 'shop', version: '1.0.0', sha256: 'sha', isNew: true, recommendations: { inspected: true, facts: factsOf({ ...NAMED, 'dockerfile.expose.port': '8080' }, PORT), selection: { candidates: [{ kind: 'dockerfile', score: 1, reasons: [], passesVariables: true }] } } })
+    show('/Spaces-3/apps/new', { content: { kind: 'archive', file: new File(['x'], 'shop.zip') } })
+    fireEvent.click(await screen.findByRole('button', { name: 'Show run details' }))
+    press('Show 1 more your project can use')
+
+    expect(screen.getByText(/if your image does not set one\./)).toBeInTheDocument()
   })
 })
 
