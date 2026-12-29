@@ -434,117 +434,121 @@ export function AuthenticationSettings() {
   }
 
   return (
-    <div className="space-y-4">
-      <div className="rounded-[14px] border border-[var(--sq-border-hairline)] bg-[var(--sq-bg-surface)] p-5 shadow-card">
-        <div className="flex items-start justify-between gap-4">
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <h2 className="m-0 text-xl font-semibold text-[var(--sq-text-primary)]">Authentication</h2>
-              <Tag color={statusSummary.tagColor}>{statusSummary.tagLabel}</Tag>
-            </div>
-            <p className="mt-1 mb-0 text-sm text-[var(--sq-text-secondary)]">
-              Require time-based one-time password (TOTP) two-factor authentication globally or for specific interactive user accounts.
-              Service accounts and API keys are unaffected.
-            </p>
+    <div className="mx-auto max-w-[960px] space-y-5">
+      {/* Clean Page Header on Canvas — actions always visible at top */}
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h2 className="m-0 text-[22px] font-semibold tracking-[-0.02em] text-[var(--sq-text-primary)]">
+              Authentication
+            </h2>
+            <Tag color={statusSummary.tagColor} className="!m-0">
+              {statusSummary.tagLabel}
+            </Tag>
+            {isDirty ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/10 px-2.5 py-0.5 text-xs font-medium text-amber-600 dark:text-amber-400">
+                <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+                Unsaved changes
+              </span>
+            ) : null}
           </div>
+          <p className="mt-1 mb-0 text-[13px] text-[var(--sq-text-secondary)]">
+            Manage two-factor authentication (TOTP) for interactive users. Service accounts and API keys are unaffected.
+          </p>
 
-          <Button className="flex-shrink-0" onClick={handleRefreshClick}>
-            Refresh
+          {/* Compact inline metrics strip (replaces stacked stat boxes) */}
+          <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-[var(--sq-text-tertiary)]">
+            <span className="inline-flex items-center gap-2">
+              <span>
+                Enrolled:{' '}
+                <strong className="font-medium tabular-nums text-[var(--sq-text-primary)]">
+                  {settings.enrolledUserCount}/{settings.totalInteractiveUserCount}
+                </strong>{' '}
+                <span className="tabular-nums">({coveragePct}%)</span>
+              </span>
+              <span className="inline-block h-1.5 w-16 overflow-hidden rounded-full bg-[var(--sq-border-subtle)]">
+                <span
+                  className="block h-full rounded-full bg-[var(--sq-accent)] transition-all duration-300"
+                  style={{ width: `${Math.min(100, Math.max(0, coveragePct))}%` }}
+                />
+              </span>
+            </span>
+
+            <span aria-hidden="true" className="text-[var(--sq-border-control)]">·</span>
+            <span>{statusSummary.headline}</span>
+
+            {settings.masterKeyReady && settings.callerMfaEnabled ? (
+              <>
+                <span aria-hidden="true" className="text-[var(--sq-border-control)]">·</span>
+                <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
+                  <CheckCircleFilled aria-label="Ready" />
+                  <span>Master key &amp; your 2FA ready</span>
+                </span>
+              </>
+            ) : null}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 flex-shrink-0">
+          <Button onClick={handleRefreshClick}>Refresh</Button>
+          {isDirty ? (
+            <Button onClick={() => setPendingDiscardAction('discard')}>Discard</Button>
+          ) : null}
+          <Button type="primary" disabled={!canSave} onClick={openConfirmModal}>
+            Save changes
           </Button>
         </div>
+      </div>
 
-        {/* Enrollment coverage & status */}
-        <div className="mt-4 grid gap-3 sm:grid-cols-2">
-          <div className="rounded-xl border border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)] px-4 py-3">
-            <div className="text-[11px] font-medium uppercase tracking-wide text-[var(--sq-text-tertiary)]">Policy Status</div>
-            <div className="mt-0.5 text-sm font-semibold text-[var(--sq-text-primary)]">
-              {statusSummary.headline}
+      {/* Prerequisite Alerts — only expanded when action is needed */}
+      {!settings.masterKeyReady || !settings.callerMfaEnabled ? (
+        <div className="space-y-3">
+          <div className="overflow-hidden rounded-2xl border border-[var(--sq-border-hairline)] bg-[var(--sq-bg-surface)] shadow-card divide-y divide-[var(--sq-border-hairline)]">
+            <div className="flex items-start gap-3 px-5 py-4">
+              {settings.masterKeyReady ? (
+                <CheckCircleFilled className="mt-0.5 text-base text-emerald-600 flex-shrink-0" aria-label="Ready" />
+              ) : (
+                <CloseCircleFilled className="mt-0.5 text-base text-rose-500 flex-shrink-0" aria-label="Not ready" />
+              )}
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-medium text-[var(--sq-text-primary)]">Server encryption master key</div>
+                <div className="mt-0.5 text-xs text-[var(--sq-text-secondary)]">
+                  {settings.masterKeyReady
+                    ? 'A strong active encryption key is configured for protecting TOTP secrets at rest.'
+                    : 'No strong active encryption key is configured. Check Security:VariableEncryption:MasterKey or Security:VariableEncryption:Keys with Security:VariableEncryption:ActiveKeyId on the server before enforcing 2FA globally or for included users.'}
+                </div>
+              </div>
             </div>
-            <div className="mt-0.5 text-xs text-[var(--sq-text-tertiary)]">
-              {statusSummary.detail}
-            </div>
-          </div>
 
-          <div className="rounded-xl border border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)] px-4 py-3">
-            <div className="flex items-center justify-between text-[11px] font-medium uppercase tracking-wide text-[var(--sq-text-tertiary)]">
-              <span>Enrollment Coverage</span>
-              <span className="tabular-nums text-[var(--sq-text-secondary)]">
-                {settings.enrolledUserCount} / {settings.totalInteractiveUserCount} ({coveragePct}%)
-              </span>
-            </div>
-            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[var(--sq-border-subtle)]">
-              <div
-                className="h-full rounded-full bg-[var(--sq-accent)] transition-all duration-300"
-                style={{ width: `${Math.min(100, Math.max(0, coveragePct))}%` }}
-              />
-            </div>
-            <div className="mt-1.5 text-xs text-[var(--sq-text-tertiary)]">
-              {settings.enrolledUserCount} of {settings.totalInteractiveUserCount} interactive users have enrolled an authenticator.
-            </div>
-          </div>
-        </div>
-
-        {/* Prerequisite checks: compact 1-line strip when all ready; expanded checklist when action needed */}
-        <div className="mt-4 space-y-2.5">
-          {settings.masterKeyReady && settings.callerMfaEnabled ? (
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 rounded-xl border border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)] px-4 py-2.5 text-xs text-[var(--sq-text-secondary)]">
-              <span className="inline-flex items-center gap-1.5">
-                <CheckCircleFilled className="text-emerald-600" aria-label="Ready" />
-                <span className="font-medium text-[var(--sq-text-primary)]">Master encryption key ready</span>
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <CheckCircleFilled className="text-emerald-600" aria-label="Enrolled" />
-                <span className="font-medium text-[var(--sq-text-primary)]">Your administrator 2FA enabled</span>
-              </span>
-            </div>
-          ) : (
-            <div className="rounded-xl border border-[var(--sq-border-hairline)] bg-[var(--sq-bg-surface)] divide-y divide-[var(--sq-border-hairline)]">
-              <div className="flex items-start gap-3 p-3.5">
-                {settings.masterKeyReady ? (
-                  <CheckCircleFilled className="mt-0.5 text-base text-emerald-600 flex-shrink-0" aria-label="Ready" />
+            <div className="flex items-start justify-between gap-3 px-5 py-4">
+              <div className="flex items-start gap-3 min-w-0">
+                {settings.callerMfaEnabled ? (
+                  <CheckCircleFilled className="mt-0.5 text-base text-emerald-600 flex-shrink-0" aria-label="Enrolled" />
                 ) : (
-                  <CloseCircleFilled className="mt-0.5 text-base text-rose-500 flex-shrink-0" aria-label="Not ready" />
+                  <CloseCircleFilled className="mt-0.5 text-base text-rose-500 flex-shrink-0" aria-label="Not enrolled" />
                 )}
-                <div className="min-w-0 flex-1">
-                  <div className="text-sm font-medium text-[var(--sq-text-primary)]">Server encryption master key</div>
+                <div className="min-w-0">
+                  <div className="text-sm font-medium text-[var(--sq-text-primary)]">Your administrator 2FA enrollment</div>
                   <div className="mt-0.5 text-xs text-[var(--sq-text-secondary)]">
-                    {settings.masterKeyReady
-                      ? 'A strong active encryption key is configured for protecting TOTP secrets at rest.'
-                      : 'No strong active encryption key is configured. Check Security:VariableEncryption:MasterKey or Security:VariableEncryption:Keys with Security:VariableEncryption:ActiveKeyId on the server before enforcing 2FA globally or for included users.'}
+                    {settings.callerMfaEnabled
+                      ? 'Your account has two-factor authentication enabled.'
+                      : 'Enroll your own authenticator before modifying two-factor authentication policies so you are not locked out.'}
                   </div>
                 </div>
               </div>
 
-              <div className="flex items-start justify-between gap-3 p-3.5">
-                <div className="flex items-start gap-3 min-w-0">
-                  {settings.callerMfaEnabled ? (
-                    <CheckCircleFilled className="mt-0.5 text-base text-emerald-600 flex-shrink-0" aria-label="Enrolled" />
-                  ) : (
-                    <CloseCircleFilled className="mt-0.5 text-base text-rose-500 flex-shrink-0" aria-label="Not enrolled" />
-                  )}
-                  <div className="min-w-0">
-                    <div className="text-sm font-medium text-[var(--sq-text-primary)]">Your administrator 2FA enrollment</div>
-                    <div className="mt-0.5 text-xs text-[var(--sq-text-secondary)]">
-                      {settings.callerMfaEnabled
-                        ? 'Your account has two-factor authentication enabled. Saving policy changes requires a 6-digit code from your authenticator.'
-                        : 'Enroll your own authenticator before modifying two-factor authentication policies so you are not locked out.'}
-                    </div>
-                  </div>
+              {!settings.callerMfaEnabled ? (
+                <div className="flex items-center gap-2 flex-shrink-0">
+                  <Button type="primary" size="small" onClick={() => setEnrollModalOpen(true)}>
+                    Set up 2FA now
+                  </Button>
+                  <Link to="/users/me?tab=logins" className="text-xs text-[var(--sq-accent-text)] hover:underline">
+                    Personal Settings
+                  </Link>
                 </div>
-
-                {!settings.callerMfaEnabled ? (
-                  <div className="flex items-center gap-2 flex-shrink-0">
-                    <Button type="primary" size="small" onClick={() => setEnrollModalOpen(true)}>
-                      Set up 2FA now
-                    </Button>
-                    <Link to="/users/me?tab=logins" className="text-xs text-[var(--sq-accent-text)] hover:underline">
-                      Personal Settings
-                    </Link>
-                  </div>
-                ) : null}
-              </div>
+              ) : null}
             </div>
-          )}
+          </div>
 
           {!settings.masterKeyReady ? (
             <Alert
@@ -554,29 +558,40 @@ export function AuthenticationSettings() {
               description="Configure a strong active encryption key via Security:VariableEncryption:MasterKey or Security:VariableEncryption:Keys with Security:VariableEncryption:ActiveKeyId on all Squid API instances before enforcing two-factor authentication globally or adding users to the Include list."
             />
           ) : null}
-
-          {justEnrolledHint ? (
-            <Alert
-              type="info"
-              showIcon
-              message="Your authenticator is now enabled"
-              description="Wait for the next 30-second verification code in your authenticator app before saving policy changes, because a code cannot be reused in the same 30-second window."
-            />
-          ) : null}
         </div>
+      ) : null}
 
-        {/* Global policy switch */}
-        <div className="mt-4 flex items-center justify-between gap-4 rounded-xl border border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)] px-4 py-3.5">
+      {justEnrolledHint ? (
+        <Alert
+          type="info"
+          showIcon
+          message="Your authenticator is now enabled"
+          description="Wait for the next 30-second verification code in your authenticator app before saving policy changes, because a code cannot be reused in the same 30-second window."
+        />
+      ) : null}
+
+      {blockedByMasterKey && isDirty ? (
+        <Alert
+          type="warning"
+          showIcon
+          message="Configure an active encryption master key on the server before saving a policy that enforces 2FA."
+        />
+      ) : null}
+
+      {/* Single Pure-White Policy Surface with Clean Hairline Dividers */}
+      <div className="overflow-hidden rounded-2xl border border-[var(--sq-border-hairline)] bg-[var(--sq-bg-surface)] shadow-card divide-y divide-[var(--sq-border-hairline)]">
+        {/* Section 1: Global Switch */}
+        <div className="flex items-center justify-between gap-6 px-6 py-5">
           <div className="min-w-0">
-            <label htmlFor="require-two-factor-switch" className="block text-sm font-semibold text-[var(--sq-text-primary)]">
+            <label htmlFor="require-two-factor-switch" className="block text-[15px] font-medium text-[var(--sq-text-primary)]">
               Require two-factor authentication for all interactive users
             </label>
-            <div className="mt-0.5 text-xs text-[var(--sq-text-secondary)]">
+            <div className="mt-1 text-[13px] text-[var(--sq-text-secondary)]">
               {switchDisabled
                 ? 'Complete the prerequisites above before enabling mandatory two-factor authentication.'
                 : draftRequireTwoFactor
-                  ? 'All interactive sign-ins require a verified TOTP authenticator unless listed in Exclude below.'
-                  : 'Optional globally. Users in the Include list below are still required to use 2FA.'}
+                  ? 'All interactive sign-ins require an authenticator app unless exempted below.'
+                  : 'Optional globally. Only users in the Include list below are required to use 2FA.'}
             </div>
           </div>
 
@@ -589,8 +604,8 @@ export function AuthenticationSettings() {
           />
         </div>
 
-        {/* Unified Per-user Include / Exclude overrides */}
-        <div className="mt-4">
+        {/* Section 2: User Policy Overrides */}
+        <div className="px-6 py-5">
           <MfaUserOverridePanel
             includedUserIds={draftIncludedUserIds}
             excludedUserIds={draftExcludedUserIds}
@@ -608,36 +623,6 @@ export function AuthenticationSettings() {
             onMoveUser={handleMoveUser}
             onClearList={handleClearList}
           />
-        </div>
-
-        {/* Save / Discard bar */}
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--sq-border-hairline)] pt-4">
-          <div className="text-xs text-[var(--sq-text-secondary)]">
-            {blockedByMasterKey && isDirty ? (
-              <span className="text-amber-600 dark:text-amber-400 font-medium">
-                Configure an active encryption master key on the server before saving a policy that enforces 2FA.
-              </span>
-            ) : isDirty ? (
-              <span>You have unsaved changes. Saving requires a 6-digit code from your authenticator app.</span>
-            ) : (
-              <span>Policy changes are saved atomically with your 6-digit authenticator code.</span>
-            )}
-          </div>
-
-          <div className="flex items-center gap-2">
-            {isDirty ? (
-              <Button onClick={() => setPendingDiscardAction('discard')}>
-                Discard
-              </Button>
-            ) : null}
-            <Button
-              type="primary"
-              disabled={!canSave}
-              onClick={openConfirmModal}
-            >
-              Save changes
-            </Button>
-          </div>
         </div>
       </div>
 

@@ -2,8 +2,6 @@ import { useMemo, useState } from 'react'
 import { Button, Dropdown, Input, Select, Tag, Tooltip, type MenuProps } from 'antd'
 import {
   CloseOutlined,
-  MinusCircleOutlined,
-  SafetyCertificateOutlined,
   SearchOutlined,
   SwapOutlined,
   TeamOutlined,
@@ -40,14 +38,10 @@ function userPrimaryName(user: UserDto | undefined, userId: number): string {
   return user.displayName || user.userName || `User #${userId}`
 }
 
-function countDelta(current: readonly number[], saved: readonly number[]) {
-  const currentSet = new Set(current)
+function hasDelta(current: readonly number[], saved: readonly number[]): boolean {
+  if (current.length !== saved.length) return true
   const savedSet = new Set(saved)
-  let added = 0
-  let removed = 0
-  for (const id of current) if (!savedSet.has(id)) added += 1
-  for (const id of saved) if (!currentSet.has(id)) removed += 1
-  return { added, removed }
+  return current.some((id) => !savedSet.has(id))
 }
 
 export function MfaUserOverridePanel({
@@ -80,12 +74,12 @@ export function MfaUserOverridePanel({
   const oppositeLabel = isInclude ? 'Exclude' : 'Include'
   const activeTeamMenu = isInclude ? includeTeamMenu : excludeTeamMenu
 
-  const includeDelta = useMemo(
-    () => countDelta(includedUserIds, savedIncludedUserIds),
+  const includeDirty = useMemo(
+    () => hasDelta(includedUserIds, savedIncludedUserIds),
     [includedUserIds, savedIncludedUserIds],
   )
-  const excludeDelta = useMemo(
-    () => countDelta(excludedUserIds, savedExcludedUserIds),
+  const excludeDirty = useMemo(
+    () => hasDelta(excludedUserIds, savedExcludedUserIds),
     [excludedUserIds, savedExcludedUserIds],
   )
 
@@ -156,38 +150,37 @@ export function MfaUserOverridePanel({
   }
 
   return (
-    <div className="overflow-hidden rounded-xl border border-[var(--sq-border-hairline)] bg-[var(--sq-bg-surface)]">
-      {/* Unified Header with Segmented Tabs + Priority Pill */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)] px-4 py-2.5">
+    <div>
+      {/* Clean Underline Tabs + Quiet Priority Note */}
+      <div className="flex flex-wrap items-end justify-between gap-3 border-b border-[var(--sq-border-hairline)]">
         <div
           role="tablist"
           aria-label="User 2FA policy override lists"
-          className="inline-flex items-center gap-1 rounded-lg border border-[var(--sq-border-hairline)] bg-[var(--sq-bg-surface)] p-1"
+          className="flex items-center gap-6 -mb-px"
         >
           <button
             type="button"
             role="tab"
             aria-selected={isInclude}
             onClick={() => handleTabSwitch('include')}
-            className={`inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer border-0 ${
+            className={`relative inline-flex items-center gap-2 border-0 border-b-2 bg-transparent px-0.5 pb-3 pt-1 text-[13px] font-medium transition-colors cursor-pointer ${
               isInclude
-                ? 'bg-[var(--sq-accent-soft)] text-[var(--sq-accent-text)] shadow-xs'
-                : 'bg-transparent text-[var(--sq-text-secondary)] hover:text-[var(--sq-text-primary)] hover:bg-[var(--sq-bg-hover)]'
+                ? 'border-[var(--sq-accent)] text-[var(--sq-text-primary)]'
+                : 'border-transparent text-[var(--sq-text-tertiary)] hover:text-[var(--sq-text-primary)]'
             }`}
           >
-            <SafetyCertificateOutlined />
             <span>Always require (Include)</span>
             <span
               className={`rounded-full px-1.5 py-0.5 text-[11px] leading-none tabular-nums ${
                 isInclude
-                  ? 'bg-[var(--sq-accent)] text-white'
-                  : 'bg-[var(--sq-bg-subtle)] text-[var(--sq-text-secondary)]'
+                  ? 'bg-[var(--sq-accent-soft)] text-[var(--sq-accent-text)] font-semibold'
+                  : 'bg-[var(--sq-bg-subtle)] text-[var(--sq-text-tertiary)]'
               }`}
             >
               {includedUserIds.length}
             </span>
-            {includeDelta.added > 0 || includeDelta.removed > 0 ? (
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" title="Has unsaved changes" />
+            {includeDirty ? (
+              <span className="h-1.5 w-1.5 rounded-full bg-[var(--sq-accent)]" title="Has unsaved changes" />
             ) : null}
           </button>
 
@@ -196,236 +189,215 @@ export function MfaUserOverridePanel({
             role="tab"
             aria-selected={!isInclude}
             onClick={() => handleTabSwitch('exclude')}
-            className={`inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer border-0 ${
+            className={`relative inline-flex items-center gap-2 border-0 border-b-2 bg-transparent px-0.5 pb-3 pt-1 text-[13px] font-medium transition-colors cursor-pointer ${
               !isInclude
-                ? 'bg-[var(--sq-warning-soft)] text-[var(--sq-warning)] shadow-xs'
-                : 'bg-transparent text-[var(--sq-text-secondary)] hover:text-[var(--sq-text-primary)] hover:bg-[var(--sq-bg-hover)]'
+                ? 'border-[var(--sq-warning)] text-[var(--sq-text-primary)]'
+                : 'border-transparent text-[var(--sq-text-tertiary)] hover:text-[var(--sq-text-primary)]'
             }`}
           >
-            <MinusCircleOutlined />
             <span>Always exempt (Exclude)</span>
             <span
               className={`rounded-full px-1.5 py-0.5 text-[11px] leading-none tabular-nums ${
                 !isInclude
-                  ? 'bg-[var(--sq-warning)] text-white'
-                  : 'bg-[var(--sq-bg-subtle)] text-[var(--sq-text-secondary)]'
+                  ? 'bg-[var(--sq-warning-soft)] text-[var(--sq-warning)] font-semibold'
+                  : 'bg-[var(--sq-bg-subtle)] text-[var(--sq-text-tertiary)]'
               }`}
             >
               {excludedUserIds.length}
             </span>
-            {excludeDelta.added > 0 || excludeDelta.removed > 0 ? (
-              <span className="h-1.5 w-1.5 rounded-full bg-amber-500" title="Has unsaved changes" />
+            {excludeDirty ? (
+              <span className="h-1.5 w-1.5 rounded-full bg-[var(--sq-warning)]" title="Has unsaved changes" />
             ) : null}
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-[var(--sq-text-tertiary)]">
-          <span>Priority:</span>
-          <span
-            className="rounded px-1.5 py-0.5"
-            style={{ background: 'var(--sq-warning-soft)', color: 'var(--sq-warning)' }}
-          >
-            Exclude
-          </span>
-          <span>&gt;</span>
-          <span
-            className="rounded px-1.5 py-0.5"
-            style={{ background: 'var(--sq-accent-soft)', color: 'var(--sq-accent-text)' }}
-          >
-            Include
-          </span>
-          <span>&gt;</span>
-          <span className="rounded bg-[var(--sq-bg-surface)] px-1.5 py-0.5 text-[var(--sq-text-secondary)]">
-            Global
-          </span>
-        </div>
+        <span className="pb-3 text-xs text-[var(--sq-text-tertiary)]">
+          Priority: Exclude &gt; Include &gt; Global
+        </span>
       </div>
 
-      {/* Active Tab Helper + Action Toolbar */}
-      <div className="border-b border-[var(--sq-border-hairline)] px-4 py-3 space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="m-0 text-xs text-[var(--sq-text-secondary)]">
-            {isInclude
-              ? 'Users here must use 2FA even when the global switch is off and cannot disable it themselves.'
-              : 'Users here are never forced to use 2FA even when the global switch is on. They can still opt in voluntarily.'}
-          </p>
+      {/* Single Clean Add Toolbar */}
+      <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center">
+        <Select<number>
+          showSearch
+          value={null as unknown as number}
+          searchValue={searchValue}
+          onSearch={setSearchValue}
+          optionFilterProp="searchText"
+          className="w-full sm:flex-1"
+          placeholder={
+            isInclude
+              ? 'Add user to always require 2FA…'
+              : 'Add user to always exempt from 2FA…'
+          }
+          aria-label={isInclude ? 'Add user to Include list' : 'Add user to Exclude list'}
+          data-testid={`mfa-${activeTab}-select`}
+          loading={loadingDirectory && interactiveUsers.length === 0}
+          disabled={disabled}
+          options={pickerOptions}
+          notFoundContent={
+            loadingDirectory
+              ? 'Loading users…'
+              : interactiveUsers.length === 0
+                ? 'No interactive users available'
+                : 'No matching users to add'
+          }
+          onSelect={(selectedId) => {
+            onAddUser(activeTab, selectedId)
+            setSearchValue('')
+          }}
+        />
 
-          {activeIds.length > 0 ? (
-            <Button
-              type="text"
-              size="small"
-              danger
-              disabled={disabled}
-              onClick={() => onClearList(activeTab)}
-              aria-label={isInclude ? 'Clear Include list' : 'Clear Exclude list'}
-            >
-              Clear all
-            </Button>
-          ) : null}
-        </div>
-
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          <Select<number>
-            showSearch
-            value={null as unknown as number}
-            searchValue={searchValue}
-            onSearch={setSearchValue}
-            optionFilterProp="searchText"
-            className="w-full sm:flex-1"
-            placeholder={
-              isInclude
-                ? 'Search users by name, username, or email to add…'
-                : 'Search users by name, username, or email to exempt…'
-            }
-            aria-label={isInclude ? 'Add user to Include list' : 'Add user to Exclude list'}
-            data-testid={`mfa-${activeTab}-select`}
-            loading={loadingDirectory && interactiveUsers.length === 0}
+        <Dropdown
+          menu={activeTeamMenu}
+          trigger={['click']}
+          disabled={disabled || importingTarget !== null}
+        >
+          <Button
+            icon={<TeamOutlined />}
+            loading={importingTarget === activeTab}
             disabled={disabled}
-            options={pickerOptions}
-            notFoundContent={
-              loadingDirectory
-                ? 'Loading users…'
-                : interactiveUsers.length === 0
-                  ? 'No interactive users available'
-                  : 'No matching users to add'
-            }
-            onSelect={(selectedId) => {
-              onAddUser(activeTab, selectedId)
-              setSearchValue('')
-            }}
-          />
-
-          <Dropdown
-            menu={activeTeamMenu}
-            trigger={['click']}
-            disabled={disabled || importingTarget !== null}
+            className="flex-shrink-0"
+            aria-label={isInclude ? 'Add from Team to Include list' : 'Add from Team to Exclude list'}
           >
-            <Button
-              icon={<TeamOutlined />}
-              loading={importingTarget === activeTab}
-              disabled={disabled}
-              className="flex-shrink-0"
-              aria-label={isInclude ? 'Add from Team to Include list' : 'Add from Team to Exclude list'}
-            >
-              Add from Team
-            </Button>
-          </Dropdown>
+            Add from Team
+          </Button>
+        </Dropdown>
 
-          {activeIds.length >= 6 ? (
-            <Input
-              allowClear
-              prefix={<SearchOutlined className="text-[var(--sq-text-quaternary)]" />}
-              placeholder={`Filter ${activeIds.length} users…`}
-              value={filterText}
-              onChange={(event) => setFilterText(event.target.value)}
-              className="w-full sm:w-48"
-              aria-label="Filter listed users"
-            />
-          ) : null}
-        </div>
+        {activeIds.length >= 8 ? (
+          <Input
+            allowClear
+            prefix={<SearchOutlined className="text-[var(--sq-text-quaternary)]" />}
+            placeholder={`Filter ${activeIds.length}…`}
+            value={filterText}
+            onChange={(event) => setFilterText(event.target.value)}
+            className="w-full sm:w-44"
+            aria-label="Filter listed users"
+          />
+        ) : null}
       </div>
 
-      {/* Bounded Multi-Column User Grid (Fixed max height prevents page bloat with many users) */}
-      {activeIds.length === 0 ? (
-        <div className="px-4 py-8 text-center">
-          <div className="text-xs font-medium text-[var(--sq-text-secondary)]">
-            {isInclude ? 'No users pinned to mandatory 2FA' : 'No users exempted from 2FA'}
-          </div>
-          <div className="mt-1 text-[11px] text-[var(--sq-text-tertiary)]">
-            Search for an interactive user above or click “Add from Team” to expand team members into this list.
-          </div>
-        </div>
-      ) : displayedIds.length === 0 ? (
-        <div className="px-4 py-8 text-center text-xs text-[var(--sq-text-tertiary)]">
-          No listed users match “{filterText.trim()}”.
-        </div>
-      ) : (
-        <div className="max-h-[212px] overflow-y-auto p-3" data-testid={`mfa-${activeTab}-list`}>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
-            {displayedIds.map((id) => {
-              const user = usersById.get(id)
-              const primary = userPrimaryName(user, id)
-              const handle = user?.userName ? `@${user.userName}` : `ID #${id}`
-              const isUnsavedNew = !savedSet.has(id)
+      {/* Concise 1-line helper + Clear link */}
+      <div className="mt-2.5 flex items-center justify-between gap-2 text-xs text-[var(--sq-text-tertiary)]">
+        <span>
+          {isInclude
+            ? 'Required even when global 2FA is off. Listed users cannot disable 2FA themselves.'
+            : 'Exempt even when global 2FA is on. Listed users can still enable 2FA voluntarily.'}
+        </span>
+        {activeIds.length > 0 ? (
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() => onClearList(activeTab)}
+            aria-label={isInclude ? 'Clear Include list' : 'Clear Exclude list'}
+            className="flex-shrink-0 border-0 bg-transparent p-0 text-xs text-[var(--sq-text-tertiary)] hover:text-rose-600 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            Clear all
+          </button>
+        ) : null}
+      </div>
 
-              return (
-                <div
-                  key={id}
-                  className="group flex items-center justify-between gap-2 rounded-lg border border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)] px-2.5 py-2 transition-colors hover:border-[var(--sq-border-subtle)] hover:bg-[var(--sq-bg-hover)]"
-                >
-                  <div className="flex min-w-0 items-center gap-2">
-                    <div
-                      className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full text-xs font-semibold"
+      {/* Airy, Bounded People Chip Cloud (Fixed max height keeps page height constant even with 200+ users) */}
+      <div className="mt-4">
+        {activeIds.length === 0 ? (
+          <div className="py-8 text-center text-[13px] text-[var(--sq-text-tertiary)]">
+            {isInclude
+              ? 'No users added yet. Search above or import members from a team.'
+              : 'No users exempted yet. Search above or import members from a team.'}
+          </div>
+        ) : displayedIds.length === 0 ? (
+          <div className="py-8 text-center text-[13px] text-[var(--sq-text-tertiary)]">
+            No listed users match “{filterText.trim()}”.
+          </div>
+        ) : (
+          <div
+            className="max-h-[240px] overflow-y-auto pr-1"
+            data-testid={`mfa-${activeTab}-list`}
+          >
+            <div className="flex flex-wrap gap-2">
+              {displayedIds.map((id) => {
+                const user = usersById.get(id)
+                const primary = userPrimaryName(user, id)
+                const showHandle =
+                  Boolean(user?.userName) &&
+                  primary.toLowerCase() !== user!.userName.toLowerCase()
+                const isUnsavedNew = !savedSet.has(id)
+
+                return (
+                  <div
+                    key={id}
+                    className="group inline-flex max-w-full items-center gap-2 rounded-full border border-[var(--sq-border-subtle)] bg-[var(--sq-bg-surface)] py-1 pl-1.5 pr-2 text-[13px] transition-colors hover:border-[var(--sq-border-control-hover)] hover:bg-[var(--sq-bg-subtle)]"
+                  >
+                    <span
+                      className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full text-[11px] font-semibold"
                       style={{
                         background: isInclude ? 'var(--sq-accent-soft)' : 'var(--sq-warning-soft)',
                         color: isInclude ? 'var(--sq-accent-text)' : 'var(--sq-warning)',
                       }}
                     >
                       {userInitial(user, id)}
-                    </div>
+                    </span>
 
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <span className="truncate text-[13px] font-medium text-[var(--sq-text-primary)]">
-                          {primary}
-                        </span>
-                        {user?.isDisabled ? (
-                          <Tag color="default" className="!m-0 !px-1 !text-[10px] !leading-4 flex-shrink-0">Disabled</Tag>
-                        ) : null}
-                        {isUnsavedNew ? (
-                          <Tag color="green" className="!m-0 !px-1 !text-[10px] !leading-4 flex-shrink-0">New</Tag>
-                        ) : null}
-                      </div>
-                      <div className="truncate text-[11px] text-[var(--sq-text-tertiary)]">
-                        {handle}
-                      </div>
-                    </div>
-                  </div>
+                    <span className="truncate font-medium text-[var(--sq-text-primary)] max-w-[160px]">
+                      {primary}
+                    </span>
 
-                  <div className="flex flex-shrink-0 items-center gap-0.5 opacity-65 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
-                    <Tooltip title={`Move to ${oppositeLabel}`}>
-                      <Button
-                        type="text"
-                        size="small"
-                        icon={<SwapOutlined />}
-                        disabled={disabled}
-                        onClick={() => onMoveUser(activeTab, id)}
-                        className="!text-[var(--sq-text-secondary)] hover:!text-[var(--sq-accent-text)]"
-                        aria-label={`Move ${primary} to ${oppositeLabel}`}
+                    {showHandle ? (
+                      <span className="truncate text-xs text-[var(--sq-text-tertiary)] max-w-[110px]">
+                        @{user!.userName}
+                      </span>
+                    ) : null}
+
+                    {user?.isDisabled ? (
+                      <span className="rounded-full bg-[var(--sq-bg-subtle)] px-1.5 py-0.5 text-[10px] font-medium leading-none text-[var(--sq-text-tertiary)]">
+                        Disabled
+                      </span>
+                    ) : null}
+
+                    {isUnsavedNew ? (
+                      <span
+                        className="h-1.5 w-1.5 rounded-full bg-emerald-500 flex-shrink-0"
+                        title="Added (unsaved)"
                       />
-                    </Tooltip>
-                    <Tooltip title={`Remove from ${isInclude ? 'Include' : 'Exclude'}`}>
-                      <Button
-                        type="text"
-                        size="small"
-                        icon={<CloseOutlined />}
-                        disabled={disabled}
-                        onClick={() => onRemoveUser(activeTab, id)}
-                        className="!text-[var(--sq-text-tertiary)] hover:!text-rose-600"
-                        aria-label={`Remove ${primary} from ${isInclude ? 'Include' : 'Exclude'}`}
-                      />
-                    </Tooltip>
+                    ) : null}
+
+                    <span className="ml-0.5 inline-flex items-center gap-0.5 border-l border-[var(--sq-border-hairline)] pl-1">
+                      <Tooltip title={`Move to ${oppositeLabel}`}>
+                        <button
+                          type="button"
+                          disabled={disabled}
+                          onClick={() => onMoveUser(activeTab, id)}
+                          aria-label={`Move ${primary} to ${oppositeLabel}`}
+                          className="inline-flex h-5 w-5 items-center justify-center rounded-full border-0 bg-transparent p-0 text-[11px] text-[var(--sq-text-quaternary)] hover:bg-[var(--sq-bg-hover)] hover:text-[var(--sq-accent-text)] transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                        >
+                          <SwapOutlined />
+                        </button>
+                      </Tooltip>
+                      <Tooltip title={`Remove from ${isInclude ? 'Include' : 'Exclude'}`}>
+                        <button
+                          type="button"
+                          disabled={disabled}
+                          onClick={() => onRemoveUser(activeTab, id)}
+                          aria-label={`Remove ${primary} from ${isInclude ? 'Include' : 'Exclude'}`}
+                          className="inline-flex h-5 w-5 items-center justify-center rounded-full border-0 bg-transparent p-0 text-[11px] text-[var(--sq-text-quaternary)] hover:bg-[var(--sq-bg-hover)] hover:text-rose-600 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                        >
+                          <CloseOutlined />
+                        </button>
+                      </Tooltip>
+                    </span>
                   </div>
-                </div>
-              )
-            })}
+                )
+              })}
+            </div>
           </div>
-        </div>
-      )}
+        )}
 
-      {/* Compact Footer Summary */}
-      {activeIds.length > 0 ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)] px-4 py-2 text-[11px] text-[var(--sq-text-tertiary)]">
-          <span className="tabular-nums">
-            {filterText.trim()
-              ? `Showing ${displayedIds.length} of ${activeIds.length} users`
-              : `${activeIds.length} ${activeIds.length === 1 ? 'user' : 'users'} in ${isInclude ? 'Include' : 'Exclude'}`}
-          </span>
-          <span>
-            {oppositeIds.length} in {oppositeLabel}
-          </span>
-        </div>
-      ) : null}
+        {activeIds.length > 0 && filterText.trim() ? (
+          <div className="mt-2 text-xs tabular-nums text-[var(--sq-text-tertiary)]">
+            Showing {displayedIds.length} of {activeIds.length} users
+          </div>
+        ) : null}
+      </div>
     </div>
   )
 }
