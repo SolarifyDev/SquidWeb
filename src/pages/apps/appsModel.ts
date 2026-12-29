@@ -66,10 +66,12 @@ export const PROBLEMS: Record<string, ProblemWriter> = {
   keep_folder_unusable: (detail) => ({ title: 'The folder to keep cannot be used', help: KEEP_FOLDER_PROBLEMS[detail ?? ''] ?? 'Choose the folder your app writes its files to.', fixInSettings: true }),
   kept_files_unclear: () => ({ title: 'Squid cannot tell which files belong to your app', help: 'There are several on the server, and it does not guess. Nothing was changed. The technical log names them.' }),
   kept_files_gone: () => ({ title: 'The files Squid kept are not on the server any more', help: 'Your app would start with an empty folder, so nothing was changed. Bring them back on the server, or say in the settings that they are lost.', fixInSettings: true }),
+  kept_files_elsewhere: () => ({ title: 'The files Squid kept are on another server', help: 'Your app would start with an empty folder on this one, so nothing was changed. Publish it where its files are, or bring them over. The technical log names the server.' }),
   kept_files_too_large: (detail) => ({ title: 'The folder to keep has become too large', help: `It holds more than ${detail ?? 'the allowed'} MB, and your app would be offline too long while it is copied. Remove what is not needed, or keep a smaller folder.`, fixInSettings: true }),
   server_unreachable: () => ({ title: 'Squid cannot reach the server', help: 'Your app may still be running. Check that the server is on and connected.' }),
   waiting: () => ({ title: 'Publishing is waiting for someone', help: 'Somebody has to let it continue, or stop it. Until then no other version of this app can be published.', fixInTasks: true }),
   cancelled: () => ({ title: 'Publishing was stopped', help: 'Publish again when you are ready.' }),
+  superseded: (detail) => ({ title: `${detail ? `Version ${detail}` : 'A newer version'} went online first`, help: 'This one waited meanwhile, so Squid left it out and nothing of it was started. Publish it again if you want to go back to it.' }),
   timed_out: () => ({ title: 'Publishing took too long', help: 'Publish again; if it keeps happening, the technical log shows where it waits.' }),
 }
 
@@ -173,6 +175,8 @@ export interface Finding {
   build?: BuildDescription
   /** Set when its files show that it writes files while it runs. */
   writesFiles?: { file: string; folders: string[] }
+  /** Set when it runs as several programs, which cannot keep a folder. */
+  severalParts?: boolean
   /** The project's `.dockerignore`, which a build by Squid does not use. */
   ignoresIgnoreFile?: boolean
 }
@@ -220,19 +224,21 @@ export function findingOf(recommendations: RecipeRecommendations): Finding | nul
 
   const variables = best?.passesVariables ? recommendations.facts?.variables ?? [] : null
 
+  const severalParts = Boolean(recommendations.facts?.parts?.length)
+
   if (packageProblemOf(recommendations)) return null
 
   if (best?.kind === 'dockerfile') {
     const port = declaredPort(recommendations.facts)
 
-    return { kind: 'dockerfile', title: 'An app with a Dockerfile', detail: port ? `It listens on port ${port}` : 'It does not say which port it listens on', port, needsPort: port === null, healthPath, variables, writesFiles: writtenFiles(recommendations.facts) }
+    return { kind: 'dockerfile', title: 'An app with a Dockerfile', detail: port ? `It listens on port ${port}` : 'It does not say which port it listens on', port, needsPort: port === null, healthPath, variables, writesFiles: writtenFiles(recommendations.facts), severalParts }
   }
 
   if (best?.kind === 'build' && best.build) {
     const { build } = best
     const detail = build.leavesOwnDockerfile ? 'Squid builds it. The Dockerfile in your project is not used.' : 'Squid builds it, your project needs no Dockerfile'
 
-    return { kind: 'build', title: BUILT[build.kind] ?? 'A project without a Dockerfile', detail, port: null, needsPort: false, healthPath, variables: build.kind === 'static' ? null : variables, build, writesFiles: build.kind === 'static' ? undefined : writtenFiles(recommendations.facts), ignoresIgnoreFile: recommendations.facts?.findings?.some(({ key }) => key === 'build.ignore-file-not-used') }
+    return { kind: 'build', title: BUILT[build.kind] ?? 'A project without a Dockerfile', detail, port: null, needsPort: false, healthPath, variables: build.kind === 'static' ? null : variables, build, writesFiles: build.kind === 'static' ? undefined : writtenFiles(recommendations.facts), severalParts, ignoresIgnoreFile: recommendations.facts?.findings?.some(({ key }) => key === 'build.ignore-file-not-used') }
   }
 
   if (best?.kind === 'static-site') return { kind: 'static-site', title: 'A ready-made website', detail: 'Its files are served as they are', port: null, needsPort: false, healthPath, variables }
@@ -277,7 +283,8 @@ const WRITES_FILES = 'files.written'
 function writtenFiles(facts: PackageFacts | null | undefined): Finding['writesFiles'] {
   const found = (facts?.findings ?? []).filter(({ key }) => key === WRITES_FILES)
 
-  if (found.length === 0) return undefined
+  // An app of several parts cannot keep a folder.
+  if (found.length === 0 || facts?.parts?.length) return undefined
 
   const folders = found.map(({ value }) => value?.replace(/\/$/, '') ?? '').filter((folder) => folder && !folderError(folder))
 

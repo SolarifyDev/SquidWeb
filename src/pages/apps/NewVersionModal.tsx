@@ -4,9 +4,10 @@ import type { AppDetail, AppSteps } from 'pages/apis/apps'
 import type { DroppedContent } from 'pages/packages/dropEntries'
 import { apiErrorMessage } from 'pages/packages/packageUi'
 import { fieldErrorFor, readFieldErrors } from 'utils/apiErrors'
-import { findingOf, packageProblemOf } from './appsModel'
+import { findingOf, folderError, packageProblemOf, type Finding } from './appsModel'
 import { DropZone } from './DropZone'
 import { GitSource } from './GitSource'
+import { KeepFolderField } from './KeepFolderField'
 import { startPublish, type Started } from './setups'
 import { discardProject, uploadProject, type UploadedProject } from './uploadProject'
 import { usePublishQuestions, type Answers } from './usePublishQuestions'
@@ -16,6 +17,8 @@ interface NewVersionModalProps {
   /** Uploads to the app itself, not to the space's packages. */
   toApp: boolean
   spaceId: number
+  /** Whether the server can keep a folder of the app. */
+  canKeep: boolean
   /** Absent when they are not known. */
   steps?: AppSteps | null
   onStepsStale: () => void
@@ -25,10 +28,14 @@ interface NewVersionModalProps {
 }
 
 /** A new version keeps the app's name, server and settings, so there is nothing to review: it is uploaded and published. */
-export function NewVersionModal({ app, toApp, spaceId, steps, onStepsStale, open, onClose, onPublished }: NewVersionModalProps) {
+export function NewVersionModal({ app, toApp, spaceId, canKeep, steps, onStepsStale, open, onClose, onPublished }: NewVersionModalProps) {
   const [percent, setPercent] = useState<number | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
   const { ask, questionOf, clear } = usePublishQuestions()
+  // The new version writes files, and nobody said yet whether they are kept.
+  const [writes, setWrites] = useState<Finding['writesFiles']>()
+  const [folder, setFolder] = useState('')
+  const [tried, setTried] = useState(false)
   // The steps that may be lost, by what they were when somebody said so.
   const [replaced, setReplaced] = useState<string | null>(null)
   const abort = useRef<AbortController | null>(null)
@@ -103,9 +110,17 @@ export function NewVersionModal({ app, toApp, spaceId, steps, onStepsStale, open
     try {
       const project = await uploadProject(content, spaceId, { ...(toApp ? { appId: app.projectId } : { packageId: app.packageId }), onProgress: setPercent, signal: controller.signal })
 
-      if (controller.signal.aborted || !findingOf(project.recommendations)) {
+      const finding = findingOf(project.recommendations)
+
+      if (controller.signal.aborted || !finding) {
         await discardProject(spaceId, project)
         if (!controller.signal.aborted) setFailure(packageProblemOf(project.recommendations) ?? 'Squid found nothing in it that it knows how to run, so it was not published.')
+        return
+      }
+
+      if (canKeep && finding.writesFiles && typeof app.keepFolder !== 'string') {
+        asked.current = project
+        setWrites(finding.writesFiles)
         return
       }
 
@@ -115,6 +130,14 @@ export function NewVersionModal({ app, toApp, spaceId, steps, onStepsStale, open
     } finally {
       setPercent(null)
     }
+  }
+
+  const publishWithFolder = () => {
+    setTried(true)
+    if (folderError(folder)) return
+
+    setWrites(undefined)
+    void publishWith({ keepFolder: folder.trim() })
   }
 
   // Nothing is uploaded, so there is nothing to take back either: a question about it is asked by its own page.
@@ -139,10 +162,19 @@ export function NewVersionModal({ app, toApp, spaceId, steps, onStepsStale, open
     clear()
     setFailure(null)
     setReplaced(null)
+    setWrites(undefined)
+    setFolder('')
+    setTried(false)
     onClose()
   }
 
-  const question = questionOf(percent !== null, (answers) => void publishWith(answers))
+  const aboutFiles = writes ? (
+    <>
+      <KeepFolderField id="version-keep" value={folder} writes={writes} tried={tried} disabled={percent !== null} onChange={setFolder} />
+      <button type="button" className="sq-btn sq-btn-primary mt-3" disabled={percent !== null} onClick={publishWithFolder}>{folder.trim() ? 'Publish' : 'Publish without keeping files'}</button>
+    </>
+  ) : null
+  const question = aboutFiles ?? questionOf(percent !== null, (answers) => void publishWith(answers))
 
   return (
     <Modal open={open} title={`Publish a new version of ${app.name}`} footer={null} width={620} destroyOnClose maskClosable={false} onCancel={close}>

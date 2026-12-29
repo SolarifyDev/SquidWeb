@@ -67,7 +67,7 @@ function Review({ initialName, finding, what, onPublished, onRestart }: ReviewPr
   const [healthPath, setHealthPath] = useState(finding.healthPath)
   const [details, setDetails] = useState(finding.needsPort)
   const [keepFolder, setKeepFolder] = useState('')
-  const canKeep = useCanKeepFiles() && finding.kind !== 'static-site' && finding.build?.kind !== 'static'
+  const canKeep = useCanKeepFiles() && !finding.severalParts && finding.kind !== 'static-site' && finding.build?.kind !== 'static'
   const [rows, setRows] = useState(() => rowsOf(finding.variables ?? []))
   const [asked, setAsked] = useState<PublicName[]>(() => (finding.build?.publicValues ?? []).filter((value) => value.looksPrivate && !value.confirmed))
   const [confirmed, setConfirmed] = useState<string[]>([])
@@ -120,7 +120,8 @@ function Review({ initialName, finding, what, onPublished, onRestart }: ReviewPr
         ...what,
         ...(changedPort ? { containerPort: Number(port) } : {}),
         ...(changedPath ? { healthPath: healthPath.trim() } : {}),
-        ...(canKeep && keepFolder.trim() ? { keepFolder: keepFolder.trim() } : {}),
+        // Left empty where Squid asked, it is an answer, and is not asked with the next version.
+        ...(canKeep && (keepFolder.trim() || finding.writesFiles) ? { keepFolder: keepFolder.trim() } : {}),
         ...(variables.length > 0 ? { variables } : {}),
         ...(confirmed.length > 0 ? { confirmedPublicNames: confirmed } : {}),
         ...(withoutScripts ? { withoutPackageScripts: true } : {}),

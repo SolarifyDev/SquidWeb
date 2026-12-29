@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Input, message, Modal } from 'antd'
 import { ListRows, ResourceRow } from 'components/listPage/ListPage'
-import { deleteKeptFiles, forgetKeptFiles, getKeptFilesState, type KeptFiles, type KeptFilesState } from 'pages/apis/apps'
-import { apiErrorMessage } from 'pages/packages/packageUi'
+import { deleteKeptFiles, dropKeptFiles, forgetKeptFiles, getKeptFilesState, type KeptFiles, type KeptFilesState } from 'pages/apis/apps'
+import { apiErrorMessage, isNotFound } from 'pages/packages/packageUi'
 import { timeAgo } from './appsModel'
 
 interface KeptFilesCardProps {
@@ -20,7 +20,7 @@ interface KeptFilesCardProps {
 /** Files Squid kept on the servers. Deleting them asks the server first what is there. */
 export function KeptFilesCard({ title, files, serverNames, namesApp, canDelete, canForget, onChanged }: KeptFilesCardProps) {
   const [deleting, setDeleting] = useState<KeptFiles | null>(null)
-  const serverOf = ({ machineId }: KeptFiles) => serverNames.find(({ id }) => id === machineId)?.name ?? `server ${machineId}`
+  const serverOf = ({ machineId, machineName }: KeptFiles) => serverNames.find(({ id }) => id === machineId)?.name ?? (machineName || `server ${machineId}`)
 
   const forget = (kept: KeptFiles) => {
     Modal.confirm({
@@ -73,6 +73,8 @@ function whatIsThere(state: KeptFilesState, server: string) {
 
 function DeleteDialog({ kept, server, onClose, onDeleted }: { kept: KeptFiles; server: string; onClose: () => void; onDeleted: () => void }) {
   const [state, setState] = useState<KeptFilesState | null>(null)
+  // Squid no longer has the server, so nobody can ask it.
+  const [isGone, setIsGone] = useState(false)
   const [typed, setTyped] = useState('')
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
@@ -80,20 +82,24 @@ function DeleteDialog({ kept, server, onClose, onDeleted }: { kept: KeptFiles; s
   useEffect(() => {
     let stopped = false
 
-    getKeptFilesState(kept).then((found) => { if (!stopped) setState(found) }, (error) => { if (!stopped) setFailure(apiErrorMessage(error, `${server} did not say what is there.`)) })
+    getKeptFilesState(kept).then((found) => { if (!stopped) setState(found) }, (error) => {
+      if (stopped) return
+      if (isNotFound(error)) setIsGone(true)
+      else setFailure(apiErrorMessage(error, `${server} did not say what is there.`))
+    })
 
     return () => { stopped = true }
   }, [kept, server])
 
-  const canBeDeleted = state !== null && state.usedBy.length === 0
+  const canBeDeleted = isGone || (state !== null && state.usedBy.length === 0)
 
   const remove = async () => {
     setBusy(true)
     setFailure(null)
 
     try {
-      await deleteKeptFiles(kept, typed.trim())
-      message.success('The files are deleted.')
+      await (isGone ? dropKeptFiles : deleteKeptFiles)(kept, typed.trim())
+      message.success(isGone ? 'They are off the list.' : 'The files are deleted.')
       onDeleted()
     } catch (error) {
       setFailure(apiErrorMessage(error, 'The files could not be deleted.'))
@@ -102,9 +108,10 @@ function DeleteDialog({ kept, server, onClose, onDeleted }: { kept: KeptFiles; s
   }
 
   return (
-    <Modal open centered title={`Delete the files of ${kept.appName}?`} okText="Delete for good" okButtonProps={{ danger: true, disabled: !canBeDeleted || typed.trim() !== kept.appName, loading: busy }} cancelButtonProps={{ disabled: busy }} closable={!busy} maskClosable={!busy} keyboard={!busy} onCancel={onClose} onOk={() => void remove()}>
+    <Modal open centered title={isGone ? `Take the files of ${kept.appName} off the list?` : `Delete the files of ${kept.appName}?`} okText={isGone ? 'Take off the list' : 'Delete for good'} okButtonProps={{ danger: true, disabled: !canBeDeleted || typed.trim() !== kept.appName, loading: busy }} cancelButtonProps={{ disabled: busy }} closable={!busy} maskClosable={!busy} keyboard={!busy} onCancel={onClose} onOk={() => void remove()}>
       <p className="m-0">Everything the app wrote to {kept.folder}.</p>
-      {state ? <p className="mb-0 mt-2">{whatIsThere(state, server)}</p> : failure ? null : <p className="apps-muted mb-0 mt-2" role="status">Asking {server} what is there…</p>}
+      {isGone ? <p className="mb-0 mt-2">Squid no longer has {server}, so it cannot delete them. If that server still exists, they stay on it in the Docker volume {kept.volume}.</p> : null}
+      {state ? <p className="mb-0 mt-2">{whatIsThere(state, server)}</p> : failure || isGone ? null : <p className="apps-muted mb-0 mt-2" role="status">Asking {server} what is there…</p>}
       {canBeDeleted ? (
         <div className="mt-3">
           <label htmlFor="kept-files-name">Type {kept.appName} to confirm</label>

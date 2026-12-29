@@ -12,7 +12,7 @@ import NewApp from './new'
 import PublishingPage from './publishing'
 
 let permissions: string[] = []
-const api = vi.hoisted(() => ({ listApps: vi.fn(), getApp: vi.fn(), listAppServers: vi.fn(), publishApp: vi.fn(), goBackTo: vi.fn(), getAppSteps: vi.fn(), listKeptFiles: vi.fn(), listLeftFiles: vi.fn(), getKeptFilesState: vi.fn(), deleteKeptFiles: vi.fn(), forgetKeptFiles: vi.fn() }))
+const api = vi.hoisted(() => ({ listApps: vi.fn(), getApp: vi.fn(), listAppServers: vi.fn(), publishApp: vi.fn(), goBackTo: vi.fn(), pushAppVersion: vi.fn(), deleteAppVersion: vi.fn(), getAppSteps: vi.fn(), listKeptFiles: vi.fn(), listLeftFiles: vi.fn(), getKeptFilesState: vi.fn(), deleteKeptFiles: vi.fn(), dropKeptFiles: vi.fn(), forgetKeptFiles: vi.fn() }))
 const recommend = vi.fn()
 const mine = vi.fn()
 const getSetup = vi.fn()
@@ -61,8 +61,9 @@ async function openSettings() {
   fireEvent.click(await screen.findByText('Settings'))
 }
 
-async function review(findings: object[] = [], kind?: string) {
-  recommend.mockResolvedValue(recommendations(findings, kind))
+async function review(findings: object[] = [], kind?: string, parts?: object[]) {
+  const found = recommendations(findings, kind)
+  recommend.mockResolvedValue({ ...found, facts: { ...found.facts, parts } })
   show('/Spaces-3/apps/new')
   const input = screen.getByTestId('app-file-input')
   Object.defineProperty(input, 'files', { value: [new File(['PK'], 'shop.zip')], configurable: true })
@@ -86,6 +87,8 @@ beforeEach(() => {
   api.listLeftFiles.mockResolvedValue([])
   api.getKeptFilesState.mockResolvedValue({ exists: true, size: '12.3MB', usedBy: [] })
   api.deleteKeptFiles.mockResolvedValue({})
+  api.dropKeptFiles.mockResolvedValue({})
+  api.deleteAppVersion.mockResolvedValue({ deleted: true })
   api.forgetKeptFiles.mockResolvedValue({})
 })
 
@@ -126,13 +129,17 @@ describe('publishing a new app', () => {
     await waitFor(() => expect(api.publishApp).toHaveBeenCalledWith(expect.objectContaining({ keepFolder: '/data' })))
   })
 
-  it('withoutAFolder_SendsNone', async () => {
-    await review([writes('/data')])
-    await screen.findByLabelText('Folder to keep')
+  it.each([
+    ['asked about it', [writes('/data')], ''],
+    ['not asked', [], undefined],
+  ])('withoutAFolder_%s_SendsThatAsTheAnswer_OrNothing', async (_, findings, sent) => {
+    await review(findings)
+    await waitFor(() => expect(api.listLeftFiles).toHaveBeenCalled())
+    if (findings.length > 0) await screen.findByLabelText('Folder to keep')
     press('Publish')
 
     await waitFor(() => expect(api.publishApp).toHaveBeenCalled())
-    expect(api.publishApp.mock.calls[0][0]).not.toHaveProperty('keepFolder')
+    expect(api.publishApp.mock.calls[0][0].keepFolder).toBe(sent)
   })
 
   it('thatDoesNotSeemToWrite_HasTheFolderAmongTheDetails_AndAWrongOneIsNotSent', async () => {
@@ -152,9 +159,10 @@ describe('publishing a new app', () => {
     ['an older server', 'dockerfile', null],
     ['a website', 'static-site', []],
     ['a website Squid builds', 'build', []],
-  ])('%s_IsNotAskedForAFolder', async (_, kind, left) => {
+    ['an app of several parts', 'dockerfile', [], [{ name: 'web' }, { name: 'worker' }]],
+  ])('%s_IsNotAskedForAFolder', async (_, kind, left, parts?: object[]) => {
     api.listLeftFiles.mockResolvedValue(left)
-    await review([writes('/data')], kind)
+    await review([writes('/data')], kind, parts)
     press('Show run details')
 
     expect(screen.queryByLabelText('Folder to keep')).not.toBeInTheDocument()
@@ -222,6 +230,110 @@ describe('settings', () => {
   })
 })
 
+describe('going back', () => {
+  const goBack = async (folder?: string) => {
+    api.getApp.mockResolvedValue(detail({ keepFolder: folder }))
+    show('/Spaces-3/apps/7')
+    fireEvent.click(await screen.findByRole('button', { name: 'Go back to this' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Go back' }))
+  }
+
+  // Deployed as it was, it could start without the files.
+  it('ofAnAppThatKeepsAFolder_PublishesTheVersionAgain', async () => {
+    startSetup.mockResolvedValue({ id: 13 })
+    getSetup.mockReturnValue(new Promise(() => {}))
+    await goBack('/data')
+
+    await waitFor(() => expect(startSetup).toHaveBeenCalledWith(expect.objectContaining({ projectId: 7, packageId: 'shop', version: '1.0.0' })))
+    expect(startSetup.mock.calls[0][0]).not.toHaveProperty('keepFolder')
+    expect(api.goBackTo).not.toHaveBeenCalled()
+  })
+
+  it.each([[undefined], ['']])('ofAnother_DeploysItAsItWas: %j', async (folder) => {
+    api.goBackTo.mockResolvedValue({})
+    await goBack(folder)
+
+    await waitFor(() => expect(api.goBackTo).toHaveBeenCalled())
+    expect(startSetup).not.toHaveBeenCalled()
+  })
+
+  it('thatIsRefusedWithAQuestion_AsksIt_AndPublishesWithTheAnswer', async () => {
+    startSetup.mockRejectedValueOnce(new ApiError('refused', 409, 200, { code: 409, fieldErrors: [{ field: 'withoutPackageScripts', message: 'deploy.sh' }] })).mockResolvedValue({ id: 13 })
+    getSetup.mockReturnValue(new Promise(() => {}))
+    await goBack('/data')
+    fireEvent.click(await screen.findByRole('button', { name: /without/i }))
+
+    await waitFor(() => expect(startSetup).toHaveBeenLastCalledWith(expect.objectContaining({ version: '1.0.0', withoutPackageScripts: true })))
+  })
+
+  it('ofAnAppThatKeepsAFolder_NeedsTheRightToPublish', async () => {
+    mine.mockResolvedValue({ permissions: [{ permission: 'DeploymentCreate', allEnvironments: true, environmentIds: [] }] })
+    api.getApp.mockResolvedValue(detail({ keepFolder: '/data' }))
+    show('/Spaces-3/apps/7')
+    await screen.findByText('Version 1.0.0')
+
+    expect(screen.queryByRole('button', { name: 'Go back to this' })).not.toBeInTheDocument()
+  })
+})
+
+describe('a new version that writes files', () => {
+  const upload = async (over: Partial<AppDetail> = {}) => {
+    api.getApp.mockResolvedValue(detail(over))
+    recommend.mockResolvedValue(recommendations([writes('/data')]))
+    api.pushAppVersion.mockResolvedValue({ package: { packageId: 'shop', version: '1.0.0', sha256: 'sha' }, deduplicated: false })
+    show('/Spaces-3/apps/7')
+    await waitFor(() => expect(api.listKeptFiles).toHaveBeenCalled())
+    fireEvent.click(await screen.findByRole('button', { name: 'Publish new version' }))
+    const input = await screen.findByTestId('app-file-input')
+    Object.defineProperty(input, 'files', { value: [new File(['PK'], 'shop.zip')], configurable: true })
+    fireEvent.change(input)
+  }
+
+  it.each([
+    ['Keep /data', 'Publish', '/data'],
+    [null, 'Publish without keeping files', ''],
+  ])('asksOnce_BeforeItIsPublished: %s', async (keep, publish, sent) => {
+    await upload()
+    expect(await screen.findByText(/they are lost with every new version/)).toBeInTheDocument()
+    expect(startSetup).not.toHaveBeenCalled()
+    if (keep) press(keep)
+    press(publish)
+
+    await waitFor(() => expect(api.publishApp).toHaveBeenCalledWith(expect.objectContaining({ keepFolder: sent, version: '1.0.0' })))
+  })
+
+  it('closedWithoutAnAnswer_IsRemovedAgain', async () => {
+    await upload()
+    await screen.findByText(/they are lost with every new version/)
+    press('Close')
+
+    await waitFor(() => expect(api.deleteAppVersion).toHaveBeenCalledWith(7, '1.0.0'))
+    expect(startSetup).not.toHaveBeenCalled()
+  })
+
+  it('aWrongFolder_IsNotSent', async () => {
+    await upload()
+    await screen.findByText(/they are lost with every new version/)
+    type('Folder to keep', 'data')
+    press('Publish')
+
+    expect(await screen.findByText(/Give the full path/)).toBeInTheDocument()
+    expect(startSetup).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['a folder it keeps', { keepFolder: '/data' }, []],
+    ['an answer given before', { keepFolder: '' }, []],
+    ['an older server', {}, null],
+  ])('with_%s_IsPublishedAtOnce', async (_, over, left) => {
+    api.listKeptFiles.mockResolvedValue(left)
+    await upload(over)
+
+    await waitFor(() => expect(api.publishApp).toHaveBeenCalled())
+    expect(api.publishApp.mock.calls[0][0]).not.toHaveProperty('keepFolder')
+  })
+})
+
 describe('a publish refused for its folder', () => {
   it.each([['/data', '/data'], ['', '']])('isSentAgain_WithTheOneTyped: "%s"', async (typed, sent) => {
     const command: PublishAppCommand = { spaceId: 3, name: 'Shop', machineId: 41, packageId: 'shop', version: '1.0.0', keepFolder: '/app' }
@@ -276,6 +388,19 @@ describe('kept files', () => {
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('web-1 did not answer')
     expect(within(dialog).getByRole('button', { name: 'Delete for good' })).toBeDisabled()
+  })
+
+  it('ofAServerSquidNoLongerHas_AreTakenOffTheList_WithItsName', async () => {
+    api.listKeptFiles.mockResolvedValue([kept({ machineId: 77, machineName: 'old-box' })])
+    api.getKeptFilesState.mockRejectedValue(new ApiError('Not found', 404, 404))
+    const dialog = await openDelete()
+
+    expect(await within(dialog).findByText(/no longer has old-box/)).toHaveTextContent('squid-shop-files-1')
+    type('Type Shop to confirm', 'Shop')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Take off the list' }))
+
+    await waitFor(() => expect(api.dropKeptFiles).toHaveBeenCalledWith(expect.objectContaining({ id: 9 }), 'Shop'))
+    expect(api.deleteKeptFiles).not.toHaveBeenCalled()
   })
 
   it('aRefusal_IsSaid_AndTheListStays', async () => {

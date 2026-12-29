@@ -866,7 +866,7 @@ describe('a publish that goes on by itself', () => {
   describe('fromARepository', () => {
     const ADDRESS = 'https://github.com/acme/web-shop/tree/main/apps/web'
     const paste = async (address: string, action: string) => {
-      fireEvent.change(await screen.findByLabelText('Or publish from a public Git repository'), { target: { value: address } })
+      fireEvent.change(await screen.findByLabelText('Or publish from a Git repository'), { target: { value: address } })
       fireEvent.click(screen.getByRole('button', { name: action }))
     }
     const startNew = async (path = '/Spaces-3/apps/new') => {
@@ -909,7 +909,7 @@ describe('a publish that goes on by itself', () => {
       fireEvent.click(await screen.findByRole('button', { name: 'Publish new version' }))
       await act(async () => {})
 
-      if (!canUpload) return expect(screen.queryByLabelText('Or publish from a public Git repository')).toBeNull()
+      if (!canUpload) return expect(screen.queryByLabelText('Or publish from a Git repository')).toBeNull()
 
       await paste(ADDRESS, 'Publish')
       await waitFor(() => expect(startSetup).toHaveBeenCalledWith({ spaceId: 3, projectId: 7, sourceAddress: ADDRESS }))
@@ -922,7 +922,7 @@ describe('a publish that goes on by itself', () => {
       await act(async () => {})
 
       expect(screen.getByTestId('app-drop-zone')).toBeInTheDocument()
-      expect(screen.queryByLabelText('Or publish from a public Git repository')).toBeNull()
+      expect(screen.queryByLabelText('Or publish from a Git repository')).toBeNull()
     })
 
     it('whatIsNoAddress_IsSaidAtOnce', async () => {
@@ -963,7 +963,7 @@ describe('a publish that goes on by itself', () => {
     })
 
     it('whatIsMissingFromIt_IsSaidWhileItGoesOn_AndOnTheAppsPage', async () => {
-      const source = { address: ADDRESS, leftOut: ['.env'], leftOutCount: 1, linksLeftOut: ['a', 'b', 'c', 'd', 'e', 'f'], linksLeftOutCount: 60, hasSubmodules: true, usesLfs: false }
+      const source = { address: ADDRESS, leftOut: ['.env'], leftOutCount: 1, linksLeftOut: ['a', 'b', 'c', 'd', 'e', 'f'], linksLeftOutCount: 60, hasSubmodules: true, usesLfs: false, accessNotKept: true }
       const fetching = [{ code: 'fetch', state: 'Active', actions: ['cancel'] }, ...items('Pending')]
       getSetup.mockResolvedValue(setup({ projectId: 7, version: null, items: fetching, source: { address: ADDRESS } }))
       getApp.mockResolvedValue(detail())
@@ -973,7 +973,7 @@ describe('a publish that goes on by itself', () => {
       expect(document.body.textContent).not.toMatch(/Version null|Version \./)
       expect(screen.queryByText(/Left out/)).toBeNull()
 
-      const said = ['Left out because it looks like a secret: .env.', 'Left out because they are links to a place outside: a, b, c, d, e, 55 more.', 'The repository has submodules. Their files are missing.']
+      const said = ['Left out because it looks like a secret: .env.', 'Left out because they are links to a place outside: a, b, c, d, e, 55 more.', 'The repository has submodules. Their files are missing.', 'Squid could not keep the access token. You will be asked for it again with the next version.']
       await waitFor(() => expect(setupStreams()).toHaveLength(1))
       await tellSetup(deploying({ source }))
       for (const note of said) expect(screen.getByText(note)).toBeInTheDocument()
@@ -1206,7 +1206,7 @@ describe('a publish that goes on by itself', () => {
         openSetups.mockResolvedValue([])
         await openDialog()
         fireEvent.click(await screen.findByRole('checkbox', { name: CHECK }))
-        fireEvent.change(await screen.findByLabelText('Or publish from a public Git repository'), { target: { value: 'https://github.com/acme/shop' } })
+        fireEvent.change(await screen.findByLabelText('Or publish from a Git repository'), { target: { value: 'https://github.com/acme/shop' } })
         fireEvent.click(screen.getByRole('button', { name: 'Publish' }))
 
         await waitFor(() => expect(startSetup).toHaveBeenCalledWith({ spaceId: 3, projectId: 7, sourceAddress: 'https://github.com/acme/shop', steps: 'replace', stepsSha256: SHA }))

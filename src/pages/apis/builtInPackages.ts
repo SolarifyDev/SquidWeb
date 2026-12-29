@@ -13,6 +13,8 @@ export interface PackageFacts {
   variables?: PackageVariable[] | null
   /** Absent when there is none, and from an older server. */
   findings?: { key: string; value?: string | null; source?: { file: string } | null }[] | null
+  /** The programs a project runs as; absent for one that is a single app, and from an older server. */
+  parts?: { name: string }[] | null
 }
 
 /** A variable the project's own files name. Its value is a default worth using, never a secret. */

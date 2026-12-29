@@ -1,24 +1,34 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { askForPackageAdvice, cancelPackageAdvice, getPackageAdvice, packageAdviceEventsPath, type PackageAdvice } from 'pages/apis/builtInPackages'
+import { askForFailureAdvice, cancelFailureAdvice, failureAdviceEventsPath, getFailureAdvice, type FailureAdvice } from 'pages/apis/apps'
 import { apiErrorMessage } from 'pages/packages/packageUi'
+import { apiErrorCode } from 'utils/apiErrors'
 import { pause } from 'utils/followLive'
 import { ASK_MS, followWork, isRefusal, whileInSight } from 'utils/followWork'
-import { isOpenAdvice } from './suggestions'
+import { canAsk, isOpenAdvice } from './suggestions'
+
+/** One thing the AI can be asked about. */
+interface AdviceCalls<Advice> {
+  eventsPath: string
+  read: () => Promise<Advice>
+  /** `shown`: what the person saw when they pressed. */
+  ask: (shown: Advice) => Promise<Advice>
+  cancel: () => Promise<Advice>
+}
 
 /** The stream only tells how far it is, so the answer is read once it is over. */
-async function followAdvice(packageId: string, version: string, signal: AbortSignal, onOver: (advice: PackageAdvice) => void) {
+async function followAdvice<Advice extends PackageAdvice>({ eventsPath, read }: AdviceCalls<Advice>, signal: AbortSignal, onOver: (advice: Advice) => void) {
   const round = new AbortController()
   const endRound = () => round.abort()
   signal.addEventListener('abort', endRound)
-  const read = () => getPackageAdvice(packageId, version)
-  const keep = (advice: PackageAdvice) => {
+  const keep = (advice: Advice) => {
     if (round.signal.aborted || isOpenAdvice(advice)) return
     onOver(advice)
     endRound()
   }
 
   try {
-    await followWork({ path: packageAdviceEventsPath(packageId, version), after: () => 0, signal: round.signal, ask: read, onAnswer: keep, onEvent: () => {}, onConnection: () => {} })
+    await followWork({ path: eventsPath, after: () => 0, signal: round.signal, ask: read, onAnswer: keep, onEvent: () => {}, onConnection: () => {} })
 
     while (!round.signal.aborted) {
       try {
@@ -33,34 +43,45 @@ async function followAdvice(packageId: string, version: string, signal: AbortSig
   }
 }
 
-/** What the AI suggests for a stored version, and asking it. Null until it is known, and from a server that has none. */
-export function usePackageAdvice(spaceId: number, packageId: string, version: string, packageSha256: string) {
-  const [advice, setAdvice] = useState<PackageAdvice | null>(null)
+/** What is not as it was on the screen when somebody pressed, for a refusal; '' when that is not why. It is shown before anybody asks again. */
+function changeSince(shown: FailureAdvice, now: FailureAdvice | null) {
+  if (!now || !canAsk(now)) return ''
+
+  return [
+    now.provider !== shown.provider || now.model !== shown.model ? 'The AI model was changed in the meantime, so nothing was sent. The new one is named here.' : '',
+    now.textSha256 !== shown.textSha256 ? 'The text is another one by now, so nothing was sent. Read the new one here before you send it.' : '',
+  ].filter(Boolean).join(' ')
+}
+
+/** What the AI said about one thing, and asking it. `advice` is null until it is known; `unread` says why it stays so. */
+function useAdvice<Advice extends PackageAdvice>(calls: AdviceCalls<Advice>) {
+  const [advice, setAdvice] = useState<Advice | null>(null)
+  const [unread, setUnread] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const openId = advice && isOpenAdvice(advice) ? advice.id : null
 
   useEffect(() => {
     let stopped = false
-    getPackageAdvice(packageId, version).then((found) => { if (!stopped) setAdvice(found) }, () => {})
+    calls.read().then((found) => { if (!stopped) setAdvice(found) }, (failure) => { if (!stopped) setUnread(apiErrorMessage(failure, 'It could not be read.')) })
 
     return () => { stopped = true }
-  }, [packageId, version])
+  }, [calls])
 
   useEffect(() => {
     if (!openId) return
     const leaving = new AbortController()
 
-    whileInSight(leaving.signal, (signal) => followAdvice(packageId, version, signal, setAdvice)).catch((failure) => {
+    whileInSight(leaving.signal, (signal) => followAdvice(calls, signal, setAdvice)).catch((failure) => {
       if (leaving.signal.aborted) return
       setAdvice(null)
       setError(apiErrorMessage(failure, 'The answer of the AI could not be read.'))
     })
 
     return () => leaving.abort()
-  }, [openId, packageId, version])
+  }, [openId, calls])
 
-  const run = async (work: () => Promise<PackageAdvice>, onFailed: (failure: unknown) => Promise<void> | void) => {
+  const run = async (work: () => Promise<Advice>, onFailed: (failure: unknown) => Promise<void> | void) => {
     setBusy(true)
     setError(null)
     try {
@@ -72,19 +93,45 @@ export function usePackageAdvice(spaceId: number, packageId: string, version: st
     }
   }
 
-  const ask = () => run(
-    () => askForPackageAdvice(packageId, version, { spaceId, packageSha256, provider: advice?.provider ?? '', model: advice?.model ?? '' }),
-    async (failure) => {
-      // It may go somewhere else by now. That is shown before anybody asks again.
-      const now = await getPackageAdvice(packageId, version).catch(() => null)
-      const isElsewhere = now?.available && (now.provider !== advice?.provider || now.model !== advice?.model)
+  const ask = async () => {
+    if (!advice) return
+
+    await run(() => calls.ask(advice), async (failure) => {
+      const now = await calls.read().catch(() => null)
 
       if (now) setAdvice(now)
-      setError(isElsewhere ? 'The AI model was changed in the meantime, so nothing was sent. The new one is named here.' : apiErrorMessage(failure, 'The AI could not be asked.'))
-    },
-  )
+      // Only a refusal says that nothing was sent.
+      setError((apiErrorCode(failure) === 409 && changeSince(advice, now)) || apiErrorMessage(failure, 'The AI could not be asked.'))
+    })
+  }
 
-  const cancel = () => run(() => cancelPackageAdvice(packageId, version, spaceId), (failure) => setError(apiErrorMessage(failure, 'It could not be stopped.')))
+  const cancel = () => run(calls.cancel, (failure) => setError(apiErrorMessage(failure, 'It could not be stopped.')))
 
-  return { advice, error, busy, ask, cancel }
+  return { advice, unread, error, busy, ask, cancel }
+}
+
+/** What the AI suggests for a stored version. A server that has no advice leaves it null. */
+export function usePackageAdvice(spaceId: number, packageId: string, version: string, packageSha256: string) {
+  return useAdvice(useMemo((): AdviceCalls<PackageAdvice> => ({
+    eventsPath: packageAdviceEventsPath(packageId, version),
+    read: () => getPackageAdvice(packageId, version),
+    ask: ({ provider, model }) => askForPackageAdvice(packageId, version, { spaceId, packageSha256, provider: provider ?? '', model: model ?? '' }),
+    cancel: () => cancelPackageAdvice(packageId, version, spaceId),
+  }), [spaceId, packageId, version, packageSha256]))
+}
+
+/** What the AI says about a failed publish. */
+export function useFailureAdvice(projectId: number, taskId: number) {
+  return useAdvice(useMemo((): AdviceCalls<FailureAdvice> => {
+    const read = () => getFailureAdvice(projectId, taskId)
+    // Only the read has the text, which is shown before anybody sends it again.
+    const withText = (answer: FailureAdvice) => (answer.status === 'Failed' ? read().catch(() => answer) : answer)
+
+    return {
+      eventsPath: failureAdviceEventsPath(projectId, taskId),
+      read,
+      ask: async ({ provider, model, textSha256 }) => withText(await askForFailureAdvice(projectId, taskId, { provider: provider ?? '', model: model ?? '', textSha256: textSha256 ?? '' })),
+      cancel: async () => withText(await cancelFailureAdvice(projectId, taskId)),
+    }
+  }, [projectId, taskId]))
 }

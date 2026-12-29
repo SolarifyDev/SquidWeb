@@ -1,4 +1,4 @@
-import { fileBodyConfig, type PushBuiltInPackageData, type PushBuiltInPackageOptions } from './builtInPackages'
+import { fileBodyConfig, type PackageAdvice, type PushBuiltInPackageData, type PushBuiltInPackageOptions } from './builtInPackages'
 import { apiV2, getPage, isNotFound, type RequestConfig } from 'utils/request'
 
 export type AppStatus = 'Online' | 'Publishing' | 'NeedsAttention' | 'NotOnline'
@@ -81,9 +81,23 @@ export interface AppDetail extends AppDto {
   uploadRefusal?: string | null
   containerPort?: number | null
   healthPath?: string | null
-  /** The folder in its container whose files every new version gets; absent when it keeps none, and from a server that cannot. */
+  /** The folder in its container whose files every new version gets; empty when a person said it keeps none, absent when nobody said, and from a server that cannot. */
   keepFolder?: string | null
   versions: AppVersion[]
+  /** Where it was last published from. Absent when that is no repository, for somebody who may not change the app, and from an older server. */
+  source?: AppSource | null
+}
+
+/** The repository of an app. The access token itself is never told. */
+export interface AppSource {
+  /** Null while nothing was fetched from it. */
+  address?: string | null
+  hasAccessToken: boolean
+  /** The name of whoever gave it; absent from an older server. */
+  accessGivenBy?: string | null
+  accessTokenDate?: string | null
+  /** Since when its host refuses the token; null while it works. */
+  accessTokenRefusedDate?: string | null
 }
 
 export interface AppServer {
@@ -131,8 +145,11 @@ export interface PublishAppCommand {
   /** With `version`, a package that was uploaded. Left out with `sourceAddress`. */
   packageId?: string
   version?: string
-  /** Instead of a version: a public repository, or a folder in it. Only for a server that has publishes that go on by themselves. */
+  /** Instead of a version: a repository, or a folder in it. Only for a server that has publishes that go on by themselves. */
   sourceAddress?: string
+  /** With `sourceAddress`, for a private repository. Once it worked, the server keeps it for the app. Never kept with a page: see `withoutValues`. */
+  accessToken?: string
+  accessTokenUser?: string
   containerPort?: number
   healthPath?: string
   /** Left out, an app goes on keeping what it keeps; empty, it stops. An older server ignores it, so it is asked only where {@link listLeftFiles} is known. */
@@ -178,6 +195,8 @@ export interface KeptFiles {
   /** What a person types to delete them. */
   appName: string
   machineId: number
+  /** What the server was called; Squid may not have it any more. */
+  machineName?: string | null
   environmentId: number
   environmentName: string
   folder: string
@@ -191,6 +210,16 @@ export interface KeptFilesState {
   size?: string | null
   /** The containers that have them. While there are any, they cannot be deleted. */
   usedBy: string[]
+}
+
+/** What the AI can be asked about a failed publish, and what it said. */
+export interface FailureAdvice extends PackageAdvice {
+  /** All that would be sent about the failure. Absent when nobody can be asked, and from anything but the read. */
+  text?: string | null
+  /** Of exactly that text. */
+  textSha256?: string | null
+  /** In the AI's words, with the line of the text it rests on. */
+  explanation?: { text: string; line?: number | null; quote?: string | null } | null
 }
 
 const BASE = '/v2/apps'
@@ -243,6 +272,11 @@ export function deleteKeptFiles({ projectId, id }: KeptFiles, appName: string) {
   return apiV2.delete<unknown>(`${BASE}/${projectId}/kept-files/${id}`, { data: { appName } })
 }
 
+/** Takes them off the list when Squid no longer has their server. Nothing on it is deleted. */
+export function dropKeptFiles({ projectId, id }: KeptFiles, appName: string) {
+  return apiV2.delete<unknown>(`${BASE}/${projectId}/kept-files/${id}`, { data: { appName, serverIsGone: true } })
+}
+
 /** Says that they are lost, so the app may start with an empty folder. */
 export function forgetKeptFiles({ projectId, id }: KeptFiles) {
   return apiV2.post<unknown>(`${BASE}/${projectId}/kept-files/${id}/forget`)
@@ -256,6 +290,24 @@ export function publishApp(command: PublishAppCommand) {
   return apiV2.post<PublishAppResult>(`${BASE}/publish`, command)
 }
 
+const failureAdvicePath = (projectId: number, taskId: number) => `${BASE}/${projectId}/failures/${taskId}/advice`
+
+export const failureAdviceEventsPath = (projectId: number, taskId: number) => `${failureAdvicePath(projectId, taskId)}/events`
+
+/** Asks nobody: it only says what would be sent, and what was answered before. */
+export function getFailureAdvice(projectId: number, taskId: number) {
+  return apiV2.get<FailureAdvice>(failureAdvicePath(projectId, taskId), FRESH)
+}
+
+/** Sends the text to the model. It is refused when that is another text, or goes to another model, than the one that is named. */
+export function askForFailureAdvice(projectId: number, taskId: number, question: { provider: string; model: string; textSha256: string }) {
+  return apiV2.post<FailureAdvice>(failureAdvicePath(projectId, taskId), question)
+}
+
+export function cancelFailureAdvice(projectId: number, taskId: number) {
+  return apiV2.post<FailureAdvice>(`${failureAdvicePath(projectId, taskId)}/cancellation`, {})
+}
+
 /** Stores a new version of the app's own package; the server knows which package that is. */
 export function pushAppVersion(projectId: number, body: Blob, options: Pick<PushBuiltInPackageOptions, 'fileName' | 'signal' | 'onProgress'>) {
   return apiV2.post<PushBuiltInPackageData, Blob>(`${BASE}/${projectId}/versions`, body, { params: { fileName: options.fileName }, ...fileBodyConfig(body, options) })
@@ -266,7 +318,12 @@ export function deleteAppVersion(projectId: number, version: string) {
   return apiV2.delete<{ deleted: boolean }>(`${BASE}/${projectId}/versions/${encodeURIComponent(version)}`)
 }
 
-/** Deploys an earlier version again, on the app's own servers only. */
+/** Forgets the access token kept for the app's private repository. */
+export function removeAppAccessToken(projectId: number) {
+  return apiV2.delete<unknown>(`${BASE}/${projectId}/source/access-token`)
+}
+
+/** Deploys an earlier version again, on the app's own servers only. Not for an app that keeps a folder: a version from before it did would start without the files, so that is published again instead. */
 export function goBackTo(spaceId: number, app: AppDetail, version: AppVersion) {
   return apiV2.post<unknown>('/v2/deployments/rollbacks', {
     spaceId,

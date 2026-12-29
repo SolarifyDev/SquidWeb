@@ -119,8 +119,8 @@ export function holdVariables(setupId: number) {
   }
 }
 
-/** The publish as it may be kept with the page: with the names, and without any value. */
-export function withoutValues(command: PublishAppCommand): PublishAppCommand {
+/** The publish as it may be kept with the page: with the names, and without any value or access token. */
+export function withoutValues({ accessToken: _token, accessTokenUser: _user, ...command }: PublishAppCommand): PublishAppCommand {
   return command.variables ? { ...command, variables: command.variables.map(({ name, isSensitive, generate, remove }) => ({ name, ...(isSensitive === undefined ? {} : { isSensitive }), ...(generate ? { generate } : {}), ...(remove ? { remove } : {}) })) } : command
 }
 
