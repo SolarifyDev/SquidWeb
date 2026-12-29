@@ -9,8 +9,9 @@ import { SectionGroup } from 'pages/project-detail/step-editors/shared/SectionGr
 import { StepField, useStepValidationContext } from 'pages/project-detail/step-editors/shared/StepValidation'
 import AgentVersionInfo from './AgentVersionInfo'
 import KubernetesApiConnectionPanel from './KubernetesApiConnectionPanel'
+import { ServerHttpsSection } from './ServerHttpsSection'
 import { NoteBlock } from './targetFormFields'
-import { SSH_LEARNED_FINGERPRINT_HELP, environmentNamesFor, isOpenClawStyle, normalizeStringArray, readEndpoint, slugify, type KubernetesAgentEndpoint, type KubernetesApiEndpoint, type OpenClawAuthMode, type SshEndpoint, type TargetSettingsForm } from './detailModel'
+import { SSH_LEARNED_FINGERPRINT_HELP, environmentNamesFor, isOpenClawStyle, normalizeStringArray, readEndpoint, runsApps, slugify, type KubernetesAgentEndpoint, type KubernetesApiEndpoint, type OpenClawAuthMode, type SshEndpoint, type TargetSettingsForm } from './detailModel'
 
 export interface SettingsTabProps {
   machine: MachineDto
@@ -214,6 +215,8 @@ export default function SettingsTab(props: SettingsTabProps) {
       <SectionGroup title="Communication" description="Authentication and endpoint connectivity">
         <CommunicationSections {...props} isOpenClaw={isOpenClaw} />
       </SectionGroup>
+
+      {runsApps(readEndpoint(props.machine)?.CommunicationStyle) ? <ServerHttpsSection key={props.machine.id} machineId={props.machine.id} machineName={props.machine.name} /> : null}
     </div>
   )
 }

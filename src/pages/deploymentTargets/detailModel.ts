@@ -119,6 +119,11 @@ export function isOpenClawStyle(style: string | undefined | null): boolean {
   return String(style ?? '').toLowerCase().includes('openclaw')
 }
 
+/** Whether published apps can run on it: a server with Squid's agent, or one reached by SSH. */
+export function runsApps(style: string | undefined | null): boolean {
+  return ['tentaclepolling', 'tentaclelistening', 'ssh'].includes(String(style ?? '').toLowerCase())
+}
+
 export function readOpenClawEndpointBaseUrl(endpoint: MachineEndpoint | null): string {
   if (!endpoint || !isOpenClawStyle((endpoint as any).CommunicationStyle)) return ''
   const value = (endpoint as any).BaseUrl ?? (endpoint as any).baseUrl ?? ''
