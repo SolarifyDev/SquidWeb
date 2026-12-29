@@ -25,7 +25,7 @@ export const STATUS: Record<AppStatus, { tone: StatusTone; label: string }> = {
 export interface ProblemText {
   title: string
   help: string
-  /** Changing the port or the health check page is what fixes it. */
+  /** Changing one of the app's settings is what fixes it. */
   fixInSettings?: boolean
   /** Somebody has to act on the project's tasks. */
   fixInTasks?: boolean
@@ -35,6 +35,12 @@ type ProblemWriter = (detail: string | null, kind?: string) => ProblemText
 
 /** The kind of an app whose Dockerfile Squid wrote, so the person has none to look at. */
 const BUILT_BY_SQUID = 'build'
+
+const KEEP_FOLDER_PROBLEMS: Record<string, string> = {
+  not_writable: 'Your app may not write there. Make the folder in your Dockerfile and give it to the user your app runs as, or choose another one.',
+  holds_program: 'Your app itself is in it, so the old files would hide every new version. Choose the folder it writes to, and nothing above it.',
+  volume_inside: 'Your Dockerfile makes a volume of a folder inside it, whose files would be left behind. Choose that folder instead.',
+}
 
 export const PROBLEMS: Record<string, ProblemWriter> = {
   no_docker: () => ({ title: 'The server has no Docker', help: 'Apps run in Docker. Install it on the server, then publish again.' }),
@@ -57,6 +63,10 @@ export const PROBLEMS: Record<string, ProblemWriter> = {
   error_status: (detail) => ({ title: `Your app answered with an error${detail ? ` (${detail})` : ''}`, help: 'Squid opens one page to check the app. If it has no page there, choose another one, such as /health.', fixInSettings: true }),
   no_answer: () => ({ title: 'Your app started, but did not answer', help: 'Squid waited a minute. Check that the port is right and that the app finishes starting.', fixInSettings: true }),
   port_taken: (detail) => ({ title: `Port ${detail ?? ''} on the server is already used`.replace('  ', ' '), help: 'Something else on the server is using it. Stop that, then publish again.' }),
+  keep_folder_unusable: (detail) => ({ title: 'The folder to keep cannot be used', help: KEEP_FOLDER_PROBLEMS[detail ?? ''] ?? 'Choose the folder your app writes its files to.', fixInSettings: true }),
+  kept_files_unclear: () => ({ title: 'Squid cannot tell which files belong to your app', help: 'There are several on the server, and it does not guess. Nothing was changed. The technical log names them.' }),
+  kept_files_gone: () => ({ title: 'The files Squid kept are not on the server any more', help: 'Your app would start with an empty folder, so nothing was changed. Bring them back on the server, or say in the settings that they are lost.', fixInSettings: true }),
+  kept_files_too_large: (detail) => ({ title: 'The folder to keep has become too large', help: `It holds more than ${detail ?? 'the allowed'} MB, and your app would be offline too long while it is copied. Remove what is not needed, or keep a smaller folder.`, fixInSettings: true }),
   server_unreachable: () => ({ title: 'Squid cannot reach the server', help: 'Your app may still be running. Check that the server is on and connected.' }),
   waiting: () => ({ title: 'Publishing is waiting for someone', help: 'Somebody has to let it continue, or stop it. Until then no other version of this app can be published.', fixInTasks: true }),
   cancelled: () => ({ title: 'Publishing was stopped', help: 'Publish again when you are ready.' }),
@@ -161,6 +171,8 @@ export interface Finding {
   variables: PackageVariable[] | null
   /** Set when Squid builds it. */
   build?: BuildDescription
+  /** Set when its files show that it writes files while it runs. */
+  writesFiles?: { file: string; folders: string[] }
   /** The project's `.dockerignore`, which a build by Squid does not use. */
   ignoresIgnoreFile?: boolean
 }
@@ -213,14 +225,14 @@ export function findingOf(recommendations: RecipeRecommendations): Finding | nul
   if (best?.kind === 'dockerfile') {
     const port = declaredPort(recommendations.facts)
 
-    return { kind: 'dockerfile', title: 'An app with a Dockerfile', detail: port ? `It listens on port ${port}` : 'It does not say which port it listens on', port, needsPort: port === null, healthPath, variables }
+    return { kind: 'dockerfile', title: 'An app with a Dockerfile', detail: port ? `It listens on port ${port}` : 'It does not say which port it listens on', port, needsPort: port === null, healthPath, variables, writesFiles: writtenFiles(recommendations.facts) }
   }
 
   if (best?.kind === 'build' && best.build) {
     const { build } = best
     const detail = build.leavesOwnDockerfile ? 'Squid builds it. The Dockerfile in your project is not used.' : 'Squid builds it, your project needs no Dockerfile'
 
-    return { kind: 'build', title: BUILT[build.kind] ?? 'A project without a Dockerfile', detail, port: null, needsPort: false, healthPath, variables: build.kind === 'static' ? null : variables, build, ignoresIgnoreFile: recommendations.facts?.findings?.some(({ key }) => key === 'build.ignore-file-not-used') }
+    return { kind: 'build', title: BUILT[build.kind] ?? 'A project without a Dockerfile', detail, port: null, needsPort: false, healthPath, variables: build.kind === 'static' ? null : variables, build, writesFiles: build.kind === 'static' ? undefined : writtenFiles(recommendations.facts), ignoresIgnoreFile: recommendations.facts?.findings?.some(({ key }) => key === 'build.ignore-file-not-used') }
   }
 
   if (best?.kind === 'static-site') return { kind: 'static-site', title: 'A ready-made website', detail: 'Its files are served as they are', port: null, needsPort: false, healthPath, variables }
@@ -250,6 +262,26 @@ export function nameOfRepository(address: string) {
   } catch {
     return last
   }
+}
+
+/** As the server checks it, for what can be told from its name. */
+export function folderError(value: string) {
+  const text = value.trim()
+
+  return !text || (/^(\/[A-Za-z0-9._-]+)+$/.test(text) && !text.split('/').some((part) => part === '.' || part === '..')) ? null : 'Give the full path of a folder in your app, such as /app/data.'
+}
+
+const WRITES_FILES = 'files.written'
+
+/** Where the project shows that it writes files while it runs, and the folders it names in full. */
+function writtenFiles(facts: PackageFacts | null | undefined): Finding['writesFiles'] {
+  const found = (facts?.findings ?? []).filter(({ key }) => key === WRITES_FILES)
+
+  if (found.length === 0) return undefined
+
+  const folders = found.map(({ value }) => value?.replace(/\/$/, '') ?? '').filter((folder) => folder && !folderError(folder))
+
+  return { file: found[0].source?.file ?? 'one of its files', folders: [...new Set(folders)] }
 }
 
 export function portError(value: string, required: boolean) {

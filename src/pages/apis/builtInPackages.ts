@@ -12,7 +12,7 @@ export interface PackageFacts {
   /** The environment variables the project says it reads. Absent when it names none, and from an older server. */
   variables?: PackageVariable[] | null
   /** Absent when there is none, and from an older server. */
-  findings?: { key: string }[] | null
+  findings?: { key: string; value?: string | null; source?: { file: string } | null }[] | null
 }
 
 /** A variable the project's own files name. Its value is a default worth using, never a secret. */

@@ -41,6 +41,8 @@ vi.mock('./appsModel', async (importActual) => {
 vi.mock('contexts/PermissionContext', () => ({ usePermissions: () => ({ loaded: true, permissions, hasPermission: (p: string) => permissions.includes(p) }) }))
 vi.mock('contexts/SpaceContext', () => ({ useSpace: () => ({ space: { id: 3, slug: 'Spaces-3', name: 'Default' } }) }))
 vi.mock('pages/apis/apps', () => ({
+  listKeptFiles: () => Promise.resolve(null),
+  listLeftFiles: () => Promise.resolve(null),
   listApps: () => listApps(),
   getApp: (...args: unknown[]) => getApp(...args),
   listAppServers: () => listAppServers(),
