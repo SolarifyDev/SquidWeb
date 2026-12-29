@@ -1,5 +1,16 @@
 import type { AppVariable, AppVariableInput, PublishAppCommand } from 'pages/apis/apps'
-import type { PackageVariable } from 'pages/apis/builtInPackages'
+import type { PackageFacts, PackageVariable } from 'pages/apis/builtInPackages'
+
+/** One the project's files name, and when Squid gives it to the app: always, or unless the image of the project's own Dockerfile sets it. */
+export type NamedVariable = PackageVariable & { givenBySquid?: 'always' | 'unless-the-image-does' }
+
+/** What the project's files name. Only a server that tells an app its port records that they name PORT, so an older one is not said to do it; nor is it for an app of several parts, of which only one has a port. */
+export function namedIn(facts: PackageFacts | null | undefined, kind: string, hasParts = false): NamedVariable[] {
+  const variables = facts?.variables ?? []
+  if (facts?.values['port.named'] !== 'true' || hasParts || (kind !== 'build' && kind !== 'dockerfile')) return variables
+
+  return variables.map((variable) => (variable.name === 'PORT' && variable.kind === 'Platform' ? { ...variable, givenBySquid: kind === 'build' ? 'always' : 'unless-the-image-does' } : variable))
+}
 
 /** One variable as the form holds it. What the person typed is in `value`; a stored secret has none to show. */
 export interface VariableRow {
@@ -20,7 +31,7 @@ export interface VariableRow {
   /** Taken from a suggestion, so it is in sight. */
   suggested?: boolean
   stored?: AppVariable
-  known?: PackageVariable
+  known?: NamedVariable
 }
 
 const EMPTY = { value: '', generate: false, remove: false }
@@ -31,7 +42,7 @@ const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 export const isOwnVariable = (variable: AppVariable) => !variable.isFromVariablesPage && !variable.part
 
 /** What the app has, then what the project's files name besides. Those read while it is built are left out: a value given here would come too late. So are those the Variables page gives: they are shown with it, and have a value. */
-export function rowsOf(known: PackageVariable[] = [], stored: AppVariable[] = []): VariableRow[] {
+export function rowsOf(known: NamedVariable[] = [], stored: AppVariable[] = []): VariableRow[] {
   const own = stored.filter(isOwnVariable)
   const named = known.filter((variable) => !variable.buildTime && !stored.some(({ name, part }) => !part && sameName(name, variable.name)))
 

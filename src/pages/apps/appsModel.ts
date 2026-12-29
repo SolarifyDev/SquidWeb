@@ -1,7 +1,8 @@
 import type { StatusTone } from 'components/listPage/ListPage'
 import type { AppDetail, AppDto, AppProblem, AppStatus, AppVersionOrigin } from 'pages/apis/apps'
-import type { PackageFacts, PackagePart, BuildDescription, PackageVariable, RecipeRecommendations } from 'pages/apis/builtInPackages'
+import type { PackageFacts, PackagePart, BuildDescription, RecipeRecommendations } from 'pages/apis/builtInPackages'
 import { isFixedInSettings } from './help'
+import { namedIn, type NamedVariable } from './variables'
 import type { ServerTaskActivityNodeDto, ServerTaskDetailsDto } from 'pages/apis/serverTask'
 
 /** Why nobody can upload a new version of this app here, for somebody who could publish it. */
@@ -162,7 +163,7 @@ export interface Finding {
   needsPort: boolean
   healthPath: string
   /** The variables its files name; null when it takes none, as a website, of which nothing runs. */
-  variables: PackageVariable[] | null
+  variables: NamedVariable[] | null
   /** Set when Squid builds it. */
   build?: BuildDescription
   /** The project's `.dockerignore`, which a build by Squid does not use. */
@@ -214,7 +215,7 @@ function findingOfOne(recommendations: RecipeRecommendations): Finding | null {
   const best = bestOf(recommendations)
   const healthPath = recommendations.facts?.values['squid.health.path'] ?? '/'
 
-  const variables = best?.passesVariables ? recommendations.facts?.variables ?? [] : null
+  const variables = best?.passesVariables ? namedIn(recommendations.facts, best.kind) : null
 
   if (packageProblemOf(recommendations)) return null
 
