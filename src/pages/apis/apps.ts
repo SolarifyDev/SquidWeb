@@ -32,7 +32,7 @@ export interface AppDto {
   name: string
   slug: string
   packageId: string
-  /** The recipe it was made with: `dockerfile`, `static-site` or `kubernetes-containers`. */
+  /** The recipe it was made with: `dockerfile`, `build`, `static-site` or `kubernetes-containers`. */
   kind: string
   status: AppStatus
   /** `http://host:port`; absent when the server could not tell. */
@@ -136,6 +136,8 @@ export interface PublishAppCommand {
   variables?: AppVariableInput[]
   /** The file of the version that was shown: Squid publishes this one or nothing, as a version can be uploaded again with another file. An older server ignores it. */
   packageSha256?: string
+  /** Values that look private and that the person says everybody may read. Only with `packageSha256`, the file they looked at. */
+  confirmedPublicNames?: string[]
   /** Publishes also when the project holds scripts meant for the server, which Squid Apps does not run. */
   withoutPackageScripts?: boolean
   /** What becomes of the app's steps when somebody changed them: they stay, or Squid makes them again and what was changed is lost. */

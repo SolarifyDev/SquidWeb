@@ -261,7 +261,7 @@ describe('New app', () => {
     open('/Spaces-3/apps/new')
     pick()
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('neither a Dockerfile nor an index.html')
+    expect(await screen.findByRole('alert')).toHaveTextContent('nothing in it that it knows how to run')
     expect(removeVersion).toHaveBeenCalledWith(3, 'my-shop', '1.0.1')
   })
 
@@ -469,7 +469,7 @@ describe('App page', () => {
     it.each([
       ['could not be published', () => publishApp.mockRejectedValue(new ApiError('The server is off', 409, 409)), 'The server is off'],
       ['must be built first', () => recommend.mockResolvedValue({ selection: { candidates: [{ kind: 'static-site', score: 90, reasons: [], problem: 'This is a Vite project without its build.' }] }, facts: { values: {} } }), 'This is a Vite project without its build.'],
-      ['holds nothing Squid can run', () => recommend.mockResolvedValue({ selection: { candidates: [] }, facts: { values: {} } }), 'neither a Dockerfile'],
+      ['holds nothing Squid can run', () => recommend.mockResolvedValue({ selection: { candidates: [] }, facts: { values: {} } }), 'nothing in it that it knows how to run'],
     ])('takesBackAVersionThat_%s', async (_, goesWrong, said) => {
       goesWrong()
       await start()

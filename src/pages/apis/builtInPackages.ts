@@ -11,6 +11,8 @@ export interface PackageFacts {
   values: Record<string, string>
   /** The environment variables the project says it reads. Absent when it names none, and from an older server. */
   variables?: PackageVariable[] | null
+  /** Absent when there is none, and from an older server. */
+  findings?: { key: string }[] | null
 }
 
 /** A variable the project's own files name. Its value is a default worth using, never a secret. */
@@ -101,6 +103,20 @@ export interface BuiltInFeedSummary {
   storeWarnings?: string[] | null
 }
 
+/** How Squid builds a project that has no Dockerfile. */
+export interface BuildDescription {
+  /** `node`: an app. `static`: files for a web server. Others may follow. */
+  kind: string
+  /** The one Squid writes. */
+  dockerfile: string
+  /** `node`, `package-manager` or `start`; others may follow. `asked` is what the project wants when it is something else, and without a `source` it is Squid's default. */
+  choices: { name: string; value: string; asked?: string | null; source?: { file: string; line?: number | null } | null }[]
+  /** The project brings a Dockerfile, which is not used. */
+  leavesOwnDockerfile?: boolean
+  /** What the build puts into files everybody can read. Never the values themselves. */
+  publicValues: { name: string; file: string; looksPrivate: boolean; confirmed: boolean }[]
+}
+
 export interface RecipeCandidate {
   kind: string
   score: number
@@ -109,6 +125,8 @@ export interface RecipeCandidate {
   problem?: string | null
   /** An app of this kind gets the variables a publish gives. Absent when not, and from a server that would ignore them. */
   passesVariables?: boolean
+  /** Only when Squid builds the project itself. */
+  build?: BuildDescription | null
 }
 
 export interface RecipeRecommendations {
