@@ -46,7 +46,9 @@ export function NewVersionModal({ app, toApp, spaceId, steps, onStepsStale, open
 
   useEffect(() => forget, [forget])
 
-  const aboutSteps = replaced ? { steps: 'replace' as const, stepsSha256: replaced } : {}
+  // Not for steps that somebody changed since. While they are not known the server decides, which refuses others.
+  const agreed = steps && steps.sha256 !== replaced ? null : replaced
+  const aboutSteps = agreed ? { steps: 'replace' as const, stepsSha256: agreed } : {}
 
   // The answer was about these steps and no others.
   const askAboutStepsAgain = () => {
@@ -57,7 +59,7 @@ export function NewVersionModal({ app, toApp, spaceId, steps, onStepsStale, open
 
   const start = async (project: UploadedProject, answers: Answers, openedAt: number) => {
     try {
-      const started = await startPublish({ spaceId, projectId: app.projectId, packageId: project.packageId, version: project.version, packageSha256: project.sha256, ...aboutSteps, ...answers })
+      const started = await startPublish({ spaceId, projectId: app.projectId, packageId: project.packageId, version: project.version, packageSha256: project.sha256, ...answers })
       clear()
       onPublished(started)
     } catch (error) {
@@ -109,7 +111,8 @@ export function NewVersionModal({ app, toApp, spaceId, steps, onStepsStale, open
         return
       }
 
-      await start(project, {}, openedAt)
+      // With the publish from here on: a question about it can take long, and the steps can change meanwhile.
+      await start(project, aboutSteps, openedAt)
     } catch (error) {
       if (!controller.signal.aborted) setFailure(apiErrorMessage(error, 'The new version could not be published.'))
     } finally {
@@ -152,7 +155,7 @@ export function NewVersionModal({ app, toApp, spaceId, steps, onStepsStale, open
           {steps?.kept && steps.sha256 ? (
             <div className="mb-3">
               <p className="m-0 text-[13.5px]">You manage the steps of this app. The new version goes online with them as they are.</p>
-              <Checkbox className="mt-1" checked={replaced !== null} onChange={(event) => setReplaced(event.target.checked ? steps.sha256 ?? null : null)}>Let Squid make them again. What was changed in them is lost.</Checkbox>
+              <Checkbox className="mt-1" checked={agreed !== null} onChange={(event) => setReplaced(event.target.checked ? steps.sha256 ?? null : null)}>Let Squid make them again. What was changed in them is lost.</Checkbox>
             </div>
           ) : null}
           <DropZone compact onChosen={(content) => void publish(content)} />
