@@ -2,7 +2,8 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { envelope, fakeApiServer, type FakeAnswer } from 'utils/fakeApiServer'
-import SecretSlotPage, { canMaskMultilineText } from '.'
+import { canMaskMultilineText } from 'utils/maskText'
+import SecretSlotPage from '.'
 
 const SECRET = 'hunter2-PRIVATE-value\nsecond-line'
 const MINUTE = 60_000

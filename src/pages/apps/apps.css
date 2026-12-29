@@ -12,6 +12,7 @@
   text-align: center;
   transition: border-color 150ms ease, background-color 150ms ease;
 }
+.apps-git { margin-top: 20px; }
 .apps-drop.is-compact { min-height: 220px; }
 .apps-drop.is-over { border-color: var(--sq-accent); background: var(--sq-accent-soft); }
 .apps-drop strong { font-size: 18px; font-weight: 600; letter-spacing: -0.015em; color: var(--sq-text-primary); }
@@ -104,3 +105,32 @@
   .apps-field { grid-template-columns: minmax(0, 1fr); }
   .apps-field-label { padding-top: 0; }
 }
+
+.apps-variables { margin: 0 0 12px; padding: 0; list-style: none; }
+.apps-variables:empty { margin: 0; }
+.apps-variable { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 10px 0; }
+.apps-variable + .apps-variable { border-top: 1px solid var(--sq-border-hairline); }
+.apps-variable-label { display: block; padding: 5px 0; font: 500 12.5px/22px ui-monospace, Menlo, monospace; color: var(--sq-text-primary); overflow-wrap: anywhere; }
+.apps-secret { -webkit-text-security: disc; }
+
+.apps-suggestions { margin: 12px 0 0; padding: 0; list-style: none; }
+.apps-suggestion { padding: 14px 0; border-top: 1px solid var(--sq-border-hairline); }
+.apps-suggestion:last-child { padding-bottom: 0; }
+.apps-suggestion code, .apps-quoted code { font: 12.5px/1.5 ui-monospace, Menlo, monospace; overflow-wrap: anywhere; white-space: pre-wrap; }
+
+.apps-sent {
+  max-height: 40vh;
+  margin: 8px 0 0;
+  padding: 12px 14px;
+  overflow: auto;
+  border: 1px solid var(--sq-border-subtle);
+  border-radius: 11px;
+  background: var(--sq-bg-subtle);
+  color: var(--sq-text-primary);
+  font: 12px/1.7 ui-monospace, Menlo, monospace;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.apps-sent:focus-visible { outline: 2px solid var(--sq-accent); outline-offset: 2px; }
+
+.apps-part-settings { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: 10px 14px; }

@@ -6,6 +6,7 @@ import { followLive, type FollowLiveRequest, type LiveOutcome } from 'utils/foll
 import { ApiError } from 'utils/request'
 import type { AppDetail, AppDto } from 'pages/apis/apps'
 import type { AppSetup } from 'pages/apis/appSetups'
+import { NewVersionModal } from './NewVersionModal'
 import Apps from './index'
 import AppPage from './detail'
 import NewApp from './new'
@@ -20,6 +21,7 @@ const getApp = vi.fn()
 const listAppServers = vi.fn()
 const publishApp = vi.fn()
 const goBackTo = vi.fn()
+const appSteps = vi.fn()
 const push = vi.fn()
 const listPackages = vi.fn()
 const recommend = vi.fn()
@@ -45,6 +47,7 @@ vi.mock('pages/apis/apps', () => ({
   listAppServers: () => listAppServers(),
   publishApp: (...args: unknown[]) => publishApp(...args),
   goBackTo: (...args: unknown[]) => goBackTo(...args),
+  getAppSteps: (...args: unknown[]) => appSteps(...args),
   pushAppVersion: (...args: unknown[]) => pushToApp(...args),
   deleteAppVersion: (...args: unknown[]) => takeBack(...args),
 }))
@@ -85,7 +88,7 @@ async function pass(ms: number) {
   for (let left = ms; left > 0; left -= 100) await act(async () => { await vi.advanceTimersByTimeAsync(Math.min(left, 100)) })
 }
 
-function open(path: string) {
+function open(path: string | { pathname: string; state: object }) {
   return render(
     <StrictMode><MemoryRouter initialEntries={[path]}>
       <Routes>
@@ -120,6 +123,7 @@ beforeEach(() => {
   // The released server has no runs: everything else here is how the pages work with it.
   startSetup.mockRejectedValue(new ApiError('Not found', 404, 404))
   openSetups.mockRejectedValue(new ApiError('Not found', 404, 404))
+  appSteps.mockRejectedValue(new ApiError('Not found', 404, 404))
   listPackages.mockResolvedValue({ feedId: 1, packages: [], totalCount: 0 })
   push.mockImplementation((_, options) => Promise.resolve({ package: { packageId: options.packageId, version: '1.0.1', sha256: 'sha-uploaded' }, deduplicated: false }))
   recommend.mockResolvedValue({ selection: { candidates: [{ kind: 'dockerfile', score: 80, reasons: [] }] }, facts: { values: { 'dockerfile.expose.port': '3000' } } })
@@ -204,6 +208,28 @@ describe('New app', () => {
     expect((await readTar(await gunzip(push.mock.calls[0][0]))).map((entry) => entry.path)).toEqual(['index.html'])
   })
 
+  it('aFolder_IsSentWithoutItsSecretFiles_AndThePageSaysSo', async () => {
+    push.mockReturnValue(new Promise(() => {}))
+    open('/Spaces-3/apps/new')
+    const files = ['shop/Dockerfile', 'shop/.env'].map((path) => Object.defineProperty(new File(['x'], path), 'webkitRelativePath', { value: path }))
+    fireEvent.change(await screen.findByTestId('app-folder-input'), { target: { files } })
+
+    expect(await screen.findByText('Secret files are left out.')).toBeInTheDocument()
+    await waitFor(() => expect(push).toHaveBeenCalled())
+    expect((await readTar(await gunzip(push.mock.calls[0][0]))).map((entry) => entry.path)).toEqual(['Dockerfile'])
+  })
+
+  it('anArchive_IsSentAsItIs_AndThePageSaysSo_AlsoWhileItIsSent', async () => {
+    push.mockImplementation((_, { onProgress }) => { onProgress?.(42, 100); return new Promise(() => {}) })
+    open('/Spaces-3/apps/new')
+    const file = new File(['whatever is in it'], 'shop.zip')
+    fireEvent.change(await screen.findByTestId('app-file-input'), { target: { files: [file] } })
+
+    expect(await screen.findByText('Your file is sent as it is, with everything in it. 42% uploaded')).toBeInTheDocument()
+    expect(push.mock.calls[0][0]).toBe(file)
+    expect(screen.queryByText(/Secret files/)).toBeNull()
+  })
+
   it.each([
     ['notes.pdf', undefined, 'Drop one folder, one .zip or .tar.gz file, or a single .html page.'],
     ['shop.zip', 'The archive is protected with a password, so Squid cannot read it. Pack the project again without a password.', undefined],
@@ -258,7 +284,7 @@ describe('New app', () => {
     open('/Spaces-3/apps/new')
     pick()
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('neither a Dockerfile nor an index.html')
+    expect(await screen.findByRole('alert')).toHaveTextContent('nothing in it that it knows how to run')
     expect(removeVersion).toHaveBeenCalledWith(3, 'my-shop', '1.0.1')
   })
 
@@ -466,7 +492,7 @@ describe('App page', () => {
     it.each([
       ['could not be published', () => publishApp.mockRejectedValue(new ApiError('The server is off', 409, 409)), 'The server is off'],
       ['must be built first', () => recommend.mockResolvedValue({ selection: { candidates: [{ kind: 'static-site', score: 90, reasons: [], problem: 'This is a Vite project without its build.' }] }, facts: { values: {} } }), 'This is a Vite project without its build.'],
-      ['holds nothing Squid can run', () => recommend.mockResolvedValue({ selection: { candidates: [] }, facts: { values: {} } }), 'neither a Dockerfile'],
+      ['holds nothing Squid can run', () => recommend.mockResolvedValue({ selection: { candidates: [] }, facts: { values: {} } }), 'nothing in it that it knows how to run'],
     ])('takesBackAVersionThat_%s', async (_, goesWrong, said) => {
       goesWrong()
       await start()
@@ -705,7 +731,7 @@ describe('a publish that goes on by itself', () => {
     ['refused', 'It cannot be published like this', 'web-1 cannot be reached'],
     ['unexpected_error', 'Something went wrong inside Squid', 'This is not a fault of your app.'],
     ['superseded', 'Somebody published this app meanwhile', 'never publishes over'],
-    ['a_code_of_a_newer_server', 'Publishing did not finish', 'Publish again.'],
+    ['a_code_of_a_newer_server', 'Publishing did not finish', 'web-1 cannot be reached.'],
   ])('aPublishThatEndedBeforeTheServer_SaysWhy: %s', async (resultCode, title, help) => {
     getSetup.mockResolvedValue(setup({ status: 'Failed', resultCode, resultDetail: 'web-1 cannot be reached', items: items('Failed') }))
     open('/Spaces-3/apps/publishing/12')
@@ -713,7 +739,7 @@ describe('a publish that goes on by itself', () => {
     const banner = await screen.findByRole('alert')
     expect(banner).toHaveTextContent(title)
     expect(banner).toHaveTextContent(help)
-    expect(banner.textContent?.includes('web-1 cannot be reached')).toBe(resultCode === 'refused')
+    expect(banner.textContent?.includes('web-1 cannot be reached')).toBe(resultCode === 'refused' || resultCode.startsWith('a_code'))
     expect(screen.queryByRole('button', { name: 'Stop publishing' })).not.toBeInTheDocument()
     expect(setupStreams()).toEqual([])
   })
@@ -759,7 +785,7 @@ describe('a publish that goes on by itself', () => {
       expect(startSetup).toHaveBeenCalledTimes(1)
       expect(startSetup.mock.calls[0][0]).not.toHaveProperty('withoutPackageScripts')
 
-      fireEvent.click(screen.getByRole('button', { name: 'Publish without running it' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Publish without running them' }))
 
       await waitFor(() => expect(startSetup).toHaveBeenCalledTimes(2))
       expect(startSetup.mock.calls[1][0]).toEqual({ ...startSetup.mock.calls[0][0], withoutPackageScripts: true })
@@ -771,7 +797,7 @@ describe('a publish that goes on by itself', () => {
       await publish()
       await question()
       startSetup.mockRejectedValueOnce(new ApiError('The server is off', 409, 409))
-      fireEvent.click(screen.getByRole('button', { name: 'Publish without running it' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Publish without running them' }))
 
       expect(await screen.findByText('The server is off')).toBeInTheDocument()
       expect(screen.queryByText(/Squid Apps does not run/)).toBeNull()
@@ -790,7 +816,7 @@ describe('a publish that goes on by itself', () => {
       await places[1][1]()
       await question()
       startSetup.mockReturnValueOnce(new Promise(() => {}))
-      fireEvent.click(screen.getByRole('button', { name: 'Publish without running it' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Publish without running them' }))
       fireEvent.click(screen.getByRole('button', { name: 'Close' }))
 
       await act(async () => {})
@@ -822,13 +848,13 @@ describe('a publish that goes on by itself', () => {
       await places[2][1]()
       await question()
       fireEvent.change(screen.getByLabelText('Port'), { target: { value: 'abc' } })
-      fireEvent.click(screen.getByRole('button', { name: 'Publish without running it' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Publish without running them' }))
 
       await act(async () => {})
       expect(startSetup).toHaveBeenCalledTimes(1)
 
       fireEvent.change(screen.getByLabelText('Port'), { target: { value: '8082' } })
-      fireEvent.click(screen.getByRole('button', { name: 'Publish without running it' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Publish without running them' }))
       await waitFor(() => expect(startSetup).toHaveBeenLastCalledWith(expect.objectContaining({ containerPort: 8082, withoutPackageScripts: true })))
     })
 
@@ -848,7 +874,460 @@ describe('a publish that goes on by itself', () => {
 
     expect(await screen.findAllByRole('alert')).toHaveLength(1)
     expect(screen.getByRole('alert')).toHaveTextContent(`Squid Apps does not run ${named}`)
-    expect(screen.queryByRole('button', { name: 'Publish without running it' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Publish without running/ })).toBeNull()
+  })
+
+  it.each([['PreDeploy.sh', 'it'], [SCRIPTS, 'them']])('aRunThatEndedForScripts_SaysHowMany: %s', async (resultDetail, word) => {
+    getSetup.mockResolvedValue(setup({ status: 'Failed', resultCode: 'package_scripts_not_run', resultDetail, items: items('Failed') }))
+    open('/Spaces-3/apps/publishing/12')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(`Squid asks whether to go on without ${word}.`)
+  })
+
+  describe('fromARepository', () => {
+    const ADDRESS = 'https://github.com/acme/web-shop/tree/main/apps/web'
+    const paste = async (address: string, action: string) => {
+      fireEvent.change(await screen.findByLabelText('Or publish from a Git repository'), { target: { value: address } })
+      fireEvent.click(screen.getByRole('button', { name: action }))
+    }
+    const startNew = async (path = '/Spaces-3/apps/new') => {
+      open(path)
+      await paste(`${ADDRESS.replace('://', '://me:pass@')}/?tab=readme#top`, 'Continue')
+      const publish = await screen.findByRole('button', { name: 'Publish' })
+      await waitFor(() => expect(publish).toBeEnabled())
+      return publish
+    }
+
+    beforeEach(() => { openSetups.mockResolvedValue([]) })
+
+    it.each([['the page of a new app', '/Spaces-3/apps/new'], ['the first page', '/Spaces-3/apps']])('aNewApp_IsPublishedFromTheAddress_WithoutItsPassword: %s', async (_, path) => {
+      listApps.mockResolvedValue([])
+      const publish = await startNew(path)
+
+      expect(screen.getByLabelText('Name')).toHaveValue('web-shop')
+      expect(document.body.textContent).not.toContain('me:pass')
+      fireEvent.click(publish)
+
+      await waitFor(() => expect(startSetup).toHaveBeenCalledWith({ spaceId: 3, name: 'web-shop', machineId: 41, sourceAddress: ADDRESS }))
+      expect(push).not.toHaveBeenCalled()
+    })
+
+    it('aPort_IsSentOnlyWhenOneIsTyped_AndHasToBeOne', async () => {
+      const publish = await startNew()
+      fireEvent.click(screen.getByRole('button', { name: 'Show run details' }))
+      fireEvent.change(screen.getByLabelText('Port'), { target: { value: 'abc' } })
+      fireEvent.click(publish)
+      expect(startSetup).not.toHaveBeenCalled()
+
+      fireEvent.change(screen.getByLabelText('Port'), { target: { value: '3000' } })
+      fireEvent.click(publish)
+      await waitFor(() => expect(startSetup).toHaveBeenCalledWith(expect.objectContaining({ containerPort: 3000 })))
+    })
+
+    it.each([[true], [false]])('aNewVersion_IsPublishedFromIt_WhereTheAppTakesItsOwn: %s', async (canUpload) => {
+      getApp.mockResolvedValue(detail({ canUpload }))
+      open('/Spaces-3/apps/7')
+      fireEvent.click(await screen.findByRole('button', { name: 'Publish new version' }))
+      await act(async () => {})
+
+      if (!canUpload) return expect(screen.queryByLabelText('Or publish from a Git repository')).toBeNull()
+
+      await paste(ADDRESS, 'Publish')
+      await waitFor(() => expect(startSetup).toHaveBeenCalledWith({ spaceId: 3, projectId: 7, sourceAddress: ADDRESS }))
+      expect(pushToApp).not.toHaveBeenCalled()
+    })
+
+    it('aServerWithoutRuns_IsNotOfferedOne', async () => {
+      openSetups.mockRejectedValue(new ApiError('Not found', 404, 404))
+      open('/Spaces-3/apps/new')
+      await act(async () => {})
+
+      expect(screen.getByTestId('app-drop-zone')).toBeInTheDocument()
+      expect(screen.queryByLabelText('Or publish from a Git repository')).toBeNull()
+    })
+
+    it('whatIsNoAddress_IsSaidAtOnce', async () => {
+      open('/Spaces-3/apps/new')
+      await paste('git@github.com:acme/shop.git', 'Continue')
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('Paste the https address of the repository')
+    })
+
+    const newVersion = async () => {
+      getApp.mockResolvedValue(detail({ canUpload: true }))
+      open('/Spaces-3/apps/7')
+      fireEvent.click(await screen.findByRole('button', { name: 'Publish new version' }))
+      await paste(ADDRESS, 'Publish')
+    }
+
+    it.each([['a new app', async () => { fireEvent.click(await startNew()) }], ['a new version', newVersion]])('whatTheServerSaysOfTheAddress_IsShown: %s', async (_, publish) => {
+      startSetup.mockRejectedValue(new ApiError('Validation failed', 400, 200, { code: 400, msg: 'Validation failed', fieldErrors: [{ field: 'SourceAddress', message: 'This host is not allowed.' }] }))
+      await publish()
+
+      expect(await screen.findByText('This host is not allowed.')).toBeInTheDocument()
+    })
+
+    it('aNewVersionThatEndedForScripts_IsPublishedWithoutThem', async () => {
+      getSetup.mockResolvedValue(setup({ status: 'Failed', resultCode: 'package_scripts_not_run', resultDetail: SCRIPTS, items: items('Failed') }))
+      await newVersion()
+      fireEvent.click(await screen.findByRole('button', { name: 'Publish without running them' }))
+
+      await waitFor(() => expect(startSetup).toHaveBeenLastCalledWith({ spaceId: 3, projectId: 7, sourceAddress: ADDRESS, withoutPackageScripts: true }))
+    })
+
+    it('anAnswerThatSomethingIsNotThere_IsShown_AndNotTakenForAServerWithoutRuns', async () => {
+      startSetup.mockRejectedValue(new ApiError('The server is no longer there', 404, 404))
+      fireEvent.click(await startNew())
+
+      expect(await screen.findByText('The server is no longer there')).toBeInTheDocument()
+      expect(publishApp).not.toHaveBeenCalled()
+    })
+
+    it('whatIsMissingFromIt_IsSaidWhileItGoesOn_AndOnTheAppsPage', async () => {
+      const source = { address: ADDRESS, leftOut: ['.env'], leftOutCount: 1, linksLeftOut: ['a', 'b', 'c', 'd', 'e', 'f'], linksLeftOutCount: 60, hasSubmodules: true, usesLfs: false, accessNotKept: true }
+      const fetching = [{ code: 'fetch', state: 'Active', actions: ['cancel'] }, ...items('Pending')]
+      getSetup.mockResolvedValue(setup({ projectId: 7, version: null, items: fetching, source: { address: ADDRESS } }))
+      getApp.mockResolvedValue(detail())
+      open('/Spaces-3/apps/publishing/12')
+
+      expect(await screen.findByText('Getting your project from the repository')).toBeInTheDocument()
+      expect(screen.getByText('Secret files are left out')).toBeInTheDocument()
+      expect(document.body.textContent).not.toMatch(/Version null|Version \./)
+      expect(screen.queryByText(/Left out/)).toBeNull()
+
+      const said = ['Left out because it looks like a secret: .env.', 'Left out because they are links to a place outside: a, b, c, d, e, 55 more.', 'The repository has submodules. Their files are missing.', 'Squid could not keep the access token. You will be asked for it again with the next version.']
+      await waitFor(() => expect(setupStreams()).toHaveLength(1))
+      await tellSetup(deploying({ source }))
+      for (const note of said) expect(screen.getByText(note)).toBeInTheDocument()
+      expect(screen.queryByText(/Git LFS/)).toBeNull()
+
+      await tellSetup(deploying({ status: 'Succeeded', items: items('Done', 'Done'), source }))
+      expect(await screen.findByText('Shop is online')).toBeInTheDocument()
+      for (const note of said) expect(screen.getByText(note)).toBeInTheDocument()
+    })
+
+    it('aRepositoryThatCannotBeRead_SaysWhy', async () => {
+      getSetup.mockResolvedValue(setup({ status: 'Failed', resultCode: 'source_unusable', resultDetail: 'There is no such branch.', items: items('Failed') }))
+      open('/Spaces-3/apps/publishing/12')
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('Squid could not get your project from the repositoryThere is no such branch.')
+    })
+
+    it('aRunThatEndedForScripts_IsPublishedWithoutThem_WithAllThatWasAskedFor', async () => {
+      const publish = await startNew()
+      fireEvent.click(screen.getByRole('button', { name: 'Show run details' }))
+      fireEvent.change(screen.getByLabelText('Port'), { target: { value: '3000' } })
+      getSetup.mockImplementation((id: number) => Promise.resolve(id === 12 ? setup({ status: 'Failed', resultCode: 'package_scripts_not_run', resultDetail: SCRIPTS, items: items('Failed') }) : setup({ id })))
+      fireEvent.click(publish)
+      await question()
+
+      startSetup.mockResolvedValue(setup({ id: 13 }))
+      fireEvent.click(screen.getByRole('button', { name: 'Publish without running them' }))
+
+      await waitFor(() => expect(startSetup).toHaveBeenLastCalledWith({ spaceId: 3, name: 'web-shop', machineId: 41, sourceAddress: ADDRESS, containerPort: 3000, withoutPackageScripts: true }))
+      await waitFor(() => expect(getSetup).toHaveBeenLastCalledWith(13))
+      expect(await screen.findByText(/You can leave this page/)).toBeInTheDocument()
+      expect(screen.queryByText(/Squid Apps does not run/)).toBeNull()
+    })
+  })
+
+  describe('stepsSomebodyChanged', () => {
+    const SHA = 'a'.repeat(64)
+    const LATER = 'b'.repeat(64)
+    const stepsOf = (over: object = {}) => ({ names: ['Deploy shop'], changed: true, kept: false, sha256: SHA, versionWithThem: null, ...over })
+    const ended = (resultDetail: string | null = 'Deploy shop') => setup({ projectId: 7, status: 'Failed', resultCode: 'steps_changed_by_hand', resultDetail, items: items('Failed') })
+    const changedSince = () => new ApiError('They changed after somebody agreed.', 409, 200, { code: 409, msg: 'They changed after somebody agreed.', data: null, errorKind: 'steps_changed_by_hand', fieldErrors: [{ field: 'steps', message: 'Deploy shop' }, { field: 'stepsSha256', message: LATER }] })
+    const keep = () => screen.queryByRole('button', { name: /^Keep (it|them) and publish$/ })
+    const again = () => screen.queryByRole('button', { name: /^Let Squid make (it|them) again$/ })
+    // Answered questions stay in the document here, also those of the tests before, so this is the one that is new.
+    const askToReplace = async () => {
+      const before = screen.queryAllByRole('dialog')
+      await waitFor(() => expect(again()).toBeEnabled())
+      fireEvent.click(again()!)
+
+      return waitFor(() => {
+        const asked = screen.getAllByRole('dialog').find((dialog) => !before.includes(dialog))
+        expect(asked).toBeDefined()
+        return asked!
+      })
+    }
+    const answer = (asked: HTMLElement, name: string) => fireEvent.click(within(asked).getByRole('button', { name }))
+
+    // Published from the app's page, so what was asked for is known to the page of the run.
+    const publishAndEnd = async () => {
+      open('/Spaces-3/apps/7')
+      fireEvent.click(await screen.findByRole('button', { name: 'Publish new version' }))
+      pick('anything.zip')
+      await screen.findByText(/^The steps? /)
+    }
+
+    beforeEach(() => {
+      getApp.mockResolvedValue(detail())
+      appSteps.mockResolvedValue(stepsOf())
+      startSetup.mockReset()
+      startSetup.mockResolvedValueOnce(setup({ projectId: 7 }))
+      startSetup.mockResolvedValue(setup({ id: 13, projectId: 7 }))
+      getSetup.mockImplementation((id: number) => Promise.resolve(id === 12 ? ended() : setup({ id, projectId: 7 })))
+    })
+
+    it('areKept_WhenAPersonSaysSo_WithAllThatWasAskedFor', async () => {
+      await publishAndEnd()
+      expect(screen.getAllByRole('alert')).toHaveLength(1)
+      expect(startSetup.mock.calls[0][0]).not.toHaveProperty('steps')
+      fireEvent.click(keep()!)
+
+      await waitFor(() => expect(startSetup).toHaveBeenCalledTimes(2))
+      expect(startSetup.mock.calls[1][0]).toEqual({ ...startSetup.mock.calls[0][0], steps: 'keep' })
+      expect(await screen.findByText(/You can leave this page/)).toBeInTheDocument()
+      expect(screen.queryByText(/not as Squid made/)).toBeNull()
+    })
+
+    it('areMadeAgain_OnlyAfterASecondYes_AndOnlyTheOnesShown', async () => {
+      await publishAndEnd()
+      const asked = await askToReplace()
+      expect(asked).toHaveTextContent('Whatever was changed in Deploy shop is lost.')
+      expect(startSetup).toHaveBeenCalledTimes(1)
+      answer(asked, 'Make them again')
+
+      await waitFor(() => expect(startSetup).toHaveBeenCalledTimes(2))
+      expect(startSetup.mock.calls[1][0]).toEqual({ ...startSetup.mock.calls[0][0], steps: 'replace', stepsSha256: SHA })
+    })
+
+    it('stay_WhenTheSecondQuestionIsAnsweredWithNo', async () => {
+      await publishAndEnd()
+      answer(await askToReplace(), 'Not now')
+      await act(async () => {})
+
+      expect(startSetup).toHaveBeenCalledTimes(1)
+    })
+
+    it('thatChangedMeanwhile_AreReadAnew_BeforeTheyCanBeReplaced', async () => {
+      await publishAndEnd()
+      await waitFor(() => expect(again()).toBeEnabled())
+      startSetup.mockReset()
+      startSetup.mockRejectedValueOnce(changedSince())
+      startSetup.mockResolvedValue(setup({ id: 13, projectId: 7 }))
+      appSteps.mockResolvedValue(stepsOf({ names: ['Deploy shop', 'Notify'], sha256: LATER }))
+      answer(await askToReplace(), 'Make them again')
+
+      expect(await screen.findByText('They changed after somebody agreed.')).toBeInTheDocument()
+      expect(await screen.findByText('The steps of this app are not as Squid made them: Deploy shop, Notify')).toBeInTheDocument()
+      const asked = await askToReplace()
+      expect(asked).toHaveTextContent('Whatever was changed in Deploy shop, Notify is lost.')
+      answer(asked, 'Make them again')
+      await waitFor(() => expect(startSetup).toHaveBeenLastCalledWith(expect.objectContaining({ steps: 'replace', stepsSha256: LATER })))
+    })
+
+    it('thatThisVersionCannotUse_AreNotOfferedToBeKeptAgain: said before', async () => {
+      getSetup.mockResolvedValue(ended())
+      await publishAndEnd()
+      fireEvent.click(keep()!)
+
+      expect(await screen.findByText(/It cannot go online with it as it is/)).toBeInTheDocument()
+      expect(keep()).toBeNull()
+      expect(again()).toBeInTheDocument()
+    })
+
+    it.each([
+      ['kept for good', stepsOf({ kept: true }), 'Deploy shop', /It cannot go online with it as it is/],
+      ['gone', stepsOf({ names: [] }), null, /^The steps Squid made for this app are gone$/],
+    ])('thatThisVersionCannotUse_AreNotOfferedToBeKeptAgain: %s', async (_, steps, named, said) => {
+      appSteps.mockResolvedValue(steps)
+      getSetup.mockResolvedValue(ended(named))
+      await publishAndEnd()
+
+      expect(await screen.findByText(said)).toBeInTheDocument()
+      expect(keep()).toBeNull()
+      expect(again()).toBeEnabled()
+    })
+
+    // The server refused because they are other ones by now, which says nothing of keeping these.
+    it('thatChangedBeforeTheyWereReplaced_CanStillBeKept', async () => {
+      appSteps.mockResolvedValue(stepsOf({ kept: true }))
+      getSetup.mockResolvedValue(ended())
+      await publishAndEnd()
+      await screen.findByText(/It cannot go online with it as it is/)
+      await waitFor(() => expect(again()).toBeEnabled())
+      answer(await askToReplace(), 'Make them again')
+
+      await waitFor(() => expect(startSetup).toHaveBeenLastCalledWith(expect.objectContaining({ steps: 'replace' })))
+      await waitFor(() => {
+        expect(screen.queryByText(/It cannot go online with it as it is/)).toBeNull()
+        expect(keep()).toBeEnabled()
+        expect(again()).toBeEnabled()
+      })
+    })
+
+    it('thatCannotBeRead_CanOnlyBeKept', async () => {
+      appSteps.mockRejectedValue(new ApiError('No', 403, 403))
+      await publishAndEnd()
+
+      expect(await screen.findByText(/could not read the steps/)).toBeInTheDocument()
+      expect(again()).toBeNull()
+      expect(keep()).toBeEnabled()
+    })
+
+    it('theVersionThatStillHasThem_IsNamed', async () => {
+      appSteps.mockResolvedValue(stepsOf({ versionWithThem: '1.0.0' }))
+      await publishAndEnd()
+
+      expect(await screen.findByText(/Version 1\.0\.0 was published with it, so its release still shows it\./)).toBeInTheDocument()
+    })
+
+    it('openedElsewhere_SaysWhereItIsAsked_AndOffersNothingItCannotDo', async () => {
+      open('/Spaces-3/apps/publishing/12')
+
+      expect(await screen.findByText(/Publish it again, and Squid asks what becomes of it\./)).toBeInTheDocument()
+      expect(keep()).toBeNull()
+      expect(again()).toBeNull()
+    })
+
+    it.each([[[], false], [['MachineEdit'], true]])('deployIsOfferedOnlyToWhoMayOpenIt: %s', async (more, offered) => {
+      permissions = [...PUBLISH_PERMISSIONS, ...more]
+      open('/Spaces-3/apps/publishing/12')
+      await screen.findByText(/not as Squid made it/)
+      await act(async () => {})
+
+      expect(screen.queryByRole('link', { name: 'Look at it in Deploy' })?.getAttribute('href') ?? null).toBe(offered ? '/Spaces-3/projects/shop/deployments/process' : null)
+    })
+
+    it('bothQuestions_AreAnsweredOneAfterTheOther', async () => {
+      getSetup.mockImplementation((id: number) => Promise.resolve(id === 12 ? ended() : setup({ id, projectId: 7, status: 'Failed', resultCode: 'package_scripts_not_run', resultDetail: SCRIPTS, items: items('Failed') })))
+      await publishAndEnd()
+      fireEvent.click(keep()!)
+      await question()
+      fireEvent.click(screen.getByRole('button', { name: 'Publish without running them' }))
+
+      await waitFor(() => expect(startSetup).toHaveBeenLastCalledWith({ ...startSetup.mock.calls[0][0], steps: 'keep', withoutPackageScripts: true }))
+    })
+
+    describe('theWayBack', () => {
+      const CHECK = /Let Squid make them again/
+      const openDialog = async () => {
+        open('/Spaces-3/apps/7')
+        expect(await screen.findByText(/Managed by you/)).toBeInTheDocument()
+        fireEvent.click(screen.getByRole('button', { name: 'Publish new version' }))
+      }
+
+      beforeEach(() => appSteps.mockResolvedValue(stepsOf({ kept: true })))
+
+      it.each([[true], [false]])('isOfferedWithANewVersion_AndTakenOnlyWhenTicked: %s', async (ticked) => {
+        await openDialog()
+        const box = await screen.findByRole('checkbox', { name: CHECK })
+        expect(box).not.toBeChecked()
+        if (ticked) fireEvent.click(box)
+        pick('anything.zip')
+
+        await waitFor(() => expect(startSetup).toHaveBeenCalledTimes(1))
+        const sent = startSetup.mock.calls[0][0]
+        expect([sent.steps, sent.stepsSha256]).toEqual(ticked ? ['replace', SHA] : [undefined, undefined])
+      })
+
+      it('goesAlongWithAnAddress', async () => {
+        getApp.mockResolvedValue(detail({ canUpload: true }))
+        openSetups.mockResolvedValue([])
+        await openDialog()
+        fireEvent.click(await screen.findByRole('checkbox', { name: CHECK }))
+        fireEvent.change(await screen.findByLabelText('Or publish from a Git repository'), { target: { value: 'https://github.com/acme/shop' } })
+        fireEvent.click(screen.getByRole('button', { name: 'Publish' }))
+
+        await waitFor(() => expect(startSetup).toHaveBeenCalledWith({ spaceId: 3, projectId: 7, sourceAddress: 'https://github.com/acme/shop', steps: 'replace', stepsSha256: SHA }))
+      })
+
+      it('stepsThatChangedMeanwhile_HaveToBeTickedAgain', async () => {
+        await openDialog()
+        fireEvent.click(await screen.findByRole('checkbox', { name: CHECK }))
+        startSetup.mockReset()
+        startSetup.mockRejectedValueOnce(changedSince())
+        startSetup.mockResolvedValue(setup({ id: 13 }))
+        appSteps.mockResolvedValue(stepsOf({ kept: true, sha256: LATER }))
+        pick('anything.zip')
+
+        expect(await screen.findByText('They changed after somebody agreed.')).toBeInTheDocument()
+        const box = await screen.findByRole('checkbox', { name: CHECK })
+        expect(box).not.toBeChecked()
+        fireEvent.click(box)
+        pick('anything.zip')
+        await waitFor(() => expect(startSetup).toHaveBeenLastCalledWith(expect.objectContaining({ stepsSha256: LATER })))
+      })
+
+      it('isNotAskedAboutStepsThatAreGone_WhileTheNewOnesAreRead', async () => {
+        await openDialog()
+        fireEvent.click(await screen.findByRole('checkbox', { name: CHECK }))
+        startSetup.mockReset()
+        startSetup.mockRejectedValueOnce(changedSince())
+        let read: (steps: object) => void = () => {}
+        appSteps.mockReturnValue(new Promise((resolve) => { read = resolve }))
+        pick('anything.zip')
+
+        expect(await screen.findByText('They changed after somebody agreed.')).toBeInTheDocument()
+        const offered = screen.queryAllByRole('checkbox', { name: CHECK }).length
+        // Before anything is compared: a test that fails while something is still being read never ends.
+        await act(async () => read(stepsOf({ kept: true, sha256: LATER })))
+
+        expect(offered).toBe(0)
+        expect(screen.getByRole('checkbox', { name: CHECK })).not.toBeChecked()
+      })
+
+      it('aTick_IsForTheStepsItWasMadeFor_AndNotForThoseReadLater', async () => {
+        const dialog = (sha256: string) => <NewVersionModal app={detail()} toApp={false} spaceId={3} steps={stepsOf({ kept: true, sha256 })} onStepsStale={() => {}} open onClose={() => {}} onPublished={() => {}} />
+        const page = render(dialog(SHA))
+        fireEvent.click(screen.getByRole('checkbox', { name: CHECK }))
+        expect(screen.getByRole('checkbox', { name: CHECK })).toBeChecked()
+
+        page.rerender(dialog(LATER))
+        expect(screen.getByRole('checkbox', { name: CHECK })).not.toBeChecked()
+        pick('anything.zip')
+
+        await waitFor(() => expect(startSetup).toHaveBeenCalledTimes(1))
+        expect(startSetup.mock.calls[0][0]).not.toHaveProperty('steps')
+      })
+
+      it('aTick_StaysWithItsPublish_WhileAQuestionAboutThatIsOpen', async () => {
+        const dialog = (sha256: string) => <NewVersionModal app={detail()} toApp={false} spaceId={3} steps={stepsOf({ kept: true, sha256 })} onStepsStale={() => {}} open onClose={() => {}} onPublished={() => {}} />
+        startSetup.mockReset()
+        startSetup.mockRejectedValueOnce(new ApiError('refused', 409, 200, { code: 409, fieldErrors: [{ field: 'withoutPackageScripts', message: 'PreDeploy.sh' }] }))
+        startSetup.mockResolvedValue(setup({ id: 13 }))
+        const page = render(dialog(SHA))
+        fireEvent.click(screen.getByRole('checkbox', { name: CHECK }))
+        pick('anything.zip')
+        const without = await screen.findByRole('button', { name: 'Publish without running it' })
+        page.rerender(dialog(LATER))
+        fireEvent.click(without)
+
+        await waitFor(() => expect(startSetup).toHaveBeenCalledTimes(2))
+        expect(startSetup.mock.calls[1][0]).toMatchObject({ withoutPackageScripts: true, steps: 'replace', stepsSha256: SHA })
+      })
+
+      it('isForgottenWhenTheDialogIsClosed', async () => {
+        await openDialog()
+        fireEvent.click(await screen.findByRole('checkbox', { name: CHECK }))
+        fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+        fireEvent.click(screen.getByRole('button', { name: 'Publish new version' }))
+
+        await waitFor(() => expect(screen.getByRole('checkbox', { name: CHECK })).not.toBeChecked())
+      })
+    })
+
+    it.each([['as Squid made them', () => appSteps.mockResolvedValue(stepsOf({ changed: false, sha256: null }))], ['changed, and nobody decided yet', () => {}], ['a server that cannot tell', () => appSteps.mockRejectedValue(new ApiError('Not found', 404, 404))]])('withoutAnyKept_TheAppsPageSaysNothingOfSteps: %s', async (_, given) => {
+      given()
+      open('/Spaces-3/apps/7')
+      fireEvent.click(await screen.findByRole('button', { name: 'Publish new version' }))
+      expect(await screen.findByTestId('app-file-input')).toBeInTheDocument()
+      await waitFor(() => expect(appSteps).toHaveBeenCalled())
+
+      expect(screen.queryByText(/Managed by you|manage the steps/)).toBeNull()
+      expect(screen.queryByRole('checkbox')).toBeNull()
+    })
+
+    it('areNotAskedFor_WhereNobodyMayPublish', async () => {
+      getApp.mockResolvedValue(detail({ canPublish: false }))
+      open('/Spaces-3/apps/7')
+      await screen.findByText('Recent versions')
+      await act(async () => {})
+
+      expect(appSteps).not.toHaveBeenCalled()
+    })
   })
 
   const ports = (...pairs: Array<[string, string]>) => pairs.map(([from, to]) => ({ code: 'port_mismatch', changed: 'container_port', from, to }))
@@ -886,6 +1365,36 @@ describe('a publish that goes on by itself', () => {
     await tellSetup(deploying({ status: 'Succeeded', items: items('Done', 'Done'), repairs: repairs as AppSetup['repairs'] }))
     expect(await screen.findByText('Shop is online')).toBeInTheDocument()
     expect(screen.queryByText(/changed the port/)).toBeNull()
+  })
+
+  it.each([
+    ['1.0.1.1', '1.0.1', 'Published again as 1.0.1.1, with the same files. Version 1.0.1 was published with other settings and stays as it was.'],
+    ['1.0.1', undefined, null],
+  ])('theSameFilesUnderAnotherVersion_AreSaidWhileItGoesOn_AndOnTheAppsPage: %s', async (version, copiedFrom, told) => {
+    getSetup.mockResolvedValue(setup({ projectId: 7, version, copiedFrom }))
+    getApp.mockResolvedValue(detail())
+    open('/Spaces-3/apps/publishing/12')
+
+    expect(await screen.findByText(/You can leave this page/)).toHaveTextContent(told ?? 'Version 1.0.1. You can leave')
+
+    await waitFor(() => expect(setupStreams()).toHaveLength(1))
+    await tellSetup(deploying({ status: 'Succeeded', version, copiedFrom, items: items('Done', 'Done') }))
+
+    expect(await screen.findByText('Shop is online')).toBeInTheDocument()
+    if (told) expect(screen.getByText(told)).toBeInTheDocument()
+    else expect(screen.queryByText(/with the same files/)).toBeNull()
+  })
+
+  it.each([
+    ['variables', 'was published before without its variables, and stays as it was. Publish a new version.'],
+    ['parts', 'was published before with other parts,'],
+    ['steps', 'was published before with other steps,'],
+    ['something newer', 'was published before with other settings,'],
+  ])('aVersionThatCannotGetWhatWasChosen_SaysWhatItIsWithout: %s', async (resultDetail, told) => {
+    getSetup.mockResolvedValue(setup({ projectId: 7, status: 'Failed', resultCode: 'release_without_settings', resultDetail, items: items('Failed') }))
+    open('/Spaces-3/apps/publishing/12')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(told)
   })
 
   it('aRepairThatCouldNotBePublished_SaysWhyItFailedBefore_AndNotThatThePortWasChanged', async () => {

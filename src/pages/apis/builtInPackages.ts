@@ -9,6 +9,46 @@ export function isBuiltInFeedType(feedType: string | null | undefined) {
 /** What inspection found in a package: computed facts only (a file list is not part of the wire contract). */
 export interface PackageFacts {
   values: Record<string, string>
+  /** The environment variables the project says it reads. Absent when it names none, and from an older server. */
+  variables?: PackageVariable[] | null
+  /** Absent when there is none, and from an older server. */
+  findings?: { key: string }[] | null
+  /** The programs it runs as, when it has several. Absent when not, and from an older server. */
+  parts?: PackagePart[] | null
+}
+
+/** What the project's files say of one of its programs. A suggestion: what is not known is left out. */
+export interface PackagePart {
+  name: string
+  dockerfile?: string | null
+  folder?: string | null
+  stage?: string | null
+  command?: string | null
+  /** There is a command, and it is not told because it may hold a secret or does not fit in one line. */
+  commandLeftOut?: boolean
+  port?: number | null
+  public?: boolean | null
+  healthPath?: string | null
+  /** Only those by which it differs from the other parts. */
+  variables?: PackageVariable[] | null
+  source?: { file: string; line?: number | null } | null
+  /** Its command was left out, or the Dockerfile it names is not there. */
+  needsPerson?: boolean
+}
+
+/** A variable the project's own files name. Its value is a default worth using, never a secret. */
+export interface PackageVariable {
+  name: string
+  value?: string | null
+  /** Who can give it a value: `Platform`, `RandomSecret`, `Service`, `Default` or `Person`. */
+  kind: string
+  secret: boolean
+  /** Read while the app is built, so a value for the running app comes too late. */
+  buildTime: boolean
+  /** The example names localhost, which inside a container is the container itself. */
+  namesLocalhost: boolean
+  needsPerson: boolean
+  source?: { file: string; line?: number | null } | null
 }
 
 export interface BuiltInPackageDto {
@@ -84,12 +124,30 @@ export interface BuiltInFeedSummary {
   storeWarnings?: string[] | null
 }
 
+/** How Squid builds a project that has no Dockerfile. */
+export interface BuildDescription {
+  /** `node`: an app. `static`: files for a web server. Others may follow. */
+  kind: string
+  /** The one Squid writes. */
+  dockerfile: string
+  /** `node`, `package-manager` or `start`; others may follow. `asked` is what the project wants when it is something else, and without a `source` it is Squid's default. */
+  choices: { name: string; value: string; asked?: string | null; source?: { file: string; line?: number | null } | null }[]
+  /** The project brings a Dockerfile, which is not used. */
+  leavesOwnDockerfile?: boolean
+  /** What the build puts into files everybody can read. Never the values themselves. */
+  publicValues: { name: string; file: string; looksPrivate: boolean; confirmed: boolean }[]
+}
+
 export interface RecipeCandidate {
   kind: string
   score: number
   reasons: string[]
   /** Why this package cannot be published this way, in the server's words. */
   problem?: string | null
+  /** An app of this kind gets the variables a publish gives. Absent when not, and from a server that would ignore them. */
+  passesVariables?: boolean
+  /** Only when Squid builds the project itself. */
+  build?: BuildDescription | null
 }
 
 export interface RecipeRecommendations {
@@ -184,6 +242,52 @@ export async function listBuiltInPackageVersions(packageId: string) {
 
 export function getRecipeRecommendations(packageId: string, version: string) {
   return apiV2.get<RecipeRecommendations>(`${versionPath(packageId, version)}/recipe-recommendations`)
+}
+
+/** Something the AI suggests, with the place in the project that shows it. Leave out a kind that is not known here. */
+export interface PackageProposal {
+  id: string
+  kind: string
+  /** The port, the page or the variable's value. Null for a secret, and when only a person can know it. */
+  value?: string | null
+  /** Of a variable. */
+  name?: string | null
+  isSecret?: boolean
+  /** In the AI's words. */
+  reason?: string | null
+  file?: string | null
+  line?: number | null
+  quote?: string | null
+}
+
+export interface PackageAdvice {
+  /** Whether it can be asked now. */
+  available: boolean
+  /** Where the project's files would go. */
+  provider?: string | null
+  model?: string | null
+  /** The question asked last about this very file; all that follows is empty when nobody asked. */
+  id?: number | null
+  status?: 'Waiting' | 'Running' | 'Done' | 'Failed' | null
+  resultCode?: string | null
+  proposals?: PackageProposal[] | null
+}
+
+const advicePath = (packageId: string, version: string) => `${versionPath(packageId, version)}/advice`
+
+export const packageAdviceEventsPath = (packageId: string, version: string) => `${advicePath(packageId, version)}/events`
+
+export function getPackageAdvice(packageId: string, version: string) {
+  return apiV2.get<PackageAdvice>(advicePath(packageId, version), { noCache: true, silentLoading: true })
+}
+
+/** Sends files of the version to the model. It is refused when that is not the named one any more. */
+export function askForPackageAdvice(packageId: string, version: string, question: { spaceId: number; packageSha256: string; provider: string; model: string }) {
+  return apiV2.post<PackageAdvice>(advicePath(packageId, version), question)
+}
+
+export function cancelPackageAdvice(packageId: string, version: string, spaceId: number) {
+  return apiV2.post<PackageAdvice>(`${advicePath(packageId, version)}/cancellation`, { spaceId })
 }
 
 const versionRulesPath = (feedId: number) => `/v2/external-feeds/${feedId}/package-version-rules`

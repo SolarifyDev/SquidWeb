@@ -1,12 +1,27 @@
-import { fileBodyConfig, type PushBuiltInPackageData, type PushBuiltInPackageOptions } from './builtInPackages'
+import { fileBodyConfig, type PackageAdvice, type PushBuiltInPackageData, type PushBuiltInPackageOptions } from './builtInPackages'
 import { apiV2, getPage, type RequestConfig } from 'utils/request'
 
 export type AppStatus = 'Online' | 'Publishing' | 'NeedsAttention' | 'NotOnline'
 
+/** What helps after a publish that did not work, for whoever may publish the app. The server decides it. */
+export interface PublishHelp {
+  /** The best first. One this page does not know is left out. */
+  actions: string[]
+  /** What `change_field` or `answer` is about, by its name in {@link PublishAppCommand}. */
+  fields?: string[]
+  repair?: string
+  /** Who has to do something first: `publisher`, `server` or `administrator`. */
+  who: string
+}
+
 export interface AppProblem {
   code: string
   detail?: string | null
+  /** The part of the app it is about. Absent when it is about the whole app, and from a server that does not say. */
+  part?: string | null
   version?: string | null
+  /** Absent for an older publish, and from a server that does not say. */
+  help?: PublishHelp | null
 }
 
 export interface AppServerRef {
@@ -19,7 +34,7 @@ export interface AppDto {
   name: string
   slug: string
   packageId: string
-  /** The recipe it was made with: `dockerfile`, `static-site` or `kubernetes-containers`. */
+  /** The recipe it was made with: `dockerfile`, `build`, `static-site` or `kubernetes-containers`. */
   kind: string
   status: AppStatus
   /** `http://host:port`; absent when the server could not tell. */
@@ -54,6 +69,25 @@ export interface AppVersionOrigin {
   kind: string
   uploadedBy?: string | null
   commit?: string | null
+  /** The repository Squid fetched it from. Absent, with the two below, for an uploaded file. */
+  repository?: string | null
+  reference?: string | null
+  folder?: string | null
+}
+
+/** One of the programs an app runs as, as a person decided it. All of them are published together. */
+export interface AppPart {
+  name: string
+  /** Relative to the project, as the folder. */
+  dockerfile?: string
+  folder?: string
+  stage?: string
+  /** What it is started with instead of the image's own command. */
+  command?: string
+  port?: number
+  /** People open this one; exactly one is. */
+  public?: boolean
+  healthPath?: string
 }
 
 export interface AppDetail extends AppDto {
@@ -64,7 +98,23 @@ export interface AppDetail extends AppDto {
   uploadRefusal?: string | null
   containerPort?: number | null
   healthPath?: string | null
+  /** The public one has the port and the page that are used now. Absent for an app that is one program, and from a server that knows no parts. */
+  parts?: AppPart[] | null
   versions: AppVersion[]
+  /** Where it was last published from. Absent when that is no repository, for somebody who may not change the app, and from an older server. */
+  source?: AppSource | null
+}
+
+/** The repository of an app. The access token itself is never told. */
+export interface AppSource {
+  /** Null while nothing was fetched from it. */
+  address?: string | null
+  hasAccessToken: boolean
+  /** The name of whoever gave it; absent from an older server. */
+  accessGivenBy?: string | null
+  accessTokenDate?: string | null
+  /** Since when its host refuses the token; null while it works. */
+  accessTokenRefusedDate?: string | null
 }
 
 export interface AppServer {
@@ -74,20 +124,79 @@ export interface AppServer {
   reason?: string | null
 }
 
+/** One of the variables an app itself runs with, as a publish gives it. One that is not named keeps what it has. */
+export interface AppVariableInput {
+  name: string
+  /** Only this part of the app gets it; left out for the whole app. */
+  part?: string
+  value?: string
+  isSensitive?: boolean
+  /** Squid makes a random secret, unless it has a value already. */
+  generate?: boolean
+  /** Takes it away. */
+  remove?: boolean
+}
+
+export interface AppVariable {
+  name: string
+  /** Absent when it is for the whole app. */
+  part?: string | null
+  /** Null for a secret. */
+  value?: string | null
+  isSensitive: boolean
+  /** Made on the project's Variables page, for more or less than where the app runs. A publish does not touch it. */
+  isFromVariablesPage: boolean
+  /** Whether the online version has it as it is now; null when that cannot be told. */
+  inUse?: boolean | null
+}
+
+export interface AppVariables {
+  canEdit: boolean
+  items: AppVariable[]
+}
+
 export interface PublishAppCommand {
   spaceId: number
   /** Left out for a new app. */
   projectId?: number
   name?: string
   machineId?: number
-  packageId: string
-  version: string
+  /** With `version`, a package that was uploaded. Left out with `sourceAddress`. */
+  packageId?: string
+  version?: string
+  /** Instead of a version: a repository, or a folder in it. Only for a server that has publishes that go on by themselves. */
+  sourceAddress?: string
+  /** With `sourceAddress`, for a private repository. Once it worked, the server keeps it for the app. Never kept with a page: see `withoutValues`. */
+  accessToken?: string
+  accessTokenUser?: string
   containerPort?: number
   healthPath?: string
+  variables?: AppVariableInput[]
+  /** All the parts it runs as from now on, and none to make it one program again. Left out, it keeps those it has. The port and the page of the public one are given in it. */
+  parts?: AppPart[]
   /** The file of the version that was shown: Squid publishes this one or nothing, as a version can be uploaded again with another file. An older server ignores it. */
   packageSha256?: string
+  /** Values that look private and that the person says everybody may read. Only with `packageSha256`, the file they looked at. */
+  confirmedPublicNames?: string[]
   /** Publishes also when the project holds scripts meant for the server, which Squid Apps does not run. */
   withoutPackageScripts?: boolean
+  /** What becomes of the app's steps when somebody changed them: they stay, or Squid makes them again and what was changed is lost. */
+  steps?: 'keep' | 'replace'
+  /** With `replace`: the steps that may be lost, as {@link AppSteps.sha256}. Others by now, and nothing is replaced. */
+  stepsSha256?: string
+}
+
+/** The steps Squid made for an app, and whether they are still its own. */
+export interface AppSteps {
+  /** Empty when somebody deleted them. */
+  names: string[]
+  /** They are not as Squid made them. */
+  changed: boolean
+  /** A person said that they stay, so Squid no longer makes them. */
+  kept: boolean
+  sha256?: string | null
+  /** The version that was published with the steps as they are now, so its release still shows them. */
+  versionWithThem?: string | null
 }
 
 export interface PublishAppResult {
@@ -96,6 +205,16 @@ export interface PublishAppResult {
   releaseId: number
   deploymentId: number
   taskId: number
+}
+
+/** What the AI can be asked about a failed publish, and what it said. */
+export interface FailureAdvice extends PackageAdvice {
+  /** All that would be sent about the failure. Absent when nobody can be asked, and from anything but the read. */
+  text?: string | null
+  /** Of exactly that text. */
+  textSha256?: string | null
+  /** In the AI's words, with the line of the text it rests on. */
+  explanation?: { text: string; line?: number | null; quote?: string | null } | null
 }
 
 const BASE = '/v2/apps'
@@ -116,12 +235,38 @@ export function findApp(projectId: number) {
   return apiV2.getOrNull<AppDetail>(`${BASE}/${projectId}`, FRESH)
 }
 
+export function getAppSteps(projectId: number) {
+  return apiV2.get<AppSteps>(`${BASE}/${projectId}/steps`, FRESH)
+}
+
+export function getAppVariables(projectId: number) {
+  return apiV2.get<AppVariables>(`${BASE}/${projectId}/variables`, FRESH)
+}
+
 export async function listAppServers() {
   return (await getPage<AppServer>(`${BASE}/servers`, ALL, {}, FRESH)).items
 }
 
 export function publishApp(command: PublishAppCommand) {
   return apiV2.post<PublishAppResult>(`${BASE}/publish`, command)
+}
+
+const failureAdvicePath = (projectId: number, taskId: number) => `${BASE}/${projectId}/failures/${taskId}/advice`
+
+export const failureAdviceEventsPath = (projectId: number, taskId: number) => `${failureAdvicePath(projectId, taskId)}/events`
+
+/** Asks nobody: it only says what would be sent, and what was answered before. */
+export function getFailureAdvice(projectId: number, taskId: number) {
+  return apiV2.get<FailureAdvice>(failureAdvicePath(projectId, taskId), FRESH)
+}
+
+/** Sends the text to the model. It is refused when that is another text, or goes to another model, than the one that is named. */
+export function askForFailureAdvice(projectId: number, taskId: number, question: { provider: string; model: string; textSha256: string }) {
+  return apiV2.post<FailureAdvice>(failureAdvicePath(projectId, taskId), question)
+}
+
+export function cancelFailureAdvice(projectId: number, taskId: number) {
+  return apiV2.post<FailureAdvice>(`${failureAdvicePath(projectId, taskId)}/cancellation`, {})
 }
 
 /** Stores a new version of the app's own package; the server knows which package that is. */
@@ -132,6 +277,11 @@ export function pushAppVersion(projectId: number, body: Blob, options: Pick<Push
 /** Takes back a version just uploaded with {@link pushAppVersion}. */
 export function deleteAppVersion(projectId: number, version: string) {
   return apiV2.delete<{ deleted: boolean }>(`${BASE}/${projectId}/versions/${encodeURIComponent(version)}`)
+}
+
+/** Forgets the access token kept for the app's private repository. */
+export function removeAppAccessToken(projectId: number) {
+  return apiV2.delete<unknown>(`${BASE}/${projectId}/source/access-token`)
 }
 
 /** Deploys an earlier version again, on the app's own servers only. */

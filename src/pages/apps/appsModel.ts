@@ -1,6 +1,8 @@
 import type { StatusTone } from 'components/listPage/ListPage'
 import type { AppDetail, AppDto, AppProblem, AppStatus, AppVersionOrigin } from 'pages/apis/apps'
-import type { PackageFacts, RecipeRecommendations } from 'pages/apis/builtInPackages'
+import type { PackageFacts, PackagePart, BuildDescription, RecipeRecommendations } from 'pages/apis/builtInPackages'
+import { isFixedInSettings } from './help'
+import { namedIn, type NamedVariable } from './variables'
 import type { ServerTaskActivityNodeDto, ServerTaskDetailsDto } from 'pages/apis/serverTask'
 
 /** Why nobody can upload a new version of this app here, for somebody who could publish it. */
@@ -35,14 +37,14 @@ type ProblemWriter = (detail: string | null, kind?: string) => ProblemText
 /** The kind of an app whose Dockerfile Squid wrote, so the person has none to look at. */
 const BUILT_BY_SQUID = 'build'
 
-const PROBLEMS: Record<string, ProblemWriter> = {
+export const PROBLEMS: Record<string, ProblemWriter> = {
   no_docker: () => ({ title: 'The server has no Docker', help: 'Apps run in Docker. Install it on the server, then publish again.' }),
   docker_unreachable: () => ({ title: 'Docker on the server is not answering', help: 'Start Docker, or allow the account Squid uses there to use it, then publish again.' }),
   build_failed: (nodeVersion, kind) => ({
     title: 'Your app could not be built',
     help: `${nodeVersion ? `It was built with Node ${nodeVersion}, but the project asks for another version. ` : ''}The technical log shows the ${kind === BUILT_BY_SQUID ? 'step' : 'line in your Dockerfile'} that failed. Fix it and publish a new version.`,
   }),
-  agent_too_old: () => ({ title: 'The Squid agent on the server is too old for this project', help: 'The project holds scripts that Squid Apps does not run, and this agent cannot leave them out. Nothing was changed on the server. Update the agent, then publish again.' }),
+  agent_too_old: () => ({ title: 'The Squid agent on the server is too old for this project', help: 'The project holds scripts that Squid Apps does not run, and this agent cannot leave them out. The new version was not started. Update the agent, then publish again.' }),
   build_too_long: (minutes) => ({ title: 'Building your app took too long', help: `Squid gave up${minutes ? ` after ${minutes} minutes` : ''}. The technical log shows how far it got. Make the build shorter or use a faster server, then publish again.` }),
   server_too_small: (detail) => ({
     title: detail === 'memory' ? 'The server has too little free memory to build your app' : detail === 'disk' ? 'The server has too little free disk space to build your app' : 'The server is too small to build your app',
@@ -59,11 +61,17 @@ const PROBLEMS: Record<string, ProblemWriter> = {
   server_unreachable: () => ({ title: 'Squid cannot reach the server', help: 'Your app may still be running. Check that the server is on and connected.' }),
   waiting: () => ({ title: 'Publishing is waiting for someone', help: 'Somebody has to let it continue, or stop it. Until then no other version of this app can be published.', fixInTasks: true }),
   cancelled: () => ({ title: 'Publishing was stopped', help: 'Publish again when you are ready.' }),
+  superseded: (detail) => ({ title: `${detail ? `Version ${detail}` : 'A newer version'} went online first`, help: 'This one waited meanwhile, so Squid left it out and nothing of it was started. Publish it again if you want to go back to it.' }),
   timed_out: () => ({ title: 'Publishing took too long', help: 'Publish again; if it keeps happening, the technical log shows where it waits.' }),
 }
 
+const titleOfPart = (title: string, part: string) => (title.startsWith('Your app ') ? `The part ${part} ${title.slice('Your app '.length)}` : `${title}, because of the part ${part}`)
+
 export function describeProblem(problem: AppProblem, kind?: string): ProblemText {
-  return PROBLEMS[problem.code]?.(problem.detail ?? null, kind) ?? { title: 'Publishing did not finish', help: 'The technical log shows what happened.' }
+  const written = PROBLEMS[problem.code]?.(problem.detail ?? null, kind) ?? { title: 'Publishing did not finish', help: 'The technical log shows what happened.' }
+  const text = problem.part ? { ...written, title: titleOfPart(written.title, problem.part) } : written
+
+  return problem.help ? { ...text, fixInSettings: isFixedInSettings(problem.help) } : text
 }
 
 /** What to say about scripts in a project that are meant to run on the server itself. */
@@ -72,6 +80,15 @@ export function scriptsText(files: string): ProblemText {
     title: `Squid Apps does not run ${files}`,
     help: 'It never runs scripts on the server itself. Work your app needs before it starts, such as updating its database, can go into the start command of your Dockerfile.',
   }
+}
+
+/** What to say when a new version would replace steps that somebody changed. */
+export function stepsText(names: string[]): ProblemText {
+  if (names.length === 0) return { title: 'The steps Squid made for this app are gone', help: 'Without them this version cannot go online.' }
+
+  const [step, are] = names.length === 1 ? ['step', 'is'] : ['steps', 'are']
+
+  return { title: `The ${step} of this app ${are} not as Squid made ${names.length === 1 ? 'it' : 'them'}: ${names.join(', ')}`, help: 'This version needs new steps, and Squid does not replace what somebody changed without asking.' }
 }
 
 /** What the app's visitors get while there is a problem. */
@@ -98,6 +115,7 @@ const UNITS: Array<[Intl.RelativeTimeFormatUnit, number]> = [['day', 86_400_000]
 export function originOf(origin: AppVersionOrigin | null | undefined) {
   const parts = [
     origin?.kind === 'upload' && origin.uploadedBy ? `uploaded by ${origin.uploadedBy}` : '',
+    origin?.kind === 'git' && origin.repository ? `from ${origin.repository.replace(/^https:\/\/|\.git$/g, '')}${origin.folder ? `, folder ${origin.folder}` : ''}` : '',
     origin?.commit ? `commit ${origin.commit.slice(0, 7)}` : '',
   ]
 
@@ -137,14 +155,27 @@ export function freePackageId(wanted: string, taken: string[]) {
 }
 
 export interface Finding {
-  kind: 'dockerfile' | 'static-site'
+  kind: 'dockerfile' | 'build' | 'static-site' | 'git'
   title: string
   detail: string
   /** The port its package declares; null when it declares none and the person has to say it. */
   port: number | null
   needsPort: boolean
   healthPath: string
+  /** The variables its files name; null when it takes none, as a website, of which nothing runs. */
+  variables: NamedVariable[] | null
+  /** Set when Squid builds it. */
+  build?: BuildDescription
+  /** The project's `.dockerignore`, which a build by Squid does not use. */
+  ignoresIgnoreFile?: boolean
+  /** The programs it runs as, when there are several. */
+  parts?: PackagePart[]
+  /** What it is when it is published as one program; absent when it cannot be. */
+  asOne?: Finding
 }
+
+/** Nothing is known of a repository before it is published. */
+export const findingOfRepository = (address: string): Finding => ({ kind: 'git', title: 'A public Git repository', detail: address, port: null, needsPort: false, healthPath: '', variables: [] })
 
 function declaredPort(facts: PackageFacts | null | undefined) {
   const port = Number(facts?.values['squid.run.port'] ?? facts?.values['dockerfile.expose.port'])
@@ -152,31 +183,107 @@ function declaredPort(facts: PackageFacts | null | undefined) {
   return Number.isInteger(port) && port > 0 ? port : null
 }
 
-const bestOf = (recommendations: RecipeRecommendations) => recommendations.selection.candidates.find((candidate) => candidate.kind === 'dockerfile' || candidate.kind === 'static-site')
+const PUBLISHABLE = ['dockerfile', 'build', 'static-site']
+
+const BUILT: Record<string, string> = { node: 'A Node app without a Dockerfile', static: 'A website that has to be built' }
+
+const bestOf = (recommendations: RecipeRecommendations) => recommendations.selection.candidates.find((candidate) => PUBLISHABLE.includes(candidate.kind))
+
+const ABOUT_THE_PACKAGE = /^The input 'package' is missing or invalid: /
+
+/** The reason alone: that the package is an input is the server's own view of it. */
+function reasonOf(problem: string) {
+  if (!ABOUT_THE_PACKAGE.test(problem)) return problem
+
+  const reason = problem.replace(ABOUT_THE_PACKAGE, '')
+  const startsWithAFile = /^\S+\.\w/.test(reason)
+
+  return `${startsWithAFile ? reason : reason.charAt(0).toUpperCase() + reason.slice(1)}${/[.!?]$/.test(reason) ? '' : '.'}`
+}
 
 /** Why the server would refuse the package as it is, or null. A port that is not declared is no reason: the person is asked for it. */
 export function packageProblemOf(recommendations: RecipeRecommendations): string | null {
   const best = bestOf(recommendations)
 
-  return best?.kind === 'dockerfile' && declaredPort(recommendations.facts) === null ? null : best?.problem || null
+  if (!best?.problem || (best.kind === 'dockerfile' && declaredPort(recommendations.facts) === null)) return null
+
+  return reasonOf(best.problem)
 }
 
-/** What kind of app the package is, or null when it is none that can be published from here. */
-export function findingOf(recommendations: RecipeRecommendations): Finding | null {
+/** What the package is as one program, or null when it cannot be published as one. */
+function findingOfOne(recommendations: RecipeRecommendations): Finding | null {
   const best = bestOf(recommendations)
   const healthPath = recommendations.facts?.values['squid.health.path'] ?? '/'
+
+  const variables = best?.passesVariables ? namedIn(recommendations.facts, best.kind) : null
 
   if (packageProblemOf(recommendations)) return null
 
   if (best?.kind === 'dockerfile') {
     const port = declaredPort(recommendations.facts)
 
-    return { kind: 'dockerfile', title: 'An app with a Dockerfile', detail: port ? `It listens on port ${port}` : 'It does not say which port it listens on', port, needsPort: port === null, healthPath }
+    return { kind: 'dockerfile', title: 'An app with a Dockerfile', detail: port ? `It listens on port ${port}` : 'It does not say which port it listens on', port, needsPort: port === null, healthPath, variables }
   }
 
-  if (best?.kind === 'static-site') return { kind: 'static-site', title: 'A ready-made website', detail: 'Its files are served as they are', port: null, needsPort: false, healthPath }
+  if (best?.kind === 'build' && best.build) {
+    const { build } = best
+    const detail = build.leavesOwnDockerfile ? 'Squid builds it. The Dockerfile in your project is not used.' : 'Squid builds it, your project needs no Dockerfile'
+
+    return { kind: 'build', title: BUILT[build.kind] ?? 'A project without a Dockerfile', detail, port: null, needsPort: false, healthPath, variables: build.kind === 'static' ? null : variables, build, ignoresIgnoreFile: recommendations.facts?.findings?.some(({ key }) => key === 'build.ignore-file-not-used') }
+  }
+
+  if (best?.kind === 'static-site') return { kind: 'static-site', title: 'A ready-made website', detail: 'Its files are served as they are', port: null, needsPort: false, healthPath, variables }
 
   return null
+}
+
+/** A Dockerfile of its own at the top, from which the project can be published as one program. */
+export const hasTopDockerfile = ({ facts, selection }: RecipeRecommendations) => facts?.values['marker.dockerfile'] === 'true' || Boolean(selection?.candidates.some(({ kind }) => kind === 'dockerfile'))
+
+/** The project's parts, when Squid can publish it as those: each has to be built from a Dockerfile, and the project asks for no other way. */
+function partsOfProject(recommendations: RecipeRecommendations) {
+  const parts = recommendations.facts?.parts ?? []
+  const { requestedKind } = recommendations.selection
+  const canBeBuilt = hasTopDockerfile(recommendations) || parts.every(({ dockerfile }) => dockerfile)
+
+  return parts.length > 1 && canBeBuilt && (!requestedKind || requestedKind === 'dockerfile') ? parts : null
+}
+
+/** What kind of app the package is, or null when it is none that can be published from here. */
+export function findingOf(recommendations: RecipeRecommendations): Finding | null {
+  const one = findingOfOne(recommendations)
+  const parts = partsOfProject(recommendations)
+
+  if (!parts) return one
+
+  const { facts } = recommendations
+  const files = [...new Set(parts.flatMap(({ source }) => source?.file ?? []))]
+
+  return { kind: 'dockerfile', title: `An app of ${parts.length} parts`, detail: files.length === 1 ? `Read from ${files[0]}` : 'Read from the Dockerfiles in your project', port: null, needsPort: false, healthPath: facts?.values['squid.health.path'] ?? '/', variables: facts?.variables ?? [], parts, ...(one ? { asOne: one } : {}) }
+}
+
+/** The https address somebody typed, without a password, query or fragment; null when it is none. What it leads to only the server can tell. */
+export function readGitAddress(text: string) {
+  let url: URL
+  try {
+    url = new URL(text.trim())
+  } catch {
+    return null
+  }
+
+  return url.protocol === 'https:' && url.pathname.length > 1 ? url.origin + url.pathname.replace(/\/+$/, '') : null
+}
+
+/** The repository's name in its address, which may be that of a branch or a folder in it. */
+export function nameOfRepository(address: string) {
+  const path = new URL(address).pathname.split(/\/(?:-|tree|blob|src)\//)[0]
+  const last = path.split('/').filter(Boolean).pop() ?? ''
+
+  try {
+    return decodeURIComponent(last).replace(/\.git$/i, '')
+  } catch {
+    return last
+  }
 }
 
 export function portError(value: string, required: boolean) {
@@ -226,7 +333,7 @@ export function publishSteps(details: ServerTaskDetailsDto | null): PublishStep[
   const sent = running || nodes.some((node) => node.name.includes(SEND_STEP) && node.status === 'Success')
 
   const steps = [
-    { title: 'Sending your project to the server', detail: 'Secret files were left out', reached: true, passed: sent },
+    { title: 'Sending your project to the server', detail: '', reached: true, passed: sent },
     ...(builds ? [{ title: 'Building your app', detail: 'This can take a few minutes the first time', reached: sent, passed: checking }] : []),
     { title: 'Starting it and checking that it works', detail: 'A version that is online stays online until this one answers', reached: builds ? checking : sent, passed: false },
   ]
