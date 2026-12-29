@@ -3,10 +3,11 @@ import { listOpenAppSetups, startAppSetup, type AppSetup } from 'pages/apis/appS
 import { isNotFound } from 'pages/packages/packageUi'
 import { fieldErrorFor, readFieldErrors } from 'utils/apiErrors'
 import { whoHelps } from './help'
+import { reasonAboutParts } from './parts'
 import { rememberVariables, withoutValues } from './variables'
 import { describeProblem, scriptsText, stepsText, type ProblemText } from './appsModel'
 
-/** `command` is kept with the page, to publish the same again once a question about it is answered. It has no values of variables, as the browser writes it to its disk. */
+/** `command` is kept with the page, to publish the same again once a question about it is answered. It has no values of variables and no parts, as the browser writes it to its disk. */
 export type Started = { setupId: number; command: PublishAppCommand } | { projectId: number }
 
 /** Publishes as a run that goes on without this page; a server that has no runs yet publishes at once. */
@@ -104,7 +105,7 @@ const WITHOUT: Record<string, string> = { variables: 'without its variables', pa
 const sentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`)
 
 export const ENDS: Record<string, (setup: AppSetup) => ProblemText> = {
-  refused: ({ resultDetail, help }) => ({ title: 'It cannot be published like this', help: [resultDetail ? sentence(resultDetail) : 'Check the project, then publish again.', whoHelps(help)].filter(Boolean).join(' ') }),
+  refused: ({ resultDetail, help }) => ({ title: 'It cannot be published like this', help: [resultDetail ? reasonAboutParts(resultDetail) ?? sentence(resultDetail) : 'Check the project, then publish again.', whoHelps(help)].filter(Boolean).join(' ') }),
   source_unusable: ({ resultDetail }) => ({ title: 'Squid could not get your project from the repository', help: resultDetail || 'Check the address, then publish again.' }),
   unexpected_error: () => ({ title: 'Something went wrong inside Squid', help: 'This is not a fault of your app. Publish again; if it happens again, ask a Squid administrator to look in its log.' }),
   access_lost: () => ({ title: 'Whoever started this may no longer publish it', help: 'Their role, sign-in or API key ended meanwhile. Somebody who may publish can start it again.' }),

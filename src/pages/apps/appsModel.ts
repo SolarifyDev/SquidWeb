@@ -1,6 +1,6 @@
 import type { StatusTone } from 'components/listPage/ListPage'
 import type { AppDetail, AppDto, AppProblem, AppStatus, AppVersionOrigin } from 'pages/apis/apps'
-import type { PackageFacts, BuildDescription, PackageVariable, RecipeRecommendations } from 'pages/apis/builtInPackages'
+import type { PackageFacts, PackagePart, BuildDescription, PackageVariable, RecipeRecommendations } from 'pages/apis/builtInPackages'
 import { isFixedInSettings } from './help'
 import type { ServerTaskActivityNodeDto, ServerTaskDetailsDto } from 'pages/apis/serverTask'
 
@@ -163,6 +163,10 @@ export interface Finding {
   build?: BuildDescription
   /** The project's `.dockerignore`, which a build by Squid does not use. */
   ignoresIgnoreFile?: boolean
+  /** The programs it runs as, when there are several. */
+  parts?: PackagePart[]
+  /** What it is when it is published as one program; absent when it cannot be. */
+  asOne?: Finding
 }
 
 /** Nothing is known of a repository before it is published. */
@@ -201,8 +205,8 @@ export function packageProblemOf(recommendations: RecipeRecommendations): string
   return reasonOf(best.problem)
 }
 
-/** What kind of app the package is, or null when it is none that can be published from here. */
-export function findingOf(recommendations: RecipeRecommendations): Finding | null {
+/** What the package is as one program, or null when it cannot be published as one. */
+function findingOfOne(recommendations: RecipeRecommendations): Finding | null {
   const best = bestOf(recommendations)
   const healthPath = recommendations.facts?.values['squid.health.path'] ?? '/'
 
@@ -226,6 +230,31 @@ export function findingOf(recommendations: RecipeRecommendations): Finding | nul
   if (best?.kind === 'static-site') return { kind: 'static-site', title: 'A ready-made website', detail: 'Its files are served as they are', port: null, needsPort: false, healthPath, variables }
 
   return null
+}
+
+/** A Dockerfile of its own at the top, from which the project can be published as one program. */
+export const hasTopDockerfile = ({ facts, selection }: RecipeRecommendations) => facts?.values['marker.dockerfile'] === 'true' || Boolean(selection?.candidates.some(({ kind }) => kind === 'dockerfile'))
+
+/** The project's parts, when Squid can publish it as those: each has to be built from a Dockerfile, and the project asks for no other way. */
+function partsOfProject(recommendations: RecipeRecommendations) {
+  const parts = recommendations.facts?.parts ?? []
+  const { requestedKind } = recommendations.selection
+  const canBeBuilt = hasTopDockerfile(recommendations) || parts.every(({ dockerfile }) => dockerfile)
+
+  return parts.length > 1 && canBeBuilt && (!requestedKind || requestedKind === 'dockerfile') ? parts : null
+}
+
+/** What kind of app the package is, or null when it is none that can be published from here. */
+export function findingOf(recommendations: RecipeRecommendations): Finding | null {
+  const one = findingOfOne(recommendations)
+  const parts = partsOfProject(recommendations)
+
+  if (!parts) return one
+
+  const { facts } = recommendations
+  const files = [...new Set(parts.flatMap(({ source }) => source?.file ?? []))]
+
+  return { kind: 'dockerfile', title: `An app of ${parts.length} parts`, detail: files.length === 1 ? `Read from ${files[0]}` : 'Read from the Dockerfiles in your project', port: null, needsPort: false, healthPath: facts?.values['squid.health.path'] ?? '/', variables: facts?.variables ?? [], parts, ...(one && hasTopDockerfile(recommendations) ? { asOne: one } : {}) }
 }
 
 /** The https address somebody typed, without a password, query or fragment; null when it is none. What it leads to only the server can tell. */

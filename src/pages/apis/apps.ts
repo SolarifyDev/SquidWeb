@@ -73,6 +73,21 @@ export interface AppVersionOrigin {
   folder?: string | null
 }
 
+/** One of the programs an app runs as, as a person decided it. All of them are published together. */
+export interface AppPart {
+  name: string
+  /** Relative to the project, as the folder. */
+  dockerfile?: string
+  folder?: string
+  stage?: string
+  /** What it is started with instead of the image's own command. */
+  command?: string
+  port?: number
+  /** People open this one; exactly one is. */
+  public?: boolean
+  healthPath?: string
+}
+
 export interface AppDetail extends AppDto {
   lastTaskId?: number | null
   /** Whether they may upload a new version here, without the space's packages being theirs to edit. Absent when not, and from a server that cannot take one. */
@@ -81,6 +96,8 @@ export interface AppDetail extends AppDto {
   uploadRefusal?: string | null
   containerPort?: number | null
   healthPath?: string | null
+  /** The public one has the port and the page that are used now. Absent for an app that is one program, and from a server that knows no parts. */
+  parts?: AppPart[] | null
   versions: AppVersion[]
 }
 
@@ -94,6 +111,8 @@ export interface AppServer {
 /** One of the variables an app itself runs with, as a publish gives it. One that is not named keeps what it has. */
 export interface AppVariableInput {
   name: string
+  /** Only this part of the app gets it; left out for the whole app. */
+  part?: string
   value?: string
   isSensitive?: boolean
   /** Squid makes a random secret, unless it has a value already. */
@@ -134,6 +153,8 @@ export interface PublishAppCommand {
   containerPort?: number
   healthPath?: string
   variables?: AppVariableInput[]
+  /** All the parts it runs as from now on, and none to make it one program again. Left out, it keeps those it has. The port and the page of the public one are given in it. */
+  parts?: AppPart[]
   /** The file of the version that was shown: Squid publishes this one or nothing, as a version can be uploaded again with another file. An older server ignores it. */
   packageSha256?: string
   /** Values that look private and that the person says everybody may read. Only with `packageSha256`, the file they looked at. */

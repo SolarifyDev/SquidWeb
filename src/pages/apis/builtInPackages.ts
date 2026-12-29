@@ -13,6 +13,27 @@ export interface PackageFacts {
   variables?: PackageVariable[] | null
   /** Absent when there is none, and from an older server. */
   findings?: { key: string }[] | null
+  /** The programs it runs as, when it has several. Absent when not, and from an older server. */
+  parts?: PackagePart[] | null
+}
+
+/** What the project's files say of one of its programs. A suggestion: what is not known is left out. */
+export interface PackagePart {
+  name: string
+  dockerfile?: string | null
+  folder?: string | null
+  stage?: string | null
+  command?: string | null
+  /** There is a command, and it is not told because it may hold a secret or does not fit in one line. */
+  commandLeftOut?: boolean
+  port?: number | null
+  public?: boolean | null
+  healthPath?: string | null
+  /** Only those by which it differs from the other parts. */
+  variables?: PackageVariable[] | null
+  source?: { file: string; line?: number | null } | null
+  /** Its command was left out, or the Dockerfile it names is not there. */
+  needsPerson?: boolean
 }
 
 /** A variable the project's own files name. Its value is a default worth using, never a secret. */

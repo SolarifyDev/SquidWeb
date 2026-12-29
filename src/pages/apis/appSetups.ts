@@ -1,4 +1,4 @@
-import type { PublishAppCommand, PublishHelp } from './apps'
+import type { AppPart, PublishAppCommand, PublishHelp } from './apps'
 import { apiV2, getPage, type RequestConfig } from 'utils/request'
 
 export type AppSetupStatus = 'Queued' | 'Running' | 'Waiting' | 'Succeeded' | 'Failed' | 'Cancelled'
@@ -50,6 +50,8 @@ export interface AppSetup {
   copiedFrom?: string | null
   /** Variables were given with it, which are gone once it ended. Absent from a server that cannot tell. */
   hadVariables?: boolean | null
+  /** The parts it was started with; none when the app was to be one program again. Absent when nothing was said of them. */
+  parts?: AppPart[] | null
   status: AppSetupStatus
   taskId?: number | null
   resultCode?: string | null
