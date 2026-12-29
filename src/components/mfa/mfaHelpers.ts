@@ -52,15 +52,16 @@ export function mfaErrorMessage(error: unknown, fallback: string): string {
     case 'MfaAlreadyEnrolled':
       return 'Two-factor authentication is already enabled on this account.'
     case 'MfaDisableForbiddenByPolicy':
-      return 'An administrator requires two-factor authentication for all interactive users, so it cannot be disabled.'
+      return 'Administrator policy requires two-factor authentication for your account, so it cannot be disabled.'
     case 'MfaSelfResetNotAllowed':
       return 'You cannot reset your own two-factor authentication here. Manage it in Personal Settings or contact another administrator.'
     case 'AuthenticationSettingsConcurrentChange':
       return 'Authentication settings were updated by another administrator. The latest settings have been loaded — please review and try again.'
     case 'InteractiveSessionRequired':
       return 'This action requires an interactive browser sign-in session.'
-    case 'MfaUnsupportedFactor':
     case 'MfaNotSupportedForAccount':
+      return apiErrorMessage(error, 'Only standard interactive user accounts are supported for two-factor authentication policies.')
+    case 'MfaUnsupportedFactor':
       return apiErrorMessage(error, fallback)
     default:
       if (readMissingPermission(error)) {
