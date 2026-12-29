@@ -1,11 +1,10 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Alert, Button, Dropdown, Modal, Select, Spin, Switch, Tag, message, type MenuProps } from 'antd'
+import { Alert, Button, Modal, Spin, Switch, Tag, message, type MenuProps } from 'antd'
 import {
   CheckCircleFilled,
   CloseCircleFilled,
   ExclamationCircleFilled,
-  TeamOutlined,
 } from '@ant-design/icons'
 import {
   getAuthenticationSettings,
@@ -30,12 +29,15 @@ import {
   type PolicyOverrideList,
   type TeamImportPlan,
 } from './mfaPolicyModel'
+import { MfaUserOverrideList } from './MfaUserOverrideList'
 
 interface PendingTeamConflict {
   target: PolicyOverrideList
   team: TeamDto
   plan: TeamImportPlan
 }
+
+type PendingDiscardAction = 'discard' | 'refresh'
 
 function formatUserDisplay(userId: number, usersById: ReadonlyMap<number, UserDto>): string {
   const user = usersById.get(userId)
@@ -67,8 +69,9 @@ export function AuthenticationSettings() {
   const [draftIncludedUserIds, setDraftIncludedUserIds] = useState<number[]>([])
   const [draftExcludedUserIds, setDraftExcludedUserIds] = useState<number[]>([])
 
-  // Team import conflict modal state (skip vs move & overwrite)
+  // Secondary confirmation modals
   const [pendingTeamConflict, setPendingTeamConflict] = useState<PendingTeamConflict | null>(null)
+  const [pendingDiscardAction, setPendingDiscardAction] = useState<PendingDiscardAction | null>(null)
 
   // Confirmation modal state for atomic policy save with operator TOTP
   const [confirmModalOpen, setConfirmModalOpen] = useState(false)
@@ -144,76 +147,47 @@ export function AuthenticationSettings() {
     [users],
   )
 
-  const buildSelectOptions = useCallback(
-    (selectedIds: readonly number[]) => {
-      const options = interactiveUsers.map((user) => {
-        const display = formatUserDisplay(user.id, usersById)
-        return {
-          value: user.id,
-          searchText: `${user.displayName} ${user.userName} ${user.emailAddress ?? ''} ${user.id}`.toLowerCase(),
-          label: (
-            <span className="inline-flex items-center gap-1.5">
-              <span>{display}</span>
-              {user.isDisabled ? <Tag color="default" className="!m-0 !text-[11px] !leading-4">Disabled</Tag> : null}
-            </span>
-          ),
-        }
-      })
-
-      const optionIds = new Set(options.map((opt) => opt.value))
-      for (const id of selectedIds) {
-        if (optionIds.has(id)) continue
-        const fallbackUser = usersById.get(id)
-        const display = formatUserDisplay(id, usersById)
-        options.push({
-          value: id,
-          searchText: `${display} ${id}`.toLowerCase(),
-          label: (
-            <span className="inline-flex items-center gap-1.5">
-              <span>{display}</span>
-              {fallbackUser?.isDisabled ? <Tag color="default" className="!m-0 !text-[11px] !leading-4">Disabled</Tag> : null}
-            </span>
-          ),
-        })
-      }
-
-      return options
-    },
-    [interactiveUsers, usersById],
-  )
-
-  const includeOptions = useMemo(
-    () => buildSelectOptions(draftIncludedUserIds),
-    [buildSelectOptions, draftIncludedUserIds],
-  )
-  const excludeOptions = useMemo(
-    () => buildSelectOptions(draftExcludedUserIds),
-    [buildSelectOptions, draftExcludedUserIds],
-  )
-
-  const handleOverrideListChange = (target: PolicyOverrideList, nextRawIds: number[]) => {
-    const nextIds = normalizePolicyUserIds(nextRawIds)
+  const handleAddUser = (target: PolicyOverrideList, userId: number) => {
     const oppositeIds = target === 'include' ? draftExcludedUserIds : draftIncludedUserIds
-    const oppositeSet = new Set(oppositeIds)
-    const movedIds = nextIds.filter((id) => oppositeSet.has(id))
+    const wasInOpposite = oppositeIds.includes(userId)
 
     if (target === 'include') {
-      setDraftIncludedUserIds(nextIds)
-      if (movedIds.length > 0) {
-        setDraftExcludedUserIds(oppositeIds.filter((id) => !movedIds.includes(id)))
+      setDraftIncludedUserIds((prev) => normalizePolicyUserIds([...prev, userId]))
+      if (wasInOpposite) {
+        setDraftExcludedUserIds((prev) => prev.filter((id) => id !== userId))
       }
     } else {
-      setDraftExcludedUserIds(nextIds)
-      if (movedIds.length > 0) {
-        setDraftIncludedUserIds(oppositeIds.filter((id) => !movedIds.includes(id)))
+      setDraftExcludedUserIds((prev) => normalizePolicyUserIds([...prev, userId]))
+      if (wasInOpposite) {
+        setDraftIncludedUserIds((prev) => prev.filter((id) => id !== userId))
       }
     }
 
-    if (movedIds.length > 0) {
-      const names = movedIds.map((id) => formatUserDisplay(id, usersById)).join(', ')
+    if (wasInOpposite) {
       const fromName = target === 'include' ? 'Exclude' : 'Include'
       const toName = target === 'include' ? 'Include' : 'Exclude'
-      message.info(`Moved ${names} from ${fromName} to ${toName}.`)
+      message.info(`Moved ${formatUserDisplay(userId, usersById)} from ${fromName} to ${toName}.`)
+    }
+  }
+
+  const handleRemoveUser = (target: PolicyOverrideList, userId: number) => {
+    if (target === 'include') {
+      setDraftIncludedUserIds((prev) => prev.filter((id) => id !== userId))
+    } else {
+      setDraftExcludedUserIds((prev) => prev.filter((id) => id !== userId))
+    }
+  }
+
+  const handleMoveUser = (from: PolicyOverrideList, userId: number) => {
+    const to: PolicyOverrideList = from === 'include' ? 'exclude' : 'include'
+    handleAddUser(to, userId)
+  }
+
+  const handleClearList = (target: PolicyOverrideList) => {
+    if (target === 'include') {
+      setDraftIncludedUserIds([])
+    } else {
+      setDraftExcludedUserIds([])
     }
   }
 
@@ -439,6 +413,26 @@ export function AuthenticationSettings() {
       ? Math.round((settings.enrolledUserCount / settings.totalInteractiveUserCount) * 100)
       : 0
 
+  const handleRefreshClick = () => {
+    if (isDirty) {
+      setPendingDiscardAction('refresh')
+      return
+    }
+    void loadSettings()
+    void loadDirectory()
+  }
+
+  const handleConfirmDiscard = () => {
+    const action = pendingDiscardAction
+    setPendingDiscardAction(null)
+    if (action === 'refresh') {
+      void loadSettings()
+      void loadDirectory()
+      return
+    }
+    syncDraftFromSettings(settings)
+  }
+
   return (
     <div className="space-y-5">
       <div className="rounded-[14px] border border-[var(--sq-border-hairline)] bg-[var(--sq-bg-surface)] p-6 shadow-card">
@@ -454,13 +448,7 @@ export function AuthenticationSettings() {
             </p>
           </div>
 
-          <Button
-            className="flex-shrink-0"
-            onClick={() => {
-              void loadSettings()
-              void loadDirectory()
-            }}
-          >
+          <Button className="flex-shrink-0" onClick={handleRefreshClick}>
             Refresh
           </Button>
         </div>
@@ -592,117 +580,68 @@ export function AuthenticationSettings() {
 
         {/* Per-user Include / Exclude overrides */}
         <div className="mt-6 space-y-3">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="text-sm font-semibold text-[var(--sq-text-primary)]">User Policy Overrides</div>
-            <div className="text-xs text-[var(--sq-text-tertiary)]">
-              Priority: Exclude (always exempt) &gt; Include (always required) &gt; Global switch
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-[var(--sq-text-tertiary)]">
+              <span>Priority:</span>
+              <span
+                className="rounded-md px-2 py-0.5"
+                style={{ background: 'var(--sq-warning-soft)', color: 'var(--sq-warning)' }}
+              >
+                Exclude · Exempt
+              </span>
+              <span>&gt;</span>
+              <span
+                className="rounded-md px-2 py-0.5"
+                style={{ background: 'var(--sq-accent-soft)', color: 'var(--sq-accent-text)' }}
+              >
+                Include · Required
+              </span>
+              <span>&gt;</span>
+              <span className="rounded-md bg-[var(--sq-bg-subtle)] px-2 py-0.5 text-[var(--sq-text-secondary)]">
+                Global switch
+              </span>
             </div>
           </div>
 
-          <div className="grid gap-4 lg:grid-cols-2">
-            {/* Include list */}
-            <div className="rounded-xl border border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)] p-4 space-y-3">
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-semibold text-[var(--sq-text-primary)]">
-                      Always require 2FA (Include)
-                    </span>
-                    <Tag color={draftIncludedUserIds.length > 0 ? 'blue' : 'default'} className="!m-0">
-                      {draftIncludedUserIds.length}
-                    </Tag>
-                  </div>
-                  <p className="mt-1 mb-0 text-xs text-[var(--sq-text-secondary)]">
-                    Even when the global switch is off, users in this list must use 2FA and cannot disable it themselves.
-                  </p>
-                </div>
+          <div className="space-y-4">
+            <MfaUserOverrideList
+              variant="include"
+              title="Always require 2FA (Include)"
+              description="Even when the global switch is off, users in this list must use 2FA and cannot disable it themselves."
+              userIds={draftIncludedUserIds}
+              savedUserIds={settings.includedUserIds}
+              oppositeUserIds={draftExcludedUserIds}
+              interactiveUsers={interactiveUsers}
+              usersById={usersById}
+              teamMenu={buildTeamMenu('include')}
+              loadingDirectory={directoryLoading}
+              importingTeam={importingTarget === 'include'}
+              disabled={blockedByCallerMfa}
+              onAddUser={(id) => handleAddUser('include', id)}
+              onRemoveUser={(id) => handleRemoveUser('include', id)}
+              onMoveUser={(id) => handleMoveUser('include', id)}
+              onClearAll={() => handleClearList('include')}
+            />
 
-                <Dropdown
-                  menu={buildTeamMenu('include')}
-                  trigger={['click']}
-                  disabled={blockedByCallerMfa || importingTarget !== null}
-                >
-                  <Button
-                    size="small"
-                    icon={<TeamOutlined />}
-                    loading={importingTarget === 'include'}
-                    disabled={blockedByCallerMfa}
-                    aria-label="Add from Team to Include list"
-                  >
-                    Add from Team
-                  </Button>
-                </Dropdown>
-              </div>
-
-              <Select<number[]>
-                mode="multiple"
-                allowClear
-                showSearch
-                optionFilterProp="searchText"
-                className="w-full"
-                placeholder="Select interactive users to always require 2FA…"
-                aria-label="Always require 2FA users"
-                data-testid="mfa-include-select"
-                loading={directoryLoading && users.length === 0}
-                disabled={blockedByCallerMfa}
-                value={draftIncludedUserIds}
-                options={includeOptions}
-                onChange={(values) => handleOverrideListChange('include', values)}
-                maxTagCount="responsive"
-              />
-            </div>
-
-            {/* Exclude list */}
-            <div className="rounded-xl border border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)] p-4 space-y-3">
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-semibold text-[var(--sq-text-primary)]">
-                      Always exempt from 2FA (Exclude)
-                    </span>
-                    <Tag color={draftExcludedUserIds.length > 0 ? 'orange' : 'default'} className="!m-0">
-                      {draftExcludedUserIds.length}
-                    </Tag>
-                  </div>
-                  <p className="mt-1 mb-0 text-xs text-[var(--sq-text-secondary)]">
-                    Never forced to use 2FA regardless of the global switch. These users can still enable or disable 2FA voluntarily.
-                  </p>
-                </div>
-
-                <Dropdown
-                  menu={buildTeamMenu('exclude')}
-                  trigger={['click']}
-                  disabled={blockedByCallerMfa || importingTarget !== null}
-                >
-                  <Button
-                    size="small"
-                    icon={<TeamOutlined />}
-                    loading={importingTarget === 'exclude'}
-                    disabled={blockedByCallerMfa}
-                    aria-label="Add from Team to Exclude list"
-                  >
-                    Add from Team
-                  </Button>
-                </Dropdown>
-              </div>
-
-              <Select<number[]>
-                mode="multiple"
-                allowClear
-                showSearch
-                optionFilterProp="searchText"
-                className="w-full"
-                placeholder="Select interactive users to always exempt from 2FA…"
-                aria-label="Always exempt from 2FA users"
-                data-testid="mfa-exclude-select"
-                loading={directoryLoading && users.length === 0}
-                disabled={blockedByCallerMfa}
-                value={draftExcludedUserIds}
-                options={excludeOptions}
-                onChange={(values) => handleOverrideListChange('exclude', values)}
-                maxTagCount="responsive"
-              />
-            </div>
+            <MfaUserOverrideList
+              variant="exclude"
+              title="Always exempt from 2FA (Exclude)"
+              description="Never forced to use 2FA regardless of the global switch. These users can still enable or disable 2FA voluntarily."
+              userIds={draftExcludedUserIds}
+              savedUserIds={settings.excludedUserIds}
+              oppositeUserIds={draftIncludedUserIds}
+              interactiveUsers={interactiveUsers}
+              usersById={usersById}
+              teamMenu={buildTeamMenu('exclude')}
+              loadingDirectory={directoryLoading}
+              importingTeam={importingTarget === 'exclude'}
+              disabled={blockedByCallerMfa}
+              onAddUser={(id) => handleAddUser('exclude', id)}
+              onRemoveUser={(id) => handleRemoveUser('exclude', id)}
+              onMoveUser={(id) => handleMoveUser('exclude', id)}
+              onClearAll={() => handleClearList('exclude')}
+            />
           </div>
         </div>
 
@@ -722,7 +661,7 @@ export function AuthenticationSettings() {
 
           <div className="flex items-center gap-2">
             {isDirty ? (
-              <Button onClick={() => syncDraftFromSettings(settings)}>
+              <Button onClick={() => setPendingDiscardAction('discard')}>
                 Discard
               </Button>
             ) : null}
@@ -736,6 +675,51 @@ export function AuthenticationSettings() {
           </div>
         </div>
       </div>
+
+      {/* Discard / Refresh unsaved changes confirmation modal */}
+      <Modal
+        open={pendingDiscardAction !== null}
+        title={
+          pendingDiscardAction === 'refresh'
+            ? 'Discard Unsaved Changes and Refresh?'
+            : 'Discard Unsaved Changes?'
+        }
+        onCancel={() => setPendingDiscardAction(null)}
+        footer={[
+          <Button key="keep" onClick={() => setPendingDiscardAction(null)}>
+            Keep editing
+          </Button>,
+          <Button
+            key="discard"
+            type="primary"
+            danger
+            onClick={handleConfirmDiscard}
+          >
+            {pendingDiscardAction === 'refresh' ? 'Discard & refresh' : 'Discard changes'}
+          </Button>,
+        ]}
+        destroyOnHidden
+      >
+        <div className="space-y-3 pt-2" data-testid="discard-policy-modal">
+          <Alert
+            type="warning"
+            showIcon
+            message="Your unsaved policy edits will be lost"
+            description="All modifications to the global 2FA switch and user Include/Exclude lists will be reverted to the currently saved settings."
+          />
+
+          {impact.summaryLines.length > 0 ? (
+            <div className="rounded-lg border border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)] px-3.5 py-2.5 text-xs text-[var(--sq-text-secondary)]">
+              <div className="mb-1 font-medium text-[var(--sq-text-primary)]">Changes that will be discarded</div>
+              <ul className="m-0 list-disc space-y-1 pl-4">
+                {impact.summaryLines.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+        </div>
+      </Modal>
 
       {/* Team import conflict modal (Skip vs Overwrite) */}
       <Modal

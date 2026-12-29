@@ -323,4 +323,44 @@ describe('AuthenticationSettings', () => {
     expect(await dialog.findByText(/another administrator/i)).toBeInTheDocument()
     await waitFor(() => expect(mfaApi.getAuthenticationSettings).toHaveBeenCalledTimes(2))
   })
+
+  it('requires secondary confirmation before discarding unsaved changes and supports 1-click move/remove in the user lists', async () => {
+    vi.mocked(mfaApi.getAuthenticationSettings).mockResolvedValueOnce({
+      ...READY_SETTINGS,
+      includedUserIds: [2],
+      excludedUserIds: [4],
+    })
+
+    renderPage()
+
+    // Both lists show full structured rows with names, handles, and Disabled badge
+    const includeList = await screen.findByTestId('mfa-include-list')
+    const excludeList = screen.getByTestId('mfa-exclude-list')
+    expect(within(includeList).getByText('Alice Chen')).toBeInTheDocument()
+    expect(within(includeList).getByText('@alice')).toBeInTheDocument()
+    expect(within(excludeList).getByText('Carol Old')).toBeInTheDocument()
+    expect(within(excludeList).getByText('Disabled')).toBeInTheDocument()
+
+    // 1-click move Alice from Include to Exclude
+    fireEvent.click(within(includeList).getByRole('button', { name: /Move Alice Chen to Exclude/i }))
+    await waitFor(() => expect(within(screen.getByTestId('mfa-exclude-list')).getByText('Alice Chen')).toBeInTheDocument())
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled()
+
+    // Clicking Discard opens secondary confirmation modal; Keep editing preserves the draft
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
+    const discardModal = await screen.findByTestId('discard-policy-modal')
+    expect(within(discardModal).getByText(/Your unsaved policy edits will be lost/i)).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }))
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled()
+    expect(within(screen.getByTestId('mfa-exclude-list')).getByText('Alice Chen')).toBeInTheDocument()
+
+    // Confirming Discard reverts Alice back to Include and disables Save
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
+    const discardConfirmButtons = await screen.findAllByRole('button', { name: 'Discard changes' })
+    fireEvent.click(discardConfirmButtons[discardConfirmButtons.length - 1])
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled())
+    expect(within(screen.getByTestId('mfa-include-list')).getByText('Alice Chen')).toBeInTheDocument()
+  })
 })
