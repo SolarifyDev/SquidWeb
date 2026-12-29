@@ -6,6 +6,7 @@ import { followLive, type FollowLiveRequest, type LiveOutcome } from 'utils/foll
 import { ApiError } from 'utils/request'
 import type { AppDetail, AppDto } from 'pages/apis/apps'
 import type { AppSetup } from 'pages/apis/appSetups'
+import { NewVersionModal } from './NewVersionModal'
 import Apps from './index'
 import AppPage from './detail'
 import NewApp from './new'
@@ -1248,6 +1249,54 @@ describe('a publish that goes on by itself', () => {
         fireEvent.click(box)
         pick('anything.zip')
         await waitFor(() => expect(startSetup).toHaveBeenLastCalledWith(expect.objectContaining({ stepsSha256: LATER })))
+      })
+
+      it('isNotAskedAboutStepsThatAreGone_WhileTheNewOnesAreRead', async () => {
+        await openDialog()
+        fireEvent.click(await screen.findByRole('checkbox', { name: CHECK }))
+        startSetup.mockReset()
+        startSetup.mockRejectedValueOnce(changedSince())
+        let read: (steps: object) => void = () => {}
+        appSteps.mockReturnValue(new Promise((resolve) => { read = resolve }))
+        pick('anything.zip')
+
+        expect(await screen.findByText('They changed after somebody agreed.')).toBeInTheDocument()
+        const offered = screen.queryAllByRole('checkbox', { name: CHECK }).length
+        // Before anything is compared: a test that fails while something is still being read never ends.
+        await act(async () => read(stepsOf({ kept: true, sha256: LATER })))
+
+        expect(offered).toBe(0)
+        expect(screen.getByRole('checkbox', { name: CHECK })).not.toBeChecked()
+      })
+
+      it('aTick_IsForTheStepsItWasMadeFor_AndNotForThoseReadLater', async () => {
+        const dialog = (sha256: string) => <NewVersionModal app={detail()} toApp={false} spaceId={3} steps={stepsOf({ kept: true, sha256 })} onStepsStale={() => {}} open onClose={() => {}} onPublished={() => {}} />
+        const page = render(dialog(SHA))
+        fireEvent.click(screen.getByRole('checkbox', { name: CHECK }))
+        expect(screen.getByRole('checkbox', { name: CHECK })).toBeChecked()
+
+        page.rerender(dialog(LATER))
+        expect(screen.getByRole('checkbox', { name: CHECK })).not.toBeChecked()
+        pick('anything.zip')
+
+        await waitFor(() => expect(startSetup).toHaveBeenCalledTimes(1))
+        expect(startSetup.mock.calls[0][0]).not.toHaveProperty('steps')
+      })
+
+      it('aTick_StaysWithItsPublish_WhileAQuestionAboutThatIsOpen', async () => {
+        const dialog = (sha256: string) => <NewVersionModal app={detail()} toApp={false} spaceId={3} steps={stepsOf({ kept: true, sha256 })} onStepsStale={() => {}} open onClose={() => {}} onPublished={() => {}} />
+        startSetup.mockReset()
+        startSetup.mockRejectedValueOnce(new ApiError('refused', 409, 200, { code: 409, fieldErrors: [{ field: 'withoutPackageScripts', message: 'PreDeploy.sh' }] }))
+        startSetup.mockResolvedValue(setup({ id: 13 }))
+        const page = render(dialog(SHA))
+        fireEvent.click(screen.getByRole('checkbox', { name: CHECK }))
+        pick('anything.zip')
+        const without = await screen.findByRole('button', { name: 'Publish without running it' })
+        page.rerender(dialog(LATER))
+        fireEvent.click(without)
+
+        await waitFor(() => expect(startSetup).toHaveBeenCalledTimes(2))
+        expect(startSetup.mock.calls[1][0]).toMatchObject({ withoutPackageScripts: true, steps: 'replace', stepsSha256: SHA })
       })
 
       it('isForgottenWhenTheDialogIsClosed', async () => {
