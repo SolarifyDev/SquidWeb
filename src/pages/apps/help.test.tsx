@@ -373,8 +373,8 @@ describe('the repository of an app', () => {
   })
 
   it.each([
-    ['its giver', { accessTokenGivenBy: 'Amy' }, /^Squid keeps an access token for it, given by Amy just now\./],
-    ['the giver of a refused one', { accessTokenGivenBy: 'Amy', accessTokenRefusedDate: '2026-12-01T00:00:00Z' }, /refuses the access token Squid keeps, given by Amy just now\. Publish/],
+    ['its giver', { accessGivenBy: 'Amy' }, /^Squid keeps an access token for it, given by Amy just now\./],
+    ['the giver of a refused one', { accessGivenBy: 'Amy', accessTokenRefusedDate: '2026-12-01T00:00:00Z' }, /refuses the access token Squid keeps, given by Amy just now\. Publish/],
     ['no giver, from an older server', {}, /^Squid keeps an access token for it, given just now\./],
   ])('saysWhoGaveTheToken: %s', async (_, over, expected) => {
     await showApp({ source: source(over) })

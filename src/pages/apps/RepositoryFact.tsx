@@ -14,7 +14,7 @@ interface RepositoryFactProps {
   onChanged: () => void
 }
 
-function givenOf({ accessTokenGivenBy: by, accessTokenDate: date }: AppSource) {
+function givenOf({ accessGivenBy: by, accessTokenDate: date }: AppSource) {
   const said = [by ? `by ${by}` : '', date ? timeAgo(date) : ''].filter(Boolean).join(' ')
 
   return said ? `, given ${said}` : ''

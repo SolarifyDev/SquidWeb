@@ -961,7 +961,7 @@ describe('a publish that goes on by itself', () => {
     })
 
     it('whatIsMissingFromIt_IsSaidWhileItGoesOn_AndOnTheAppsPage', async () => {
-      const source = { address: ADDRESS, leftOut: ['.env'], leftOutCount: 1, linksLeftOut: ['a', 'b', 'c', 'd', 'e', 'f'], linksLeftOutCount: 60, hasSubmodules: true, usesLfs: false, accessTokenNotKept: true }
+      const source = { address: ADDRESS, leftOut: ['.env'], leftOutCount: 1, linksLeftOut: ['a', 'b', 'c', 'd', 'e', 'f'], linksLeftOutCount: 60, hasSubmodules: true, usesLfs: false, accessNotKept: true }
       const fetching = [{ code: 'fetch', state: 'Active', actions: ['cancel'] }, ...items('Pending')]
       getSetup.mockResolvedValue(setup({ projectId: 7, version: null, items: fetching, source: { address: ADDRESS } }))
       getApp.mockResolvedValue(detail())

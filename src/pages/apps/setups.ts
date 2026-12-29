@@ -74,7 +74,7 @@ export function notesOfSource({ source }: AppSetup): string[] {
     links > 0 ? `Left out because ${links === 1 ? 'it is a link' : 'they are links'} to a place outside: ${namesOf(source.linksLeftOut, links)}.` : '',
     source.hasSubmodules ? 'The repository has submodules. Their files are missing.' : '',
     source.usesLfs ? 'The repository keeps files in Git LFS. Those files are missing, only their pointers are there.' : '',
-    source.accessTokenNotKept ? 'Squid could not keep the access token. You will be asked for it again with the next version.' : '',
+    source.accessNotKept ? 'Squid could not keep the access token. You will be asked for it again with the next version.' : '',
   ].filter(Boolean)
 }
 
