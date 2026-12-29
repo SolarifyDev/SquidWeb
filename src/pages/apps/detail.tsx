@@ -167,7 +167,7 @@ function VariablesRepair({ app, spaceId, variablesPage, onPublished }: { app: Ap
 function Settings({ app, spaceId, canPublish, variablesPage, filled, onPublished }: { app: AppDetail; spaceId: number; canPublish: boolean; variablesPage: string; filled?: SettingsFill; onPublished: (started: Started) => void }) {
   const [port, setPort] = useState(filled?.port ?? (app.containerPort ? String(app.containerPort) : ''))
   const [healthPath, setHealthPath] = useState(filled?.healthPath ?? app.healthPath ?? '')
-  const [saving, setSaving] = useState(false)
+  const [saving, setSaving] = useState<'settings' | 'build' | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
   const { ask, questionOf } = usePublishQuestions()
   const portProblem = portError(port, false)
@@ -184,18 +184,18 @@ function Settings({ app, spaceId, canPublish, variablesPage, filled, onPublished
     setTried(true)
     if (!chosen || portProblem || hasProblem(rows)) return
 
-    setSaving(true)
+    setSaving(answers.buildAgain ? 'build' : 'settings')
     setFailure(null)
 
     try {
       onPublished(await startPublish({ spaceId, projectId: app.projectId, packageId: app.packageId, version: chosen.version, packageSha256: chosen.packageSha256, ...(variables.length > 0 ? { variables } : {}), ...(isDockerfile && port.trim() ? { containerPort: Number(port) } : {}), ...(healthPath.trim() ? { healthPath: healthPath.trim() } : {}), ...answers }))
     } catch (error) {
       if (!ask(error, answers)) setFailure(apiErrorMessage(error, 'The change could not be published.'))
-      setSaving(false)
+      setSaving(null)
     }
   }
 
-  const disabled = !canPublish || saving
+  const disabled = !canPublish || saving !== null
   const note = useRef<HTMLParagraphElement>(null)
 
   // The dialog it was filled in from is gone, with the button that opened it.
@@ -203,7 +203,7 @@ function Settings({ app, spaceId, canPublish, variablesPage, filled, onPublished
 
   return (
     <>
-      {questionOf(saving, (answers) => void save(answers))}
+      {questionOf(saving !== null, (answers) => void save(answers))}
       {filled ? <p ref={note} tabIndex={-1} className="apps-muted mb-3 mt-0">What you used of the AI&apos;s suggestions is filled in here. Nothing is published until you do it.</p> : null}
       <div className="sq-list-card">
         {isDockerfile ? (
@@ -224,10 +224,21 @@ function Settings({ app, spaceId, canPublish, variablesPage, filled, onPublished
           </div>
         </div>
         <AppVariablesField answer={answer} rows={rows} tried={tried} disabled={disabled} version={app.version} variablesPage={variablesPage} onChange={setRows} />
+        {canPublish && chosen && app.kind === 'build' ? (
+          <div className="apps-field">
+            <span className="apps-field-label">Build</span>
+            <div>
+              <button type="button" className={`sq-btn sq-btn-neutral ${saving === 'build' ? 'is-loading' : ''}`} aria-busy={saving === 'build'} disabled={saving !== null || Boolean(portProblem) || app.status === 'Publishing'} onClick={() => void save({ buildAgain: true })}>
+                {saving === 'build' ? <span className="sq-btn-spinner" aria-hidden /> : null}Build version {chosen.version} again
+              </button>
+              <p className="apps-muted m-0 mt-1">Squid keeps what it built and uses it when you publish the same version again. Build it again when something your project downloads has changed, or when what was built is broken. It is published with the settings above{app.version ? `, and version ${app.version} stays online until it works` : ''}.</p>
+            </div>
+          </div>
+        ) : null}
         {canPublish && chosen ? (
           <div className="flex flex-wrap items-center gap-3 border-t border-[var(--sq-border-hairline)] px-5 py-4">
-            <button type="button" className={`sq-btn sq-btn-primary ${saving ? 'is-loading' : ''}`} aria-busy={saving} disabled={saving || !changed || Boolean(portProblem) || app.status === 'Publishing'} onClick={() => void save()}>
-              {saving ? <span className="sq-btn-spinner" aria-hidden /> : null}Save and publish again
+            <button type="button" className={`sq-btn sq-btn-primary ${saving === 'settings' ? 'is-loading' : ''}`} aria-busy={saving === 'settings'} disabled={saving !== null || !changed || Boolean(portProblem) || app.status === 'Publishing'} onClick={() => void save()}>
+              {saving === 'settings' ? <span className="sq-btn-spinner" aria-hidden /> : null}Save and publish again
             </button>
             <span className="apps-muted">Publishes version {chosen.version} with these settings.</span>
             {failure ? <p className="apps-error m-0 w-full" role="alert">{failure}</p> : null}
