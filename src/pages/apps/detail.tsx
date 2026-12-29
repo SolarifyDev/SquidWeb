@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { Input, message, Modal } from 'antd'
 import { AppstoreOutlined, CheckCircleOutlined, CopyOutlined, ExportOutlined, WarningOutlined } from '@ant-design/icons'
@@ -14,11 +14,13 @@ import { ShareButton } from 'pages/project-access/ShareProject'
 import { useMyProjectPermissions } from 'pages/project-access/useMyProjectPermissions'
 import { canDeployApp, canPublishStored, onlyPublishesApps, uploadsTo } from './access'
 import { consequenceOf, describeProblem, displayAddress, originOf, portError, STATUS, timeAgo, uploadRefusalOf, whereItRuns } from './appsModel'
+import { FailureAdviceModal } from './FailureAdviceModal'
 import { helpsTo, needsVariables } from './help'
 import { NewVersionModal } from './NewVersionModal'
 import { PublishProgress } from './PublishProgress'
 import { RepositoryFact } from './RepositoryFact'
 import { openSetups, pathOfSetup, pathOfStarted, reachedTheServer, startPublish, stateOfStarted, type Started } from './setups'
+import type { SettingsFill } from './suggestions'
 import { useAppSteps } from './useAppSteps'
 import { useAppVariables } from './useAppVariables'
 import { usePolling } from './usePolling'
@@ -52,9 +54,10 @@ interface ProblemBannerProps {
   onSettings: (() => void) | null
   onNewVersion: (() => void) | null
   onPublished: ((started: Started) => void) | null
+  onAsk: (() => void) | null
 }
 
-function ProblemBanner({ app, spaceId, tasksPath, onSettings, onNewVersion, onPublished }: ProblemBannerProps) {
+function ProblemBanner({ app, spaceId, tasksPath, onSettings, onNewVersion, onPublished, onAsk }: ProblemBannerProps) {
   const [starting, setStarting] = useState(false)
   const { ask, questionOf } = usePublishQuestions()
 
@@ -92,6 +95,7 @@ function ProblemBanner({ app, spaceId, tasksPath, onSettings, onNewVersion, onPu
       {text.fixInSettings && onSettings ? <button type="button" className="sq-btn sq-btn-neutral" onClick={onSettings}>Change settings</button> : null}
       {helpsTo(help, 'new_version') && onNewVersion ? <button type="button" className="sq-btn sq-btn-neutral" onClick={onNewVersion}>Publish a fixed version</button> : null}
       {failed ? <button type="button" className="sq-btn sq-btn-neutral" disabled={starting} onClick={() => void publishAgain()}>Publish again</button> : null}
+      {onAsk ? <button type="button" className="sq-btn sq-btn-neutral" onClick={onAsk}>Ask AI why</button> : null}
       {text.fixInTasks ? <Link className="sq-btn sq-btn-neutral" to={tasksPath}>Open its tasks</Link> : null}
     </div>
   )
@@ -160,15 +164,15 @@ function VariablesRepair({ app, spaceId, variablesPage, onPublished }: { app: Ap
   )
 }
 
-function Settings({ app, spaceId, canPublish, variablesPage, onPublished }: { app: AppDetail; spaceId: number; canPublish: boolean; variablesPage: string; onPublished: (started: Started) => void }) {
-  const [port, setPort] = useState(app.containerPort ? String(app.containerPort) : '')
-  const [healthPath, setHealthPath] = useState(app.healthPath ?? '')
+function Settings({ app, spaceId, canPublish, variablesPage, filled, onPublished }: { app: AppDetail; spaceId: number; canPublish: boolean; variablesPage: string; filled?: SettingsFill; onPublished: (started: Started) => void }) {
+  const [port, setPort] = useState(filled?.port ?? (app.containerPort ? String(app.containerPort) : ''))
+  const [healthPath, setHealthPath] = useState(filled?.healthPath ?? app.healthPath ?? '')
   const [saving, setSaving] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
   const { ask, questionOf } = usePublishQuestions()
   const portProblem = portError(port, false)
   const chosen = versionToPublish(app)
-  const { answer, rows, setRows } = useAppVariables(app, chosen?.version)
+  const { answer, rows, setRows } = useAppVariables(app, chosen?.version, filled?.rows)
   const [tried, setTried] = useState(false)
   const variables = inputsOf(rows)
   // Stored since, on the Variables page or with a publish that failed: publishing gives them to the app.
@@ -192,10 +196,15 @@ function Settings({ app, spaceId, canPublish, variablesPage, onPublished }: { ap
   }
 
   const disabled = !canPublish || saving
+  const note = useRef<HTMLParagraphElement>(null)
+
+  // The dialog it was filled in from is gone, with the button that opened it.
+  useEffect(() => { note.current?.focus() }, [])
 
   return (
     <>
       {questionOf(saving, (answers) => void save(answers))}
+      {filled ? <p ref={note} tabIndex={-1} className="apps-muted mb-3 mt-0">What you used of the AI&apos;s suggestions is filled in here. Nothing is published until you do it.</p> : null}
       <div className="sq-list-card">
         {isDockerfile ? (
           <div className="apps-field">
@@ -239,10 +248,14 @@ const AppPage = () => {
   const access = usePermissions()
   const navigate = useNavigate()
   const projectId = Number(useParams().projectId)
-  const arrived = useLocation().state as { published?: boolean; newVersion?: boolean; portRepair?: { from: string; to: string }; copyNote?: string; sourceNotes?: string[] } | null
+  const arrived = useLocation().state as { published?: boolean; newVersion?: boolean; askAbout?: number; portRepair?: { from: string; to: string }; copyNote?: string; sourceNotes?: string[] } | null
   const opensUpload = Boolean(arrived?.newVersion)
   const justPublished = Boolean(arrived?.published)
-  const [chosenTab, setTab] = useState<Tab>('overview')
+  // The task of the failure the dialog is about: it does not open again by itself for a later one.
+  const [askedAbout, setAskedAbout] = useState(arrived?.askAbout ?? null)
+  const opensDialog = opensUpload || Boolean(arrived?.askAbout)
+  const [{ tab: chosenTab, filled }, show] = useState<{ tab: Tab; filled?: SettingsFill & { taskId: number } }>({ tab: 'overview' })
+  const setTab = (next: Tab) => show({ tab: next })
   const [publishing, setPublishing] = useState(opensUpload)
   const [goingBack, setGoingBack] = useState(false)
   const [shared, setShared] = useState<AccessChange | null>(null)
@@ -259,8 +272,8 @@ const AppPage = () => {
 
   // Once: the browser keeps it with the page, and would open the dialog again after a reload.
   useEffect(() => {
-    if (opensUpload) navigate(`/${space.slug}/apps/${projectId}`, { replace: true, state: null })
-  }, [opensUpload, navigate, space.slug, projectId])
+    if (opensDialog) navigate(`/${space.slug}/apps/${projectId}`, { replace: true, state: null })
+  }, [opensDialog, navigate, space.slug, projectId])
 
   if (error) return <PageContainer><div className="sq-list-card"><EmptyState icon={<AppstoreOutlined />} title="This app could not be loaded" description={apiErrorMessage(error, 'Try again in a moment.')} action={<Link className="sq-btn sq-btn-neutral" to={`/${space.slug}/apps`}>All apps</Link>} /></div></PageContainer>
   if (!app) return <PageContainer><div className="sq-list-card"><ListSkeleton /></div></PageContainer>
@@ -272,6 +285,7 @@ const AppPage = () => {
   const isPublishing = app.status === 'Publishing'
   const setup = data.setup
   const failedNow = Boolean(app.problem && app.problem.code !== 'server_unreachable')
+  const failedTask = canPublish && !setup && helpsTo(app.problem?.help, 'ask_ai') ? app.lastTaskId ?? null : null
   const showsSuccess = justPublished && app.status === 'Online'
 
   const variablesPage = `/${space.slug}/projects/${encodeURIComponent(app.slug)}/variables`
@@ -327,7 +341,7 @@ const AppPage = () => {
           {arrived?.sourceNotes?.map((note) => <p key={note} className="apps-muted mb-3 mt-0 break-words">{note}</p>)}
           {setup && !reachedTheServer(setup) ? <div className="apps-banner" data-tone="info" role="status"><div className="min-w-0 flex-1 basis-[280px]"><div className="apps-strong">{setup.version ? `Version ${setup.version}` : 'A new version'} is being published</div></div><Link className="sq-btn sq-btn-neutral" to={pathOfSetup(space.slug, setup.id)}>See how far it is</Link></div> : null}
           {refusal ? <p className="apps-muted mb-3 mt-0">{refusal}</p> : null}
-          <ProblemBanner key={`problem-${app.lastTaskId}`} app={app} spaceId={space.id} onNewVersion={uploads && !setup ? () => setPublishing(true) : null} onPublished={canPublish && !setup ? follow : null} tasksPath={`/${space.slug}/projects/${encodeURIComponent(app.slug)}/tasks`} onSettings={canPublish ? () => setTab('settings') : null} />
+          <ProblemBanner key={`problem-${app.lastTaskId}`} app={app} spaceId={space.id} onNewVersion={uploads && !setup ? () => setPublishing(true) : null} onPublished={canPublish && !setup ? follow : null} tasksPath={`/${space.slug}/projects/${encodeURIComponent(app.slug)}/tasks`} onSettings={canPublish ? () => setTab('settings') : null} onAsk={failedTask ? () => setAskedAbout(failedTask) : null} />
           {app.problem && !isPublishing && needsVariables(app.problem.help) && canPublish && !setup ? <VariablesRepair key={`variables-${app.lastTaskId}`} app={app} spaceId={space.id} variablesPage={variablesPage} onPublished={follow} /> : null}
           {isPublishing ? <p className="apps-muted mb-3 mt-0">You can leave this page, publishing carries on.{app.version ? ` Version ${app.version} stays online until the new one works.` : ''}</p> : null}
           {app.lastTaskId && (isPublishing || failedNow) ? <PublishProgress key={app.lastTaskId} taskId={app.lastTaskId} onOver={reload} /> : null}
@@ -349,8 +363,21 @@ const AppPage = () => {
         </>
       ) : null}
       {tab === 'versions' ? <div className="sq-list-card">{renderVersions(app.versions)}</div> : null}
-      {tab === 'settings' ? <Settings key={app.lastTaskId ?? 0} app={app} spaceId={space.id} canPublish={canPublish && !setup} variablesPage={variablesPage} onPublished={follow} /> : null}
+      {tab === 'settings' ? <Settings key={app.lastTaskId ?? 0} app={app} spaceId={space.id} canPublish={canPublish && !setup} variablesPage={variablesPage} filled={filled?.taskId === app.lastTaskId ? filled : undefined} onPublished={follow} /> : null}
       {tab === 'access' && decides !== 'no' ? <ProjectAccess key={app.projectId} projectId={app.projectId} projectName={app.name} decides={decides} shared={shared} onChanged={() => { setShared(null); reloadMine() }} /> : null}
+      {failedTask ? (
+        <FailureAdviceModal
+          key={`advice-${failedTask}`}
+          app={app}
+          taskId={failedTask}
+          version={versionToPublish(app)?.version}
+          open={askedAbout === failedTask}
+          onClose={(taken) => {
+            setAskedAbout(null)
+            if (taken) show({ tab: 'settings', filled: { ...taken, taskId: failedTask } })
+          }}
+        />
+      ) : null}
       <NewVersionModal app={app} toApp={uploads === 'app'} spaceId={space.id} steps={steps} onStepsStale={readSteps} open={publishing && Boolean(uploads)} onClose={() => setPublishing(false)} onPublished={(started) => { setPublishing(false); follow(started) }} />
     </PageContainer>
   )

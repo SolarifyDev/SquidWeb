@@ -1,4 +1,4 @@
-import { fileBodyConfig, type PushBuiltInPackageData, type PushBuiltInPackageOptions } from './builtInPackages'
+import { fileBodyConfig, type PackageAdvice, type PushBuiltInPackageData, type PushBuiltInPackageOptions } from './builtInPackages'
 import { apiV2, getPage, type RequestConfig } from 'utils/request'
 
 export type AppStatus = 'Online' | 'Publishing' | 'NeedsAttention' | 'NotOnline'
@@ -184,6 +184,16 @@ export interface PublishAppResult {
   taskId: number
 }
 
+/** What the AI can be asked about a failed publish, and what it said. */
+export interface FailureAdvice extends PackageAdvice {
+  /** All that would be sent about the failure. Absent when nobody can be asked, and from anything but the read. */
+  text?: string | null
+  /** Of exactly that text. */
+  textSha256?: string | null
+  /** In the AI's words, with the line of the text it rests on. */
+  explanation?: { text: string; line?: number | null; quote?: string | null } | null
+}
+
 const BASE = '/v2/apps'
 // Status pages ask again and again; an answer kept from before would show an app as it was.
 const FRESH: RequestConfig = { noCache: true, silentLoading: true }
@@ -216,6 +226,24 @@ export async function listAppServers() {
 
 export function publishApp(command: PublishAppCommand) {
   return apiV2.post<PublishAppResult>(`${BASE}/publish`, command)
+}
+
+const failureAdvicePath = (projectId: number, taskId: number) => `${BASE}/${projectId}/failures/${taskId}/advice`
+
+export const failureAdviceEventsPath = (projectId: number, taskId: number) => `${failureAdvicePath(projectId, taskId)}/events`
+
+/** Asks nobody: it only says what would be sent, and what was answered before. */
+export function getFailureAdvice(projectId: number, taskId: number) {
+  return apiV2.get<FailureAdvice>(failureAdvicePath(projectId, taskId), FRESH)
+}
+
+/** Sends the text to the model. It is refused when that is another text, or goes to another model, than the one that is named. */
+export function askForFailureAdvice(projectId: number, taskId: number, question: { provider: string; model: string; textSha256: string }) {
+  return apiV2.post<FailureAdvice>(failureAdvicePath(projectId, taskId), question)
+}
+
+export function cancelFailureAdvice(projectId: number, taskId: number) {
+  return apiV2.post<FailureAdvice>(`${failureAdvicePath(projectId, taskId)}/cancellation`, {})
 }
 
 /** Stores a new version of the app's own package; the server knows which package that is. */

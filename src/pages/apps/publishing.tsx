@@ -129,6 +129,8 @@ const PublishingPage = () => {
   const mayMakeApps = PUBLISH_PERMISSIONS.every(hasPermission)
   const canRetry = Boolean(command) && changes.length === 0 && helpsTo(setup.help, 'retry')
   const fixesApp = helpsTo(setup.help, 'new_version') && Boolean(appPath && app?.canPublish && uploadsTo(app, access))
+  // The app's page has the dialog, and the fields its answer can fill.
+  const asksAi = helpsTo(setup.help, 'ask_ai') && Boolean(setup.taskId && appPath && app?.canPublish)
   const startsAnew = mayMakeApps && (helpsTo(setup.help, 'new_app') || (helpsTo(setup.help, 'new_version') && !setup.projectId))
 
   // A server that does not answer can keep this waiting, so the question does not stay open until then. Accepted, it stays "being stopped" until the publish is over.
@@ -199,6 +201,7 @@ const PublishingPage = () => {
           <div className="flex flex-wrap gap-2">
             {canRetry && command ? <button type="button" className="sq-btn sq-btn-primary" disabled={starting} onClick={() => void publishAgain(command)}>Publish again</button> : null}
             {fixesApp && appPath ? <Link className="sq-btn sq-btn-primary" to={appPath} state={{ newVersion: true }}>Publish a fixed version</Link> : null}
+            {asksAi && appPath ? <Link className="sq-btn sq-btn-neutral" to={appPath} state={{ askAbout: setup.taskId }}>Ask AI why</Link> : null}
             {startsAnew ? <Link className="sq-btn sq-btn-primary" to={`/${space.slug}/apps/new`}>{setup.projectId ? 'Publish it as a new app' : 'Choose the project again'}</Link> : null}
             <Link className="sq-btn sq-btn-neutral" to={appPath && setup.resultCode !== 'app_deleted' ? appPath : `/${space.slug}/apps`}>{appPath && setup.resultCode !== 'app_deleted' ? 'Open the app' : 'All apps'}</Link>
           </div>
