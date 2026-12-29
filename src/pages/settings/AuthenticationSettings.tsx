@@ -25,6 +25,7 @@ import {
   planTeamImport,
   policyDraftRequiresMasterKey,
   policyStatusSummary,
+  sameUserIdList,
   type PolicyDraft,
   type PolicyOverrideList,
   type TeamImportPlan,
@@ -83,6 +84,7 @@ export function AuthenticationSettings() {
   // Inline self-enrollment modal when the admin has not enrolled yet
   const [enrollModalOpen, setEnrollModalOpen] = useState(false)
   const [justEnrolledHint, setJustEnrolledHint] = useState(false)
+  const [concurrentNotice, setConcurrentNotice] = useState<string | null>(null)
 
   const rateLimit = useRateLimitCountdown()
 
@@ -326,6 +328,7 @@ export function AuthenticationSettings() {
     setOperatorCode('')
     setModalError(null)
     setModalFieldErrors([])
+    setConcurrentNotice(null)
   }
 
   const closeConfirmModal = () => {
@@ -336,24 +339,30 @@ export function AuthenticationSettings() {
     setModalFieldErrors([])
   }
 
+  const isDirty = settings ? isPolicyDraftDirty(settings, draft) : false
+
   const canConfirmSave =
     confirmModalOpen &&
+    isDirty &&
     operatorCode.length === 6 &&
     !saving &&
     !rateLimit.isRateLimited
 
   const handleConfirmSave = async (event?: FormEvent) => {
     event?.preventDefault()
-    if (!canConfirmSave) return
+    if (!canConfirmSave || !settings) return
 
     setSaving(true)
     setModalError(null)
     setModalFieldErrors([])
     try {
+      const includedChanged = !sameUserIdList(settings.includedUserIds, draft.includedUserIds)
+      const excludedChanged = !sameUserIdList(settings.excludedUserIds, draft.excludedUserIds)
       const updated = await updateAuthenticationSettings({
         requireTwoFactor: draft.requireTwoFactor,
-        includedUserIds: draft.includedUserIds,
-        excludedUserIds: draft.excludedUserIds,
+        includedUserIds: includedChanged ? draft.includedUserIds : null,
+        excludedUserIds: excludedChanged ? draft.excludedUserIds : null,
+        expectedPolicyVersion: settings.twoFactorPolicyVersion,
         operatorVerificationCode: operatorCode,
       })
       setSettings(updated)
@@ -361,18 +370,25 @@ export function AuthenticationSettings() {
       setConfirmModalOpen(false)
       setOperatorCode('')
       setJustEnrolledHint(false)
+      setConcurrentNotice(null)
       message.success('Two-factor authentication policy updated.')
     } catch (error) {
       const kind = readErrorKind(error)
       const fields = readFieldErrors(error).map((item) => item.message)
+      const errorMsg = mfaErrorMessage(error, 'Failed to update authentication settings.')
       rateLimit.applyRateLimitFromError(error)
-      setModalError(mfaErrorMessage(error, 'Failed to update authentication settings.'))
+      if (kind === 'AuthenticationSettingsConcurrentChange') {
+        setConfirmModalOpen(false)
+        setOperatorCode('')
+        setModalError(null)
+        setModalFieldErrors([])
+        setConcurrentNotice(errorMsg)
+        void loadSettings()
+        return
+      }
+      setModalError(errorMsg)
       setModalFieldErrors(fields)
-      if (
-        kind === 'AuthenticationSettingsConcurrentChange' ||
-        kind === 'MfaMasterKeyRequired' ||
-        kind === 'MfaNotEnrolled'
-      ) {
+      if (kind === 'MfaMasterKeyRequired' || kind === 'MfaNotEnrolled') {
         void loadSettings()
       }
     } finally {
@@ -400,7 +416,6 @@ export function AuthenticationSettings() {
   if (!settings) return null
 
   const statusSummary = policyStatusSummary(settings)
-  const isDirty = isPolicyDraftDirty(settings, draft)
   const draftNeedsMasterKey = policyDraftRequiresMasterKey(draft)
   const blockedByCallerMfa = !settings.callerMfaEnabled
   const blockedByMasterKey = draftNeedsMasterKey && !settings.masterKeyReady
@@ -418,6 +433,7 @@ export function AuthenticationSettings() {
       setPendingDiscardAction('refresh')
       return
     }
+    setConcurrentNotice(null)
     void loadSettings()
     void loadDirectory()
   }
@@ -426,6 +442,7 @@ export function AuthenticationSettings() {
     const action = pendingDiscardAction
     setPendingDiscardAction(null)
     if (action === 'refresh') {
+      setConcurrentNotice(null)
       void loadSettings()
       void loadDirectory()
       return
@@ -499,6 +516,17 @@ export function AuthenticationSettings() {
           </Button>
         </div>
       </div>
+
+      {concurrentNotice ? (
+        <Alert
+          type="warning"
+          showIcon
+          closable
+          onClose={() => setConcurrentNotice(null)}
+          message="Policy updated by another administrator"
+          description={concurrentNotice}
+        />
+      ) : null}
 
       {/* Prerequisite Alerts — only expanded when action is needed */}
       {!settings.masterKeyReady || !settings.callerMfaEnabled ? (

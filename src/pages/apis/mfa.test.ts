@@ -201,9 +201,21 @@ describe('MFA and authentication settings API client', () => {
     expect(currentSettings.enrolledUserCount).toBe(3)
     expect(currentSettings.supportedFactorTypes).toEqual(['totp'])
 
-    const updatedSettings = await updateAuthenticationSettings({ requireTwoFactor: true, operatorVerificationCode: '111222' })
+    const updatedSettings = await updateAuthenticationSettings({
+      requireTwoFactor: true,
+      includedUserIds: null,
+      excludedUserIds: null,
+      expectedPolicyVersion: 0,
+      operatorVerificationCode: '111222',
+    })
     expect(updatedSettings.requireTwoFactor).toBe(true)
-    expect(server.sent[1].data).toEqual({ requireTwoFactor: true, operatorVerificationCode: '111222' })
+    expect(server.sent[1].data).toEqual({
+      requireTwoFactor: true,
+      includedUserIds: null,
+      excludedUserIds: null,
+      expectedPolicyVersion: 0,
+      operatorVerificationCode: '111222',
+    })
 
     const myStatus = await getMyMfaStatus()
     expect(myStatus.unusedRecoveryCodeCount).toBe(8)

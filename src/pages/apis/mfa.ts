@@ -73,6 +73,7 @@ export interface UpdateAuthenticationSettingsCommand {
   requireTwoFactor: boolean
   includedUserIds?: number[] | null
   excludedUserIds?: number[] | null
+  expectedPolicyVersion?: number | null
   operatorVerificationCode: string
 }
 

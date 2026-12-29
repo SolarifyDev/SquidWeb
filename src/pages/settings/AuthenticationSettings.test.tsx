@@ -214,8 +214,9 @@ describe('AuthenticationSettings', () => {
     await waitFor(() =>
       expect(mfaApi.updateAuthenticationSettings).toHaveBeenCalledWith({
         requireTwoFactor: true,
-        includedUserIds: [],
+        includedUserIds: null,
         excludedUserIds: [2, 4],
+        expectedPolicyVersion: 0,
         operatorVerificationCode: '654321',
       }),
     )
@@ -262,7 +263,8 @@ describe('AuthenticationSettings', () => {
       expect(mfaApi.updateAuthenticationSettings).toHaveBeenCalledWith({
         requireTwoFactor: false,
         includedUserIds: [3],
-        excludedUserIds: [2],
+        excludedUserIds: null,
+        expectedPolicyVersion: 0,
         operatorVerificationCode: '111222',
       }),
     )
@@ -305,6 +307,7 @@ describe('AuthenticationSettings', () => {
         requireTwoFactor: false,
         includedUserIds: [2, 3],
         excludedUserIds: [],
+        expectedPolicyVersion: 0,
         operatorVerificationCode: '333444',
       }),
     )
@@ -312,10 +315,10 @@ describe('AuthenticationSettings', () => {
     expect(await screen.findByText('2FA Required (Selected Users)')).toBeInTheDocument()
   })
 
-  it('reloads settings when a concurrent modification 409 occurs and surfaces fieldErrors on 400', async () => {
+  it('sends null lists and expectedPolicyVersion on global-only toggle, closes modal on 409 concurrent change, and surfaces fieldErrors on 400', async () => {
     vi.mocked(mfaApi.getAuthenticationSettings)
-      .mockResolvedValueOnce(READY_SETTINGS)
-      .mockResolvedValueOnce({ ...READY_SETTINGS, requireTwoFactor: true, twoFactorPolicyVersion: 2 })
+      .mockResolvedValueOnce({ ...READY_SETTINGS, twoFactorPolicyVersion: 3, includedUserIds: [2], excludedUserIds: [3] })
+      .mockResolvedValueOnce({ ...READY_SETTINGS, requireTwoFactor: true, twoFactorPolicyVersion: 4, includedUserIds: [2], excludedUserIds: [3] })
     vi.mocked(mfaApi.updateAuthenticationSettings)
       .mockRejectedValueOnce(
         new ApiError('Validation failed', 400, 400, {
@@ -342,10 +345,24 @@ describe('AuthenticationSettings', () => {
     fireEvent.change(dialog.getByLabelText('Your 6-digit authenticator code'), { target: { value: '123456' } })
     fireEvent.click(dialog.getByRole('button', { name: 'Confirm & Apply Policy' }))
     expect(await dialog.findByText(/Users cannot be in both include and exclude lists/i)).toBeInTheDocument()
+    expect(mfaApi.updateAuthenticationSettings).toHaveBeenLastCalledWith({
+      requireTwoFactor: true,
+      includedUserIds: null,
+      excludedUserIds: null,
+      expectedPolicyVersion: 3,
+      operatorVerificationCode: '123456',
+    })
 
     fireEvent.click(dialog.getByRole('button', { name: /Confirm & Apply Policy/i }))
-    expect(await dialog.findByText(/another administrator/i)).toBeInTheDocument()
+    expect(await screen.findByText(/Policy updated by another administrator/i)).toBeInTheDocument()
+    expect(await screen.findByText(/latest settings have been loaded/i)).toBeInTheDocument()
     await waitFor(() => expect(mfaApi.getAuthenticationSettings).toHaveBeenCalledTimes(2))
+    await waitFor(() => {
+      const remainingDialog = screen.queryByRole('dialog')
+      expect(remainingDialog === null || remainingDialog.classList.contains('ant-zoom-leave')).toBe(true)
+    })
+    expect(screen.getByText('2FA Required (With Exceptions)')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
   })
 
   it('requires secondary confirmation before discarding unsaved changes and supports 1-click move/remove in the user lists', async () => {
