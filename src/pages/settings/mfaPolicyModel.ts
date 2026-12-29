@@ -231,7 +231,7 @@ export function policyStatusSummary(
   if (includedCount > 0) {
     return {
       tagLabel: '2FA Required (Selected Users)',
-      tagColor: 'geekblue',
+      tagColor: 'blue',
       headline: `Enforced for ${pluralUsers(includedCount)}`,
       detail:
         excludedCount > 0

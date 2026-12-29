@@ -29,7 +29,7 @@ import {
   type PolicyOverrideList,
   type TeamImportPlan,
 } from './mfaPolicyModel'
-import { MfaUserOverrideList } from './MfaUserOverrideList'
+import { MfaUserOverridePanel } from './MfaUserOverridePanel'
 
 interface PendingTeamConflict {
   target: PolicyOverrideList
@@ -434,8 +434,8 @@ export function AuthenticationSettings() {
   }
 
   return (
-    <div className="space-y-5">
-      <div className="rounded-[14px] border border-[var(--sq-border-hairline)] bg-[var(--sq-bg-surface)] p-6 shadow-card">
+    <div className="space-y-4">
+      <div className="rounded-[14px] border border-[var(--sq-border-hairline)] bg-[var(--sq-bg-surface)] p-5 shadow-card">
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2.5">
@@ -454,86 +454,97 @@ export function AuthenticationSettings() {
         </div>
 
         {/* Enrollment coverage & status */}
-        <div className="mt-5 grid gap-4 sm:grid-cols-2">
-          <div className="rounded-xl border border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)] p-4">
-            <div className="text-xs font-medium uppercase tracking-wide text-[var(--sq-text-tertiary)]">Policy Status</div>
-            <div className="mt-1 text-base font-semibold text-[var(--sq-text-primary)]">
+        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          <div className="rounded-xl border border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)] px-4 py-3">
+            <div className="text-[11px] font-medium uppercase tracking-wide text-[var(--sq-text-tertiary)]">Policy Status</div>
+            <div className="mt-0.5 text-sm font-semibold text-[var(--sq-text-primary)]">
               {statusSummary.headline}
             </div>
-            <div className="mt-1 text-xs text-[var(--sq-text-tertiary)]">
+            <div className="mt-0.5 text-xs text-[var(--sq-text-tertiary)]">
               {statusSummary.detail}
             </div>
           </div>
 
-          <div className="rounded-xl border border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)] p-4">
-            <div className="flex items-center justify-between text-xs font-medium uppercase tracking-wide text-[var(--sq-text-tertiary)]">
+          <div className="rounded-xl border border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)] px-4 py-3">
+            <div className="flex items-center justify-between text-[11px] font-medium uppercase tracking-wide text-[var(--sq-text-tertiary)]">
               <span>Enrollment Coverage</span>
               <span className="tabular-nums text-[var(--sq-text-secondary)]">
                 {settings.enrolledUserCount} / {settings.totalInteractiveUserCount} ({coveragePct}%)
               </span>
             </div>
-            <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[var(--sq-border-subtle)]">
+            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[var(--sq-border-subtle)]">
               <div
                 className="h-full rounded-full bg-[var(--sq-accent)] transition-all duration-300"
                 style={{ width: `${Math.min(100, Math.max(0, coveragePct))}%` }}
               />
             </div>
-            <div className="mt-2 text-xs text-[var(--sq-text-tertiary)]">
+            <div className="mt-1.5 text-xs text-[var(--sq-text-tertiary)]">
               {settings.enrolledUserCount} of {settings.totalInteractiveUserCount} interactive users have enrolled an authenticator.
             </div>
           </div>
         </div>
 
-        {/* Prerequisite checks */}
-        <div className="mt-5 space-y-3">
-          <div className="text-sm font-semibold text-[var(--sq-text-primary)]">Prerequisites</div>
-
-          <div className="rounded-xl border border-[var(--sq-border-hairline)] bg-[var(--sq-bg-surface)] divide-y divide-[var(--sq-border-hairline)]">
-            <div className="flex items-start gap-3 p-4">
-              {settings.masterKeyReady ? (
-                <CheckCircleFilled className="mt-0.5 text-base text-emerald-600 flex-shrink-0" aria-label="Ready" />
-              ) : (
-                <CloseCircleFilled className="mt-0.5 text-base text-rose-500 flex-shrink-0" aria-label="Not ready" />
-              )}
-              <div className="min-w-0 flex-1">
-                <div className="text-sm font-medium text-[var(--sq-text-primary)]">Server encryption master key</div>
-                <div className="mt-0.5 text-xs text-[var(--sq-text-secondary)]">
-                  {settings.masterKeyReady
-                    ? 'A strong active encryption key is configured for protecting TOTP secrets at rest.'
-                    : 'No strong active encryption key is configured. Check Security:VariableEncryption:MasterKey or Security:VariableEncryption:Keys with Security:VariableEncryption:ActiveKeyId on the server before enforcing 2FA globally or for included users.'}
-                </div>
-              </div>
+        {/* Prerequisite checks: compact 1-line strip when all ready; expanded checklist when action needed */}
+        <div className="mt-4 space-y-2.5">
+          {settings.masterKeyReady && settings.callerMfaEnabled ? (
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 rounded-xl border border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)] px-4 py-2.5 text-xs text-[var(--sq-text-secondary)]">
+              <span className="inline-flex items-center gap-1.5">
+                <CheckCircleFilled className="text-emerald-600" aria-label="Ready" />
+                <span className="font-medium text-[var(--sq-text-primary)]">Master encryption key ready</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <CheckCircleFilled className="text-emerald-600" aria-label="Enrolled" />
+                <span className="font-medium text-[var(--sq-text-primary)]">Your administrator 2FA enabled</span>
+              </span>
             </div>
-
-            <div className="flex items-start justify-between gap-3 p-4">
-              <div className="flex items-start gap-3 min-w-0">
-                {settings.callerMfaEnabled ? (
-                  <CheckCircleFilled className="mt-0.5 text-base text-emerald-600 flex-shrink-0" aria-label="Enrolled" />
+          ) : (
+            <div className="rounded-xl border border-[var(--sq-border-hairline)] bg-[var(--sq-bg-surface)] divide-y divide-[var(--sq-border-hairline)]">
+              <div className="flex items-start gap-3 p-3.5">
+                {settings.masterKeyReady ? (
+                  <CheckCircleFilled className="mt-0.5 text-base text-emerald-600 flex-shrink-0" aria-label="Ready" />
                 ) : (
-                  <CloseCircleFilled className="mt-0.5 text-base text-rose-500 flex-shrink-0" aria-label="Not enrolled" />
+                  <CloseCircleFilled className="mt-0.5 text-base text-rose-500 flex-shrink-0" aria-label="Not ready" />
                 )}
-                <div className="min-w-0">
-                  <div className="text-sm font-medium text-[var(--sq-text-primary)]">Your administrator 2FA enrollment</div>
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-medium text-[var(--sq-text-primary)]">Server encryption master key</div>
                   <div className="mt-0.5 text-xs text-[var(--sq-text-secondary)]">
-                    {settings.callerMfaEnabled
-                      ? 'Your account has two-factor authentication enabled. Saving policy changes requires a 6-digit code from your authenticator.'
-                      : 'Enroll your own authenticator before modifying two-factor authentication policies so you are not locked out.'}
+                    {settings.masterKeyReady
+                      ? 'A strong active encryption key is configured for protecting TOTP secrets at rest.'
+                      : 'No strong active encryption key is configured. Check Security:VariableEncryption:MasterKey or Security:VariableEncryption:Keys with Security:VariableEncryption:ActiveKeyId on the server before enforcing 2FA globally or for included users.'}
                   </div>
                 </div>
               </div>
 
-              {!settings.callerMfaEnabled ? (
-                <div className="flex items-center gap-2 flex-shrink-0">
-                  <Button type="primary" size="small" onClick={() => setEnrollModalOpen(true)}>
-                    Set up 2FA now
-                  </Button>
-                  <Link to="/users/me?tab=logins" className="text-xs text-[var(--sq-accent-text)] hover:underline">
-                    Personal Settings
-                  </Link>
+              <div className="flex items-start justify-between gap-3 p-3.5">
+                <div className="flex items-start gap-3 min-w-0">
+                  {settings.callerMfaEnabled ? (
+                    <CheckCircleFilled className="mt-0.5 text-base text-emerald-600 flex-shrink-0" aria-label="Enrolled" />
+                  ) : (
+                    <CloseCircleFilled className="mt-0.5 text-base text-rose-500 flex-shrink-0" aria-label="Not enrolled" />
+                  )}
+                  <div className="min-w-0">
+                    <div className="text-sm font-medium text-[var(--sq-text-primary)]">Your administrator 2FA enrollment</div>
+                    <div className="mt-0.5 text-xs text-[var(--sq-text-secondary)]">
+                      {settings.callerMfaEnabled
+                        ? 'Your account has two-factor authentication enabled. Saving policy changes requires a 6-digit code from your authenticator.'
+                        : 'Enroll your own authenticator before modifying two-factor authentication policies so you are not locked out.'}
+                    </div>
+                  </div>
                 </div>
-              ) : null}
+
+                {!settings.callerMfaEnabled ? (
+                  <div className="flex items-center gap-2 flex-shrink-0">
+                    <Button type="primary" size="small" onClick={() => setEnrollModalOpen(true)}>
+                      Set up 2FA now
+                    </Button>
+                    <Link to="/users/me?tab=logins" className="text-xs text-[var(--sq-accent-text)] hover:underline">
+                      Personal Settings
+                    </Link>
+                  </div>
+                ) : null}
+              </div>
             </div>
-          </div>
+          )}
 
           {!settings.masterKeyReady ? (
             <Alert
@@ -555,7 +566,7 @@ export function AuthenticationSettings() {
         </div>
 
         {/* Global policy switch */}
-        <div className="mt-6 flex items-center justify-between gap-4 rounded-xl border border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)] px-4 py-4">
+        <div className="mt-4 flex items-center justify-between gap-4 rounded-xl border border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)] px-4 py-3.5">
           <div className="min-w-0">
             <label htmlFor="require-two-factor-switch" className="block text-sm font-semibold text-[var(--sq-text-primary)]">
               Require two-factor authentication for all interactive users
@@ -578,75 +589,29 @@ export function AuthenticationSettings() {
           />
         </div>
 
-        {/* Per-user Include / Exclude overrides */}
-        <div className="mt-6 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="text-sm font-semibold text-[var(--sq-text-primary)]">User Policy Overrides</div>
-            <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-[var(--sq-text-tertiary)]">
-              <span>Priority:</span>
-              <span
-                className="rounded-md px-2 py-0.5"
-                style={{ background: 'var(--sq-warning-soft)', color: 'var(--sq-warning)' }}
-              >
-                Exclude · Exempt
-              </span>
-              <span>&gt;</span>
-              <span
-                className="rounded-md px-2 py-0.5"
-                style={{ background: 'var(--sq-accent-soft)', color: 'var(--sq-accent-text)' }}
-              >
-                Include · Required
-              </span>
-              <span>&gt;</span>
-              <span className="rounded-md bg-[var(--sq-bg-subtle)] px-2 py-0.5 text-[var(--sq-text-secondary)]">
-                Global switch
-              </span>
-            </div>
-          </div>
-
-          <div className="space-y-4">
-            <MfaUserOverrideList
-              variant="include"
-              title="Always require 2FA (Include)"
-              description="Even when the global switch is off, users in this list must use 2FA and cannot disable it themselves."
-              userIds={draftIncludedUserIds}
-              savedUserIds={settings.includedUserIds}
-              oppositeUserIds={draftExcludedUserIds}
-              interactiveUsers={interactiveUsers}
-              usersById={usersById}
-              teamMenu={buildTeamMenu('include')}
-              loadingDirectory={directoryLoading}
-              importingTeam={importingTarget === 'include'}
-              disabled={blockedByCallerMfa}
-              onAddUser={(id) => handleAddUser('include', id)}
-              onRemoveUser={(id) => handleRemoveUser('include', id)}
-              onMoveUser={(id) => handleMoveUser('include', id)}
-              onClearAll={() => handleClearList('include')}
-            />
-
-            <MfaUserOverrideList
-              variant="exclude"
-              title="Always exempt from 2FA (Exclude)"
-              description="Never forced to use 2FA regardless of the global switch. These users can still enable or disable 2FA voluntarily."
-              userIds={draftExcludedUserIds}
-              savedUserIds={settings.excludedUserIds}
-              oppositeUserIds={draftIncludedUserIds}
-              interactiveUsers={interactiveUsers}
-              usersById={usersById}
-              teamMenu={buildTeamMenu('exclude')}
-              loadingDirectory={directoryLoading}
-              importingTeam={importingTarget === 'exclude'}
-              disabled={blockedByCallerMfa}
-              onAddUser={(id) => handleAddUser('exclude', id)}
-              onRemoveUser={(id) => handleRemoveUser('exclude', id)}
-              onMoveUser={(id) => handleMoveUser('exclude', id)}
-              onClearAll={() => handleClearList('exclude')}
-            />
-          </div>
+        {/* Unified Per-user Include / Exclude overrides */}
+        <div className="mt-4">
+          <MfaUserOverridePanel
+            includedUserIds={draftIncludedUserIds}
+            excludedUserIds={draftExcludedUserIds}
+            savedIncludedUserIds={settings.includedUserIds}
+            savedExcludedUserIds={settings.excludedUserIds}
+            interactiveUsers={interactiveUsers}
+            usersById={usersById}
+            includeTeamMenu={buildTeamMenu('include')}
+            excludeTeamMenu={buildTeamMenu('exclude')}
+            loadingDirectory={directoryLoading}
+            importingTarget={importingTarget}
+            disabled={blockedByCallerMfa}
+            onAddUser={handleAddUser}
+            onRemoveUser={handleRemoveUser}
+            onMoveUser={handleMoveUser}
+            onClearList={handleClearList}
+          />
         </div>
 
         {/* Save / Discard bar */}
-        <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--sq-border-hairline)] pt-4">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--sq-border-hairline)] pt-4">
           <div className="text-xs text-[var(--sq-text-secondary)]">
             {blockedByMasterKey && isDirty ? (
               <span className="text-amber-600 dark:text-amber-400 font-medium">

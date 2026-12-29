@@ -79,7 +79,13 @@ function renderPage() {
   )
 }
 
+async function selectOverrideTab(target: 'include' | 'exclude') {
+  const tabName = target === 'include' ? /Always require \(Include\)/i : /Always exempt \(Exclude\)/i
+  fireEvent.click(screen.getByRole('tab', { name: tabName }))
+}
+
 async function openAndSelectTeam(target: 'include' | 'exclude', teamName: string) {
+  await selectOverrideTab(target)
   const buttonName = target === 'include' ? 'Add from Team to Include list' : 'Add from Team to Exclude list'
   fireEvent.click(screen.getByRole('button', { name: buttonName }))
   const menuItem = await screen.findByText(teamName)
@@ -213,35 +219,27 @@ describe('AuthenticationSettings', () => {
     expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
   })
 
-  it('opens conflict modal on Team import when members exist in the opposite list and supports Skip vs Move & overwrite', async () => {
+  it('opens conflict modal on Team import when members exist in the opposite list and supports Skip conflicts', async () => {
     vi.mocked(mfaApi.getAuthenticationSettings).mockResolvedValueOnce({
       ...READY_SETTINGS,
       excludedUserIds: [2],
     })
-    vi.mocked(teamApi.getTeamMembers).mockResolvedValue({
+    vi.mocked(teamApi.getTeamMembers).mockResolvedValueOnce({
       members: [
         { teamId: 10, userId: 2 }, // conflicts with Exclude
         { teamId: 10, userId: 3 }, // eligible new member
       ],
     })
-    vi.mocked(mfaApi.updateAuthenticationSettings)
-      .mockResolvedValueOnce({
-        ...READY_SETTINGS,
-        includedUserIds: [3],
-        excludedUserIds: [2],
-        twoFactorPolicyVersion: 2,
-      })
-      .mockResolvedValueOnce({
-        ...READY_SETTINGS,
-        includedUserIds: [2, 3],
-        excludedUserIds: [],
-        twoFactorPolicyVersion: 3,
-      })
+    vi.mocked(mfaApi.updateAuthenticationSettings).mockResolvedValueOnce({
+      ...READY_SETTINGS,
+      includedUserIds: [3],
+      excludedUserIds: [2],
+      twoFactorPolicyVersion: 2,
+    })
 
     renderPage()
     await screen.findByRole('button', { name: 'Save changes' })
 
-    // Attempt 1: Skip conflicts -> only user 3 added to Include, user 2 remains in Exclude
     await openAndSelectTeam('include', 'Platform')
     const conflictModal = await screen.findByTestId('team-import-conflict-modal')
     expect(within(conflictModal).getByText(/Alice Chen \(@alice\)/i)).toBeInTheDocument()
@@ -250,34 +248,55 @@ describe('AuthenticationSettings', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled())
 
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
-    const firstDialogTitle = await screen.findByText('Confirm Two-Factor Policy Enforcement?')
-    const firstDialog = within(firstDialogTitle.closest('.ant-modal') as HTMLElement)
-    fireEvent.change(firstDialog.getByLabelText('Your 6-digit authenticator code'), { target: { value: '111222' } })
-    fireEvent.click(firstDialog.getByRole('button', { name: 'Confirm & Apply Policy' }))
+    const dialogTitle = await screen.findByText('Confirm Two-Factor Policy Enforcement?')
+    const dialog = within(dialogTitle.closest('.ant-modal') as HTMLElement)
+    fireEvent.change(dialog.getByLabelText('Your 6-digit authenticator code'), { target: { value: '111222' } })
+    fireEvent.click(dialog.getByRole('button', { name: /Confirm & Apply Policy/i }))
 
     await waitFor(() =>
-      expect(mfaApi.updateAuthenticationSettings).toHaveBeenNthCalledWith(1, {
+      expect(mfaApi.updateAuthenticationSettings).toHaveBeenCalledWith({
         requireTwoFactor: false,
         includedUserIds: [3],
         excludedUserIds: [2],
         operatorVerificationCode: '111222',
       }),
     )
+  })
 
-    // Attempt 2: Move & overwrite -> moves user 2 out of Exclude and adds [2, 3] to Include
+  it('supports Move & overwrite in the Team import conflict modal', async () => {
+    vi.mocked(mfaApi.getAuthenticationSettings).mockResolvedValueOnce({
+      ...READY_SETTINGS,
+      excludedUserIds: [2],
+    })
+    vi.mocked(teamApi.getTeamMembers).mockResolvedValueOnce({
+      members: [
+        { teamId: 10, userId: 2 }, // conflicts with Exclude
+        { teamId: 10, userId: 3 }, // eligible new member
+      ],
+    })
+    vi.mocked(mfaApi.updateAuthenticationSettings).mockResolvedValueOnce({
+      ...READY_SETTINGS,
+      includedUserIds: [2, 3],
+      excludedUserIds: [],
+      twoFactorPolicyVersion: 3,
+    })
+
+    renderPage()
+    await screen.findByRole('button', { name: 'Save changes' })
+
     await openAndSelectTeam('include', 'Platform')
-    const moveBtn = await screen.findByRole('button', { name: /Move & overwrite \(add 1\)/i })
+    const moveBtn = await screen.findByRole('button', { name: /Move & overwrite \(add 2\)/i })
     fireEvent.click(moveBtn)
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled())
 
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
-    const secondDialogTitles = await screen.findAllByText('Confirm Two-Factor Policy Enforcement?')
-    const secondDialog = within(secondDialogTitles[secondDialogTitles.length - 1].closest('.ant-modal') as HTMLElement)
-    fireEvent.change(secondDialog.getByLabelText('Your 6-digit authenticator code'), { target: { value: '333444' } })
-    fireEvent.click(secondDialog.getByRole('button', { name: /Confirm & Apply Policy/i }))
+    const dialogTitle = await screen.findByText('Confirm Two-Factor Policy Enforcement?')
+    const dialog = within(dialogTitle.closest('.ant-modal') as HTMLElement)
+    fireEvent.change(dialog.getByLabelText('Your 6-digit authenticator code'), { target: { value: '333444' } })
+    fireEvent.click(dialog.getByRole('button', { name: /Confirm & Apply Policy/i }))
 
     await waitFor(() =>
-      expect(mfaApi.updateAuthenticationSettings).toHaveBeenNthCalledWith(2, {
+      expect(mfaApi.updateAuthenticationSettings).toHaveBeenCalledWith({
         requireTwoFactor: false,
         includedUserIds: [2, 3],
         excludedUserIds: [],
@@ -333,16 +352,20 @@ describe('AuthenticationSettings', () => {
 
     renderPage()
 
-    // Both lists show full structured rows with names, handles, and Disabled badge
+    // Include tab shows Alice Chen; switching to Exclude tab shows Carol Old with Disabled badge
     const includeList = await screen.findByTestId('mfa-include-list')
-    const excludeList = screen.getByTestId('mfa-exclude-list')
     expect(within(includeList).getByText('Alice Chen')).toBeInTheDocument()
     expect(within(includeList).getByText('@alice')).toBeInTheDocument()
+
+    await selectOverrideTab('exclude')
+    const excludeList = await screen.findByTestId('mfa-exclude-list')
     expect(within(excludeList).getByText('Carol Old')).toBeInTheDocument()
     expect(within(excludeList).getByText('Disabled')).toBeInTheDocument()
 
-    // 1-click move Alice from Include to Exclude
-    fireEvent.click(within(includeList).getByRole('button', { name: /Move Alice Chen to Exclude/i }))
+    // Switch back to Include and 1-click move Alice from Include to Exclude
+    await selectOverrideTab('include')
+    fireEvent.click(within(screen.getByTestId('mfa-include-list')).getByRole('button', { name: /Move Alice Chen to Exclude/i }))
+    await selectOverrideTab('exclude')
     await waitFor(() => expect(within(screen.getByTestId('mfa-exclude-list')).getByText('Alice Chen')).toBeInTheDocument())
     expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled()
 
@@ -361,6 +384,7 @@ describe('AuthenticationSettings', () => {
     fireEvent.click(discardConfirmButtons[discardConfirmButtons.length - 1])
 
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled())
+    await selectOverrideTab('include')
     expect(within(screen.getByTestId('mfa-include-list')).getByText('Alice Chen')).toBeInTheDocument()
   })
 })
