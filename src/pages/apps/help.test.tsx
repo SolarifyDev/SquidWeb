@@ -14,6 +14,7 @@ const getApp = vi.fn()
 const listAppServers = vi.fn()
 const startSetup = vi.fn()
 const getSetup = vi.fn()
+const removeToken = vi.fn()
 
 vi.mock('contexts/PermissionContext', () => ({ usePermissions: () => ({ loaded: true, permissions, hasPermission: (p: string) => permissions.includes(p) }) }))
 vi.mock('contexts/SpaceContext', () => ({ useSpace: () => ({ space: { id: 3, slug: 'Spaces-3', name: 'Default' } }) }))
@@ -22,6 +23,7 @@ vi.mock('pages/apis/apps', () => ({
   listAppServers: () => listAppServers(),
   publishApp: vi.fn(),
   goBackTo: vi.fn(),
+  removeAppAccessToken: (...args: unknown[]) => removeToken(...args),
   getAppSteps: () => Promise.resolve(null),
 }))
 vi.mock('pages/apis/appSetups', () => ({
@@ -84,7 +86,7 @@ beforeEach(() => {
 // The same list is in the server's PublishHelpTests: whoever adds a code there finds here that it has no words yet.
 const CODES = [
   'access_lost', 'agent_too_old', 'app_deleted', 'build_failed', 'build_too_long', 'cancelled', 'docker_unreachable', 'error_status', 'exited_at_start', 'expired', 'interrupted', 'localhost_only', 'no_answer', 'no_docker', 'out_of_memory', 'package_scripts_not_run',
-  'port_mismatch', 'port_taken', 'public_values_not_confirmed', 'release_without_settings', 'restart_loop', 'server_too_small', 'server_unreachable', 'source_unusable', 'steps_changed_by_hand', 'superseded', 'timed_out', 'unexpected_error', 'unknown', 'waiting',
+  'port_mismatch', 'port_taken', 'public_values_not_confirmed', 'release_without_settings', 'restart_loop', 'server_too_small', 'server_unreachable', 'source_needs_token', 'source_token_refused', 'source_unusable', 'steps_changed_by_hand', 'superseded', 'timed_out', 'unexpected_error', 'unknown', 'waiting',
 ]
 // `unknown` is said as what this page says of any code it does not know.
 const WITHOUT_WORDS = ['unknown']
@@ -166,11 +168,83 @@ describe('a publish that ended before the server', () => {
     expect(screen.getAllByRole('button', { name: 'Publish again' })).toHaveLength(1)
     fireEvent.change(screen.getByLabelText('Repository'), { target: { value: 'git@example:a/shop' } })
     press('Publish again')
-    expect(await screen.findByText('Use the https address of a public repository.')).toBeInTheDocument()
+    expect(await screen.findByText('Use the https address of a repository.')).toBeInTheDocument()
 
     fireEvent.change(screen.getByLabelText('Repository'), { target: { value: 'https://git.example/a/shop' } })
     press('Publish again')
     await waitFor(() => expect(startSetup.mock.calls).toEqual([[command]]))
+  })
+
+  describe('a private repository', () => {
+    const TOKEN = 'made-up-token'
+    const command = (sourceAddress = 'https://github.com/acme/shop') => ({ spaceId: 3, name: 'Shop', machineId: 41, sourceAddress })
+    const needsToken = ended({ resultCode: 'source_needs_token', help: help(['change_field'], { fields: ['accessToken', 'sourceAddress'] }) })
+    const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
+
+    it('isAskedForItsToken_WhichIsSentOnce_AndNotKeptWithThePage', async () => {
+      await showRun(needsToken, command())
+      expect(screen.getByLabelText('Access token')).toHaveAttribute('type', 'password')
+      type('Access token', ` ${TOKEN}\n`)
+      press('Publish again')
+
+      await waitFor(() => expect(startSetup.mock.calls).toEqual([[{ ...command(), accessToken: TOKEN }]]))
+      await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/Spaces-3/apps/publishing/13'))
+      expect(screen.getByTestId('where')).toHaveTextContent('"sourceAddress":"https://github.com/acme/shop"')
+      expect(document.body.innerHTML).not.toContain(TOKEN)
+    })
+
+    it('isNotSentAgain_AsItWas_ButWithAnotherAddress', async () => {
+      await showRun(needsToken, command())
+      press('Publish again')
+      expect(await screen.findByText('Give an access token, or correct the address.')).toBeInTheDocument()
+
+      type('Repository', 'https://github.com/acme/web-shop')
+      press('Publish again')
+      await waitFor(() => expect(startSetup.mock.calls).toEqual([[command('https://github.com/acme/web-shop')]]))
+    })
+
+    it('whoseTokenIsRefused_CanBeTriedAgain_AsTheRightsMayHaveChanged', async () => {
+      const alert = await showRun(ended({ resultCode: 'source_token_refused', resultDetail: 'The host said no.', help: help(['change_field', 'retry'], { fields: ['accessToken', 'sourceAddress'] }) }), command())
+      expect(alert).toHaveTextContent('The host said no.')
+      press('Publish again')
+
+      await waitFor(() => expect(startSetup.mock.calls).toEqual([[command()]]))
+    })
+
+    it.each([
+      ['two words', '', 'An access token is one word. Copy it once more.'],
+      [TOKEN, 'a:b', 'The user name is one word without a colon.'],
+      ['', 'deploy-1', 'Give the access token that goes with the user name.'],
+    ])('isNotSent_WithWhatIsNoToken: %s %s', async (token, user, problem) => {
+      await showRun(needsToken, command('https://gitlab.com/acme/shop'))
+      type('Access token', token)
+      type('User name of the token', user)
+      press('Publish again')
+
+      expect(await screen.findByText(problem)).toBeInTheDocument()
+      expect(startSetup).not.toHaveBeenCalled()
+    })
+
+    it('sendsTheUserNameOfItsToken', async () => {
+      await showRun(needsToken, command('https://gitlab.com/acme/shop'))
+      type('Access token', TOKEN)
+      type('User name of the token', 'gitlab+deploy-token-1')
+      press('Publish again')
+
+      await waitFor(() => expect(startSetup.mock.calls).toEqual([[{ ...command('https://gitlab.com/acme/shop'), accessToken: TOKEN, accessTokenUser: 'gitlab+deploy-token-1' }]]))
+    })
+
+    it.each([
+      ['https://github.com/acme/shop', /fine-grained token for only this repository, with “Contents” set to “Read-only”/, false],
+      ['https://gitlab.com/acme/shop', /only the scope “read_repository”/, true],
+      ['https://bitbucket.org/acme/shop', /an access token of this repository, with only the right to read/, false],
+      ['https://git.example/acme/shop', /may only read this repository/, true],
+    ])('saysTheSmallestRight_AtItsHost: %s', async (address, text, asksUser) => {
+      await showRun(needsToken, command(address))
+
+      expect(screen.getByText(text)).toBeInTheDocument()
+      expect(Boolean(screen.queryByLabelText('User name of the token'))).toBe(asksUser)
+    })
   })
 
   it('aPort_IsSentAsANumber_AndAnEmptyOneNotAtAll', async () => {
@@ -278,5 +352,57 @@ describe('the app page', () => {
     await showApp({ ...failed(['new_version', 'retry', 'change_field'], { help: help(['new_version', 'retry', 'change_field'], { fields: ['containerPort'] }) }), canPublish: false })
 
     for (const name of ['Publish again', 'Publish a fixed version', 'Change settings']) expect(screen.queryByRole('button', { name })).toBeNull()
+  })
+})
+
+describe('the repository of an app', () => {
+  const ADDRESS = 'https://github.com/acme/shop/tree/main/web'
+  const source = (over: object = {}) => ({ address: ADDRESS, hasAccessToken: true, accessTokenDate: new Date().toISOString(), accessTokenRefusedDate: null, ...over })
+  const showApp = async (over: Partial<AppDetail> = {}) => {
+    getApp.mockResolvedValue(detail({ status: 'Online', versions: [version({ isOnline: true, state: 'Success' })], ...over }))
+    show('/Spaces-3/apps/7')
+    await screen.findByText('Setup')
+  }
+
+  it('isPublishedAgain_InOneClick', async () => {
+    await showApp({ source: source() })
+    press('Publish what it holds now')
+
+    await waitFor(() => expect(startSetup.mock.calls).toEqual([[{ spaceId: 3, projectId: 7, sourceAddress: ADDRESS }]]))
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/Spaces-3/apps/publishing/13'))
+  })
+
+  it.each([
+    ['its giver', { accessGivenBy: 'Amy' }, /^Squid keeps an access token for it, given by Amy just now\./],
+    ['the giver of a refused one', { accessGivenBy: 'Amy', accessTokenRefusedDate: '2026-12-01T00:00:00Z' }, /refuses the access token Squid keeps, given by Amy just now\. Publish/],
+    ['no giver, from an older server', {}, /^Squid keeps an access token for it, given just now\./],
+  ])('saysWhoGaveTheToken: %s', async (_, over, expected) => {
+    await showApp({ source: source(over) })
+
+    expect(screen.getByText(expected)).toBeInTheDocument()
+  })
+
+  it('losesItsToken_OnlyAfterAPersonSaysSo', async () => {
+    removeToken.mockResolvedValue({})
+    await showApp({ source: source() })
+    press('Remove the token')
+    expect(removeToken).not.toHaveBeenCalled()
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove it' }))
+
+    await waitFor(() => expect(removeToken).toHaveBeenCalledWith(7))
+    await waitFor(() => expect(getApp).toHaveBeenCalledTimes(2))
+  })
+
+  it.each([
+    ['one without a token', source({ hasAccessToken: false, accessTokenDate: null }), {}, ['Publish what it holds now']],
+    ['a refused token', source({ accessTokenRefusedDate: '2026-12-01T00:00:00Z' }), {}, ['Publish what it holds now', 'Remove the token']],
+    ['nothing fetched yet', source({ address: null }), {}, ['Remove the token']],
+    ['a reader who may not upload', source(), { canUpload: false }, ['Remove the token']],
+    ['an older server', undefined, {}, []],
+  ])('offersWhatCanBeDone: %s', async (_, given, over, expected) => {
+    await showApp({ source: given, ...over })
+
+    expect(offered().filter((name) => name === 'Publish what it holds now' || name === 'Remove the token').sort()).toEqual(expected)
+    expect(Boolean(screen.queryByText(/refuses the access token/))).toBe(Boolean(given?.accessTokenRefusedDate))
   })
 })

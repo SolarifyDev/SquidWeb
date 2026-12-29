@@ -17,6 +17,7 @@ import { consequenceOf, describeProblem, displayAddress, originOf, portError, ST
 import { helpsTo, needsVariables } from './help'
 import { NewVersionModal } from './NewVersionModal'
 import { PublishProgress } from './PublishProgress'
+import { RepositoryFact } from './RepositoryFact'
 import { openSetups, pathOfSetup, pathOfStarted, reachedTheServer, startPublish, stateOfStarted, type Started } from './setups'
 import { useAppSteps } from './useAppSteps'
 import { useAppVariables } from './useAppVariables'
@@ -340,6 +341,7 @@ const AppPage = () => {
               <h2 className="apps-heading border-b border-[var(--sq-border-hairline)] px-5 py-3.5">Setup</h2>
               <Fact label="Runs on">{whereItRuns(app)}</Fact>
               <Fact label="Online version">{app.version ?? 'None yet'}</Fact>
+              {app.source ? <Fact label="Repository"><RepositoryFact key={app.source.address} app={app} source={app.source} spaceId={space.id} onPublished={uploads === 'app' && !setup && !isPublishing ? follow : null} onChanged={reload} /></Fact> : null}
               {steps?.kept ? <Fact label="Steps">Managed by you. New versions use them as they are, until you let Squid make them again when you publish one.</Fact> : null}
               {onlyPublishesApps(access) ? null : <Fact label="Everything else"><Link to={`/${space.slug}/projects/${encodeURIComponent(app.slug)}`}>View in Deploy</Link></Fact>}
             </section>
