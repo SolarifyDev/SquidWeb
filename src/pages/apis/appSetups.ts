@@ -1,4 +1,4 @@
-import type { PublishAppCommand } from './apps'
+import type { PublishAppCommand, PublishHelp } from './apps'
 import { apiV2, getPage, type RequestConfig } from 'utils/request'
 
 export type AppSetupStatus = 'Queued' | 'Running' | 'Waiting' | 'Succeeded' | 'Failed' | 'Cancelled'
@@ -22,6 +22,23 @@ export interface AppSetupRepair {
   to: string
 }
 
+/** Where a publish gets what it publishes. All but the address is known only once it was fetched. */
+export interface AppSetupSource {
+  address: string
+  reference?: string | null
+  folder?: string | null
+  commit?: string | null
+  /** Files that look like they hold a secret; the first ones, the count says how many. */
+  leftOut?: string[]
+  leftOutCount?: number
+  linksLeftOut?: string[]
+  linksLeftOutCount?: number
+  hasSubmodules?: boolean
+  usesLfs?: boolean
+  /** The version went online, but the access token given with it could not be kept. */
+  accessNotKept?: boolean
+}
+
 /** One publish of an app that goes on without the page that started it. */
 export interface AppSetup {
   id: number
@@ -29,14 +46,23 @@ export interface AppSetup {
   projectId?: number | null
   name?: string | null
   packageId: string
-  version: string
+  /** Null while it is still being fetched. */
+  version?: string | null
+  /** The version it was started with, when Squid stored the same files again as `version`. Absent otherwise. */
+  copiedFrom?: string | null
+  /** Variables were given with it, which are gone once it ended. Absent from a server that cannot tell. */
+  hadVariables?: boolean | null
   status: AppSetupStatus
   taskId?: number | null
   resultCode?: string | null
   resultDetail?: string | null
+  /** Absent for one that did not fail, once the app was published again after it, and from a server that does not say. */
+  help?: PublishHelp | null
   items: AppSetupItem[]
   /** In order. Absent when nothing was changed, and from a server that repairs nothing. */
   repairs?: AppSetupRepair[] | null
+  /** Absent for an uploaded project. */
+  source?: AppSetupSource | null
 }
 
 const BASE = '/v2/apps/setups'

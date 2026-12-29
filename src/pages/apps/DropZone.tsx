@@ -63,7 +63,7 @@ export function DropZone({ onChosen, compact = false }: DropZoneProps) {
       >
         <span className="apps-drop-icon" aria-hidden><CloudUploadOutlined /></span>
         <strong>{reading ? 'Reading your files…' : 'Drop your project here'}</strong>
-        <span className="apps-muted">A folder, a .zip or .tar.gz file, or a single .html page. A folder needs a Dockerfile, or an index.html for a ready-made website.</span>
+        <span className="apps-muted">A folder, a .zip or .tar.gz file, or a single .html page. A folder needs a Dockerfile, the package.json of a Node project, or an index.html for a ready-made website.</span>
         <span className="mt-4 flex flex-wrap justify-center gap-2">
           <button type="button" className="sq-btn sq-btn-primary" disabled={reading} onClick={() => folderInput.current?.click()}>Choose a folder</button>
           <button type="button" className="sq-btn sq-btn-neutral" disabled={reading} onClick={() => fileInput.current?.click()}>Choose a file</button>

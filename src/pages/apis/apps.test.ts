@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { envelope, fakeApiServer } from 'utils/fakeApiServer'
 import { axiosInstance } from 'utils/request'
-import { deleteAppVersion, getApp, goBackTo, listApps, listAppServers, publishApp, pushAppVersion, type AppDetail, type AppVersion } from './apps'
+import { askForFailureAdvice, cancelFailureAdvice, deleteAppVersion, failureAdviceEventsPath, getApp, getFailureAdvice, goBackTo, listApps, listAppServers, publishApp, pushAppVersion, type AppDetail, type AppVersion } from './apps'
 
 describe('apps API', () => {
   let server: ReturnType<typeof fakeApiServer>
@@ -22,6 +22,20 @@ describe('apps API', () => {
 
     expect(await publishApp({ spaceId: 3, name: 'Shop', machineId: 41, packageId: 'shop', version: '1.0.1' })).toEqual({ projectId: 7 })
     expect(server.sent[0]).toMatchObject({ method: 'POST', url: '/v2/apps/publish', data: { spaceId: 3, name: 'Shop', machineId: 41, packageId: 'shop', version: '1.0.1' } })
+  })
+
+  it('theAdviceAboutAFailure_BelongsToTheAppAndItsTask', async () => {
+    const question = { provider: 'api.example.com', model: 'model-1', textSha256: 'sha' }
+    server = fakeApiServer(...[1, 2, 3].map(() => ({ status: 200, body: envelope({ available: true }) })))
+
+    await getFailureAdvice(7, 200)
+    await askForFailureAdvice(7, 200, question)
+    await cancelFailureAdvice(7, 200)
+
+    const path = '/v2/apps/7/failures/200/advice'
+    expect(server.sent.map((request) => `${request.method} ${request.url}`)).toEqual([`GET ${path}`, `POST ${path}`, `POST ${path}/cancellation`])
+    expect(server.sent[1].data).toMatchObject(question)
+    expect(failureAdviceEventsPath(7, 200)).toBe(`${path}/events`)
   })
 
   it('goingBack_NamesTheAppsOwnServers', async () => {
