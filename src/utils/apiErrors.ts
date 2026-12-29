@@ -1,8 +1,19 @@
 import { isAxiosError } from 'axios'
 import { ApiError } from 'utils/request'
-import { shouldLogoutOn401, signInReasonForErrorKind, type SignInReason } from 'utils/auth'
+import {
+  extractUnauthorizedInfo,
+  shouldLogoutOn401,
+  signInReasonForErrorKind,
+  signInReasonForWwwAuthenticate,
+  type SignInReason,
+} from 'utils/auth'
 
-export { shouldLogoutOn401, signInReasonForErrorKind }
+export {
+  extractUnauthorizedInfo,
+  shouldLogoutOn401,
+  signInReasonForErrorKind,
+  signInReasonForWwwAuthenticate,
+}
 export type { SignInReason }
 
 export type TwoFactorErrorKind =

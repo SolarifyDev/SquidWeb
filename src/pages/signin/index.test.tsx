@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import * as accountApi from 'pages/apis/account'
 import * as mfaApi from 'pages/apis/mfa'
-import { AUTH_TOKEN_KEY, clearAuthSession } from 'utils/auth'
+import { AUTH_TOKEN_KEY, clearAuthSession, peekPendingSignInReason, setPendingSignInReason } from 'utils/auth'
 import { ApiError } from 'utils/request'
 import SignInPage from './index'
 
@@ -87,6 +87,20 @@ describe('SignInPage MFA state machine', () => {
     renderSignIn('/users/sign-in?redirect=%2FSpaces-1%2Fprojects&reason=session-revoked')
 
     expect(screen.getByTestId('signin-reason-banner')).toHaveTextContent(/previous sign-in session is no longer valid/i)
+  })
+
+  it('shows the SessionExpired banner when redirected with reason=session-expired', () => {
+    renderSignIn('/users/sign-in?redirect=%2FSpaces-1%2Fprojects&reason=session-expired')
+
+    expect(screen.getByTestId('signin-reason-banner')).toHaveTextContent(/sign-in session has expired/i)
+  })
+
+  it('recovers the pending sign-in reason from sessionStorage when the redirect URL omits reason and clears it after mount', () => {
+    setPendingSignInReason('two-factor-required')
+    renderSignIn('/users/sign-in?redirect=%2FSpaces-1%2Fprojects')
+
+    expect(screen.getByTestId('signin-reason-banner')).toHaveTextContent(/two-factor authentication is required/i)
+    expect(peekPendingSignInReason()).toBeNull()
   })
 
   it('completes password sign-in in one step when stage is authenticated', async () => {

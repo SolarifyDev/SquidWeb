@@ -147,6 +147,22 @@ describe('canonical (v2) requests', () => {
     expect(handleUnauthorizedSession).toHaveBeenCalledWith(undefined, 'session-revoked')
   })
 
+  it('falls back to RFC 9470 WWW-Authenticate header when 401 body omits errorKind', async () => {
+    axiosInstance.defaults.adapter = (async (config: InternalAxiosRequestConfig) => {
+      const response = {
+        data: '',
+        status: 401,
+        statusText: '401',
+        headers: { 'www-authenticate': 'Bearer error="insufficient_user_authentication", error_description="Two-factor authentication is required"' },
+        config,
+      }
+      throw new AxiosError('Request failed with status code 401', 'ERR_BAD_REQUEST', config, null, response)
+    }) as AxiosAdapter
+
+    await expect(apiV2.get('/v2/projects')).rejects.toBeInstanceOf(AxiosError)
+    expect(handleUnauthorizedSession).toHaveBeenCalledWith(undefined, 'two-factor-required')
+  })
+
   it.each(['MfaVerificationFailed', 'MfaChallengeInvalid'])(
     'does not sign out on 401 with errorKind %s',
     async (errorKind) => {

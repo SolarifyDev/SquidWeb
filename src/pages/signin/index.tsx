@@ -29,7 +29,13 @@ import {
 } from 'components/mfa/mfaHelpers'
 import { RecoveryCodesPanel } from 'components/mfa/RecoveryCodesPanel'
 import { TotpQrSetupPanel } from 'components/mfa/TotpQrSetupPanel'
-import { setAuthSession, type SignInReason } from 'utils/auth'
+import {
+  clearPendingSignInReason,
+  isSignInReason,
+  peekPendingSignInReason,
+  setAuthSession,
+  type SignInReason,
+} from 'utils/auth'
 import { clearAllReadCaches } from 'utils/readCache'
 import squidLogo from 'assets/squid-logo.webp'
 import { AntigravityCanvas } from './AntigravityCanvas'
@@ -61,8 +67,7 @@ function readRedirect(search: string): string {
 function readReason(search: string): SignInReason | null {
   const params = new URLSearchParams(search)
   const reason = params.get('reason')
-  if (reason === 'two-factor-required' || reason === 'session-revoked') return reason
-  return null
+  return isSignInReason(reason) ? reason : null
 }
 
 function reasonBannerText(reason: SignInReason | null): string | null {
@@ -71,6 +76,9 @@ function reasonBannerText(reason: SignInReason | null): string | null {
   }
   if (reason === 'session-revoked') {
     return 'Your previous sign-in session is no longer valid. Please sign in again.'
+  }
+  if (reason === 'session-expired') {
+    return 'Your sign-in session has expired. Please sign in again.'
   }
   return null
 }
@@ -119,8 +127,17 @@ const SignInPage = () => {
       : null,
   )
 
+  const [storedReason] = useState<SignInReason | null>(() => peekPendingSignInReason())
+
+  useEffect(() => {
+    clearPendingSignInReason()
+  }, [])
+
   const redirectTo = useMemo(() => readRedirect(location.search), [location.search])
-  const initialReasonBanner = useMemo(() => reasonBannerText(readReason(location.search)), [location.search])
+  const initialReasonBanner = useMemo(
+    () => reasonBannerText(readReason(location.search) ?? storedReason),
+    [location.search, storedReason],
+  )
 
   const resetToPasswordStep = useCallback(
     (errorMessage?: string | null) => {

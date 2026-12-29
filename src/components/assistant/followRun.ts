@@ -1,7 +1,7 @@
 import { buildAuthHeaders } from 'utils/request'
 import { resolveApiBaseUrl } from 'utils/apiBase'
 import { handleUnauthorizedSession } from 'utils/auth'
-import { signInReasonForErrorKind } from 'utils/apiErrors'
+import { extractUnauthorizedInfo } from 'utils/apiErrors'
 import { assistantEventsPath } from 'pages/apis/assistantConversation'
 import { parseRunEvent, RUN_EVENT, type RunEvent } from './runEvents'
 import { readSseStream } from 'utils/sse'
@@ -82,7 +82,7 @@ export async function followRun(request: FollowRequest): Promise<FollowOutcome> 
 
     if (response.status === 401) {
       const body = typeof response.json === 'function' ? await response.json().catch(() => null) : null
-      const reason = signInReasonForErrorKind(typeof body?.errorKind === 'string' ? body.errorKind : null)
+      const { reason } = extractUnauthorizedInfo(body, response.headers)
       if (reason) handleUnauthorizedSession(headers.Authorization, reason)
       else handleUnauthorizedSession(headers.Authorization)
       return { kind: 'failed', status: 401 }

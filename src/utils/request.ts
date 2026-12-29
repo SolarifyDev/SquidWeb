@@ -17,11 +17,11 @@ import {
   setLookupCache,
 } from './readCache'
 import {
+  extractUnauthorizedInfo,
   getAuthToken,
   handleUnauthorizedSession,
   isAuthenticated,
   shouldLogoutOn401,
-  signInReasonForErrorKind,
 } from 'utils/auth'
 import { resolveApiBaseUrl } from 'utils/apiBase'
 
@@ -262,12 +262,13 @@ instance.interceptors.response.use(
     dropReadsAfterWrite(error.config)
     const skipAuth = Boolean((error.config as RequestConfig | undefined)?.skipAuth)
     if (error.response?.status === 401 && !skipAuth) {
-      const body = error.response.data as Record<string, unknown> | null | undefined
-      const rawKind = body?.errorKind ?? body?.ErrorKind
-      const errorKind = typeof rawKind === 'string' && rawKind.trim() ? rawKind.trim() : null
-      const reason = signInReasonForErrorKind(errorKind)
+      const { errorKind, reason } = extractUnauthorizedInfo(error.response.data, error.response.headers)
       if (reason || (!isWrongPassword(error) && shouldLogoutOn401(errorKind))) {
-        const refused = (error.config?.headers as any)?.Authorization
+        const headers = error.config?.headers as (Record<string, unknown> & { get?: (name: string) => unknown }) | undefined
+        const rawRefused = typeof headers?.get === 'function'
+          ? headers.get('Authorization') ?? headers.Authorization
+          : headers?.Authorization
+        const refused = typeof rawRefused === 'string' && rawRefused ? rawRefused : undefined
         if (reason) handleUnauthorizedSession(refused, reason)
         else handleUnauthorizedSession(refused)
       }

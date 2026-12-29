@@ -3,7 +3,10 @@ import { FIRST_EVENT_MS, followLive, MAX_FAILURES, SILENCE_MS, type FollowLiveRe
 import { handleUnauthorizedSession } from './auth'
 
 vi.mock('./request', () => ({ buildAuthHeaders: () => ({ Authorization: 'Bearer mine', 'X-Space-Id': '1' }) }))
-vi.mock('./auth', () => ({ handleUnauthorizedSession: vi.fn() }))
+vi.mock('./auth', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./auth')>()
+  return { ...actual, handleUnauthorizedSession: vi.fn() }
+})
 
 const encoder = new TextEncoder()
 const event = (name: string, data: unknown, id?: number) => `event: ${name}\n${id == null ? '' : `id: ${id}\n`}data: ${JSON.stringify(data)}\n\n`
@@ -82,6 +85,17 @@ describe('followLive', () => {
 
     expect(await follow().outcome).toBe('unavailable')
     expect(handleUnauthorizedSession).toHaveBeenCalledWith('Bearer mine')
+  })
+
+  it('passes two-factor-required when a 401 stream response carries TwoFactorRequired or RFC 9470 WWW-Authenticate', async () => {
+    answers(() => new Response(JSON.stringify({ code: 401, errorKind: 'TwoFactorRequired' }), { status: 401, headers: { 'content-type': 'application/json' } }))
+    expect(await follow().outcome).toBe('unavailable')
+    expect(handleUnauthorizedSession).toHaveBeenCalledWith('Bearer mine', 'two-factor-required')
+
+    vi.mocked(handleUnauthorizedSession).mockClear()
+    answers(() => new Response('', { status: 401, headers: { 'WWW-Authenticate': 'Bearer error="insufficient_user_authentication"' } }))
+    expect(await follow().outcome).toBe('unavailable')
+    expect(handleUnauthorizedSession).toHaveBeenCalledWith('Bearer mine', 'two-factor-required')
   })
 
   it('gives up when the server stays away', async () => {

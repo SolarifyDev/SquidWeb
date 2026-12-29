@@ -1,11 +1,11 @@
 import axios, { AxiosError, type Method } from 'axios'
 import {
+  extractUnauthorizedInfo,
   getAuthToken,
   getAuthUser,
   handleUnauthorizedSession,
   setAuthSession,
   shouldLogoutOn401,
-  signInReasonForErrorKind,
   updateAuthToken,
 } from 'utils/auth'
 import { ApiError, apiV2, parseRetryAfterHeader, type ApiResponse } from 'utils/request'
@@ -159,12 +159,9 @@ async function requestAuth<T = any, D = any>(
   } catch (error) {
     const err = error as AxiosError<any>
     if (authRequired && err.response?.status === 401) {
-      const body = err.response.data as Record<string, unknown> | null | undefined
-      const rawKind = body?.errorKind ?? body?.ErrorKind
-      const errorKind = typeof rawKind === 'string' && rawKind.trim() ? rawKind.trim() : null
+      const { errorKind, reason } = extractUnauthorizedInfo(err.response.data, err.response.headers)
       if (shouldLogoutOn401(errorKind)) {
         const refused = (err.config?.headers as any)?.Authorization
-        const reason = signInReasonForErrorKind(errorKind)
         if (reason) handleUnauthorizedSession(refused, reason)
         else handleUnauthorizedSession(refused)
       }
