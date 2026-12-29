@@ -31,14 +31,16 @@ function BackToApps({ slug }: { slug: string }) {
   return <Link to={`/${slug}/apps`} className={BACK_CLASS}><LeftOutlined style={{ fontSize: 10 }} />Apps</Link>
 }
 
-function Scanning({ name, percent }: { name: string; percent: number }) {
+const WHAT_IS_SENT: Record<DroppedContent['kind'], string> = { folder: 'Secret files are left out.', archive: 'Your file is sent as it is, with everything in it.' }
+
+function Scanning({ name, content, percent }: { name: string; content: DroppedContent['kind']; percent: number }) {
   const sent = percent >= 100
 
   return (
     <>
       <ListHeader title={`Looking at ${name}`} description="This usually takes a few seconds." />
       <div className="sq-list-card max-w-[620px] px-5 py-2" aria-live="polite">
-        <StepRow title="Reading your files" detail={percent > 0 ? `${percent}% uploaded` : 'Secret files are left out'} state={sent ? 'done' : 'now'} />
+        <StepRow title="Reading your files" detail={`${WHAT_IS_SENT[content]}${percent > 0 ? ` ${percent}% uploaded` : ''}`} state={sent ? 'done' : 'now'} />
         <StepRow title="Working out what kind of app it is" detail="" state={sent ? 'now' : 'wait'} />
       </div>
     </>
@@ -158,7 +160,7 @@ function Review({ initialName, finding, what, onPublished, onRestart }: ReviewPr
           <div className="sq-list-card">
             <div className="apps-field">
               <span className="apps-field-label">What we found</span>
-              <div className="pt-1.5"><span className="apps-strong block">{finding.title}</span><span className="apps-muted block">{finding.detail}</span></div>
+              <div className="pt-1.5"><span className="apps-strong block">{finding.title}</span><span className="apps-muted block">{finding.detail}</span>{finding.ignoresIgnoreFile ? <p className="m-0 mt-1.5 text-[13.5px]">Squid does not use this project&apos;s .dockerignore, so take keys and other private files out of the project before you publish it.</p> : null}</div>
             </div>
             <div className="apps-field">
               <label className="apps-field-label" htmlFor="app-name">Name</label>
@@ -189,7 +191,7 @@ function Review({ initialName, finding, what, onPublished, onRestart }: ReviewPr
                 {finding.build ? (
                   <div className="apps-field">
                     <span className="apps-field-label">How it is built</span>
-                    <BuildShown build={finding.build} ignoresIgnoreFile={finding.ignoresIgnoreFile} />
+                    <BuildShown build={finding.build} />
                   </div>
                 ) : null}
                 {hasPort ? (
@@ -237,7 +239,7 @@ function Review({ initialName, finding, what, onPublished, onRestart }: ReviewPr
 
 type Stage =
   | { step: 'choose'; error?: string }
-  | { step: 'scan'; name: string }
+  | { step: 'scan'; name: string; content: DroppedContent['kind'] }
   | { step: 'review'; name: string; what: Published; finding: Finding }
 
 const NOT_AN_APP = 'Squid found nothing in it that it knows how to run. Add a Dockerfile, or drop the folder your website is built into (often called dist, build or public).'
@@ -267,7 +269,7 @@ const NewApp = () => {
 
     abort.current = controller
     setPercent(0)
-    setStage({ step: 'scan', name })
+    setStage({ step: 'scan', name, content: content.kind })
 
     try {
       const project = await uploadProject(content, space.id, { onProgress: setPercent, signal: controller.signal })
@@ -317,7 +319,7 @@ const NewApp = () => {
           <GitSource action="Continue" onChosen={(address) => setStage(reviewOf(address))} />
         </>
       ) : null}
-      {stage.step === 'scan' ? <Scanning name={stage.name} percent={percent} /> : null}
+      {stage.step === 'scan' ? <Scanning name={stage.name} content={stage.content} percent={percent} /> : null}
       {stage.step === 'review' ? <Review initialName={stage.name} finding={stage.finding} what={stage.what} onPublished={published} onRestart={() => { discard(); setStage({ step: 'choose' }) }} /> : null}
     </PageContainer>
   )

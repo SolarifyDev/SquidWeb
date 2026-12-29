@@ -101,6 +101,10 @@ describe('publishing steps', () => {
     expect(states(task('Failed', node('Step 1: Deploy package', 'Success'), node('Step 2: Build and run', 'Failed', [line('Building image shop:1')])))).toEqual(['done', 'failed', 'wait'])
   })
 
+  it('sayingWhatWasLeftOut_IsNotForTheStepsOnTheServer_WhichDoNotKnowHowTheProjectCame', () => {
+    expect(publishSteps(task('Executing', node('Step 1: Deploy package', 'Running')))[0]).toEqual({ title: 'Sending your project to the server', detail: '', state: 'now' })
+  })
+
   it('aReadyMadeSite_HasNoBuildStep', () => {
     expect(publishSteps(task('Executing', node('Step 2: Serve site', 'Running'))).map((step) => step.title)).toEqual(['Sending your project to the server', 'Starting it and checking that it works'])
   })

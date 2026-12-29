@@ -207,6 +207,28 @@ describe('New app', () => {
     expect((await readTar(await gunzip(push.mock.calls[0][0]))).map((entry) => entry.path)).toEqual(['index.html'])
   })
 
+  it('aFolder_IsSentWithoutItsSecretFiles_AndThePageSaysSo', async () => {
+    push.mockReturnValue(new Promise(() => {}))
+    open('/Spaces-3/apps/new')
+    const files = ['shop/Dockerfile', 'shop/.env'].map((path) => Object.defineProperty(new File(['x'], path), 'webkitRelativePath', { value: path }))
+    fireEvent.change(await screen.findByTestId('app-folder-input'), { target: { files } })
+
+    expect(await screen.findByText('Secret files are left out.')).toBeInTheDocument()
+    await waitFor(() => expect(push).toHaveBeenCalled())
+    expect((await readTar(await gunzip(push.mock.calls[0][0]))).map((entry) => entry.path)).toEqual(['Dockerfile'])
+  })
+
+  it('anArchive_IsSentAsItIs_AndThePageSaysSo_AlsoWhileItIsSent', async () => {
+    push.mockImplementation((_, { onProgress }) => { onProgress?.(42, 100); return new Promise(() => {}) })
+    open('/Spaces-3/apps/new')
+    const file = new File(['whatever is in it'], 'shop.zip')
+    fireEvent.change(await screen.findByTestId('app-file-input'), { target: { files: [file] } })
+
+    expect(await screen.findByText('Your file is sent as it is, with everything in it. 42% uploaded')).toBeInTheDocument()
+    expect(push.mock.calls[0][0]).toBe(file)
+    expect(screen.queryByText(/Secret files/)).toBeNull()
+  })
+
   it.each([
     ['notes.pdf', undefined, 'Drop one folder, one .zip or .tar.gz file, or a single .html page.'],
     ['shop.zip', 'The archive is protected with a password, so Squid cannot read it. Pack the project again without a password.', undefined],
@@ -968,6 +990,7 @@ describe('a publish that goes on by itself', () => {
       open('/Spaces-3/apps/publishing/12')
 
       expect(await screen.findByText('Getting your project from the repository')).toBeInTheDocument()
+      expect(screen.getByText('Secret files are left out')).toBeInTheDocument()
       expect(document.body.textContent).not.toMatch(/Version null|Version \./)
       expect(screen.queryByText(/Left out/)).toBeNull()
 

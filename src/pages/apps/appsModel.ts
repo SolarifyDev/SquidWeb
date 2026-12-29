@@ -300,7 +300,7 @@ export function publishSteps(details: ServerTaskDetailsDto | null): PublishStep[
   const sent = running || nodes.some((node) => node.name.includes(SEND_STEP) && node.status === 'Success')
 
   const steps = [
-    { title: 'Sending your project to the server', detail: 'Secret files were left out', reached: true, passed: sent },
+    { title: 'Sending your project to the server', detail: '', reached: true, passed: sent },
     ...(builds ? [{ title: 'Building your app', detail: 'This can take a few minutes the first time', reached: sent, passed: checking }] : []),
     { title: 'Starting it and checking that it works', detail: 'A version that is online stays online until this one answers', reached: builds ? checking : sent, passed: false },
   ]
