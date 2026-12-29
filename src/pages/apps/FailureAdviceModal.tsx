@@ -75,7 +75,10 @@ function stateOf(advice: FailureAdvice | null, unread: string | null) {
   if (advice.status === 'Done') return 'An AI can be wrong. Nothing changes until you use a suggestion.'
   if (advice.status === 'Failed') return failureOf(advice).text
 
-  return advice.available ? '' : failureOf({ ...advice, resultCode: 'not_available' }).text
+  if (advice.available) return ''
+
+  // There is a model, but no text: Squid could not make sure that no value is left in it, or nothing was written.
+  return advice.provider ? 'There is nothing Squid can safely show you and send. The technical log may tell more.' : failureOf({ ...advice, resultCode: 'not_available' }).text
 }
 
 function Question({ app, taskId, version, filled, onFill }: Omit<AnswerProps, 'advice'> & { taskId: number }) {

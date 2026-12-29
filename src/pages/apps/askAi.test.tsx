@@ -197,6 +197,7 @@ describe('before anything is sent', () => {
     ['its sum is missing', () => Promise.resolve({ ...NOBODY_ASKED, textSha256: null }), 'The text could not be read, so nothing can be sent.'],
     ['it is refused', () => Promise.reject(new ApiError('You may not read this log.', 403, 403)), 'You may not read this log.'],
     ['nobody can be asked', () => Promise.resolve({ available: false, text: null }), 'The AI cannot be asked here any more.'],
+    ['it cannot be shown safely', () => Promise.resolve({ ...RECEIVER, available: false, text: null }), 'There is nothing Squid can safely show you and send.'],
   ])('withoutTheText_NothingCanBeSent: %s', async (_, answer, said) => {
     getAdvice.mockImplementation(answer)
     await open()
