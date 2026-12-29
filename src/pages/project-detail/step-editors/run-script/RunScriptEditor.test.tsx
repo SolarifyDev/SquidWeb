@@ -156,6 +156,7 @@ describe('RunScriptEditor save payload', () => {
     render(<RunScriptEditor ref={ref} step={step} processId={11} projectId={3} spaceId="1" stepIndex={0} onSave={vi.fn()} />)
 
     if (source === 'Package') await screen.findByText('Archives', { selector: '.ant-select-selection-item' })
+    expect(screen.queryByText('This step still has package references.')).not.toBeInTheDocument()
 
     await act(async () => {
       await ref.current?.save()
@@ -231,6 +232,7 @@ describe('RunScriptEditor save payload', () => {
   })
 
   it.each([
+    { label: 'Inline', source: 'Inline' },
     { label: 'GitRepository', source: 'GitRepository' },
     { label: 'Package', source: 'Package' },
     { label: 'no stored source', source: undefined },
@@ -247,6 +249,7 @@ describe('RunScriptEditor save payload', () => {
     const step = { ...inlineStep, actions: [{ ...action, properties }] }
     render(<RunScriptEditor ref={ref} step={step} processId={11} projectId={3} spaceId="1" stepIndex={0} onSave={vi.fn()} />)
 
+    expect(screen.getByText('This step still has package references.')).toBeVisible()
     await act(async () => { await ref.current?.save() })
 
     expect(propertiesOf(savedStepOf(updateDeploymentStep).actions[0].properties)).toEqual({
@@ -264,6 +267,44 @@ describe('RunScriptEditor save payload', () => {
 
     return { ...inlineStep, actions: [{ ...action, properties: actionProperties }] }
   }
+
+  it('shows and preserves existing package references when resaving a Git script', async () => {
+    const ref = createRef<StepEditorHandle>()
+    const properties = {
+      'Squid.Action.Script.ScriptSource': 'GitRepository',
+      'Squid.Action.Git.RepositoryUrl': 'https://example.com/scripts.git',
+      'Squid.Action.Git.Reference': 'main',
+      'Squid.Action.Script.ScriptPath': 'deploy.sh',
+      'Squid.Action.Package.FeedId': '#{Feed}',
+      'Squid.Action.Package.PackageId': 'tools',
+      'Squid.Action.Script.ScriptFileName': 'legacy.sh',
+    }
+    render(<RunScriptEditor ref={ref} step={gitStep(properties)} processId={11} projectId={3} spaceId="1" stepIndex={0} onSave={vi.fn()} />)
+
+    expect(screen.getByText('This step still has package references.')).toBeVisible()
+    await act(async () => { await ref.current?.save() })
+    expect(propertiesOf(savedStepOf(updateDeploymentStep).actions[0].properties)).toEqual(properties)
+  })
+
+  it('drops the package notice and old references when switching from Git to Inline', async () => {
+    const ref = createRef<StepEditorHandle>()
+    const step = gitStep({
+      'Squid.Action.Script.ScriptSource': 'GitRepository',
+      'Squid.Action.Git.RepositoryUrl': 'https://example.com/scripts.git',
+      'Squid.Action.Script.ScriptPath': 'deploy.sh',
+      'Squid.Action.Script.ScriptBody': 'echo hello',
+      'Squid.Action.Package.FeedId': '1',
+    })
+    render(<RunScriptEditor ref={ref} step={step} processId={11} projectId={3} spaceId="1" stepIndex={0} onSave={vi.fn()} />)
+
+    expect(screen.getByText('This step still has package references.')).toBeVisible()
+    fireEvent.click(screen.getByRole('radio', { name: /Inline script/ }))
+    expect(screen.queryByText('This step still has package references.')).not.toBeInTheDocument()
+    await act(async () => { await ref.current?.save() })
+    const saved = propertiesOf(savedStepOf(updateDeploymentStep).actions[0].properties)
+    expect(saved['Squid.Action.Script.ScriptSource']).toBe('Inline')
+    expect(saved['Squid.Action.Package.FeedId']).toBeUndefined()
+  })
 
   it.each(['sh', 'csx', 'fsx'])('matches the engine Bash default for .%s without an override', async (extension) => {
     render(<RunScriptEditor ref={createRef<StepEditorHandle>()} step={gitStep({

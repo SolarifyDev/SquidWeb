@@ -266,6 +266,10 @@ function summarizeTimeout(seconds: number): React.ReactNode {
   return <>Fail if still running after <Val>{seconds}</Val> seconds</>
 }
 
+function keepsPackageReferences(initial: ScriptSource, current: ScriptSource) {
+  return initial === current && (current === 'Inline' || current === 'GitRepository')
+}
+
 function buildActionProperties(
   existingAction: DeploymentActionDto | undefined,
   initialSource: ScriptSource,
@@ -273,11 +277,11 @@ function buildActionProperties(
 ): DeploymentActionPropertyDto[] {
   if (values.scriptSource === 'Variable' || values.scriptSource === 'Unknown') return existingAction?.properties ?? []
 
-  const keepInlinePackageReferences = initialSource === 'Inline' && values.scriptSource === 'Inline'
+  const keepPackageReferences = keepsPackageReferences(initialSource, values.scriptSource)
   const preserved = (existingAction?.properties ?? []).filter(({ propertyName }) => {
     const key = propertyName.toLowerCase()
     return !propertyName.startsWith('Octopus.') && (
-      !ActionPropertyFilterSet.has(key) || (keepInlinePackageReferences && PackageReferenceProperties.has(key))
+      !ActionPropertyFilterSet.has(key) || (keepPackageReferences && PackageReferenceProperties.has(key))
     )
   })
   const next: DeploymentActionPropertyDto[] = [...preserved]
@@ -445,6 +449,8 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
 
     const [stepName, setStepName] = useState(step?.name ?? DEFAULT_STEP_NAME)
     const [scriptSource, setScriptSource] = useState<ScriptSource>(initialScriptSource)
+    const showPackageNotice = keepsPackageReferences(initialScriptSource, scriptSource)
+      && [initialPackageFeed, initialPackageId, initialPackageScriptFile].some((value) => value.trim())
     const [scriptSyntax, setScriptSyntax] = useState<ScriptSyntax>(
       normalizeScriptSyntax(storedScriptSyntax, action ? 'Bash' : scriptCaps.defaultSyntax),
     )
@@ -999,6 +1005,10 @@ export const RunScriptEditor = forwardRef<StepEditorHandle, StepEditorProps>(
           </SectionGroup>
 
           {scriptCaps.restrictionNotice ? <Alert type="info" showIcon message={scriptCaps.restrictionNotice} /> : null}
+          {showPackageNotice && (
+            <Alert type="info" showIcon message="This step still has package references."
+              description="The script does not run from this package. Saving without changing the script source keeps these references." />
+          )}
           <SectionGroup title="Script" description="Source and code editor">
             <CollapsibleSection title="Script Source" subtitle="Select where the script is defined." summary={summarizeScriptSource(scriptSource, packageId)} defaultOpen={scriptSource !== 'Inline'}>
               <Radio.Group
