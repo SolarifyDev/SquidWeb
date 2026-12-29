@@ -35,6 +35,8 @@ export interface AppSetupSource {
   linksLeftOutCount?: number
   hasSubmodules?: boolean
   usesLfs?: boolean
+  /** The version went online, but the access token given with it could not be kept. */
+  accessTokenNotKept?: boolean
 }
 
 /** One publish of an app that goes on without the page that started it. */

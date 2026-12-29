@@ -961,7 +961,7 @@ describe('a publish that goes on by itself', () => {
     })
 
     it('whatIsMissingFromIt_IsSaidWhileItGoesOn_AndOnTheAppsPage', async () => {
-      const source = { address: ADDRESS, leftOut: ['.env'], leftOutCount: 1, linksLeftOut: ['a', 'b', 'c', 'd', 'e', 'f'], linksLeftOutCount: 60, hasSubmodules: true, usesLfs: false }
+      const source = { address: ADDRESS, leftOut: ['.env'], leftOutCount: 1, linksLeftOut: ['a', 'b', 'c', 'd', 'e', 'f'], linksLeftOutCount: 60, hasSubmodules: true, usesLfs: false, accessTokenNotKept: true }
       const fetching = [{ code: 'fetch', state: 'Active', actions: ['cancel'] }, ...items('Pending')]
       getSetup.mockResolvedValue(setup({ projectId: 7, version: null, items: fetching, source: { address: ADDRESS } }))
       getApp.mockResolvedValue(detail())
@@ -971,7 +971,7 @@ describe('a publish that goes on by itself', () => {
       expect(document.body.textContent).not.toMatch(/Version null|Version \./)
       expect(screen.queryByText(/Left out/)).toBeNull()
 
-      const said = ['Left out because it looks like a secret: .env.', 'Left out because they are links to a place outside: a, b, c, d, e, 55 more.', 'The repository has submodules. Their files are missing.']
+      const said = ['Left out because it looks like a secret: .env.', 'Left out because they are links to a place outside: a, b, c, d, e, 55 more.', 'The repository has submodules. Their files are missing.', 'Squid could not keep the access token. You will be asked for it again with the next version.']
       await waitFor(() => expect(setupStreams()).toHaveLength(1))
       await tellSetup(deploying({ source }))
       for (const note of said) expect(screen.getByText(note)).toBeInTheDocument()

@@ -372,6 +372,16 @@ describe('the repository of an app', () => {
     await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/Spaces-3/apps/publishing/13'))
   })
 
+  it.each([
+    ['its giver', { accessTokenGivenBy: 'Amy' }, /^Squid keeps an access token for it, given by Amy just now\./],
+    ['the giver of a refused one', { accessTokenGivenBy: 'Amy', accessTokenRefusedDate: '2026-12-01T00:00:00Z' }, /refuses the access token Squid keeps, given by Amy just now\. Publish/],
+    ['no giver, from an older server', {}, /^Squid keeps an access token for it, given just now\./],
+  ])('saysWhoGaveTheToken: %s', async (_, over, expected) => {
+    await showApp({ source: source(over) })
+
+    expect(screen.getByText(expected)).toBeInTheDocument()
+  })
+
   it('losesItsToken_OnlyAfterAPersonSaysSo', async () => {
     removeToken.mockResolvedValue({})
     await showApp({ source: source() })

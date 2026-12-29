@@ -91,6 +91,8 @@ export interface AppSource {
   /** Null while nothing was fetched from it. */
   address?: string | null
   hasAccessToken: boolean
+  /** The name of whoever gave it; absent from an older server. */
+  accessTokenGivenBy?: string | null
   accessTokenDate?: string | null
   /** Since when its host refuses the token; null while it works. */
   accessTokenRefusedDate?: string | null

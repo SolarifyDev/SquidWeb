@@ -63,7 +63,7 @@ export function AccessTokenField({ given, address, problem, disabled, onChange }
         <p id="change-accessToken-help" className="apps-muted m-0 mt-1">
           Only for a private repository. {text}{link ? <> <a href={link} target="_blank" rel="noopener noreferrer">Make one</a></> : null}
         </p>
-        <p className="apps-muted m-0 mt-1">You give it once. Squid keeps it encrypted, for this app and this repository only, and never shows it again.</p>
+        <p className="apps-muted m-0 mt-1">You give it once. Squid keeps it encrypted, for this app and this repository only, and never shows it again. Everybody who may publish this app can then publish from this repository, also from its other branches and folders.</p>
         {hasUser || given.user ? (
           <>
             <label className="apps-strong mt-3 block" htmlFor="change-accessTokenUser">User name of the token</label>

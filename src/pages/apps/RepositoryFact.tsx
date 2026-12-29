@@ -14,6 +14,12 @@ interface RepositoryFactProps {
   onChanged: () => void
 }
 
+function givenOf({ accessTokenGivenBy: by, accessTokenDate: date }: AppSource) {
+  const said = [by ? `by ${by}` : '', date ? timeAgo(date) : ''].filter(Boolean).join(' ')
+
+  return said ? `, given ${said}` : ''
+}
+
 /** Where the app comes from, what it holds now in one click, and the access token Squid keeps for it. */
 export function RepositoryFact({ app, source, spaceId, onPublished, onChanged }: RepositoryFactProps) {
   const [starting, setStarting] = useState(false)
@@ -53,7 +59,7 @@ export function RepositoryFact({ app, source, spaceId, onPublished, onChanged }:
       {address ? <a className="break-all" href={address} target="_blank" rel="noopener noreferrer">{address.replace(/^https:\/\//, '')}</a> : null}
       {source.hasAccessToken ? (
         <span className="apps-muted block">
-          {source.accessTokenRefusedDate ? 'The repository’s host refuses the access token Squid keeps. Publish from there again to give another one.' : `Squid keeps an access token for it${source.accessTokenDate ? `, given ${timeAgo(source.accessTokenDate)}` : ''}.`}{' '}
+          {source.accessTokenRefusedDate ? `The repository’s host refuses the access token Squid keeps${givenOf(source)}. Publish from there again to give another one.` : `Squid keeps an access token for it${givenOf(source)}.`}{' '}
           <button type="button" className="cursor-pointer border-0 bg-transparent p-0 underline" onClick={remove}>Remove the token</button>
         </span>
       ) : null}
