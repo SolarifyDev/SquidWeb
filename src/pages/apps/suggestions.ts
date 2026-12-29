@@ -7,7 +7,7 @@ export type Suggestion = PackageProposal & { kind: 'port' | 'healthPath' | 'vari
 export interface PublishForm {
   /** Null when it has no such field; the same goes for the rows. */
   port: string | null
-  healthPath: string
+  healthPath: string | null
   rows: VariableRow[] | null
   /** Names read while the app is built: a value given here would come too late. */
   buildTime: string[]
@@ -33,7 +33,7 @@ export function standingOf({ kind, name, value }: PackageProposal, form: Publish
   const against = (field: string) => (field.trim() === value ? { state: 'held' as const } : { state: 'open' as const, now: field.trim() })
 
   if (kind === 'port') return value && form.port !== null ? against(form.port) : null
-  if (kind === 'healthPath') return value ? against(form.healthPath) : null
+  if (kind === 'healthPath') return value && form.healthPath !== null ? against(form.healthPath) : null
   if (kind !== 'variable' || !name || !form.rows || form.buildTime.some((other) => other.toLowerCase() === name.toLowerCase())) return null
 
   const row = rowNamed(form.rows, name)

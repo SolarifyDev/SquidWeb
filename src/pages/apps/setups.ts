@@ -3,10 +3,11 @@ import { listOpenAppSetups, startAppSetup, type AppSetup } from 'pages/apis/appS
 import { isNotFound } from 'pages/packages/packageUi'
 import { fieldErrorFor, readFieldErrors } from 'utils/apiErrors'
 import { whoHelps } from './help'
+import { reasonAboutParts } from './parts'
 import { rememberVariables, withoutValues } from './variables'
 import { describeProblem, scriptsText, stepsText, type ProblemText } from './appsModel'
 
-/** `command` is kept with the page, to publish the same again once a question about it is answered. It has no values of variables, as the browser writes it to its disk. */
+/** `command` is kept with the page, to publish the same again once a question about it is answered. It has no values of variables and no parts, as the browser writes it to its disk. */
 export type Started = { setupId: number; command: PublishAppCommand } | { projectId: number }
 
 /** Publishes as a run that goes on without this page; a server that has no runs yet publishes at once. */
@@ -105,7 +106,7 @@ const WITHOUT: Record<string, string> = { variables: 'without its variables', pa
 const sentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`)
 
 export const ENDS: Record<string, (setup: AppSetup) => ProblemText> = {
-  refused: ({ resultDetail, help }) => ({ title: 'It cannot be published like this', help: [resultDetail ? sentence(resultDetail) : 'Check the project, then publish again.', whoHelps(help)].filter(Boolean).join(' ') }),
+  refused: ({ resultDetail, help }) => ({ title: 'It cannot be published like this', help: [resultDetail ? reasonAboutParts(resultDetail) ?? sentence(resultDetail) : 'Check the project, then publish again.', whoHelps(help)].filter(Boolean).join(' ') }),
   source_unusable: ({ resultDetail }) => ({ title: 'Squid could not get your project from the repository', help: resultDetail || 'Check the address, then publish again.' }),
   source_needs_token: () => ({ title: 'Squid cannot read this repository', help: 'It does not exist, or it is private. Check the address, or give an access token that may read it.' }),
   source_token_refused: ({ resultDetail }) => ({ title: 'The access token does not work for this repository', help: resultDetail || 'It may have expired, or it may not read this repository. Give another one, or check the address.' }),

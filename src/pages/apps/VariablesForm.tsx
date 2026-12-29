@@ -45,6 +45,7 @@ function about(row: VariableRow, version?: string | null) {
   const place = known?.source ? `${known.source.file}${known.source.line ? `, line ${known.source.line}` : ''}` : null
 
   return [
+    row.part ? `Only for the part ${row.part}.` : '',
     known?.needsPerson && !stored ? 'Your project needs it.' : '',
     row.besidePage ? 'For the place this app runs in only. The one on the Variables page stays as it is.' : '',
     place ? `Named in ${place}.` : '',

@@ -132,7 +132,7 @@ describe('a new app that Squid builds', () => {
   })
 
   it('showsHowItIsBuilt_WithTheRunDetails', async () => {
-    await review(found(built({ publicValues: [TITLE] }), { findings: [{ key: 'build.ignore-file-not-used' }] }))
+    await review(found(built({ publicValues: [TITLE] })))
     expect(screen.queryByText('How it is built')).toBeNull()
     press('Show run details')
 
@@ -145,7 +145,13 @@ describe('a new app that Squid builds', () => {
     ])
     expect(within(field).getByLabelText('The Dockerfile Squid writes').textContent).toBe('FROM node:22\nCOPY . .')
     expect(field).toHaveTextContent('Everybody who opens your app can read VITE_TITLE (.env): the build puts it into its files.')
-    expect(field).toHaveTextContent("Squid does not use this project's .dockerignore")
+  })
+
+  it('anIgnoreFileThatIsNotUsed_IsAlwaysInSight', async () => {
+    await review(found(built(), { findings: [{ key: 'build.ignore-file-not-used' }] }))
+
+    expect(screen.getByText("Squid does not use this project's .dockerignore, so take keys and other private files out of the project before you publish it.")).toBeInTheDocument()
+    expect(screen.queryByText('How it is built')).toBeNull()
   })
 
   it('theIgnoreFile_IsOnlyMentionedWhereThereIsOne', async () => {

@@ -17,12 +17,15 @@ import { consequenceOf, describeProblem, displayAddress, originOf, portError, ST
 import { FailureAdviceModal } from './FailureAdviceModal'
 import { helpsTo, needsVariables } from './help'
 import { NewVersionModal } from './NewVersionModal'
+import { rowsOfParts, withFilled } from './parts'
+import { PartsField } from './PartsField'
 import { PublishProgress } from './PublishProgress'
 import { RepositoryFact } from './RepositoryFact'
 import { openSetups, pathOfSetup, pathOfStarted, reachedTheServer, startPublish, stateOfStarted, type Started } from './setups'
 import type { SettingsFill } from './suggestions'
 import { useAppSteps } from './useAppSteps'
 import { useAppVariables } from './useAppVariables'
+import { useCanBeOne, usePartsForm } from './usePartsForm'
 import { usePolling } from './usePolling'
 import { usePublishQuestions, type Answers } from './usePublishQuestions'
 import { hasProblem, inputsOf, isOwnVariable } from './variables'
@@ -167,32 +170,38 @@ function VariablesRepair({ app, spaceId, variablesPage, onPublished }: { app: Ap
 }
 
 function Settings({ app, spaceId, canPublish, variablesPage, filled, onPublished }: { app: AppDetail; spaceId: number; canPublish: boolean; variablesPage: string; filled?: SettingsFill; onPublished: (started: Started) => void }) {
-  const [port, setPort] = useState(filled?.port ?? (app.containerPort ? String(app.containerPort) : ''))
-  const [healthPath, setHealthPath] = useState(filled?.healthPath ?? app.healthPath ?? '')
+  const [ownPort, setOwnPort] = useState(filled?.port ?? (app.containerPort ? String(app.containerPort) : ''))
+  const [ownPath, setOwnPath] = useState(filled?.healthPath ?? app.healthPath ?? '')
   const [saving, setSaving] = useState<'settings' | 'build' | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
   const { ask, questionOf } = usePublishQuestions()
-  const portProblem = portError(port, false)
   const chosen = versionToPublish(app)
+  const parts = usePartsForm(() => withFilled(rowsOfParts(app.parts ?? []), filled), { canBeOne: useCanBeOne(app, chosen?.version), saved: app })
+  const [port, setPort] = parts.settingOf('port', ownPort, setOwnPort)
+  const [healthPath, setHealthPath] = parts.settingOf('healthPath', ownPath, setOwnPath)
+  const portProblem = parts.isUsed && !parts.open ? null : portError(port, parts.isUsed)
   const { answer, rows, setRows } = useAppVariables(app, chosen?.version, filled?.rows)
   const [tried, setTried] = useState(false)
   const variables = inputsOf(rows)
   // Stored since, on the Variables page or with a publish that failed: publishing gives them to the app.
   const waits = answer.state === 'shown' && answer.variables.items.some((variable) => isOwnVariable(variable) && variable.inUse === false)
   const isDockerfile = app.kind === 'dockerfile'
-  const changed = (port.trim() !== '' && Number(port) !== app.containerPort) || (healthPath.trim() !== '' && healthPath.trim() !== app.healthPath) || variables.length > 0 || waits
+  const ownSettings = { ...(isDockerfile && port.trim() ? { containerPort: Number(port) } : {}), ...(healthPath.trim() ? { healthPath: healthPath.trim() } : {}) }
+  // The port and the page of an app with parts are in the list, which is left out when it stays as it is.
+  const settings = parts.isUsed ? (parts.isChanged ? { parts: parts.given } : {}) : { ...(parts.hasParts ? { parts: [] } : {}), ...ownSettings }
+  const changed = parts.isChanged || (!parts.isUsed && ((port.trim() !== '' && Number(port) !== app.containerPort) || (healthPath.trim() !== '' && healthPath.trim() !== app.healthPath))) || variables.length > 0 || waits
 
   const save = async (answers: Answers = {}) => {
     setTried(true)
-    if (!chosen || portProblem || hasProblem(rows)) return
+    if (!parts.check() || !chosen || portProblem || hasProblem(rows)) return
 
     setSaving(answers.buildAgain ? 'build' : 'settings')
     setFailure(null)
 
     try {
-      onPublished(await startPublish({ spaceId, projectId: app.projectId, packageId: app.packageId, version: chosen.version, packageSha256: chosen.packageSha256, ...(variables.length > 0 ? { variables } : {}), ...(isDockerfile && port.trim() ? { containerPort: Number(port) } : {}), ...(healthPath.trim() ? { healthPath: healthPath.trim() } : {}), ...answers }))
+      onPublished(await startPublish({ spaceId, projectId: app.projectId, packageId: app.packageId, version: chosen.version, packageSha256: chosen.packageSha256, ...(variables.length > 0 ? { variables } : {}), ...settings, ...answers }))
     } catch (error) {
-      if (!ask(error, answers)) setFailure(apiErrorMessage(error, 'The change could not be published.'))
+      if (!ask(error, answers) && !parts.refuse(error)) setFailure(apiErrorMessage(error, 'The change could not be published.'))
       setSaving(null)
     }
   }
@@ -208,12 +217,13 @@ function Settings({ app, spaceId, canPublish, variablesPage, filled, onPublished
       {questionOf(saving !== null, (answers) => void save(answers))}
       {filled ? <p ref={note} tabIndex={-1} className="apps-muted mb-3 mt-0">What you used of the AI&apos;s suggestions is filled in here. Nothing is published until you do it.</p> : null}
       <div className="sq-list-card">
-        {isDockerfile ? (
+        <PartsField form={parts} tried={tried} disabled={disabled} leavesVariables />
+        {isDockerfile && (!parts.isUsed || parts.open) ? (
           <div className="apps-field">
             <label className="apps-field-label" htmlFor="setting-port">Port</label>
             <div>
               <Input id="setting-port" inputMode="numeric" className="max-w-[160px]" value={port} placeholder="From your project" disabled={disabled} onChange={(event) => setPort(event.target.value)} />
-              <p className="apps-muted m-0 mt-1">The port your app listens on. Its web address does not change.</p>
+              <p className="apps-muted m-0 mt-1">The port {parts.open?.name.trim() || 'your app'} listens on. Its web address does not change.</p>
               {portProblem ? <p className="apps-error" role="alert">{portProblem}</p> : null}
             </div>
           </div>

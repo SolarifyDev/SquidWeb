@@ -336,6 +336,20 @@ describe('the answer', () => {
     expect(startSetup.mock.lastCall![0]).toMatchObject({ version: '1.0.1', containerPort: 8080, healthPath: '/health' })
   })
 
+  it('aPort_OfAnAppOfSeveralParts_FillsThePublicOne', async () => {
+    getApp.mockResolvedValue(app(undefined, { parts: [{ name: 'web', port: 3000, public: true }, { name: 'worker' }] }))
+    await openAnswer(proposal())
+    press('Use it: Port 8080')
+    press('Look at it in Settings')
+    press('Save and publish again')
+    await waitFor(() => expect(startSetup).toHaveBeenCalled())
+
+    const sent = startSetup.mock.lastCall![0] as PublishAppCommand
+    expect(sent.containerPort).toBeUndefined()
+    expect(sent.parts).toEqual([expect.objectContaining({ name: 'web', port: 8080, public: true }), expect.objectContaining({ name: 'worker' })])
+    expect(sent.parts![1].port).toBeUndefined()
+  })
+
   it('closingWithTheCross_TakesWhatWasUsedAlong_AndNothingWhenNothingWas', async () => {
     await openAnswer(proposal())
     press('Close')
@@ -373,6 +387,17 @@ describe('the answer', () => {
 
     expect(await screen.findByLabelText('DATABASE_URL')).toHaveValue('')
     expect(button('Save and publish again')).toBeDisabled()
+  })
+
+  it('aVariableTheProjectNames_ButTheAppHasNoValueOf_CanBeUsed', async () => {
+    recommend.mockResolvedValue({ facts: { values: {}, variables: [{ name: 'DATABASE_URL', kind: 'Service', secret: true, buildTime: false, namesLocalhost: false, needsPerson: true }] } })
+    await openAnswer(DATABASE)
+    expect(dialog()).not.toHaveTextContent('Your app has this already.')
+    press('Use it: Variable DATABASE_URL, a secret')
+    press('Look at it in Settings')
+
+    expect(await screen.findAllByLabelText('DATABASE_URL')).toHaveLength(1)
+    expect(screen.getByLabelText('DATABASE_URL')).toHaveValue('')
   })
 
   const inBuild: PackageVariable = { name: 'LOG_LEVEL', kind: 'Default', secret: false, buildTime: true, namesLocalhost: false, needsPerson: false }
