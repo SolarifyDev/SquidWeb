@@ -256,4 +256,16 @@ describe('UsersSettings admin 2FA reset', () => {
 
     expect(await dialog.findByText(/requires the AdministerSystem permission/i)).toBeInTheDocument()
   })
+
+  it('keeps Reset 2FA available for interactive users when an older backend omits twoFactorEnabled', async () => {
+    vi.mocked(users.getUsers).mockResolvedValueOnce({
+      users: [ADMIN_SELF, { id: 7, userName: 'alice', displayName: 'Alice', isService: false, isSystem: false }],
+    })
+
+    renderAt('/Spaces-1/settings/users/Users-7', true)
+    await screen.findByRole('heading', { name: 'Alice' })
+    expect(screen.getByRole('button', { name: 'Reset 2FA' })).toBeInTheDocument()
+    expect(screen.queryByText('2FA Enabled')).toBeNull()
+    expect(screen.queryByText('No 2FA')).toBeNull()
+  })
 })

@@ -177,7 +177,8 @@ export function UsersSettings({ canView, canEdit, canResetPassword, spaceId }: U
     if (!canEdit) return false
     if (currentUserId != null && targetUser.id === currentUserId) return false
     if (targetUser.isService || targetUser.isSystem) return false
-    if (targetUser.twoFactorEnabled !== true) return false
+    // Hide when the server explicitly reports 2FA is not enabled; stay compatible if an older backend omits the field.
+    if (targetUser.twoFactorEnabled === false) return false
     return true
   }, [canEdit, currentUserId])
 

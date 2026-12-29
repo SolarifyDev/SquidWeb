@@ -213,7 +213,7 @@ export function TwoFactorSection({ userName }: TwoFactorSectionProps) {
               <Button onClick={() => openActionModal('rotate')}>Regenerate recovery codes</Button>
 
               {status.requiredByPolicy ? (
-                <Tooltip title="An administrator requires two-factor authentication for all interactive users.">
+                <Tooltip title="Administrator policy requires two-factor authentication for your account.">
                   <span>
                     <Button danger disabled>
                       Disable two-factor authentication

@@ -57,7 +57,12 @@ function toUserDto(raw: any): UserDto | null {
           ? !raw.isActive
           : undefined,
     isService: typeof raw?.isService === 'boolean' ? raw.isService : undefined,
-    twoFactorEnabled: typeof raw?.twoFactorEnabled === 'boolean' ? raw.twoFactorEnabled : undefined,
+    twoFactorEnabled:
+      typeof raw?.twoFactorEnabled === 'boolean'
+        ? raw.twoFactorEnabled
+        : typeof raw?.TwoFactorEnabled === 'boolean'
+          ? raw.TwoFactorEnabled
+          : undefined,
     emailAddress: raw?.emailAddress ?? raw?.email ?? null,
   }
 }

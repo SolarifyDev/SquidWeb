@@ -94,7 +94,9 @@ export function normalizeUserAccount(raw: any): UserAccountDto {
     isSystem: raw?.isSystem === true,
     isDisabled: raw?.isDisabled === true,
     isService: raw?.isService === true,
-    ...(typeof raw?.twoFactorEnabled === 'boolean' ? { twoFactorEnabled: raw.twoFactorEnabled } : {}),
+    ...(typeof (raw?.twoFactorEnabled ?? raw?.TwoFactorEnabled) === 'boolean'
+      ? { twoFactorEnabled: Boolean(raw?.twoFactorEnabled ?? raw?.TwoFactorEnabled) }
+      : {}),
     createdDate: created,
     createdAtUtc: created,
   }
@@ -127,7 +129,9 @@ function normalizeCurrentUser(raw: any): CurrentUserDto {
     userName: String(raw?.userName ?? raw?.username ?? '').trim(),
     displayName: String(raw?.displayName ?? raw?.name ?? raw?.userName ?? '').trim(),
     isSystem: raw?.isSystem === true,
-    ...(typeof raw?.twoFactorEnabled === 'boolean' ? { twoFactorEnabled: raw.twoFactorEnabled } : {}),
+    ...(typeof (raw?.twoFactorEnabled ?? raw?.TwoFactorEnabled) === 'boolean'
+      ? { twoFactorEnabled: Boolean(raw?.twoFactorEnabled ?? raw?.TwoFactorEnabled) }
+      : {}),
     emailAddress: raw?.emailAddress ?? raw?.email ?? null,
     createdAtUtc: String(raw?.createdAtUtc ?? raw?.createdDate ?? '').trim() || undefined,
   }
