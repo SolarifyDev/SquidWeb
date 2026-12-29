@@ -7,10 +7,12 @@ import { fieldErrorFor, readFieldErrors } from 'utils/apiErrors'
 import { findingOf, packageProblemOf } from './appsModel'
 import { DropZone } from './DropZone'
 import { GitSource } from './GitSource'
+import { leftOutOf, newVariablesOf, NewVariablesField, type NewVariables } from './NewVariables'
 import { partsRefusedBy } from './parts'
 import { startPublish, type Started } from './setups'
 import { discardProject, uploadProject, type UploadedProject } from './uploadProject'
 import { usePublishQuestions, type Answers } from './usePublishQuestions'
+import { hasProblem, inputsOf, listed } from './variables'
 
 interface NewVersionModalProps {
   app: AppDetail
@@ -30,6 +32,9 @@ export function NewVersionModal({ app, toApp, spaceId, steps, onStepsStale, open
   const [percent, setPercent] = useState<number | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
   const { ask, questionOf, clear } = usePublishQuestions()
+  // What the new version needs and the app has no value of.
+  const [newVariables, setNewVariables] = useState<NewVariables | null>(null)
+  const [tried, setTried] = useState(false)
   // The steps that may be lost, by what they were when somebody said so.
   const [replaced, setReplaced] = useState<string | null>(null)
   const abort = useRef<AbortController | null>(null)
@@ -107,9 +112,21 @@ export function NewVersionModal({ app, toApp, spaceId, steps, onStepsStale, open
       const project = await uploadProject(content, spaceId, { ...(toApp ? { appId: app.projectId } : { packageId: app.packageId }), onProgress: setPercent, signal: controller.signal })
 
       // How an app of several parts is built is in the app, so its files alone do not say whether they will do. The server does.
-      if (controller.signal.aborted || (!app.parts?.length && !findingOf(project.recommendations))) {
+      const finding = findingOf(project.recommendations)
+
+      if (controller.signal.aborted || (!app.parts?.length && !finding)) {
         await discardProject(spaceId, project)
         if (!controller.signal.aborted) setFailure(packageProblemOf(project.recommendations) ?? 'Squid found nothing in it that it knows how to run, so it was not published.')
+        return
+      }
+
+      const missing = await newVariablesOf(app, finding?.variables ?? null, Boolean(steps?.kept) && !agreed)
+
+      if (controller.signal.aborted) return void discardProject(spaceId, project)
+
+      if (missing) {
+        asked.current = project
+        setNewVariables(missing)
         return
       }
 
@@ -120,6 +137,23 @@ export function NewVersionModal({ app, toApp, spaceId, steps, onStepsStale, open
     } finally {
       setPercent(null)
     }
+  }
+
+  const forgetVariables = () => {
+    setNewVariables(null)
+    setTried(false)
+  }
+
+  // What was typed goes with the publish, and is not kept here.
+  const publishWithVariables = () => {
+    if (!newVariables) return
+
+    setTried(true)
+    if (hasProblem(newVariables.rows)) return
+
+    const variables = newVariables.reason ? [] : inputsOf(newVariables.rows)
+    forgetVariables()
+    void publishWith({ ...aboutSteps, ...(variables.length > 0 ? { variables } : {}) })
   }
 
   // Nothing is uploaded, so there is nothing to take back either: a question about it is asked by its own page.
@@ -144,10 +178,18 @@ export function NewVersionModal({ app, toApp, spaceId, steps, onStepsStale, open
     clear()
     setFailure(null)
     setReplaced(null)
+    forgetVariables()
     onClose()
   }
 
-  const question = questionOf(percent !== null, (answers) => void publishWith(answers))
+  const without = newVariables ? leftOutOf(newVariables) : []
+  const aboutVariables = newVariables ? (
+    <>
+      <NewVariablesField asked={newVariables} tried={tried} disabled={percent !== null} onChange={setNewVariables} />
+      <button type="button" className="sq-btn sq-btn-primary mt-3" disabled={percent !== null} onClick={publishWithVariables}>{without.length > 0 ? `Publish without ${listed(without)}` : 'Publish'}</button>
+    </>
+  ) : null
+  const question = aboutVariables ?? questionOf(percent !== null, (answers) => void publishWith(answers))
 
   return (
     <Modal open={open} title={`Publish a new version of ${app.name}`} footer={null} width={620} destroyOnClose maskClosable={false} onCancel={close}>

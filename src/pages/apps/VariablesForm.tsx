@@ -134,12 +134,14 @@ export interface VariablesFormProps {
   buildTime?: string[]
   /** The version that is online. */
   version?: string | null
+  /** False where only these are asked for. */
+  canAdd?: boolean
   /** The project's Variables page, for somebody who can open it. */
   variablesPage?: string
 }
 
 /** The variables of an app: what it has, what its project asks for, and one's own. It only holds them, a publish sends them. */
-export function VariablesForm({ rows, onChange, tried, disabled = false, stored = [], buildTime = [], version, variablesPage }: VariablesFormProps) {
+export function VariablesForm({ rows, onChange, tried, disabled = false, stored = [], buildTime = [], version, canAdd = true, variablesPage }: VariablesFormProps) {
   const [showsOthers, setShowsOthers] = useState(false)
   const change = (row: VariableRow, by: Partial<VariableRow>) => onChange(rows.map((other) => (other === row ? { ...row, ...by } : other)))
   const others = rows.filter(isOther)
@@ -156,7 +158,7 @@ export function VariablesForm({ rows, onChange, tried, disabled = false, stored 
       </ul>
       {buildTime.length > 0 ? <p className="apps-muted m-0 mb-2">{listed(buildTime)} {buildTime.length === 1 ? 'is' : 'are'} read while your app is built, so a value given here would come too late. If everybody may see {buildTime.length === 1 ? 'its value' : 'their values'}, put {buildTime.length === 1 ? 'it' : 'them'} into the .env.production file of your project and publish that.</p> : null}
       <div className="flex flex-wrap gap-2">
-        <button type="button" className="sq-btn sq-btn-neutral sq-btn-sm" disabled={disabled} onClick={() => onChange([...rows, newRow()])}><span aria-hidden><PlusOutlined /></span> Add a variable</button>
+        {canAdd ? <button type="button" className="sq-btn sq-btn-neutral sq-btn-sm" disabled={disabled} onClick={() => onChange([...rows, newRow()])}><span aria-hidden><PlusOutlined /></span> Add a variable</button> : null}
         {others.length > 0 ? <button type="button" className="sq-btn sq-btn-quiet sq-btn-sm" aria-expanded={showsOthers} onClick={() => setShowsOthers(!showsOthers)}>{showsOthers ? 'Hide' : 'Show'} {others.length} more your project can use</button> : null}
       </div>
     </div>

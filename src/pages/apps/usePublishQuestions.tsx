@@ -5,7 +5,7 @@ import { ScriptsQuestion } from './ScriptsQuestion'
 import { publicNamesRefusedBy, scriptsRefusedBy, type PublicName } from './setups'
 
 /** What a person said about a project when publishing it was refused until they do. */
-export type Answers = Pick<PublishAppCommand, 'withoutPackageScripts' | 'confirmedPublicNames' | 'steps' | 'stepsSha256'>
+export type Answers = Pick<PublishAppCommand, 'withoutPackageScripts' | 'confirmedPublicNames' | 'variables' | 'steps' | 'stepsSha256'>
 
 interface Open {
   scripts: string | null
