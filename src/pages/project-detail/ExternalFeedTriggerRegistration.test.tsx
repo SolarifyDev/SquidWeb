@@ -80,6 +80,33 @@ const detail: ProjectTriggerDetail = {
   },
 }
 
+const releaseHistory: Awaited<ReturnType<typeof getProjectTriggerHistory>> = {
+  totalCount: 1,
+  items: [{
+    id: 1001,
+    triggerId: 31,
+    revision: 2,
+    executionUserId: 8,
+    triggerType: 'ExternalFeed',
+    actionType: 'CreateRelease',
+    observedAt: '2026-12-07T02:00:00Z',
+    completedAt: '2026-12-07T02:00:02Z',
+    status: 'ReleaseCreated',
+    reason: null,
+    attempts: 1,
+    environmentId: null,
+    machineId: null,
+    baselineDeploymentId: null,
+    releaseId: 55,
+    deploymentId: null,
+    taskId: null,
+    discoveredPackages: [
+      { actionName: 'Deploy API', packageReferenceName: 'app', packageId: 'demo/app', feedId: 3, version: '1.0.2' },
+      { actionName: null, packageReferenceName: null, packageId: null, feedId: null, version: '9.9.9' },
+    ],
+  }],
+}
+
 function renderAt(path: string) {
   return render(
     <MemoryRouter initialEntries={[`/Spaces-1/projects/web/triggers/${path}`]}>
@@ -372,34 +399,18 @@ it('retries failed history reads without claiming the release history is empty',
   expect(getProjectTriggerHistory).toHaveBeenCalledTimes(2)
 })
 
-it('renders discovered packages and the last release from history', async () => {
-  const history: Awaited<ReturnType<typeof getProjectTriggerHistory>> = {
-    totalCount: 1,
-    items: [{
-      id: 1001,
-      triggerId: 31,
-      revision: 2,
-      executionUserId: 8,
-      triggerType: 'ExternalFeed',
-      actionType: 'CreateRelease',
-      observedAt: '2026-12-07T02:00:00Z',
-      completedAt: '2026-12-07T02:00:02Z',
-      status: 'ReleaseCreated',
-      reason: null,
-      attempts: 1,
-      environmentId: null,
-      machineId: null,
-      baselineDeploymentId: null,
-      releaseId: 301,
-      deploymentId: null,
-      taskId: null,
-      discoveredPackages: [
-        { actionName: 'Deploy API', packageReferenceName: 'app', packageId: 'demo/app', feedId: 3, version: '1.0.2' },
-        { actionName: null, packageReferenceName: null, packageId: null, feedId: null, version: '9.9.9' },
-      ],
-    }],
-  }
-  vi.mocked(getProjectTriggerHistory).mockResolvedValueOnce(history)
+it('hides the historical release when the server returns no visible last release', async () => {
+  vi.mocked(getProjectTriggerHistory).mockResolvedValueOnce(releaseHistory)
+  vi.mocked(getProjectTrigger).mockResolvedValueOnce({ ...detail, lastReleaseId: null })
+  renderAt('31')
+
+  await screen.findByText('demo/app: 1.0.2')
+  expect(screen.queryAllByText(/Release #55/)).toHaveLength(0)
+  expect(screen.queryByRole('link', { name: /^Release / })).not.toBeInTheDocument()
+})
+
+it('renders discovered packages from history and the visible release from the trigger summary', async () => {
+  vi.mocked(getProjectTriggerHistory).mockResolvedValueOnce(releaseHistory)
   vi.mocked(getProjectTrigger).mockResolvedValue({
     ...detail,
     lastReleaseId: 301,

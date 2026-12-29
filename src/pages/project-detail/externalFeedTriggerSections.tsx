@@ -257,8 +257,8 @@ type HistoryPanelKey = 'lastExecution' | 'lastRelease'
 
 /**
  * The two read-only history sections shared by every Create Release trigger detail view (External Feed
- * today, Git triggers with SquidWeb#135). It derives the panels from the summary fields the API already
- * returns, falling back to the loaded runs so a page of skipped runs cannot hide an earlier release.
+ * today, Git triggers with SquidWeb#135). Only the trigger summary filters out deleted or inaccessible
+ * releases, so run history is used for execution details only.
  */
 export function CreateReleaseTriggerHistory({
   trigger,
@@ -276,11 +276,7 @@ export function CreateReleaseTriggerHistory({
     [runs],
   )
   const latestRun = orderedRuns[0]
-  const lastReleaseRun = orderedRuns.find((run) => run.releaseId != null)
-  const lastReleaseId = lastReleaseRun?.releaseId ?? trigger.lastReleaseId ?? null
-  const releaseMatchesSummary = lastReleaseId === trigger.lastReleaseId
-  const lastReleaseVersion = releaseMatchesSummary ? trigger.lastReleaseVersion : null
-  const lastReleaseAt = (releaseMatchesSummary ? trigger.lastReleaseCreatedAt : null) ?? lastReleaseRun?.observedAt ?? null
+  const { lastReleaseId, lastReleaseVersion, lastReleaseCreatedAt: lastReleaseAt } = trigger
   const latestOutcome = latestRun ? triggerRunStates[latestRun.status]?.label ?? latestRun.status : '—'
   const checkSummary = trigger.lastCheckedAt
     ? `Last checked ${formatTriggerDate(trigger.lastCheckedAt)}${trigger.lastOutcome ? ' · ' + trigger.lastOutcome : ''}`
