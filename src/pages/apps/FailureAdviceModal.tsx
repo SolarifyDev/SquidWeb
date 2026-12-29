@@ -5,7 +5,7 @@ import { SuggestionItem } from './SuggestionsCard'
 import { canAsk, failureOf, isOpenAdvice, standingOf, type PublishForm, type SettingsFill, type Suggestion } from './suggestions'
 import { useAppVariables } from './useAppVariables'
 import { useFailureAdvice } from './usePackageAdvice'
-import { withSuggested } from './variables'
+import { isChanged, withSuggested } from './variables'
 
 /** The ones this page knows, with what they are about. The value of a secret is for the person to type, whatever the answer holds. */
 function suggestionsOf({ proposals }: FailureAdvice) {
@@ -33,7 +33,8 @@ function Answer({ advice, app, version, filled, onFill }: AnswerProps) {
   const form: PublishForm = {
     port: app.kind === 'dockerfile' ? filled?.port ?? String(app.containerPort ?? '') : null,
     healthPath: filled?.healthPath ?? app.healthPath ?? '',
-    rows: variables ? rows : null,
+    // One the project names and the app has no value of is what it may miss.
+    rows: variables ? rows.filter((row) => row.stored || row.suggested || isChanged(row)) : null,
     // One the project's Variables page gives is changed only there.
     buildTime: variables ? [...variables.known.filter(({ buildTime }) => buildTime), ...variables.variables.items.filter(({ isFromVariablesPage, part }) => isFromVariablesPage && !part)].map(({ name }) => name) : [],
   }
