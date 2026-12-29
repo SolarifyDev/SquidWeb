@@ -19,6 +19,8 @@ const removeToken = vi.fn()
 vi.mock('contexts/PermissionContext', () => ({ usePermissions: () => ({ loaded: true, permissions, hasPermission: (p: string) => permissions.includes(p) }) }))
 vi.mock('contexts/SpaceContext', () => ({ useSpace: () => ({ space: { id: 3, slug: 'Spaces-3', name: 'Default' } }) }))
 vi.mock('pages/apis/apps', () => ({
+  listKeptFiles: () => Promise.resolve(null),
+  listLeftFiles: () => Promise.resolve(null),
   getApp: (...args: unknown[]) => getApp(...args),
   listAppServers: () => listAppServers(),
   publishApp: vi.fn(),
@@ -85,7 +87,7 @@ beforeEach(() => {
 
 // The same list is in the server's PublishHelpTests: whoever adds a code there finds here that it has no words yet.
 const CODES = [
-  'access_lost', 'agent_too_old', 'app_deleted', 'build_failed', 'build_too_long', 'cancelled', 'docker_unreachable', 'error_status', 'exited_at_start', 'expired', 'interrupted', 'localhost_only', 'no_answer', 'no_docker', 'out_of_memory', 'package_scripts_not_run',
+  'access_lost', 'agent_too_old', 'app_deleted', 'build_failed', 'build_too_long', 'cancelled', 'docker_unreachable', 'error_status', 'exited_at_start', 'expired', 'interrupted', 'keep_folder_unusable', 'kept_files_elsewhere', 'kept_files_gone', 'kept_files_too_large', 'kept_files_unclear', 'localhost_only', 'no_answer', 'no_docker', 'out_of_memory', 'package_scripts_not_run',
   'port_mismatch', 'port_taken', 'public_values_not_confirmed', 'release_without_settings', 'restart_loop', 'server_too_small', 'server_unreachable', 'source_needs_token', 'source_token_refused', 'source_unusable', 'steps_changed_by_hand', 'superseded', 'timed_out', 'unexpected_error', 'unknown', 'waiting',
 ]
 // `unknown` is said as what this page says of any code it does not know.
@@ -112,6 +114,7 @@ describe('words', () => {
   it.each([
     [undefined, true],
     [help(['change_field'], { fields: ['healthPath'] }), true],
+    [help(['change_field'], { fields: ['keepFolder'] }), true],
     [help(['change_field'], { fields: ['variables'] }), false],
     [help(['new_version'], { fields: ['healthPath'] }), false],
   ])('theSettings_AreOffered_AsTheServerSays_OrAsBeforeWithoutIt: %#', (given, offers) => {

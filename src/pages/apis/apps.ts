@@ -1,5 +1,5 @@
 import { fileBodyConfig, type PackageAdvice, type PushBuiltInPackageData, type PushBuiltInPackageOptions } from './builtInPackages'
-import { apiV2, getPage, type RequestConfig } from 'utils/request'
+import { apiV2, getPage, isNotFound, type RequestConfig } from 'utils/request'
 
 export type AppStatus = 'Online' | 'Publishing' | 'NeedsAttention' | 'NotOnline'
 
@@ -81,6 +81,8 @@ export interface AppDetail extends AppDto {
   uploadRefusal?: string | null
   containerPort?: number | null
   healthPath?: string | null
+  /** The folder in its container whose files every new version gets; empty when a person said it keeps none, absent when nobody said, and from a server that cannot. */
+  keepFolder?: string | null
   versions: AppVersion[]
   /** Where it was last published from. Absent when that is no repository, for somebody who may not change the app, and from an older server. */
   source?: AppSource | null
@@ -150,6 +152,8 @@ export interface PublishAppCommand {
   accessTokenUser?: string
   containerPort?: number
   healthPath?: string
+  /** Left out, an app goes on keeping what it keeps; empty, it stops. An older server ignores it, so it is asked only where {@link listLeftFiles} is known. */
+  keepFolder?: string
   variables?: AppVariableInput[]
   /** The file of the version that was shown: Squid publishes this one or nothing, as a version can be uploaded again with another file. An older server ignores it. */
   packageSha256?: string
@@ -182,6 +186,30 @@ export interface PublishAppResult {
   releaseId: number
   deploymentId: number
   taskId: number
+}
+
+/** Files Squid kept for an app on a server. */
+export interface KeptFiles {
+  id: number
+  projectId: number
+  /** What a person types to delete them. */
+  appName: string
+  machineId: number
+  /** What the server was called; Squid may not have it any more. */
+  machineName?: string | null
+  environmentId: number
+  environmentName: string
+  folder: string
+  volume: string
+  createdDate: string
+}
+
+export interface KeptFilesState {
+  exists: boolean
+  /** In Docker's words, such as `12.3MB`; absent when it did not say. */
+  size?: string | null
+  /** The containers that have them. While there are any, they cannot be deleted. */
+  usedBy: string[]
 }
 
 /** What the AI can be asked about a failed publish, and what it said. */
@@ -218,6 +246,40 @@ export function getAppSteps(projectId: number) {
 
 export function getAppVariables(projectId: number) {
   return apiV2.get<AppVariables>(`${BASE}/${projectId}/variables`, FRESH)
+}
+
+/** Null from a server that cannot keep files. */
+export function listKeptFiles(projectId: number) {
+  return apiV2.getOrNull<KeptFiles[]>(`${BASE}/${projectId}/kept-files`, FRESH)
+}
+
+/** What apps that were deleted left on the servers. Null from a server that cannot keep files. */
+export async function listLeftFiles() {
+  try {
+    return (await getPage<KeptFiles>(`${BASE}/deleted/kept-files`, ALL, {}, FRESH)).items
+  } catch (error) {
+    if (isNotFound(error)) return null
+    throw error
+  }
+}
+
+/** Asks the server itself, so it takes a moment. */
+export function getKeptFilesState({ projectId, id }: KeptFiles) {
+  return apiV2.get<KeptFilesState>(`${BASE}/${projectId}/kept-files/${id}/state`, FRESH)
+}
+
+export function deleteKeptFiles({ projectId, id }: KeptFiles, appName: string) {
+  return apiV2.delete<unknown>(`${BASE}/${projectId}/kept-files/${id}`, { data: { appName } })
+}
+
+/** Takes them off the list when Squid no longer has their server. Nothing on it is deleted. */
+export function dropKeptFiles({ projectId, id }: KeptFiles, appName: string) {
+  return apiV2.delete<unknown>(`${BASE}/${projectId}/kept-files/${id}`, { data: { appName, serverIsGone: true } })
+}
+
+/** Says that they are lost, so the app may start with an empty folder. */
+export function forgetKeptFiles({ projectId, id }: KeptFiles) {
+  return apiV2.post<unknown>(`${BASE}/${projectId}/kept-files/${id}/forget`)
 }
 
 export async function listAppServers() {
@@ -261,7 +323,7 @@ export function removeAppAccessToken(projectId: number) {
   return apiV2.delete<unknown>(`${BASE}/${projectId}/source/access-token`)
 }
 
-/** Deploys an earlier version again, on the app's own servers only. */
+/** Deploys an earlier version again, on the app's own servers only. Not for an app that keeps a folder: a version from before it did would start without the files, so that is published again instead. */
 export function goBackTo(spaceId: number, app: AppDetail, version: AppVersion) {
   return apiV2.post<unknown>('/v2/deployments/rollbacks', {
     spaceId,

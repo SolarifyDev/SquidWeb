@@ -12,6 +12,7 @@ import type { DroppedContent } from 'pages/packages/dropEntries'
 import { describeProblem, displayAddress, PUBLISH_PERMISSIONS, STATUS, timeAgo, whereItRuns } from './appsModel'
 import { DropZone } from './DropZone'
 import { GitSource } from './GitSource'
+import { LeftFiles } from './LeftFiles'
 import { nameOfSetup, openSetups, pathOfSetup } from './setups'
 import { usePolling } from './usePolling'
 import './apps.css'
@@ -66,6 +67,7 @@ const Apps = () => {
         <ListHeader title="Publish your first app" description="Drop in your project and get a working web address. Squid works out how to build and run it." />
         <DropZone onChosen={startWith} />
         <GitSource action="Continue" onChosen={(sourceAddress) => navigate(`/${space.slug}/apps/new`, { state: { sourceAddress } })} />
+        <LeftFiles key={space.id} />
       </PageContainer>
     )
   }
@@ -91,6 +93,7 @@ const Apps = () => {
       toolbar={apps && apps.length + setups.length > 0 ? <ListSearch value={query} onChange={setQuery} /> : undefined}
     >
       {renderBody()}
+      <LeftFiles key={space.id} />
     </ListPage>
   )
 }

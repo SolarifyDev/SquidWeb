@@ -3,7 +3,7 @@ import { Input } from 'antd'
 import { listAppServers, type AppServer, type PublishAppCommand } from 'pages/apis/apps'
 import { useSpace } from 'contexts/SpaceContext'
 import { AccessTokenField, accessTokenOf, accessTokenProblem } from './AccessTokenField'
-import { portError, readGitAddress } from './appsModel'
+import { folderError, portError, readGitAddress } from './appsModel'
 import type { ChangeableField } from './help'
 import { ServerChoice } from './ServerChoice'
 import { hasProblem, inputsOf, rowsAgain } from './variables'
@@ -26,14 +26,15 @@ const TEXTS: Record<TextField, { label: string; help: string; numeric?: boolean;
   sourceAddress: { label: 'Repository', help: 'The https address of the repository, or of a folder in it.', problem: (value) => (readGitAddress(value) ? null : 'Use the https address of a repository.') },
   containerPort: { label: 'Port', help: 'The port your app listens on. Leave it empty to use the one its project names.', numeric: true, problem: (value) => portError(value, false) },
   healthPath: { label: 'Page to check', help: 'Squid opens this page to see that a new version works.', problem: () => null },
+  keepFolder: { label: 'Folder to keep', help: 'Its files are there in every new version. Leave it empty to keep none.', problem: folderError },
 }
 
-const valueOf = (field: TextField, text: string) => (text === '' ? undefined : field === 'containerPort' ? Number(text) : field === 'sourceAddress' ? readGitAddress(text) ?? text : text)
+const valueOf = (field: TextField, text: string) => (text === '' ? (field === 'keepFolder' ? '' : undefined) : field === 'containerPort' ? Number(text) : field === 'sourceAddress' ? readGitAddress(text) ?? text : text)
 
 /** Asks again for what was refused, and publishes the same with it. */
 export function ChangeFields({ fields, command, busy, mayRepeat, onPublish }: ChangeFieldsProps) {
   const { space } = useSpace()
-  const [texts, setTexts] = useState(() => ({ name: command.name ?? '', sourceAddress: command.sourceAddress ?? '', containerPort: command.containerPort ? String(command.containerPort) : '', healthPath: command.healthPath ?? '' }))
+  const [texts, setTexts] = useState(() => ({ name: command.name ?? '', sourceAddress: command.sourceAddress ?? '', containerPort: command.containerPort ? String(command.containerPort) : '', healthPath: command.healthPath ?? '', keepFolder: command.keepFolder ?? '' }))
   const [servers, setServers] = useState<AppServer[] | null>(null)
   const [machineId, setMachineId] = useState(command.machineId ?? null)
   const [rows, setRows] = useState(() => rowsAgain(command.variables ?? []))

@@ -12,16 +12,19 @@ import { decidesOf, type AccessChange } from 'pages/project-access/accessModel'
 import { ProjectAccess } from 'pages/project-access/ProjectAccess'
 import { ShareButton } from 'pages/project-access/ShareProject'
 import { useMyProjectPermissions } from 'pages/project-access/useMyProjectPermissions'
-import { canDeployApp, canPublishStored, onlyPublishesApps, uploadsTo } from './access'
-import { consequenceOf, describeProblem, displayAddress, originOf, portError, STATUS, timeAgo, uploadRefusalOf, whereItRuns } from './appsModel'
+import { canDeployApp, canPublishStored, mayDeleteProject, onlyPublishesApps, uploadsTo } from './access'
+import { consequenceOf, describeProblem, displayAddress, folderError, originOf, portError, STATUS, timeAgo, uploadRefusalOf, whereItRuns } from './appsModel'
 import { FailureAdviceModal } from './FailureAdviceModal'
 import { helpsTo, needsVariables } from './help'
+import { KeepFolderField } from './KeepFolderField'
+import { KeptFilesCard } from './KeptFilesCard'
 import { NewVersionModal } from './NewVersionModal'
 import { PublishProgress } from './PublishProgress'
 import { RepositoryFact } from './RepositoryFact'
 import { openSetups, pathOfSetup, pathOfStarted, reachedTheServer, startPublish, stateOfStarted, type Started } from './setups'
 import type { SettingsFill } from './suggestions'
 import { useAppSteps } from './useAppSteps'
+import { useKeptFiles } from './useKeptFiles'
 import { useAppVariables } from './useAppVariables'
 import { usePolling } from './usePolling'
 import { usePublishQuestions, type Answers } from './usePublishQuestions'
@@ -164,13 +167,17 @@ function VariablesRepair({ app, spaceId, variablesPage, onPublished }: { app: Ap
   )
 }
 
-function Settings({ app, spaceId, canPublish, variablesPage, filled, onPublished }: { app: AppDetail; spaceId: number; canPublish: boolean; variablesPage: string; filled?: SettingsFill; onPublished: (started: Started) => void }) {
+function Settings({ app, spaceId, canKeep, canPublish, variablesPage, filled, onPublished }: { app: AppDetail; spaceId: number; canKeep: boolean; canPublish: boolean; variablesPage: string; filled?: SettingsFill; onPublished: (started: Started) => void }) {
   const [port, setPort] = useState(filled?.port ?? (app.containerPort ? String(app.containerPort) : ''))
   const [healthPath, setHealthPath] = useState(filled?.healthPath ?? app.healthPath ?? '')
+  const [keepFolder, setKeepFolder] = useState(app.keepFolder ?? '')
   const [saving, setSaving] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
   const { ask, questionOf } = usePublishQuestions()
   const portProblem = portError(port, false)
+  const keepsNow = app.keepFolder ?? ''
+  const changesFolder = canKeep && keepFolder.trim() !== keepsNow
+  const folderProblem = changesFolder ? folderError(keepFolder) : null
   const chosen = versionToPublish(app)
   const { answer, rows, setRows } = useAppVariables(app, chosen?.version, filled?.rows)
   const [tried, setTried] = useState(false)
@@ -178,17 +185,17 @@ function Settings({ app, spaceId, canPublish, variablesPage, filled, onPublished
   // Stored since, on the Variables page or with a publish that failed: publishing gives them to the app.
   const waits = answer.state === 'shown' && answer.variables.items.some((variable) => isOwnVariable(variable) && variable.inUse === false)
   const isDockerfile = app.kind === 'dockerfile'
-  const changed = (port.trim() !== '' && Number(port) !== app.containerPort) || (healthPath.trim() !== '' && healthPath.trim() !== app.healthPath) || variables.length > 0 || waits
+  const changed = (port.trim() !== '' && Number(port) !== app.containerPort) || (healthPath.trim() !== '' && healthPath.trim() !== app.healthPath) || changesFolder || variables.length > 0 || waits
 
   const save = async (answers: Answers = {}) => {
     setTried(true)
-    if (!chosen || portProblem || hasProblem(rows)) return
+    if (!chosen || portProblem || folderProblem || hasProblem(rows)) return
 
     setSaving(true)
     setFailure(null)
 
     try {
-      onPublished(await startPublish({ spaceId, projectId: app.projectId, packageId: app.packageId, version: chosen.version, packageSha256: chosen.packageSha256, ...(variables.length > 0 ? { variables } : {}), ...(isDockerfile && port.trim() ? { containerPort: Number(port) } : {}), ...(healthPath.trim() ? { healthPath: healthPath.trim() } : {}), ...answers }))
+      onPublished(await startPublish({ spaceId, projectId: app.projectId, packageId: app.packageId, version: chosen.version, packageSha256: chosen.packageSha256, ...(variables.length > 0 ? { variables } : {}), ...(isDockerfile && port.trim() ? { containerPort: Number(port) } : {}), ...(healthPath.trim() ? { healthPath: healthPath.trim() } : {}), ...(changesFolder ? { keepFolder: keepFolder.trim() } : {}), ...answers }))
     } catch (error) {
       if (!ask(error, answers)) setFailure(apiErrorMessage(error, 'The change could not be published.'))
       setSaving(false)
@@ -223,6 +230,7 @@ function Settings({ app, spaceId, canPublish, variablesPage, filled, onPublished
             <p className="apps-muted m-0 mt-1">Squid opens this page to see that a new version works before it replaces the old one.</p>
           </div>
         </div>
+        {canKeep ? <KeepFolderField id="setting-keep" value={keepFolder} before={keepsNow} tried={tried} disabled={disabled} onChange={setKeepFolder} /> : null}
         <AppVariablesField answer={answer} rows={rows} tried={tried} disabled={disabled} version={app.version} variablesPage={variablesPage} onChange={setRows} />
         {canPublish && chosen ? (
           <div className="flex flex-wrap items-center gap-3 border-t border-[var(--sq-border-hairline)] px-5 py-4">
@@ -258,6 +266,9 @@ const AppPage = () => {
   const setTab = (next: Tab) => show({ tab: next })
   const [publishing, setPublishing] = useState(opensUpload)
   const [goingBack, setGoingBack] = useState(false)
+  // The version a question is about, when going back publishes it again.
+  const [backTo, setBackTo] = useState<AppVersion | null>(null)
+  const { ask, questionOf } = usePublishQuestions()
   const [shared, setShared] = useState<AccessChange | null>(null)
   const { mine, reload: reloadMine } = useMyProjectPermissions(projectId)
   const decides = decidesOf(mine)
@@ -268,6 +279,7 @@ const AppPage = () => {
     return { app, setup: setups[0] ?? null }
   }, `${space.id}/${projectId}`, (shown) => (shown?.setup || shown?.app.status === 'Publishing' ? PUBLISHING_POLL_MS : IDLE_POLL_MS))
   const app = data?.app
+  const { kept, reload: readKept } = useKeptFiles(app ? app.projectId : null, app?.lastTaskId, app?.status)
   const { steps, reload: readSteps } = useAppSteps(app?.canPublish ? app.projectId : null, app?.lastTaskId)
 
   // Once: the browser keeps it with the page, and would open the dialog again after a reload.
@@ -293,13 +305,29 @@ const AppPage = () => {
   const refresh = () => { setTab('overview'); reload() }
   const follow = (started: Started) => ('setupId' in started ? navigate(pathOfStarted(space.slug, started), { state: stateOfStarted(started) }) : refresh())
 
+  // Deployed as it was, a version from before the app kept its folder would start without the files.
+  const publishAgain = async (version: AppVersion, answers: Answers = {}) => {
+    setGoingBack(true)
+
+    try {
+      follow(await startPublish({ spaceId: space.id, projectId: app.projectId, packageId: app.packageId, version: version.version, packageSha256: version.packageSha256, ...answers }))
+    } catch (failure) {
+      if (ask(failure, answers)) setBackTo(version)
+      else message.error(apiErrorMessage(failure, 'Going back could not be started.'))
+    } finally {
+      setGoingBack(false)
+    }
+  }
+
   const goBack = (version: AppVersion) => {
     Modal.confirm({
       title: `Go back to version ${version.version}?`,
-      content: app.version ? `Version ${app.version} stays online until version ${version.version} works.` : undefined,
+      content: [app.version ? `Version ${app.version} stays online until version ${version.version} works.` : '', app.keepFolder ? `The files in ${app.keepFolder} do not go back: they stay as they are now.` : ''].filter(Boolean).join(' ') || undefined,
       okText: 'Go back',
       centered: true,
       onOk: async () => {
+        if (app.keepFolder) return publishAgain(version)
+
         setGoingBack(true)
         try {
           await goBackTo(space.id, app, version)
@@ -313,7 +341,7 @@ const AppPage = () => {
     })
   }
 
-  const onGoBack = canDeployApp(mine, app.environmentId, access) ? goBack : null
+  const onGoBack = (app.keepFolder ? canPublish && !setup : canDeployApp(mine, app.environmentId, access)) ? goBack : null
 
   const renderVersions = (versions: AppVersion[]) => <ListRows>{versions.map((version) => <VersionRow key={version.deploymentId} version={version} busy={isPublishing || goingBack} onGoBack={onGoBack} />)}</ListRows>
 
@@ -333,6 +361,7 @@ const AppPage = () => {
       />
       <DetailTabs<Tab> tabs={[{ key: 'overview', label: 'Overview' }, { key: 'versions', label: 'Versions' }, ...(app.canPublish ? [{ key: 'settings' as const, label: 'Settings' }] : []), ...(decides !== 'no' ? [{ key: 'access' as const, label: 'Access' }] : [])]} active={tab} onChange={setTab} />
 
+      {backTo ? questionOf(goingBack, (answers) => void publishAgain(backTo, answers)) : null}
       {tab === 'overview' ? (
         <>
           {showsSuccess ? <div className="apps-banner" data-tone="success" role="status"><CheckCircleOutlined className="apps-banner-icon" aria-hidden /><div className="apps-strong">{app.name} is online</div></div> : null}
@@ -363,7 +392,8 @@ const AppPage = () => {
         </>
       ) : null}
       {tab === 'versions' ? <div className="sq-list-card">{renderVersions(app.versions)}</div> : null}
-      {tab === 'settings' ? <Settings key={app.lastTaskId ?? 0} app={app} spaceId={space.id} canPublish={canPublish && !setup} variablesPage={variablesPage} filled={filled?.taskId === app.lastTaskId ? filled : undefined} onPublished={follow} /> : null}
+      {tab === 'settings' ? <Settings key={app.lastTaskId ?? 0} app={app} spaceId={space.id} canKeep={kept !== null && app.kind !== 'static-site'} canPublish={canPublish && !setup} variablesPage={variablesPage} filled={filled?.taskId === app.lastTaskId ? filled : undefined} onPublished={follow} /> : null}
+      {tab === 'settings' && kept && kept.length > 0 ? <KeptFilesCard title="Kept files" files={kept} serverNames={app.servers} canDelete={mayDeleteProject(mine, access)} canForget={canPublish && app.problem?.code === 'kept_files_gone'} onChanged={readKept} /> : null}
       {tab === 'access' && decides !== 'no' ? <ProjectAccess key={app.projectId} projectId={app.projectId} projectName={app.name} decides={decides} shared={shared} onChanged={() => { setShared(null); reloadMine() }} /> : null}
       {failedTask ? (
         <FailureAdviceModal
@@ -378,7 +408,7 @@ const AppPage = () => {
           }}
         />
       ) : null}
-      <NewVersionModal app={app} toApp={uploads === 'app'} spaceId={space.id} steps={steps} onStepsStale={readSteps} open={publishing && Boolean(uploads)} onClose={() => setPublishing(false)} onPublished={(started) => { setPublishing(false); follow(started) }} />
+      <NewVersionModal app={app} toApp={uploads === 'app'} spaceId={space.id} canKeep={kept !== null} steps={steps} onStepsStale={readSteps} open={publishing && Boolean(uploads)} onClose={() => setPublishing(false)} onPublished={(started) => { setPublishing(false); follow(started) }} />
     </PageContainer>
   )
 }

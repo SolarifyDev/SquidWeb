@@ -9,10 +9,11 @@ import { listAppServers, type AppServer, type PublishAppCommand } from 'pages/ap
 import { fieldErrorFor, readFieldErrors } from 'utils/apiErrors'
 import type { DroppedContent } from 'pages/packages/dropEntries'
 import { apiErrorMessage } from 'pages/packages/packageUi'
-import { findingOf, findingOfRepository, nameOfRepository, packageProblemOf, portError, type Finding } from './appsModel'
+import { findingOf, findingOfRepository, folderError, nameOfRepository, packageProblemOf, portError, type Finding } from './appsModel'
 import { BuildShown } from './BuildShown'
 import { DropZone } from './DropZone'
 import { GitSource } from './GitSource'
+import { KeepFolderField } from './KeepFolderField'
 import { PublicNames, unconfirmedOf } from './PublicNames'
 import { ScriptsQuestion } from './ScriptsQuestion'
 import { ServerChoice } from './ServerChoice'
@@ -21,6 +22,7 @@ import { StepRow } from './StepRow'
 import { SuggestionsCard } from './SuggestionsCard'
 import type { Suggestion } from './suggestions'
 import { hasProblem, inputsOf, listed, missingIn, rowsOf, withSuggested } from './variables'
+import { useCanKeepFiles } from './useKeptFiles'
 import { VariablesForm } from './VariablesForm'
 import { discardProject, projectNameOf, uploadProject, type UploadedProject } from './uploadProject'
 import './apps.css'
@@ -64,6 +66,8 @@ function Review({ initialName, finding, what, onPublished, onRestart }: ReviewPr
   const [port, setPort] = useState(finding.port ? String(finding.port) : '')
   const [healthPath, setHealthPath] = useState(finding.healthPath)
   const [details, setDetails] = useState(finding.needsPort)
+  const [keepFolder, setKeepFolder] = useState('')
+  const canKeep = useCanKeepFiles() && !finding.severalParts && finding.kind !== 'static-site' && finding.build?.kind !== 'static'
   const [rows, setRows] = useState(() => rowsOf(finding.variables ?? []))
   const [asked, setAsked] = useState<PublicName[]>(() => (finding.build?.publicValues ?? []).filter((value) => value.looksPrivate && !value.confirmed))
   const [confirmed, setConfirmed] = useState<string[]>([])
@@ -90,6 +94,7 @@ function Review({ initialName, finding, what, onPublished, onRestart }: ReviewPr
   const hasPort = finding.kind === 'dockerfile' || finding.kind === 'git'
   const nameProblem = name.trim() ? null : 'Give your app a name.'
   const portProblem = hasPort ? portError(port, finding.needsPort) : null
+  const folderProblem = canKeep ? folderError(keepFolder) : null
   // Shown at once when the project asks for something; else they wait with the run details.
   const asksVariables = rowsOf(finding.variables ?? []).some(({ known }) => known?.needsPerson || known?.kind === 'RandomSecret')
   const variablesProblem = hasProblem(rows)
@@ -98,8 +103,8 @@ function Review({ initialName, finding, what, onPublished, onRestart }: ReviewPr
 
   const publish = async (withoutScripts = false) => {
     setTried(true)
-    if (portProblem || (variablesProblem && !asksVariables)) setDetails(true)
-    if (nameProblem || portProblem || variablesProblem || unconfirmedOf(asked, confirmed).length > 0 || machineId === null) return
+    if (portProblem || (folderProblem && !finding.writesFiles) || (variablesProblem && !asksVariables)) setDetails(true)
+    if (nameProblem || portProblem || folderProblem || variablesProblem || unconfirmedOf(asked, confirmed).length > 0 || machineId === null) return
 
     setBusy(true)
     setFailure(null)
@@ -115,6 +120,8 @@ function Review({ initialName, finding, what, onPublished, onRestart }: ReviewPr
         ...what,
         ...(changedPort ? { containerPort: Number(port) } : {}),
         ...(changedPath ? { healthPath: healthPath.trim() } : {}),
+        // Left empty where Squid asked, it is an answer, and is not asked with the next version.
+        ...(canKeep && (keepFolder.trim() || finding.writesFiles) ? { keepFolder: keepFolder.trim() } : {}),
         ...(variables.length > 0 ? { variables } : {}),
         ...(confirmed.length > 0 ? { confirmedPublicNames: confirmed } : {}),
         ...(withoutScripts ? { withoutPackageScripts: true } : {}),
@@ -147,6 +154,8 @@ function Review({ initialName, finding, what, onPublished, onRestart }: ReviewPr
       </div>
     </div>
   )
+
+  const keepField = canKeep ? <KeepFolderField id="app-keep" value={keepFolder} writes={finding.writesFiles} tried={tried} disabled={busy} onChange={setKeepFolder} /> : null
 
   return (
     <>
@@ -181,6 +190,7 @@ function Review({ initialName, finding, what, onPublished, onRestart }: ReviewPr
               </div>
             ) : null}
             {asksVariables ? variablesField : null}
+            {finding.writesFiles ? keepField : null}
             <div className="border-t border-[var(--sq-border-hairline)] px-5 py-3">
               <button type="button" className="sq-btn sq-btn-quiet sq-btn-sm -ml-2" aria-expanded={details} onClick={() => setDetails(!details)}>{details ? 'Hide' : 'Show'} run details</button>
             </div>
@@ -209,6 +219,7 @@ function Review({ initialName, finding, what, onPublished, onRestart }: ReviewPr
                     <p className="apps-muted m-0 mt-1">Squid opens this page to see that a new version works before it replaces the old one.</p>
                   </div>
                 </div>
+                {finding.writesFiles ? null : keepField}
                 {finding.variables && !asksVariables ? variablesField : null}
               </>
             ) : null}
