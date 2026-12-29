@@ -55,9 +55,11 @@ interface ProblemBannerProps {
   onNewVersion: (() => void) | null
   onPublished: ((started: Started) => void) | null
   onAsk: (() => void) | null
+  /** The task of a publish that was asked to build anew. Publishing that one again asks for the same. */
+  rebuilds?: number
 }
 
-function ProblemBanner({ app, spaceId, tasksPath, onSettings, onNewVersion, onPublished, onAsk }: ProblemBannerProps) {
+function ProblemBanner({ app, spaceId, tasksPath, onSettings, onNewVersion, onPublished, onAsk, rebuilds }: ProblemBannerProps) {
   const [starting, setStarting] = useState(false)
   const { ask, questionOf } = usePublishQuestions()
 
@@ -67,7 +69,7 @@ function ProblemBanner({ app, spaceId, tasksPath, onSettings, onNewVersion, onPu
   // About the server alone there is nothing to publish again.
   const failed = helpsTo(help, 'retry') && onPublished ? app.versions.find(({ version }) => version === failedVersion) : undefined
 
-  const publishAgain = async (answers: Answers = {}) => {
+  const publishAgain = async (answers: Answers) => {
     if (!failed || !onPublished) return
     setStarting(true)
 
@@ -94,7 +96,7 @@ function ProblemBanner({ app, spaceId, tasksPath, onSettings, onNewVersion, onPu
       </div>
       {text.fixInSettings && onSettings ? <button type="button" className="sq-btn sq-btn-neutral" onClick={onSettings}>Change settings</button> : null}
       {helpsTo(help, 'new_version') && onNewVersion ? <button type="button" className="sq-btn sq-btn-neutral" onClick={onNewVersion}>Publish a fixed version</button> : null}
-      {failed ? <button type="button" className="sq-btn sq-btn-neutral" disabled={starting} onClick={() => void publishAgain()}>Publish again</button> : null}
+      {failed ? <button type="button" className="sq-btn sq-btn-neutral" disabled={starting} onClick={() => void publishAgain(rebuilds && failed.taskId === rebuilds ? { buildAgain: true } : {})}>Publish again</button> : null}
       {onAsk ? <button type="button" className="sq-btn sq-btn-neutral" onClick={onAsk}>Ask AI why</button> : null}
       {text.fixInTasks ? <Link className="sq-btn sq-btn-neutral" to={tasksPath}>Open its tasks</Link> : null}
     </div>
@@ -259,7 +261,7 @@ const AppPage = () => {
   const access = usePermissions()
   const navigate = useNavigate()
   const projectId = Number(useParams().projectId)
-  const arrived = useLocation().state as { published?: boolean; newVersion?: boolean; askAbout?: number; portRepair?: { from: string; to: string }; copyNote?: string; sourceNotes?: string[] } | null
+  const arrived = useLocation().state as { published?: boolean; newVersion?: boolean; askAbout?: number; rebuilds?: number; portRepair?: { from: string; to: string }; copyNote?: string; sourceNotes?: string[] } | null
   const opensUpload = Boolean(arrived?.newVersion)
   const justPublished = Boolean(arrived?.published)
   // The task of the failure the dialog is about: it does not open again by itself for a later one.
@@ -352,7 +354,7 @@ const AppPage = () => {
           {arrived?.sourceNotes?.map((note) => <p key={note} className="apps-muted mb-3 mt-0 break-words">{note}</p>)}
           {setup && !reachedTheServer(setup) ? <div className="apps-banner" data-tone="info" role="status"><div className="min-w-0 flex-1 basis-[280px]"><div className="apps-strong">{setup.version ? `Version ${setup.version}` : 'A new version'} is being published</div></div><Link className="sq-btn sq-btn-neutral" to={pathOfSetup(space.slug, setup.id)}>See how far it is</Link></div> : null}
           {refusal ? <p className="apps-muted mb-3 mt-0">{refusal}</p> : null}
-          <ProblemBanner key={`problem-${app.lastTaskId}`} app={app} spaceId={space.id} onNewVersion={uploads && !setup ? () => setPublishing(true) : null} onPublished={canPublish && !setup ? follow : null} tasksPath={`/${space.slug}/projects/${encodeURIComponent(app.slug)}/tasks`} onSettings={canPublish ? () => setTab('settings') : null} onAsk={failedTask ? () => setAskedAbout(failedTask) : null} />
+          <ProblemBanner key={`problem-${app.lastTaskId}`} app={app} spaceId={space.id} onNewVersion={uploads && !setup ? () => setPublishing(true) : null} onPublished={canPublish && !setup ? follow : null} tasksPath={`/${space.slug}/projects/${encodeURIComponent(app.slug)}/tasks`} onSettings={canPublish ? () => setTab('settings') : null} onAsk={failedTask ? () => setAskedAbout(failedTask) : null} rebuilds={arrived?.rebuilds} />
           {app.problem && !isPublishing && needsVariables(app.problem.help) && canPublish && !setup ? <VariablesRepair key={`variables-${app.lastTaskId}`} app={app} spaceId={space.id} variablesPage={variablesPage} onPublished={follow} /> : null}
           {isPublishing ? <p className="apps-muted mb-3 mt-0">You can leave this page, publishing carries on.{app.version ? ` Version ${app.version} stays online until the new one works.` : ''}</p> : null}
           {app.lastTaskId && (isPublishing || failedNow) ? <PublishProgress key={app.lastTaskId} taskId={app.lastTaskId} onOver={reload} /> : null}

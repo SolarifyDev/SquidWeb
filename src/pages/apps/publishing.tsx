@@ -95,6 +95,8 @@ const PublishingPage = () => {
   const appPath = setup?.projectId ? `/${space.slug}/apps/${setup.projectId}` : null
   const goesToApp = Boolean(setup && appPath && isSetupOver(setup) && setup.resultCode !== 'app_deleted' && reachedTheServer(setup))
   const worked = setup?.status === 'Succeeded'
+  // The app's page can publish it once more, and what was asked for has not been done yet.
+  const rebuilds = kept?.buildAgain && !worked ? setup?.taskId : null
   const portRepair = setup ? portRepairOf(setup) : null
   const [portFrom, portTo] = [portRepair?.from, portRepair?.to]
   const copyNote = setup ? copyNoteOf(setup) : null
@@ -107,8 +109,8 @@ const PublishingPage = () => {
   }, [worked, setupId])
 
   useEffect(() => {
-    if (goesToApp && appPath) navigate(appPath, { replace: true, state: { published: worked, ...(portFrom && portTo ? { portRepair: { from: portFrom, to: portTo } } : {}), ...(copyNote ? { copyNote } : {}), ...(notes ? { sourceNotes: notes.split('\n') } : {}) } })
-  }, [goesToApp, appPath, worked, portFrom, portTo, copyNote, notes, navigate])
+    if (goesToApp && appPath) navigate(appPath, { replace: true, state: { published: worked, ...(portFrom && portTo ? { portRepair: { from: portFrom, to: portTo } } : {}), ...(rebuilds ? { rebuilds } : {}), ...(copyNote ? { copyNote } : {}), ...(notes ? { sourceNotes: notes.split('\n') } : {}) } })
+  }, [goesToApp, appPath, worked, rebuilds, portFrom, portTo, copyNote, notes, navigate])
 
   if (error && !setup) return <PageContainer><div className="sq-list-card"><EmptyState icon={<AppstoreOutlined />} title="This publish could not be loaded" description={apiErrorMessage(error, 'Try again in a moment.')} action={<Link className="sq-btn sq-btn-neutral" to={`/${space.slug}/apps`}>All apps</Link>} /></div></PageContainer>
   if (!setup || goesToApp) return <PageContainer><div className="sq-list-card"><ListSkeleton /></div></PageContainer>

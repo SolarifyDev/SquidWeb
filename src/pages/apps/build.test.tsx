@@ -361,8 +361,40 @@ describe('building a version again', () => {
     expect(await sent(2)).toMatchObject({ withoutPackageScripts: true, buildAgain: true })
   })
 
-  it('isNotKeptWithThePage_SoPublishingOnceMoreDoesNotBuildAgain', () => {
-    expect(withoutValues({ spaceId: 3, projectId: 7, version: '1.0.1', buildAgain: true })).toEqual({ spaceId: 3, projectId: 7, version: '1.0.1' })
+  const AGAIN = { spaceId: 3, projectId: 7, packageId: 'shop', version: '1.0.1', packageSha256: 'sha-online', buildAgain: true }
+
+  it('isKeptWithThePage_SoWhatNeverSucceeded_IsAskedForAgain', async () => {
+    expect(withoutValues(AGAIN)).toEqual(AGAIN)
+    getSetup.mockResolvedValue(setup({ projectId: 7, status: 'Failed', resultCode: 'refused', help: { actions: ['retry'] } }))
+    show('/Spaces-3/apps/publishing/12', { command: AGAIN })
+    fireEvent.click(await screen.findByRole('button', { name: 'Publish again' }))
+
+    expect(await sent()).toEqual(AGAIN)
+  })
+
+  const deployed = (status: string) => {
+    const problem = status === 'Failed' ? { code: 'build_failed', version: '1.0.1', help: { actions: ['retry'] } } : null
+    getSetup.mockResolvedValue(setup({ projectId: 7, status, taskId: 200, items: [{ code: 'deploy', state: status === 'Failed' ? 'Failed' : 'Done', actions: [] }] }))
+    getApp.mockResolvedValue({ ...app, problem, status: problem ? 'NeedsAttention' : 'Online', versions: [{ ...app.versions[0], state: 'Failed', isOnline: false }] })
+  }
+
+  it.each([
+    ['asked for', AGAIN, true],
+    ['not asked for', { ...AGAIN, buildAgain: undefined }, false],
+  ])('aBuildThatFailedOnTheServer_IsPublishedAgainFromTheAppsPage_AsItWas: %s', async (_, command, builds) => {
+    deployed('Failed')
+    show('/Spaces-3/apps/publishing/12', { command })
+    fireEvent.click(await screen.findByRole('button', { name: 'Publish again' }))
+
+    expect(Boolean((await sent()).buildAgain)).toBe(builds)
+  })
+
+  it('anotherPublishThatFailedSince_IsNotBuiltAgain', async () => {
+    deployed('Failed')
+    show('/Spaces-3/apps/7', { published: false, rebuilds: 199 })
+    fireEvent.click(await screen.findByRole('button', { name: 'Publish again' }))
+
+    expect(await sent()).not.toHaveProperty('buildAgain')
   })
 
   it.each([
