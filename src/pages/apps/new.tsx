@@ -10,11 +10,13 @@ import { fieldErrorFor, readFieldErrors } from 'utils/apiErrors'
 import type { DroppedContent } from 'pages/packages/dropEntries'
 import { apiErrorMessage } from 'pages/packages/packageUi'
 import { findingOf, findingOfRepository, nameOfRepository, packageProblemOf, portError, type Finding } from './appsModel'
+import { BuildShown } from './BuildShown'
 import { DropZone } from './DropZone'
 import { GitSource } from './GitSource'
+import { PublicNames, unconfirmedOf } from './PublicNames'
 import { ScriptsQuestion } from './ScriptsQuestion'
 import { ServerChoice } from './ServerChoice'
-import { pathOfStarted, scriptsRefusedBy, startPublish, stateOfStarted, type Started } from './setups'
+import { pathOfStarted, publicNamesRefusedBy, scriptsRefusedBy, startPublish, stateOfStarted, type PublicName, type Started } from './setups'
 import { StepRow } from './StepRow'
 import { SuggestionsCard } from './SuggestionsCard'
 import type { Suggestion } from './suggestions'
@@ -63,6 +65,8 @@ function Review({ initialName, finding, what, onPublished, onRestart }: ReviewPr
   const [healthPath, setHealthPath] = useState(finding.healthPath)
   const [details, setDetails] = useState(finding.needsPort)
   const [rows, setRows] = useState(() => rowsOf(finding.variables ?? []))
+  const [asked, setAsked] = useState<PublicName[]>(() => (finding.build?.publicValues ?? []).filter((value) => value.looksPrivate && !value.confirmed))
+  const [confirmed, setConfirmed] = useState<string[]>([])
   const [tried, setTried] = useState(false)
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
@@ -82,7 +86,8 @@ function Review({ initialName, finding, what, onPublished, onRestart }: ReviewPr
     return () => { stopped = true }
   }, [space.id])
 
-  const hasPort = finding.kind !== 'static-site'
+  // What Squid builds is told its port.
+  const hasPort = finding.kind === 'dockerfile' || finding.kind === 'git'
   const nameProblem = name.trim() ? null : 'Give your app a name.'
   const portProblem = hasPort ? portError(port, finding.needsPort) : null
   // Shown at once when the project asks for something; else they wait with the run details.
@@ -94,7 +99,7 @@ function Review({ initialName, finding, what, onPublished, onRestart }: ReviewPr
   const publish = async (withoutScripts = false) => {
     setTried(true)
     if (portProblem || (variablesProblem && !asksVariables)) setDetails(true)
-    if (nameProblem || portProblem || variablesProblem || machineId === null) return
+    if (nameProblem || portProblem || variablesProblem || unconfirmedOf(asked, confirmed).length > 0 || machineId === null) return
 
     setBusy(true)
     setFailure(null)
@@ -111,12 +116,15 @@ function Review({ initialName, finding, what, onPublished, onRestart }: ReviewPr
         ...(changedPort ? { containerPort: Number(port) } : {}),
         ...(changedPath ? { healthPath: healthPath.trim() } : {}),
         ...(variables.length > 0 ? { variables } : {}),
+        ...(confirmed.length > 0 ? { confirmedPublicNames: confirmed } : {}),
         ...(withoutScripts ? { withoutPackageScripts: true } : {}),
       }))
     } catch (error) {
       const refusedFor = scriptsRefusedBy(error)
+      const names = publicNamesRefusedBy(error, confirmed)
       setScripts(refusedFor)
-      if (!refusedFor) setFailure(fieldErrorFor(readFieldErrors(error), 'sourceAddress') ?? apiErrorMessage(error, 'Publishing could not be started.'))
+      if (names.length > 0) setAsked((before) => [...before, ...names])
+      else if (!refusedFor) setFailure(fieldErrorFor(readFieldErrors(error), 'sourceAddress') ?? apiErrorMessage(error, 'Publishing could not be started.'))
       setBusy(false)
     }
   }
@@ -166,12 +174,24 @@ function Review({ initialName, finding, what, onPublished, onRestart }: ReviewPr
                 {tried && servers && servers.length > 0 && machineId === null ? <p className="apps-error" role="alert">None of your servers can run it now.</p> : null}
               </div>
             </div>
+            {asked.length > 0 ? (
+              <div className="apps-field">
+                <span className="apps-field-label">Public values</span>
+                <PublicNames asked={asked} confirmed={confirmed} onChange={setConfirmed} tried={tried} disabled={busy} />
+              </div>
+            ) : null}
             {asksVariables ? variablesField : null}
             <div className="border-t border-[var(--sq-border-hairline)] px-5 py-3">
               <button type="button" className="sq-btn sq-btn-quiet sq-btn-sm -ml-2" aria-expanded={details} onClick={() => setDetails(!details)}>{details ? 'Hide' : 'Show'} run details</button>
             </div>
             {details ? (
               <>
+                {finding.build ? (
+                  <div className="apps-field">
+                    <span className="apps-field-label">How it is built</span>
+                    <BuildShown build={finding.build} ignoresIgnoreFile={finding.ignoresIgnoreFile} />
+                  </div>
+                ) : null}
                 {hasPort ? (
                   <div className="apps-field">
                     <label className="apps-field-label" htmlFor="app-port">Port</label>
@@ -199,7 +219,7 @@ function Review({ initialName, finding, what, onPublished, onRestart }: ReviewPr
           <h2 className="apps-heading">When you publish</h2>
           <ul>
             {finding.kind === 'git' ? <li><CheckOutlined /><span>Squid gets what the repository holds now</span></li> : null}
-            {finding.kind === 'dockerfile' ? <li><CheckOutlined /><span>Your server builds the app</span></li> : null}
+            {finding.kind === 'dockerfile' || finding.kind === 'build' ? <li><CheckOutlined /><span>Your server builds the app</span></li> : null}
             <li><CheckOutlined /><span>It is checked before anyone sees it</span></li>
             <li><CheckOutlined /><span>It goes online on {serverName ?? 'your server'}</span></li>
             <li><CheckOutlined /><span>You can go back to an older version at any time</span></li>
@@ -220,7 +240,7 @@ type Stage =
   | { step: 'scan'; name: string }
   | { step: 'review'; name: string; what: Published; finding: Finding }
 
-const NOT_AN_APP = 'Squid found neither a Dockerfile nor an index.html in it, so it does not know how to run it. Add a Dockerfile, or drop the folder your website is built into (often called dist, build or public).'
+const NOT_AN_APP = 'Squid found nothing in it that it knows how to run. Add a Dockerfile, or drop the folder your website is built into (often called dist, build or public).'
 
 const reviewOf = (address: string): Stage => ({ step: 'review', name: nameOfRepository(address), what: { sourceAddress: address }, finding: findingOfRepository(address) })
 

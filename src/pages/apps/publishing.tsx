@@ -14,12 +14,14 @@ import { uploadsTo } from './access'
 import { ChangeFields } from './ChangeFields'
 import { fieldsToChange, helpsTo } from './help'
 import { PublishProgress } from './PublishProgress'
-import { copyNoteOf, endOfSetup, isSetupOver, nameOfSetup, notesOfSource, pathOfStarted, portRepairOf, reachedTheServer, scriptsThatEnded, startPublish, stateOfStarted, stepsThatEnded } from './setups'
+import { copyNoteOf, endedForPublicNames, endOfSetup, isSetupOver, nameOfSetup, notesOfSource, pathOfStarted, portRepairOf, reachedTheServer, scriptsThatEnded, startPublish, stateOfStarted, stepsThatEnded } from './setups'
+import { PublicNamesQuestion } from './PublicNames'
 import { ScriptsQuestion } from './ScriptsQuestion'
 import { StepRow } from './StepRow'
 import { StepsQuestion } from './StepsQuestion'
 import { useAppSetup } from './useAppSetup'
 import { useAppSteps } from './useAppSteps'
+import { usePublicNames } from './usePublicNames'
 import { forgetVariables, holdVariables, withValues } from './variables'
 import './apps.css'
 
@@ -82,6 +84,7 @@ const PublishingPage = () => {
   const app = useAppOf(setup?.projectId)
   const changedSteps = setup ? stepsThatEnded(setup) : null
   const { steps, reload: readSteps } = useAppSteps(changedSteps ? setup?.projectId : null, setupId)
+  const publicNames = usePublicNames(setup && endedForPublicNames(setup) ? setup : null)
   const [stopping, setStopping] = useState(false)
   const [starting, setStarting] = useState(false)
   // Only the page it was started from knows all that was asked for. Elsewhere, publishing again from the start asks the same question.
@@ -112,6 +115,7 @@ const PublishingPage = () => {
 
   const end = endOfSetup(setup)
   const scripts = scriptsThatEnded(setup)
+  const asksNames = publicNames && command ? { ...publicNames, command } : null
   const name = app?.name ?? nameOfSetup(setup)
   const can = (action: string) => setup.items.some((item) => item.actions.includes(action))
   // Nothing can be done any more, so its deployment is over or being cancelled.
@@ -184,7 +188,8 @@ const PublishingPage = () => {
           onReplace={command ? (stepsSha256) => void publishAgain({ ...command, steps: 'replace', stepsSha256 }) : undefined}
         />
       ) : null}
-      {end && !scripts && !changedSteps ? (
+      {asksNames ? <PublicNamesQuestion asked={asksNames.asked} busy={starting} onPublish={(confirmedPublicNames) => void publishAgain({ ...asksNames.command, ...asksNames.file, sourceAddress: undefined, confirmedPublicNames })} /> : null}
+      {end && !scripts && !changedSteps && !asksNames ? (
         <div className="apps-banner" data-tone={setup.status === 'Failed' ? 'danger' : 'warning'} role="alert">
           <WarningOutlined className="apps-banner-icon" aria-hidden />
           <div className="min-w-0 flex-1 basis-[280px]">

@@ -1,6 +1,6 @@
 import type { StatusTone } from 'components/listPage/ListPage'
 import type { AppDetail, AppDto, AppProblem, AppStatus, AppVersionOrigin } from 'pages/apis/apps'
-import type { PackageFacts, PackageVariable, RecipeRecommendations } from 'pages/apis/builtInPackages'
+import type { PackageFacts, BuildDescription, PackageVariable, RecipeRecommendations } from 'pages/apis/builtInPackages'
 import { isFixedInSettings } from './help'
 import type { ServerTaskActivityNodeDto, ServerTaskDetailsDto } from 'pages/apis/serverTask'
 
@@ -150,15 +150,19 @@ export function freePackageId(wanted: string, taken: string[]) {
 }
 
 export interface Finding {
-  kind: 'dockerfile' | 'static-site' | 'git'
+  kind: 'dockerfile' | 'build' | 'static-site' | 'git'
   title: string
   detail: string
   /** The port its package declares; null when it declares none and the person has to say it. */
   port: number | null
   needsPort: boolean
   healthPath: string
-  /** The variables its files name; null when it takes none. */
+  /** The variables its files name; null when it takes none, as a website, of which nothing runs. */
   variables: PackageVariable[] | null
+  /** Set when Squid builds it. */
+  build?: BuildDescription
+  /** The project's `.dockerignore`, which a build by Squid does not use. */
+  ignoresIgnoreFile?: boolean
 }
 
 /** Nothing is known of a repository before it is published. */
@@ -170,13 +174,31 @@ function declaredPort(facts: PackageFacts | null | undefined) {
   return Number.isInteger(port) && port > 0 ? port : null
 }
 
-const bestOf = (recommendations: RecipeRecommendations) => recommendations.selection.candidates.find((candidate) => candidate.kind === 'dockerfile' || candidate.kind === 'static-site')
+const PUBLISHABLE = ['dockerfile', 'build', 'static-site']
+
+const BUILT: Record<string, string> = { node: 'A Node app without a Dockerfile', static: 'A website that has to be built' }
+
+const bestOf = (recommendations: RecipeRecommendations) => recommendations.selection.candidates.find((candidate) => PUBLISHABLE.includes(candidate.kind))
+
+const ABOUT_THE_PACKAGE = /^The input 'package' is missing or invalid: /
+
+/** The reason alone: that the package is an input is the server's own view of it. */
+function reasonOf(problem: string) {
+  if (!ABOUT_THE_PACKAGE.test(problem)) return problem
+
+  const reason = problem.replace(ABOUT_THE_PACKAGE, '')
+  const startsWithAFile = /^\S+\.\w/.test(reason)
+
+  return `${startsWithAFile ? reason : reason.charAt(0).toUpperCase() + reason.slice(1)}${/[.!?]$/.test(reason) ? '' : '.'}`
+}
 
 /** Why the server would refuse the package as it is, or null. A port that is not declared is no reason: the person is asked for it. */
 export function packageProblemOf(recommendations: RecipeRecommendations): string | null {
   const best = bestOf(recommendations)
 
-  return best?.kind === 'dockerfile' && declaredPort(recommendations.facts) === null ? null : best?.problem || null
+  if (!best?.problem || (best.kind === 'dockerfile' && declaredPort(recommendations.facts) === null)) return null
+
+  return reasonOf(best.problem)
 }
 
 /** What kind of app the package is, or null when it is none that can be published from here. */
@@ -192,6 +214,13 @@ export function findingOf(recommendations: RecipeRecommendations): Finding | nul
     const port = declaredPort(recommendations.facts)
 
     return { kind: 'dockerfile', title: 'An app with a Dockerfile', detail: port ? `It listens on port ${port}` : 'It does not say which port it listens on', port, needsPort: port === null, healthPath, variables }
+  }
+
+  if (best?.kind === 'build' && best.build) {
+    const { build } = best
+    const detail = build.leavesOwnDockerfile ? 'Squid builds it. The Dockerfile in your project is not used.' : 'Squid builds it, your project needs no Dockerfile'
+
+    return { kind: 'build', title: BUILT[build.kind] ?? 'A project without a Dockerfile', detail, port: null, needsPort: false, healthPath, variables: build.kind === 'static' ? null : variables, build, ignoresIgnoreFile: recommendations.facts?.findings?.some(({ key }) => key === 'build.ignore-file-not-used') }
   }
 
   if (best?.kind === 'static-site') return { kind: 'static-site', title: 'A ready-made website', detail: 'Its files are served as they are', port: null, needsPort: false, healthPath, variables }

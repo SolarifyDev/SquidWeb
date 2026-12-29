@@ -26,8 +26,28 @@ export async function startPublish(command: PublishAppCommand): Promise<Started>
 /** The scripts a publish was refused for, as the server names them; null when it was refused for something else. */
 export const scriptsRefusedBy = (error: unknown): string | null => fieldErrorFor(readFieldErrors(error), 'withoutPackageScripts') ?? null
 
+/** A value the build makes public, although it looks private. `file` is absent when it is not known. */
+export interface PublicName {
+  name: string
+  file?: string
+}
+
+const CONFIRMED = 'confirmedpublicnames.'
+
+/** The names a publish was refused for, because nobody said that everybody may read them; empty when it was refused for something else. Also when all of them were `given`: asking once more would not help, and the server says why. */
+export function publicNamesRefusedBy(error: unknown, given: string[] = []): PublicName[] {
+  const names = readFieldErrors(error)
+    .filter(({ field }) => field.toLowerCase().startsWith(CONFIRMED))
+    .map(({ field, message }) => ({ name: field.slice(CONFIRMED.length), file: / in (.+) looks private$/.exec(message)?.[1] }))
+
+  return names.every(({ name }) => given.includes(name)) ? [] : names
+}
+
 /** The scripts a publish ended for; null when it ended otherwise. */
 export const scriptsThatEnded = ({ status, resultCode, resultDetail }: AppSetup) => (status === 'Failed' && resultCode === 'package_scripts_not_run' && resultDetail ? resultDetail : null)
+
+/** It ended because nobody said that values that look private may be public. */
+export const endedForPublicNames = ({ status, resultCode }: AppSetup) => status === 'Failed' && resultCode === 'public_values_not_confirmed'
 
 /** The steps a publish ended for because somebody changed them; empty when they are gone, null when it ended otherwise. */
 export const stepsThatEnded = ({ status, resultCode, resultDetail }: AppSetup) => (status === 'Failed' && resultCode === 'steps_changed_by_hand' ? (resultDetail ?? '').split(', ').filter(Boolean) : null)
@@ -90,6 +110,7 @@ export const ENDS: Record<string, (setup: AppSetup) => ProblemText> = {
   access_lost: () => ({ title: 'Whoever started this may no longer publish it', help: 'Their role, sign-in or API key ended meanwhile. Somebody who may publish can start it again.' }),
   superseded: () => ({ title: 'Somebody published this app meanwhile', help: 'Squid never publishes over the work of somebody else. Look at the version that is there now, then publish again if you still want to.' }),
   package_scripts_not_run: ({ resultDetail }) => scriptsText(resultDetail || 'the scripts in this project'),
+  public_values_not_confirmed: ({ resultDetail }) => ({ title: 'Everybody could read a value that looks private', help: `${resultDetail ? `${sentence(resultDetail)} ` : ''}Publish it again, and Squid asks about each of them.` }),
   steps_changed_by_hand: (setup) => stepsText(stepsThatEnded(setup) ?? []),
   release_without_settings: ({ version, resultDetail }) => ({ title: 'This version cannot get what you chose', help: `${version ? `Version ${version}` : 'It'} was published before ${WITHOUT[resultDetail ?? ''] ?? 'with other settings'}, and stays as it was. Publish a new version.` }),
   expired: () => ({ title: 'It waited too long', help: 'It did not get to publish within a day. Publish again.' }),

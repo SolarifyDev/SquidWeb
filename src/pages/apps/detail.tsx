@@ -17,11 +17,11 @@ import { consequenceOf, describeProblem, displayAddress, originOf, portError, ST
 import { helpsTo, needsVariables } from './help'
 import { NewVersionModal } from './NewVersionModal'
 import { PublishProgress } from './PublishProgress'
-import { openSetups, pathOfSetup, pathOfStarted, reachedTheServer, scriptsRefusedBy, startPublish, stateOfStarted, type Started } from './setups'
-import { ScriptsQuestion } from './ScriptsQuestion'
+import { openSetups, pathOfSetup, pathOfStarted, reachedTheServer, startPublish, stateOfStarted, type Started } from './setups'
 import { useAppSteps } from './useAppSteps'
 import { useAppVariables } from './useAppVariables'
 import { usePolling } from './usePolling'
+import { usePublishQuestions, type Answers } from './usePublishQuestions'
 import { hasProblem, inputsOf, isOwnVariable } from './variables'
 import { AppVariablesField } from './AppVariablesField'
 import './apps.css'
@@ -55,7 +55,7 @@ interface ProblemBannerProps {
 
 function ProblemBanner({ app, spaceId, tasksPath, onSettings, onNewVersion, onPublished }: ProblemBannerProps) {
   const [starting, setStarting] = useState(false)
-  const [scripts, setScripts] = useState<string | null>(null)
+  const { ask, questionOf } = usePublishQuestions()
 
   if (!app.problem || app.status === 'Publishing') return null
 
@@ -63,22 +63,21 @@ function ProblemBanner({ app, spaceId, tasksPath, onSettings, onNewVersion, onPu
   // About the server alone there is nothing to publish again.
   const failed = helpsTo(help, 'retry') && onPublished ? app.versions.find(({ version }) => version === failedVersion) : undefined
 
-  const publishAgain = async (withoutScripts = false) => {
+  const publishAgain = async (answers: Answers = {}) => {
     if (!failed || !onPublished) return
     setStarting(true)
 
     try {
-      onPublished(await startPublish({ spaceId, projectId: app.projectId, packageId: app.packageId, version: failed.version, packageSha256: failed.packageSha256, ...(withoutScripts ? { withoutPackageScripts: true } : {}) }))
+      onPublished(await startPublish({ spaceId, projectId: app.projectId, packageId: app.packageId, version: failed.version, packageSha256: failed.packageSha256, ...answers }))
     } catch (error) {
-      const refusedFor = scriptsRefusedBy(error)
-      setScripts(refusedFor)
-      if (!refusedFor) message.error(apiErrorMessage(error, 'Publishing could not be started.'))
+      if (!ask(error, answers)) message.error(apiErrorMessage(error, 'Publishing could not be started.'))
     } finally {
       setStarting(false)
     }
   }
 
-  if (scripts) return <ScriptsQuestion files={scripts} busy={starting} onWithout={() => void publishAgain(true)} />
+  const question = questionOf(starting, (answers) => void publishAgain(answers))
+  if (question) return question
 
   const text = describeProblem(app.problem, app.kind)
 
@@ -121,13 +120,13 @@ function VariablesRepair({ app, spaceId, variablesPage, onPublished }: { app: Ap
   const [tried, setTried] = useState(false)
   const [starting, setStarting] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
-  const [scripts, setScripts] = useState<string | null>(null)
+  const { ask, questionOf } = usePublishQuestions()
 
   if (!failed || answer.state === 'none' || answer.state === 'new' || answer.state === 'loading') return null
 
   const canEdit = answer.state === 'shown' && answer.variables.canEdit
 
-  const publish = async (withoutScripts = false) => {
+  const publish = async (answers: Answers = {}) => {
     setTried(true)
     if (hasProblem(rows)) return
     setStarting(true)
@@ -135,18 +134,16 @@ function VariablesRepair({ app, spaceId, variablesPage, onPublished }: { app: Ap
 
     try {
       const variables = inputsOf(rows)
-      onPublished(await startPublish({ spaceId, projectId: app.projectId, packageId: app.packageId, version: failed.version, packageSha256: failed.packageSha256, ...(variables.length > 0 ? { variables } : {}), ...(withoutScripts ? { withoutPackageScripts: true } : {}) }))
+      onPublished(await startPublish({ spaceId, projectId: app.projectId, packageId: app.packageId, version: failed.version, packageSha256: failed.packageSha256, ...(variables.length > 0 ? { variables } : {}), ...answers }))
     } catch (error) {
-      const refusedFor = scriptsRefusedBy(error)
-      setScripts(refusedFor)
-      if (!refusedFor) setFailure(apiErrorMessage(error, 'Publishing could not be started.'))
+      if (!ask(error, answers)) setFailure(apiErrorMessage(error, 'Publishing could not be started.'))
       setStarting(false)
     }
   }
 
   return (
     <>
-      {scripts ? <ScriptsQuestion files={scripts} busy={starting} onWithout={() => void publish(true)} /> : null}
+      {questionOf(starting, (answers) => void publish(answers))}
       <section className="sq-list-card mb-4" aria-label="Variables of the app">
         <AppVariablesField answer={answer} rows={rows} tried={tried} disabled={starting} version={app.version} variablesPage={variablesPage} onChange={setRows} />
         {canEdit ? (
@@ -167,7 +164,7 @@ function Settings({ app, spaceId, canPublish, variablesPage, onPublished }: { ap
   const [healthPath, setHealthPath] = useState(app.healthPath ?? '')
   const [saving, setSaving] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
-  const [scripts, setScripts] = useState<string | null>(null)
+  const { ask, questionOf } = usePublishQuestions()
   const portProblem = portError(port, false)
   const chosen = versionToPublish(app)
   const { answer, rows, setRows } = useAppVariables(app, chosen?.version)
@@ -178,7 +175,7 @@ function Settings({ app, spaceId, canPublish, variablesPage, onPublished }: { ap
   const isDockerfile = app.kind === 'dockerfile'
   const changed = (port.trim() !== '' && Number(port) !== app.containerPort) || (healthPath.trim() !== '' && healthPath.trim() !== app.healthPath) || variables.length > 0 || waits
 
-  const save = async (withoutScripts = false) => {
+  const save = async (answers: Answers = {}) => {
     setTried(true)
     if (!chosen || portProblem || hasProblem(rows)) return
 
@@ -186,11 +183,9 @@ function Settings({ app, spaceId, canPublish, variablesPage, onPublished }: { ap
     setFailure(null)
 
     try {
-      onPublished(await startPublish({ spaceId, projectId: app.projectId, packageId: app.packageId, version: chosen.version, packageSha256: chosen.packageSha256, ...(variables.length > 0 ? { variables } : {}), ...(isDockerfile && port.trim() ? { containerPort: Number(port) } : {}), ...(healthPath.trim() ? { healthPath: healthPath.trim() } : {}), ...(withoutScripts ? { withoutPackageScripts: true } : {}) }))
+      onPublished(await startPublish({ spaceId, projectId: app.projectId, packageId: app.packageId, version: chosen.version, packageSha256: chosen.packageSha256, ...(variables.length > 0 ? { variables } : {}), ...(isDockerfile && port.trim() ? { containerPort: Number(port) } : {}), ...(healthPath.trim() ? { healthPath: healthPath.trim() } : {}), ...answers }))
     } catch (error) {
-      const refusedFor = scriptsRefusedBy(error)
-      setScripts(refusedFor)
-      if (!refusedFor) setFailure(apiErrorMessage(error, 'The change could not be published.'))
+      if (!ask(error, answers)) setFailure(apiErrorMessage(error, 'The change could not be published.'))
       setSaving(false)
     }
   }
@@ -199,7 +194,7 @@ function Settings({ app, spaceId, canPublish, variablesPage, onPublished }: { ap
 
   return (
     <>
-      {scripts ? <ScriptsQuestion files={scripts} busy={saving} onWithout={() => void save(true)} /> : null}
+      {questionOf(saving, (answers) => void save(answers))}
       <div className="sq-list-card">
         {isDockerfile ? (
           <div className="apps-field">
