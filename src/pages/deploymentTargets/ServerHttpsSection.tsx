@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Checkbox, Input, message, Modal, Radio } from 'antd'
 import { usePermissions } from 'contexts/PermissionContext'
 import { getServerHttps, turnOffServerHttps, turnOnServerHttps, type ServerHttps } from 'pages/apis/serverHttps'
+import { timeAgo } from 'pages/apps/appsModel'
 import { usePolling } from 'pages/apps/usePolling'
 import { apiErrorMessage } from 'pages/packages/packageUi'
 import { CollapsibleSection } from 'pages/project-detail/step-editors/shared/CollapsibleSection'
@@ -11,9 +12,9 @@ const WORKING_POLL_MS = 3_000
 
 const isWorking = ({ state }: ServerHttps) => state === 'starting' || state === 'stopping'
 
-function summaryOf({ state, baseDomain }: ServerHttps) {
+function summaryOf({ state, baseDomain, message: problem }: ServerHttps) {
   switch (state) {
-    case 'on': return `On, under ${baseDomain}`
+    case 'on': return problem ? 'On, with a problem' : `On, under ${baseDomain}`
     case 'starting': return 'Being turned on'
     case 'stopping': return 'Being turned off'
     case 'failed': return 'Did not work'
@@ -54,9 +55,11 @@ function Content({ https, machineId, machineName, onChanged }: ContentProps) {
 
   return (
     <div className="space-y-4 text-[13px] text-slate-700">
-      {https.state === 'failed' && https.message ? <p className="m-0 text-red-700" role="alert">{https.message}</p> : null}
+      {https.message ? <p className="m-0 text-red-700" role="alert">{https.message}</p> : null}
       {https.state === 'on' ? <p className="m-0">An app gets its name under <strong>{https.baseDomain}</strong> the next time it is published.</p> : null}
       {names.length > 0 ? <Names names={names} /> : null}
+      {https.checkedDate ? <p className="m-0 text-slate-500">Squid last looked at it {timeAgo(https.checkedDate)}.</p> : null}
+      {canEdit && https.state === 'on' && (https.message || https.hasNewerWebServer) ? <TurnOnAgain https={https} machineId={machineId} onChanged={onChanged} /> : null}
       {canEdit && https.state !== 'on' ? <TurnOn https={https} machineId={machineId} onChanged={onChanged} /> : null}
       {canEdit && https.state !== 'off' ? <TurnOff names={names} machineId={machineId} machineName={machineName} onChanged={onChanged} /> : null}
       {canEdit ? null : <p className="m-0 text-slate-500">Changing this needs the permission to edit deployment targets.</p>}
@@ -126,6 +129,33 @@ function TurnOn({ https, machineId, onChanged }: { https: ServerHttps; machineId
       {failure ? <p className="m-0 text-red-700" role="alert">{failure}</p> : null}
       <div><button type="submit" className="sq-btn sq-btn-primary" disabled={busy || !accepted || !value}>{https.state === 'failed' ? 'Try again' : 'Turn on'}</button></div>
     </form>
+  )
+}
+
+/** With what was agreed to when it was turned on: nothing new is opened and no name changes. */
+function TurnOnAgain({ https, machineId, onChanged }: { https: ServerHttps; machineId: number; onChanged: () => void }) {
+  const [busy, setBusy] = useState(false)
+
+  const turnOn = async () => {
+    setBusy(true)
+
+    try {
+      await turnOnServerHttps(machineId, { baseDomain: https.baseDomain ?? '', accepted: true })
+      onChanged()
+    } catch (error) {
+      message.error(apiErrorMessage(error, 'It could not be turned on.'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (https.refusal) return <p className="m-0">Nothing can be changed on it now. {https.refusal}</p>
+
+  return (
+    <div className="space-y-2">
+      {https.hasNewerWebServer ? <p className="m-0">There is a newer version of the web server that gives the apps these addresses. While it is changed, the addresses do not answer for some seconds.</p> : null}
+      <button type="button" className="sq-btn sq-btn-primary" disabled={busy} onClick={() => void turnOn()}>{https.message ? 'Try again' : 'Change to the newer version'}</button>
+    </div>
   )
 }
 

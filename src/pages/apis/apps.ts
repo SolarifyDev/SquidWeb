@@ -30,7 +30,7 @@ export interface AppServerRef {
 export interface AppHttps {
   address: string
   state: 'waiting' | 'ready' | 'failed'
-  /** What helps, when it failed. */
+  /** What helps, when it failed or its certificate ends soon. */
   message?: string | null
 }
 

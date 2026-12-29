@@ -142,6 +142,45 @@ describe('https addresses of a server', () => {
     expect(screen.getByRole('button', { name: 'Give back ports 80 and 443' })).toBeEnabled()
   })
 
+  it.each([
+    [{ ...on, message: 'The web server does not run.' }, 'On, with a problem', 'Try again', false],
+    [{ ...on, hasNewerWebServer: true }, 'On, under apps.example.com', 'Change to the newer version', true],
+    [{ ...on, message: 'The newer web server did not start.', hasNewerWebServer: true }, 'On, with a problem', 'Try again', true],
+  ])('WhileItIsOn_AProblemOrANewerVersion_IsSaid_AndOneClickIsEnough (%#)', async (https, summary, button, newer) => {
+    show(https)
+    expect(await screen.findByText(summary)).toBeInTheDocument()
+    await open()
+
+    if (https.message) expect(screen.getByRole('alert')).toHaveTextContent(https.message)
+    else expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.queryByText(/do not answer for some seconds/) !== null).toBe(newer)
+    expect(screen.queryByLabelText('Domain for the apps')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: button }))
+    await waitFor(() => expect(api.turnOnServerHttps).toHaveBeenCalledWith(41, { baseDomain: 'apps.example.com', accepted: true }))
+    await waitFor(() => expect(api.getServerHttps).toHaveBeenCalledTimes(2))
+  })
+
+  it.each([
+    [on, true],
+    [{ ...on, hasNewerWebServer: true }, false],
+    [{ ...on, hasNewerWebServer: true, refusal: 'Squid cannot reach it.' }, true],
+  ])('ThereIsNothingToClick_WhenAllIsWell_OrTheyMayNot_OrTheServerCannot (%#)', async (https, mayEdit) => {
+    allowed.value = mayEdit
+    show(https)
+    await open()
+
+    expect(screen.queryByRole('button', { name: /Try again|Change to the newer version/ })).not.toBeInTheDocument()
+    expect(screen.queryByText(/Squid cannot reach it/) !== null).toBe('refusal' in https)
+  })
+
+  it('WhenSquidLastLooked_IsSaid', async () => {
+    show({ ...on, checkedDate: new Date(Date.now() - 20 * 60_000).toISOString() })
+    await open()
+
+    expect(screen.getByText(/Squid last looked at it 20 min/)).toBeInTheDocument()
+  })
+
   it('GivingBackThePorts_NamesWhatStops_BeforeAnythingHappens', async () => {
     show(on)
     await open()

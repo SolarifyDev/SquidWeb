@@ -46,9 +46,10 @@ function Address({ address }: { address: string }) {
   )
 }
 
-/** Why the address shown is not the https one. */
+/** Why the address shown is not the https one, or what may soon stop it. */
 function HttpsNote({ https }: { https?: AppHttps | null }) {
-  if (!https || https.state === 'ready') return null
+  if (!https) return null
+  if (https.state === 'ready') return https.message ? <p className="apps-muted mb-0 mt-2 break-words">{https.message}</p> : null
   if (https.state === 'waiting') return <p className="apps-muted mb-0 mt-2 break-words" role="status">{displayAddress(https.address)} is being set up. It is shown here once it answers.</p>
 
   return <p className="apps-muted mb-0 mt-2 break-words">{displayAddress(https.address)} does not work: {https.message}</p>
