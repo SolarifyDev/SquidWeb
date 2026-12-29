@@ -30,6 +30,8 @@ describe('problems in plain words', () => {
     ['restart_loop', null, /starting again Often it needs something it does not have, such as a database or a variable. The end of the technical log/, undefined],
     ['out_of_memory', null, /memory/, undefined],
     ['port_taken', '8080', /Port 8080 on the server/, undefined],
+    ['superseded', '1.0.1', /^Version 1\.0\.1 went online first .*Publish it again if you want to go back to it\./, undefined],
+    ['superseded', null, /^A newer version went online first/, undefined],
     ['something_newer', null, /did not finish/, undefined],
   ])('%s', (code, detail, expected, fixInSettings) => {
     const text = describeProblem({ code, detail })
