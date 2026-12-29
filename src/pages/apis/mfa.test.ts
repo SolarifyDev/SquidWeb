@@ -230,7 +230,8 @@ describe('MFA and authentication settings API client', () => {
     const myStatus = await getMyMfaStatus()
     expect(myStatus.unusedRecoveryCodeCount).toBe(8)
 
-    await startMyMfaEnrollment()
+    await startMyMfaEnrollment({ currentPassword: 'pw' })
+    expect(server.sent[3].data).toEqual({ currentPassword: 'pw', factorType: 'totp' })
     const rotated = await rotateMyRecoveryCodes({ currentPassword: 'pw', code: '333444' })
     expect(rotated.recoveryCodes).toEqual(['NEW-1'])
 
@@ -249,11 +250,18 @@ describe('MFA and authentication settings API client', () => {
     ])
   })
 
-  it('keeps the user signed in when disableMyMfa or rotateMyRecoveryCodes rejects a wrong password with 401 envelope', async () => {
+  it('keeps the user signed in when startMyMfaEnrollment, disableMyMfa, or rotateMyRecoveryCodes rejects a wrong password with 401 envelope', async () => {
     server = fakeApiServer(
       { status: 401, body: envelope(null, 401, 'Current password is incorrect') },
       { status: 401, body: envelope(null, 401, 'Current password is incorrect') },
+      { status: 401, body: envelope(null, 401, 'Current password is incorrect') },
     )
+
+    await expect(startMyMfaEnrollment({ currentPassword: 'wrong' })).rejects.toMatchObject({
+      code: 401,
+      message: 'Current password is incorrect',
+    })
+    expect(window.localStorage.getItem(AUTH_TOKEN_KEY)).toBe('old-jwt')
 
     await expect(disableMyMfa({ currentPassword: 'wrong', code: '123456' })).rejects.toMatchObject({
       code: 401,

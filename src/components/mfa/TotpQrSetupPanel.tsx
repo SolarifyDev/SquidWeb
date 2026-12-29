@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { QRCode } from 'antd'
 import { CheckOutlined, CopyOutlined, ExclamationCircleFilled } from '@ant-design/icons'
 import type { MfaEnrollmentSetupDto } from 'pages/apis/mfa'
-import { copyTextToClipboard, normalizeTotpCode } from './mfaHelpers'
+import { copyTextToClipboard, formatRetryAfterShort, normalizeTotpCode } from './mfaHelpers'
 
 interface TotpQrSetupPanelProps {
   setup: MfaEnrollmentSetupDto
@@ -107,7 +107,7 @@ export function TotpQrSetupPanel({
 
       {rateLimitSeconds > 0 ? (
         <div role="status" className="text-xs text-amber-700">
-          Please wait {rateLimitSeconds}s before trying again.
+          Please wait {formatRetryAfterShort(rateLimitSeconds)} before trying again.
         </div>
       ) : null}
     </div>

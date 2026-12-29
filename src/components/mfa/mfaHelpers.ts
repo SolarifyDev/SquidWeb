@@ -27,6 +27,33 @@ export function isChallengeResetError(error: unknown): boolean {
   return error instanceof ApiError && error.status === 410
 }
 
+/** Formats a Retry-After duration in seconds for human-readable countdowns (handles exponential backoff up to 24h). */
+export function formatRetryAfterShort(totalSeconds: number): string {
+  const clamped = Math.max(0, Math.ceil(totalSeconds))
+  if (clamped < 60) return `${clamped}s`
+  const hours = Math.floor(clamped / 3600)
+  const minutes = Math.floor((clamped % 3600) / 60)
+  const seconds = clamped % 60
+  if (hours > 0) {
+    return minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`
+  }
+  return seconds > 0 ? `${minutes}m ${seconds}s` : `${minutes}m`
+}
+
+export function formatRetryAfterLong(totalSeconds: number): string {
+  const clamped = Math.max(0, Math.ceil(totalSeconds))
+  if (clamped < 60) return `${clamped} second${clamped === 1 ? '' : 's'}`
+  const hours = Math.floor(clamped / 3600)
+  const minutes = Math.floor((clamped % 3600) / 60)
+  const seconds = clamped % 60
+  if (hours > 0) {
+    const h = `${hours} hour${hours === 1 ? '' : 's'}`
+    return minutes > 0 ? `${h} ${minutes} minute${minutes === 1 ? '' : 's'}` : h
+  }
+  const m = `${minutes} minute${minutes === 1 ? '' : 's'}`
+  return seconds > 0 ? `${m} ${seconds} second${seconds === 1 ? '' : 's'}` : m
+}
+
 /** Maps backend MFA errorKind values to clear user-facing copy. Never interpolates secrets. */
 export function mfaErrorMessage(error: unknown, fallback: string): string {
   const kind = readErrorKind(error)
@@ -42,7 +69,7 @@ export function mfaErrorMessage(error: unknown, fallback: string): string {
     case 'MfaRateLimited': {
       const retry = readRetryAfterSeconds(error)
       return retry
-        ? `Too many attempts. Please wait ${retry} second${retry === 1 ? '' : 's'} before trying again.`
+        ? `Too many attempts. Please wait ${formatRetryAfterLong(retry)} before trying again.`
         : 'Too many attempts. Please wait before trying again.'
     }
     case 'MfaMasterKeyRequired':
@@ -52,15 +79,16 @@ export function mfaErrorMessage(error: unknown, fallback: string): string {
     case 'MfaAlreadyEnrolled':
       return 'Two-factor authentication is already enabled on this account.'
     case 'MfaDisableForbiddenByPolicy':
-      return 'An administrator requires two-factor authentication for all interactive users, so it cannot be disabled.'
+      return 'Administrator policy requires two-factor authentication for your account, so it cannot be disabled.'
     case 'MfaSelfResetNotAllowed':
       return 'You cannot reset your own two-factor authentication here. Manage it in Personal Settings or contact another administrator.'
     case 'AuthenticationSettingsConcurrentChange':
       return 'Authentication settings were updated by another administrator. The latest settings have been loaded — please review and try again.'
     case 'InteractiveSessionRequired':
       return 'This action requires an interactive browser sign-in session.'
-    case 'MfaUnsupportedFactor':
     case 'MfaNotSupportedForAccount':
+      return apiErrorMessage(error, 'Only standard interactive user accounts are supported for two-factor authentication policies.')
+    case 'MfaUnsupportedFactor':
       return apiErrorMessage(error, fallback)
     default:
       if (readMissingPermission(error)) {

@@ -46,6 +46,8 @@ export interface AuthenticationSettingsDto {
   enrolledUserCount: number
   totalInteractiveUserCount: number
   supportedFactorTypes: string[]
+  includedUserIds: number[]
+  excludedUserIds: number[]
 }
 
 export interface CompleteMfaPasswordChallengeCommand {
@@ -69,7 +71,14 @@ export type VerifyMfaChallengeCommand =
 
 export interface UpdateAuthenticationSettingsCommand {
   requireTwoFactor: boolean
+  includedUserIds?: number[] | null
+  excludedUserIds?: number[] | null
   operatorVerificationCode: string
+}
+
+export interface StartMyMfaEnrollmentCommand {
+  currentPassword: string
+  factorType?: string
 }
 
 export interface ConfirmMyMfaEnrollmentCommand {
@@ -158,21 +167,49 @@ export async function verifyMfaChallenge(
   return normalizeLoginResponse(data)
 }
 
+function normalizeUserIdList(raw: unknown): number[] {
+  if (!Array.isArray(raw)) return []
+  return Array.from(
+    new Set(
+      raw
+        .map((item) => Number(item))
+        .filter((id) => Number.isSafeInteger(id) && id > 0),
+    ),
+  ).sort((a, b) => a - b)
+}
+
+function normalizeAuthenticationSettings(raw: any): AuthenticationSettingsDto {
+  return {
+    requireTwoFactor: Boolean(raw?.requireTwoFactor),
+    twoFactorPolicyVersion: Number(raw?.twoFactorPolicyVersion ?? 0),
+    twoFactorEnforcedAt: typeof raw?.twoFactorEnforcedAt === 'string' && raw.twoFactorEnforcedAt ? raw.twoFactorEnforcedAt : null,
+    masterKeyReady: Boolean(raw?.masterKeyReady),
+    callerMfaEnabled: Boolean(raw?.callerMfaEnabled),
+    enrolledUserCount: Number(raw?.enrolledUserCount ?? 0),
+    totalInteractiveUserCount: Number(raw?.totalInteractiveUserCount ?? 0),
+    supportedFactorTypes: Array.isArray(raw?.supportedFactorTypes) ? raw.supportedFactorTypes.map(String) : ['totp'],
+    includedUserIds: normalizeUserIdList(raw?.includedUserIds),
+    excludedUserIds: normalizeUserIdList(raw?.excludedUserIds),
+  }
+}
+
 // ── Instance authentication policy (AdministerSystem) ────────────────────────────────────────────────
 
 export async function getAuthenticationSettings(): Promise<AuthenticationSettingsDto> {
   ensureSignedIn()
-  return apiV2.get<AuthenticationSettingsDto>('/v2/authentication-settings', { noCache: true })
+  const data = await apiV2.get<AuthenticationSettingsDto>('/v2/authentication-settings', { noCache: true })
+  return normalizeAuthenticationSettings(data)
 }
 
 export async function updateAuthenticationSettings(
   command: UpdateAuthenticationSettingsCommand,
 ): Promise<AuthenticationSettingsDto> {
   ensureSignedIn()
-  return apiV2.put<AuthenticationSettingsDto, UpdateAuthenticationSettingsCommand>(
+  const data = await apiV2.put<AuthenticationSettingsDto, UpdateAuthenticationSettingsCommand>(
     '/v2/authentication-settings',
     command,
   )
+  return normalizeAuthenticationSettings(data)
 }
 
 // ── Personal self-service 2FA management (interactive JWT) ───────────────────────────────────────────
@@ -182,11 +219,17 @@ export async function getMyMfaStatus(): Promise<MfaStatusDto> {
   return apiV2.get<MfaStatusDto>('/v2/users/me/mfa', { noCache: true })
 }
 
-export async function startMyMfaEnrollment(factorType = 'totp'): Promise<MfaEnrollmentSetupDto> {
+export async function startMyMfaEnrollment(
+  command: StartMyMfaEnrollmentCommand,
+): Promise<MfaEnrollmentSetupDto> {
   ensureSignedIn()
-  return apiV2.post<MfaEnrollmentSetupDto, { factorType: string }>(
+  return apiV2.post<MfaEnrollmentSetupDto, { currentPassword: string; factorType: string }>(
     '/v2/users/me/mfa/enrollment/start',
-    { factorType },
+    {
+      currentPassword: command.currentPassword,
+      factorType: command.factorType ?? 'totp',
+    },
+    { checksPassword: true },
   )
 }
 

@@ -9,7 +9,7 @@ import { getTeamMembers, getTeams, type TeamDto, type TeamMemberDto } from 'page
 import { createUser, getUsers, type UserDto } from 'pages/apis/user'
 import { MY_API_KEYS, type ApiKeyOwnerSource } from 'pages/apis/apiKey'
 import { ApiKeyList } from 'components/apiKeys/ApiKeyList'
-import { mfaErrorMessage, normalizeTotpCode, useRateLimitCountdown } from 'components/mfa/mfaHelpers'
+import { formatRetryAfterShort, mfaErrorMessage, normalizeTotpCode, useRateLimitCountdown } from 'components/mfa/mfaHelpers'
 import { readErrorKind } from 'utils/apiErrors'
 import { clearMustChangePasswordRequirement, getAuthUser } from 'utils/auth'
 import PageContainer from 'components/PageContainer'
@@ -519,7 +519,7 @@ export function UsersSettings({ canView, canEdit, canResetPassword, spaceId }: U
           onClick={() => void handleResetMfaSubmit()}
         >
           {resetMfaRateLimit.isRateLimited
-            ? `Try again in ${resetMfaRateLimit.remainingSeconds}s`
+            ? `Try again in ${formatRetryAfterShort(resetMfaRateLimit.remainingSeconds)}`
             : 'Reset 2FA'}
         </Button>,
       ]}
