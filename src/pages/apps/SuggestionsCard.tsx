@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { PackageAdvice } from 'pages/apis/builtInPackages'
-import { failureOf, isOpenAdvice, quoteOf, reasonOf, standingOf, type PublishForm, type Suggestion } from './suggestions'
+import { canAsk, failureOf, isOpenAdvice, quoteOf, reasonOf, standingOf, type PublishForm, type Suggestion } from './suggestions'
 import { usePackageAdvice } from './usePackageAdvice'
 
 function titleOf({ kind, name, value, isSecret }: Suggestion) {
@@ -15,17 +15,22 @@ interface ItemProps {
   suggestion: Suggestion
   /** What the form holds instead; absent when the suggestion is in the form. */
   open?: { now?: string }
+  /** Where the form is. */
+  where?: string
+  /** Why it is not offered, for one that was not used. */
+  note?: string
   disabled: boolean
   onUse: () => void
 }
 
-function Item({ suggestion, open, disabled, onUse }: ItemProps) {
+export function SuggestionItem({ suggestion, open, where = 'above', note, disabled, onUse }: ItemProps) {
   const { file, line } = suggestion
   const done = useRef<HTMLParagraphElement>(null)
   const pressed = useRef(false)
   const reason = reasonOf(suggestion)
   const quote = quoteOf(suggestion)
   const title = titleOf(suggestion)
+  const place = [file, line ? `${file ? 'line' : 'Line'} ${line}` : ''].filter(Boolean).join(', ')
 
   // The button that was pressed is gone.
   useEffect(() => {
@@ -38,11 +43,11 @@ function Item({ suggestion, open, disabled, onUse }: ItemProps) {
     <li className="apps-suggestion">
       <p className="apps-strong m-0 break-words">{title}</p>
       {reason ? <p className="m-0 mt-1 break-words text-[13.5px]">The AI says: <q>{reason}</q></p> : null}
-      {file ? <p className="apps-muted m-0 mt-1 break-words">{file}{line ? `, line ${line}` : ''}{quote ? <>: <code>{quote}</code></> : null}</p> : null}
+      {place ? <p className="apps-muted m-0 mt-1 break-words">{place}{quote ? <>: <code>{quote}</code></> : null}</p> : null}
       {open?.now ? <p className="m-0 mt-1 whitespace-pre-wrap break-words text-[13.5px]">It would replace {open.now}</p> : null}
       {open
         ? <button type="button" className="sq-btn sq-btn-neutral sq-btn-sm mt-2" disabled={disabled} aria-label={`Use it: ${title}`} onClick={() => { pressed.current = true; onUse() }}>Use it</button>
-        : <p ref={done} tabIndex={-1} className="apps-muted m-0 mt-2">{suggestion.value ? 'Filled in above. You can still change it.' : 'Added above. Type its value there.'}</p>}
+        : <p ref={done} tabIndex={-1} className="apps-muted m-0 mt-2">{note ?? (suggestion.value ? `Filled in ${where}. You can still change it.` : `Added ${where}. Type its value there.`)}</p>}
     </li>
   )
 }
@@ -61,7 +66,7 @@ function Answer({ advice, form, disabled, onUse }: { advice: PackageAdvice; form
     <>
       <p className="apps-muted m-0 mt-1" role="status">An AI can be wrong. Nothing changes until you use a suggestion.</p>
       <ul className="apps-suggestions">
-        {shown.map(({ suggestion, open }) => <Item key={suggestion.id} suggestion={suggestion} open={open} disabled={disabled} onUse={() => { setUsed((ids) => [...ids, suggestion.id]); onUse(suggestion) }} />)}
+        {shown.map(({ suggestion, open }) => <SuggestionItem key={suggestion.id} suggestion={suggestion} open={open} disabled={disabled} onUse={() => { setUsed((ids) => [...ids, suggestion.id]); onUse(suggestion) }} />)}
       </ul>
     </>
   )
@@ -87,7 +92,6 @@ export function SuggestionsCard({ spaceId, packageId, version, packageSha256, fo
 
   const isOpen = advice !== null && isOpenAdvice(advice)
   const failure = advice?.status === 'Failed' ? failureOf(advice) : null
-  const canAsk = Boolean(advice?.available) && (!advice?.status || Boolean(failure?.canAskAgain))
 
   return (
     <section className="sq-list-card mt-5 p-5" aria-label="Suggestions">
@@ -101,10 +105,10 @@ export function SuggestionsCard({ spaceId, packageId, version, packageSha256, fo
       {advice?.status === 'Done' ? <Answer key={advice.id} advice={advice} form={form} disabled={disabled} onUse={onUse} /> : null}
       {failure ? <p className="m-0 mt-2 text-[13.5px]" role="status">{failure.text}</p> : null}
       {error ? <p className="apps-error" role="alert">{error}</p> : null}
-      {canAsk ? (
+      {advice && canAsk(advice) ? (
         <>
           <button type="button" className="sq-btn sq-btn-neutral mt-3" aria-describedby="app-advice-sends" disabled={busy || disabled} onClick={() => { setAsked(true); void ask() }}>{failure ? 'Ask again' : 'Ask AI to look at this project'}</button>
-          <p id="app-advice-sends" className="apps-muted m-0 mt-2 break-words">Sends the project&apos;s file names and chosen files, with secrets hidden, to {advice?.provider} ({advice?.model}).</p>
+          <p id="app-advice-sends" className="apps-muted m-0 mt-2 break-words">Sends the project&apos;s file names and chosen files, with secrets hidden, to {advice.provider} ({advice.model}).</p>
         </>
       ) : null}
     </section>

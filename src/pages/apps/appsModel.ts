@@ -60,6 +60,7 @@ export const PROBLEMS: Record<string, ProblemWriter> = {
   server_unreachable: () => ({ title: 'Squid cannot reach the server', help: 'Your app may still be running. Check that the server is on and connected.' }),
   waiting: () => ({ title: 'Publishing is waiting for someone', help: 'Somebody has to let it continue, or stop it. Until then no other version of this app can be published.', fixInTasks: true }),
   cancelled: () => ({ title: 'Publishing was stopped', help: 'Publish again when you are ready.' }),
+  superseded: (detail) => ({ title: `${detail ? `Version ${detail}` : 'A newer version'} went online first`, help: 'This one waited meanwhile, so Squid left it out and nothing of it was started. Publish it again if you want to go back to it.' }),
   timed_out: () => ({ title: 'Publishing took too long', help: 'Publish again; if it keeps happening, the technical log shows where it waits.' }),
 }
 

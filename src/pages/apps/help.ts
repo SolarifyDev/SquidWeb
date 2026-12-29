@@ -3,7 +3,7 @@ import type { PublishAppCommand, PublishHelp } from 'pages/apis/apps'
 type Help = PublishHelp | null | undefined
 
 /** The fields of a publish this page can ask for again, in the order they are asked. */
-const CHANGEABLE = ['name', 'sourceAddress', 'machineId', 'parts', 'containerPort', 'healthPath', 'variables'] as const
+const CHANGEABLE = ['name', 'sourceAddress', 'accessToken', 'machineId', 'parts', 'containerPort', 'healthPath', 'variables'] as const
 
 export type ChangeableField = (typeof CHANGEABLE)[number]
 

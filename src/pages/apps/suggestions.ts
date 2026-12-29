@@ -13,6 +13,13 @@ export interface PublishForm {
   buildTime: string[]
 }
 
+/** What was taken over into an app's settings. What is absent stays as the app has it. */
+export interface SettingsFill {
+  port?: string
+  healthPath?: string
+  rows?: VariableRow[]
+}
+
 const LONGEST_REASON = 300
 const LONGEST_QUOTE = 200
 
@@ -21,7 +28,7 @@ const shorten = (text: string, longest: number) => (text.length > longest ? `${t
 export const reasonOf = ({ reason }: Suggestion) => shorten(reason ?? '', LONGEST_REASON)
 export const quoteOf = ({ quote }: Suggestion) => shorten(quote ?? '', LONGEST_QUOTE)
 
-/** `open`: it would change the form, where `now` stands. `held`: the form has it, or a secret somebody typed, which cannot be shown and so is not replaced. Null when the form has no place for it. */
+/** `open`: it would change the form, where `now` stands. `held`: the form has it, or a secret that somebody typed or the app has, which cannot be shown and so is not replaced. Null when the form has no place for it. */
 export function standingOf({ kind, name, value }: PackageProposal, form: PublishForm): { state: 'open' | 'held'; now?: string } | null {
   const against = (field: string) => (field.trim() === value ? { state: 'held' as const } : { state: 'open' as const, now: field.trim() })
 
@@ -33,7 +40,7 @@ export function standingOf({ kind, name, value }: PackageProposal, form: Publish
 
   if (!row) return { state: 'open' }
   if (!value) return { state: isOther(row) ? 'open' : 'held' }
-  if (row.value === value || row.generate || (row.isSensitive && row.value)) return { state: 'held' }
+  if (row.value === value || row.generate || (row.isSensitive && row.value) || row.stored?.isSensitive) return { state: 'held' }
 
   return { state: 'open', now: row.value }
 }
@@ -51,8 +58,12 @@ const FAILURES: Record<string, { text: string; canAskAgain: boolean }> = {
   answer_unusable: { text: 'The AI gave an answer Squid could not use.', canAskAgain: true },
   package_changed: { text: 'The project was uploaded again with other files. Choose it again to ask about them.', canAskAgain: false },
   package_unreadable: { text: 'Squid could not read the files of this project, so the AI was not asked.', canAskAgain: false },
+  text_changed: { text: 'The text became another one before it was sent, so nothing was sent. Read it again before you send it.', canAskAgain: true },
   cancelled: { text: 'It was stopped. Nothing more is sent.', canAskAgain: true },
   stopped: { text: 'Squid could not finish it, and asking again does not help.', canAskAgain: false },
 }
 
 export const failureOf = ({ resultCode }: PackageAdvice) => (resultCode && Object.hasOwn(FAILURES, resultCode) ? FAILURES[resultCode] : { text: NOT_ANSWERED, canAskAgain: true })
+
+/** Whether there is anybody to ask, and asking can help. */
+export const canAsk = (advice: PackageAdvice) => advice.available && (!advice.status || (advice.status === 'Failed' && failureOf(advice).canAskAgain))

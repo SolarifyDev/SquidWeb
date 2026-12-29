@@ -1,4 +1,4 @@
-import { fileBodyConfig, type PushBuiltInPackageData, type PushBuiltInPackageOptions } from './builtInPackages'
+import { fileBodyConfig, type PackageAdvice, type PushBuiltInPackageData, type PushBuiltInPackageOptions } from './builtInPackages'
 import { apiV2, getPage, type RequestConfig } from 'utils/request'
 
 export type AppStatus = 'Online' | 'Publishing' | 'NeedsAttention' | 'NotOnline'
@@ -101,6 +101,20 @@ export interface AppDetail extends AppDto {
   /** The public one has the port and the page that are used now. Absent for an app that is one program, and from a server that knows no parts. */
   parts?: AppPart[] | null
   versions: AppVersion[]
+  /** Where it was last published from. Absent when that is no repository, for somebody who may not change the app, and from an older server. */
+  source?: AppSource | null
+}
+
+/** The repository of an app. The access token itself is never told. */
+export interface AppSource {
+  /** Null while nothing was fetched from it. */
+  address?: string | null
+  hasAccessToken: boolean
+  /** The name of whoever gave it; absent from an older server. */
+  accessGivenBy?: string | null
+  accessTokenDate?: string | null
+  /** Since when its host refuses the token; null while it works. */
+  accessTokenRefusedDate?: string | null
 }
 
 export interface AppServer {
@@ -150,8 +164,11 @@ export interface PublishAppCommand {
   /** With `version`, a package that was uploaded. Left out with `sourceAddress`. */
   packageId?: string
   version?: string
-  /** Instead of a version: a public repository, or a folder in it. Only for a server that has publishes that go on by themselves. */
+  /** Instead of a version: a repository, or a folder in it. Only for a server that has publishes that go on by themselves. */
   sourceAddress?: string
+  /** With `sourceAddress`, for a private repository. Once it worked, the server keeps it for the app. Never kept with a page: see `withoutValues`. */
+  accessToken?: string
+  accessTokenUser?: string
   containerPort?: number
   healthPath?: string
   variables?: AppVariableInput[]
@@ -190,6 +207,16 @@ export interface PublishAppResult {
   taskId: number
 }
 
+/** What the AI can be asked about a failed publish, and what it said. */
+export interface FailureAdvice extends PackageAdvice {
+  /** All that would be sent about the failure. Absent when nobody can be asked, and from anything but the read. */
+  text?: string | null
+  /** Of exactly that text. */
+  textSha256?: string | null
+  /** In the AI's words, with the line of the text it rests on. */
+  explanation?: { text: string; line?: number | null; quote?: string | null } | null
+}
+
 const BASE = '/v2/apps'
 // Status pages ask again and again; an answer kept from before would show an app as it was.
 const FRESH: RequestConfig = { noCache: true, silentLoading: true }
@@ -224,6 +251,24 @@ export function publishApp(command: PublishAppCommand) {
   return apiV2.post<PublishAppResult>(`${BASE}/publish`, command)
 }
 
+const failureAdvicePath = (projectId: number, taskId: number) => `${BASE}/${projectId}/failures/${taskId}/advice`
+
+export const failureAdviceEventsPath = (projectId: number, taskId: number) => `${failureAdvicePath(projectId, taskId)}/events`
+
+/** Asks nobody: it only says what would be sent, and what was answered before. */
+export function getFailureAdvice(projectId: number, taskId: number) {
+  return apiV2.get<FailureAdvice>(failureAdvicePath(projectId, taskId), FRESH)
+}
+
+/** Sends the text to the model. It is refused when that is another text, or goes to another model, than the one that is named. */
+export function askForFailureAdvice(projectId: number, taskId: number, question: { provider: string; model: string; textSha256: string }) {
+  return apiV2.post<FailureAdvice>(failureAdvicePath(projectId, taskId), question)
+}
+
+export function cancelFailureAdvice(projectId: number, taskId: number) {
+  return apiV2.post<FailureAdvice>(`${failureAdvicePath(projectId, taskId)}/cancellation`, {})
+}
+
 /** Stores a new version of the app's own package; the server knows which package that is. */
 export function pushAppVersion(projectId: number, body: Blob, options: Pick<PushBuiltInPackageOptions, 'fileName' | 'signal' | 'onProgress'>) {
   return apiV2.post<PushBuiltInPackageData, Blob>(`${BASE}/${projectId}/versions`, body, { params: { fileName: options.fileName }, ...fileBodyConfig(body, options) })
@@ -232,6 +277,11 @@ export function pushAppVersion(projectId: number, body: Blob, options: Pick<Push
 /** Takes back a version just uploaded with {@link pushAppVersion}. */
 export function deleteAppVersion(projectId: number, version: string) {
   return apiV2.delete<{ deleted: boolean }>(`${BASE}/${projectId}/versions/${encodeURIComponent(version)}`)
+}
+
+/** Forgets the access token kept for the app's private repository. */
+export function removeAppAccessToken(projectId: number) {
+  return apiV2.delete<unknown>(`${BASE}/${projectId}/source/access-token`)
 }
 
 /** Deploys an earlier version again, on the app's own servers only. */

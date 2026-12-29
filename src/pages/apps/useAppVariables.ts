@@ -25,10 +25,10 @@ async function read(app: Pick<AppDetail, 'projectId' | 'packageId'>, version: st
   }
 }
 
-/** The variables of an app, with what the files of the version to publish name besides, and what the person changes in them. */
-export function useAppVariables({ projectId, packageId, kind, versions }: AppDetail, version: string | undefined) {
+/** The variables of an app, with what the files of the version to publish name besides, and what the person changes in them. `filled`: what was changed in them already. */
+export function useAppVariables({ projectId, packageId, kind, versions }: AppDetail, version: string | undefined, filled?: VariableRow[]) {
   const [answer, setAnswer] = useState<Answer>({ state: 'loading' })
-  const [changed, setRows] = useState<VariableRow[] | null>(null)
+  const [changed, setRows] = useState<VariableRow[] | null>(filled ?? null)
   const wanted = kind !== TAKES_NONE && versions.length > 0
 
   useEffect(() => {

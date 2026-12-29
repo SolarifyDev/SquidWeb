@@ -121,8 +121,8 @@ export function holdVariables(setupId: number) {
   }
 }
 
-/** The publish as it may be kept with the page: with the names, and without any value. Its parts are left out, as a start command may hold a secret; the run has them. */
-export function withoutValues(command: PublishAppCommand): PublishAppCommand {
+/** The publish as it may be kept with the page: with the names, and without any value or access token. Its parts are left out, as a start command may hold a secret; the run has them. */
+export function withoutValues({ accessToken: _token, accessTokenUser: _user, ...command }: PublishAppCommand): PublishAppCommand {
   const kept = { ...command }
   delete kept.parts
 

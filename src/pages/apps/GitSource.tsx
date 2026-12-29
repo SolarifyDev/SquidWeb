@@ -9,7 +9,7 @@ interface GitSourceProps {
   onChosen: (address: string) => void
 }
 
-/** Takes the address of a public repository. Not drawn for a server that cannot publish from one: that came together with the publishes that go on by themselves. */
+/** Takes the address of a repository. Whether it is private only shows when Squid reads it, and is asked about then. Not drawn for a server that cannot publish from one: that came together with the publishes that go on by themselves. */
 export function GitSource({ action, onChosen }: GitSourceProps) {
   const [offered, setOffered] = useState(false)
   const [text, setText] = useState('')
@@ -34,7 +34,7 @@ export function GitSource({ action, onChosen }: GitSourceProps) {
 
   return (
     <form className="apps-git" noValidate onSubmit={choose}>
-      <label className="apps-strong block" htmlFor="app-git-address">Or publish from a public Git repository</label>
+      <label className="apps-strong block" htmlFor="app-git-address">Or publish from a Git repository</label>
       <div className="mt-2 flex flex-wrap gap-2">
         <Input id="app-git-address" className="min-w-0 flex-1 basis-[260px]" type="url" autoComplete="off" value={text} placeholder="https://github.com/you/your-app" status={error ? 'error' : undefined} aria-invalid={Boolean(error)} aria-describedby={error ? 'app-git-error app-git-help' : 'app-git-help'} onChange={(event) => { setText(event.target.value); setError(null) }} />
         <button type="submit" className="sq-btn sq-btn-neutral" disabled={!text.trim()}>{action}</button>

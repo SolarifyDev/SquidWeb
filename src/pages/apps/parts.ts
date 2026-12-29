@@ -59,6 +59,9 @@ export function rowsOfFound(parts: PackagePart[]): PartRow[] {
 /** What an app has, or a publish was given. */
 export const rowsOfParts = (parts: AppPart[]): PartRow[] => parts.map((part) => ({ ...EMPTY, ...settingsOf(part), key: `part-${part.name}`, was: part.name, isPublic: Boolean(part.public) }))
 
+/** With what a person took from a suggestion: a port and a page are those of the part people open. */
+export const withFilled = (rows: PartRow[], filled: { port?: string; healthPath?: string } | undefined) => rows.map((row) => (row.isPublic ? { ...row, port: filled?.port ?? row.port, healthPath: filled?.healthPath ?? row.healthPath } : row))
+
 let added = 0
 
 export const newPart = (): PartRow => ({ ...EMPTY, key: `new-${(added += 1)}` })
