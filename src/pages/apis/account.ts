@@ -28,6 +28,7 @@ export interface UserAccountDto {
   isSystem: boolean
   isDisabled?: boolean
   isService?: boolean
+  twoFactorEnabled?: boolean
   createdDate?: string
   createdAtUtc: string
 }
@@ -48,6 +49,7 @@ export interface CurrentUserDto {
   userName: string
   displayName: string
   isSystem: boolean
+  twoFactorEnabled?: boolean
   emailAddress?: string | null
   createdAtUtc?: string
 }
@@ -92,6 +94,7 @@ export function normalizeUserAccount(raw: any): UserAccountDto {
     isSystem: raw?.isSystem === true,
     isDisabled: raw?.isDisabled === true,
     isService: raw?.isService === true,
+    ...(typeof raw?.twoFactorEnabled === 'boolean' ? { twoFactorEnabled: raw.twoFactorEnabled } : {}),
     createdDate: created,
     createdAtUtc: created,
   }
@@ -124,6 +127,7 @@ function normalizeCurrentUser(raw: any): CurrentUserDto {
     userName: String(raw?.userName ?? raw?.username ?? '').trim(),
     displayName: String(raw?.displayName ?? raw?.name ?? raw?.userName ?? '').trim(),
     isSystem: raw?.isSystem === true,
+    ...(typeof raw?.twoFactorEnabled === 'boolean' ? { twoFactorEnabled: raw.twoFactorEnabled } : {}),
     emailAddress: raw?.emailAddress ?? raw?.email ?? null,
     createdAtUtc: String(raw?.createdAtUtc ?? raw?.createdDate ?? '').trim() || undefined,
   }
