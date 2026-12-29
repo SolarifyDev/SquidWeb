@@ -68,6 +68,10 @@ export const PROBLEMS: Record<string, ProblemWriter> = {
   kept_files_gone: () => ({ title: 'The files Squid kept are not on the server any more', help: 'Your app would start with an empty folder, so nothing was changed. Bring them back on the server, or say in the settings that they are lost.', fixInSettings: true }),
   kept_files_elsewhere: () => ({ title: 'The files Squid kept are on another server', help: 'Your app would start with an empty folder on this one, so nothing was changed. Publish it where its files are, or bring them over. The technical log names the server.' }),
   kept_files_too_large: (detail) => ({ title: 'The folder to keep has become too large', help: `It holds more than ${detail ?? 'the allowed'} MB, and your app would be offline too long while it is copied. Remove what is not needed, or keep a smaller folder.`, fixInSettings: true }),
+  database_files_gone: () => ({ title: 'The data of the database is not on the server any more', help: 'Your app would start with an empty database, so nothing was changed. Bring the data back on the server, or say in the settings that your app goes on without it.', fixInSettings: true }),
+  database_elsewhere: () => ({ title: 'The database of your app is on another server', help: 'Your app would start with an empty one here, so nothing was changed. Publish it where its database is, or say in the settings that it goes on without that data. The technical log names the server.', fixInSettings: true }),
+  database_not_ready: () => ({ title: 'The database of your app did not start', help: 'The technical log shows what it said. Often the disk of the server is full. Then publish again.' }),
+  database_password_wrong: () => ({ title: 'The database refuses the password Squid has for it', help: 'Somebody changed it on the server or in the variables of the project. Put back the one it had, then publish again.' }),
   server_unreachable: () => ({ title: 'Squid cannot reach the server', help: 'Your app may still be running. Check that the server is on and connected.' }),
   waiting: () => ({ title: 'Publishing is waiting for someone', help: 'Somebody has to let it continue, or stop it. Until then no other version of this app can be published.', fixInTasks: true }),
   cancelled: () => ({ title: 'Publishing was stopped', help: 'Publish again when you are ready.' }),
@@ -175,6 +179,8 @@ export interface Finding {
   build?: BuildDescription
   /** Set when its files show that it writes files while it runs. */
   writesFiles?: { file: string; folders: string[] }
+  /** The file that shows that it needs a PostgreSQL database. */
+  needsDatabase?: string
   /** Set when it runs as several programs, which cannot keep a folder. */
   severalParts?: boolean
   /** The project's `.dockerignore`, which a build by Squid does not use. */
@@ -231,14 +237,14 @@ export function findingOf(recommendations: RecipeRecommendations): Finding | nul
   if (best?.kind === 'dockerfile') {
     const port = declaredPort(recommendations.facts)
 
-    return { kind: 'dockerfile', title: 'An app with a Dockerfile', detail: port ? `It listens on port ${port}` : 'It does not say which port it listens on', port, needsPort: port === null, healthPath, variables, writesFiles: writtenFiles(recommendations.facts), severalParts }
+    return { kind: 'dockerfile', title: 'An app with a Dockerfile', detail: port ? `It listens on port ${port}` : 'It does not say which port it listens on', port, needsPort: port === null, healthPath, variables, writesFiles: writtenFiles(recommendations.facts), needsDatabase: neededDatabase(recommendations.facts), severalParts }
   }
 
   if (best?.kind === 'build' && best.build) {
     const { build } = best
     const detail = build.leavesOwnDockerfile ? 'Squid builds it. The Dockerfile in your project is not used.' : 'Squid builds it, your project needs no Dockerfile'
 
-    return { kind: 'build', title: BUILT[build.kind] ?? 'A project without a Dockerfile', detail, port: null, needsPort: false, healthPath, variables: build.kind === 'static' ? null : variables, build, writesFiles: build.kind === 'static' ? undefined : writtenFiles(recommendations.facts), severalParts, ignoresIgnoreFile: recommendations.facts?.findings?.some(({ key }) => key === 'build.ignore-file-not-used') }
+    return { kind: 'build', title: BUILT[build.kind] ?? 'A project without a Dockerfile', detail, port: null, needsPort: false, healthPath, variables: build.kind === 'static' ? null : variables, build, writesFiles: build.kind === 'static' ? undefined : writtenFiles(recommendations.facts), needsDatabase: build.kind === 'static' ? undefined : neededDatabase(recommendations.facts), severalParts, ignoresIgnoreFile: recommendations.facts?.findings?.some(({ key }) => key === 'build.ignore-file-not-used') }
   }
 
   if (best?.kind === 'static-site') return { kind: 'static-site', title: 'A ready-made website', detail: 'Its files are served as they are', port: null, needsPort: false, healthPath, variables }
@@ -289,6 +295,24 @@ function writtenFiles(facts: PackageFacts | null | undefined): Finding['writesFi
   const folders = found.map(({ value }) => value?.replace(/\/$/, '') ?? '').filter((folder) => folder && !folderError(folder))
 
   return { file: found[0].source?.file ?? 'one of its files', folders: [...new Set(folders)] }
+}
+
+const NEEDS_SERVICE = 'service'
+
+export const POSTGRESQL = 'postgresql'
+
+function neededDatabase(facts: PackageFacts | null | undefined) {
+  const found = facts?.findings?.find(({ key, value }) => key === NEEDS_SERVICE && value === POSTGRESQL)
+
+  return found && (found.source?.file ?? 'one of its files')
+}
+
+/** Whether a variable of this name seems to say where a database is. */
+export const isAboutDatabase = (name: string) => /(^|_)(DATABASE|POSTGRES[A-Z]*|PG[A-Z]*|DB)(_|$)|^SPRING_DATASOURCE_|^ConnectionStrings__/i.test(name)
+
+/** Left empty, Squid finds the name itself. */
+export function variableNameError(value: string) {
+  return /^([A-Za-z_][A-Za-z0-9_]*)?$/.test(value.trim()) ? null : 'Use letters, digits and underscores, such as DATABASE_URL.'
 }
 
 export function portError(value: string, required: boolean) {

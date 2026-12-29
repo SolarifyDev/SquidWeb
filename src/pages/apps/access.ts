@@ -34,12 +34,17 @@ export function canDeployApp(mine: MyProjectPermissions | null | undefined, envi
   return mine.permissions.some(({ permission, allEnvironments, environmentIds }) => permission === 'DeploymentCreate' && (allEnvironments || (!!environmentId && environmentIds.includes(environmentId))))
 }
 
-/** Whether the caller may delete the project, and with it the files its app kept. */
-export function mayDeleteProject(mine: MyProjectPermissions | null | undefined, { hasPermission }: Access) {
+const mayWithProject = (needed: string) => (mine: MyProjectPermissions | null | undefined, { hasPermission }: Access) => {
   if (mine === undefined) return false
 
-  return mine === null ? hasPermission('ProjectDelete') : mine.permissions.some(({ permission }) => permission === 'ProjectDelete')
+  return mine === null ? hasPermission(needed) : mine.permissions.some(({ permission }) => permission === needed)
 }
+
+/** Whether the caller may delete the project, and with it what its app kept: files and databases. */
+export const mayDeleteProject = mayWithProject('ProjectDelete')
+
+/** Whether the caller may put a backup in place of what a database of the app holds. */
+export const mayEditProject = mayWithProject('ProjectEdit')
 
 /** Where a new version of the app is uploaded to: the app itself, the space's packages, or nowhere. */
 export function uploadsTo(app: AppDetail, { hasPermission }: Access): 'app' | 'packages' | null {

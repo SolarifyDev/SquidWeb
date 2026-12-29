@@ -12,7 +12,7 @@ import NewApp from './new'
 import PublishingPage from './publishing'
 
 let permissions: string[] = []
-const api = vi.hoisted(() => ({ listApps: vi.fn(), getApp: vi.fn(), listAppServers: vi.fn(), publishApp: vi.fn(), goBackTo: vi.fn(), pushAppVersion: vi.fn(), deleteAppVersion: vi.fn(), getAppSteps: vi.fn(), listKeptFiles: vi.fn(), listLeftFiles: vi.fn(), getKeptFilesState: vi.fn(), deleteKeptFiles: vi.fn(), dropKeptFiles: vi.fn(), forgetKeptFiles: vi.fn() }))
+const api = vi.hoisted(() => ({ listApps: vi.fn(), getApp: vi.fn(), listAppServers: vi.fn(), publishApp: vi.fn(), goBackTo: vi.fn(), pushAppVersion: vi.fn(), deleteAppVersion: vi.fn(), getAppSteps: vi.fn(), listKeptFiles: vi.fn(), listLeftFiles: vi.fn(), listDatabases: () => Promise.resolve(null), listLeftDatabases: () => Promise.resolve(null), getKeptFilesState: vi.fn(), deleteKeptFiles: vi.fn(), dropKeptFiles: vi.fn(), forgetKeptFiles: vi.fn() }))
 const recommend = vi.fn()
 const mine = vi.fn()
 const getSetup = vi.fn()

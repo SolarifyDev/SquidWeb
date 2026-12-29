@@ -21,6 +21,8 @@ const versions = vi.fn()
 vi.mock('contexts/PermissionContext', () => ({ usePermissions: () => ({ loaded: true, permissions: [], hasPermission: () => true }) }))
 vi.mock('contexts/SpaceContext', () => ({ useSpace: () => ({ space: { id: 3, slug: 'Spaces-3', name: 'Default' } }) }))
 vi.mock('pages/apis/apps', () => ({
+  listDatabases: () => Promise.resolve(null),
+  listLeftDatabases: () => Promise.resolve(null),
   listKeptFiles: () => Promise.resolve(null),
   listLeftFiles: () => Promise.resolve(null),
   listAppServers: () => Promise.resolve([{ id: 41, name: 'web', available: true }]),

@@ -9,8 +9,9 @@ import { listAppServers, type AppServer, type PublishAppCommand } from 'pages/ap
 import { fieldErrorFor, readFieldErrors } from 'utils/apiErrors'
 import type { DroppedContent } from 'pages/packages/dropEntries'
 import { apiErrorMessage } from 'pages/packages/packageUi'
-import { findingOf, findingOfRepository, folderError, nameOfRepository, packageProblemOf, portError, type Finding } from './appsModel'
+import { findingOf, findingOfRepository, folderError, isAboutDatabase, nameOfRepository, packageProblemOf, portError, POSTGRESQL, variableNameError, type Finding } from './appsModel'
 import { BuildShown } from './BuildShown'
+import { DatabaseField } from './DatabaseField'
 import { DropZone } from './DropZone'
 import { GitSource } from './GitSource'
 import { KeepFolderField } from './KeepFolderField'
@@ -22,6 +23,7 @@ import { StepRow } from './StepRow'
 import { SuggestionsCard } from './SuggestionsCard'
 import type { Suggestion } from './suggestions'
 import { hasProblem, inputsOf, listed, missingIn, rowsOf, withSuggested } from './variables'
+import { useCanMakeDatabases } from './useDatabases'
 import { useCanKeepFiles } from './useKeptFiles'
 import { VariablesForm } from './VariablesForm'
 import { discardProject, projectNameOf, uploadProject, type UploadedProject } from './uploadProject'
@@ -68,6 +70,9 @@ function Review({ initialName, finding, what, onPublished, onRestart }: ReviewPr
   const [details, setDetails] = useState(finding.needsPort)
   const [keepFolder, setKeepFolder] = useState('')
   const canKeep = useCanKeepFiles() && !finding.severalParts && finding.kind !== 'static-site' && finding.build?.kind !== 'static'
+  const [wantsDatabase, setWantsDatabase] = useState(false)
+  const [databaseVariable, setDatabaseVariable] = useState('')
+  const canHaveDatabase = useCanMakeDatabases() && finding.kind !== 'static-site' && finding.build?.kind !== 'static'
   const [rows, setRows] = useState(() => rowsOf(finding.variables ?? []))
   const [asked, setAsked] = useState<PublicName[]>(() => (finding.build?.publicValues ?? []).filter((value) => value.looksPrivate && !value.confirmed))
   const [confirmed, setConfirmed] = useState<string[]>([])
@@ -95,16 +100,18 @@ function Review({ initialName, finding, what, onPublished, onRestart }: ReviewPr
   const nameProblem = name.trim() ? null : 'Give your app a name.'
   const portProblem = hasPort ? portError(port, finding.needsPort) : null
   const folderProblem = canKeep ? folderError(keepFolder) : null
+  const databaseProblem = canHaveDatabase && wantsDatabase ? variableNameError(databaseVariable) : null
   // Shown at once when the project asks for something; else they wait with the run details.
   const asksVariables = rowsOf(finding.variables ?? []).some(({ known }) => known?.needsPerson || known?.kind === 'RandomSecret')
   const variablesProblem = hasProblem(rows)
-  const missing = missingIn(rows)
+  // Squid says itself where the database is.
+  const missing = missingIn(rows).filter((name) => !(canHaveDatabase && wantsDatabase && isAboutDatabase(name)))
   const serverName = servers?.find((server) => server.id === machineId)?.name
 
   const publish = async (withoutScripts = false) => {
     setTried(true)
-    if (portProblem || (folderProblem && !finding.writesFiles) || (variablesProblem && !asksVariables)) setDetails(true)
-    if (nameProblem || portProblem || folderProblem || variablesProblem || unconfirmedOf(asked, confirmed).length > 0 || machineId === null) return
+    if (portProblem || (folderProblem && !finding.writesFiles) || (databaseProblem && !finding.needsDatabase) || (variablesProblem && !asksVariables)) setDetails(true)
+    if (nameProblem || portProblem || folderProblem || databaseProblem || variablesProblem || unconfirmedOf(asked, confirmed).length > 0 || machineId === null) return
 
     setBusy(true)
     setFailure(null)
@@ -122,6 +129,8 @@ function Review({ initialName, finding, what, onPublished, onRestart }: ReviewPr
         ...(changedPath ? { healthPath: healthPath.trim() } : {}),
         // Left empty where Squid asked, it is an answer, and is not asked with the next version.
         ...(canKeep && (keepFolder.trim() || finding.writesFiles) ? { keepFolder: keepFolder.trim() } : {}),
+        ...(canHaveDatabase && (wantsDatabase || finding.needsDatabase) ? { database: wantsDatabase ? POSTGRESQL : '' } : {}),
+        ...(canHaveDatabase && wantsDatabase && databaseVariable.trim() ? { databaseVariable: databaseVariable.trim() } : {}),
         ...(variables.length > 0 ? { variables } : {}),
         ...(confirmed.length > 0 ? { confirmedPublicNames: confirmed } : {}),
         ...(withoutScripts ? { withoutPackageScripts: true } : {}),
@@ -156,6 +165,7 @@ function Review({ initialName, finding, what, onPublished, onRestart }: ReviewPr
   )
 
   const keepField = canKeep ? <KeepFolderField id="app-keep" value={keepFolder} writes={finding.writesFiles} tried={tried} disabled={busy} onChange={setKeepFolder} /> : null
+  const databaseField = canHaveDatabase ? <DatabaseField id="app-database" wanted={wantsDatabase} variable={databaseVariable} neededBy={finding.needsDatabase} tried={tried} disabled={busy} onChange={setWantsDatabase} onVariable={setDatabaseVariable} /> : null
 
   return (
     <>
@@ -191,6 +201,7 @@ function Review({ initialName, finding, what, onPublished, onRestart }: ReviewPr
             ) : null}
             {asksVariables ? variablesField : null}
             {finding.writesFiles ? keepField : null}
+            {finding.needsDatabase ? databaseField : null}
             <div className="border-t border-[var(--sq-border-hairline)] px-5 py-3">
               <button type="button" className="sq-btn sq-btn-quiet sq-btn-sm -ml-2" aria-expanded={details} onClick={() => setDetails(!details)}>{details ? 'Hide' : 'Show'} run details</button>
             </div>
@@ -220,6 +231,7 @@ function Review({ initialName, finding, what, onPublished, onRestart }: ReviewPr
                   </div>
                 </div>
                 {finding.writesFiles ? null : keepField}
+                {finding.needsDatabase ? null : databaseField}
                 {finding.variables && !asksVariables ? variablesField : null}
               </>
             ) : null}
