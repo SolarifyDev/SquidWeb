@@ -375,6 +375,17 @@ describe('the answer', () => {
     expect(button('Save and publish again')).toBeDisabled()
   })
 
+  it('aVariableTheProjectNames_ButTheAppHasNoValueOf_CanBeUsed', async () => {
+    recommend.mockResolvedValue({ facts: { values: {}, variables: [{ name: 'DATABASE_URL', kind: 'Service', secret: true, buildTime: false, namesLocalhost: false, needsPerson: true }] } })
+    await openAnswer(DATABASE)
+    expect(dialog()).not.toHaveTextContent('Your app has this already.')
+    press('Use it: Variable DATABASE_URL, a secret')
+    press('Look at it in Settings')
+
+    expect(await screen.findAllByLabelText('DATABASE_URL')).toHaveLength(1)
+    expect(screen.getByLabelText('DATABASE_URL')).toHaveValue('')
+  })
+
   const inBuild: PackageVariable = { name: 'LOG_LEVEL', kind: 'Default', secret: false, buildTime: true, namesLocalhost: false, needsPerson: false }
 
   it.each([
