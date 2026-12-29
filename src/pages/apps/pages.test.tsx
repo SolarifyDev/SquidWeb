@@ -141,6 +141,7 @@ describe('the https address of an app', () => {
   it.each([
     [{ address: 'https://shop.apps.example.com', state: 'waiting' as const }, 'shop.apps.example.com is being set up. It is shown here once it answers.'],
     [{ address: 'https://shop.apps.example.com', state: 'failed' as const, message: 'Publish it again.' }, 'shop.apps.example.com does not work: Publish it again.'],
+    [{ address: 'https://shop.apps.example.com', state: 'ready' as const, message: 'Its certificate ends soon.' }, 'Its certificate ends soon.'],
   ])('IsNotOffered_BeforeItWorks (%#)', async (https, said) => {
     getApp.mockResolvedValue(detail({ https }))
     open('/Spaces-3/apps/7')
