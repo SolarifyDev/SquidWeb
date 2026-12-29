@@ -82,6 +82,18 @@ export interface AppDetail extends AppDto {
   containerPort?: number | null
   healthPath?: string | null
   versions: AppVersion[]
+  /** Where it was last published from. Absent when that is no repository, for somebody who may not change the app, and from an older server. */
+  source?: AppSource | null
+}
+
+/** The repository of an app. The access token itself is never told. */
+export interface AppSource {
+  /** Null while nothing was fetched from it. */
+  address?: string | null
+  hasAccessToken: boolean
+  accessTokenDate?: string | null
+  /** Since when its host refuses the token; null while it works. */
+  accessTokenRefusedDate?: string | null
 }
 
 export interface AppServer {
@@ -129,8 +141,11 @@ export interface PublishAppCommand {
   /** With `version`, a package that was uploaded. Left out with `sourceAddress`. */
   packageId?: string
   version?: string
-  /** Instead of a version: a public repository, or a folder in it. Only for a server that has publishes that go on by themselves. */
+  /** Instead of a version: a repository, or a folder in it. Only for a server that has publishes that go on by themselves. */
   sourceAddress?: string
+  /** With `sourceAddress`, for a private repository. Once it worked, the server keeps it for the app. Never kept with a page: see `withoutValues`. */
+  accessToken?: string
+  accessTokenUser?: string
   containerPort?: number
   healthPath?: string
   variables?: AppVariableInput[]
@@ -209,6 +224,11 @@ export function pushAppVersion(projectId: number, body: Blob, options: Pick<Push
 /** Takes back a version just uploaded with {@link pushAppVersion}. */
 export function deleteAppVersion(projectId: number, version: string) {
   return apiV2.delete<{ deleted: boolean }>(`${BASE}/${projectId}/versions/${encodeURIComponent(version)}`)
+}
+
+/** Forgets the access token kept for the app's private repository. */
+export function removeAppAccessToken(projectId: number) {
+  return apiV2.delete<unknown>(`${BASE}/${projectId}/source/access-token`)
 }
 
 /** Deploys an earlier version again, on the app's own servers only. */

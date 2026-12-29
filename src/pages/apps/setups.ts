@@ -106,6 +106,8 @@ const sentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`)
 export const ENDS: Record<string, (setup: AppSetup) => ProblemText> = {
   refused: ({ resultDetail, help }) => ({ title: 'It cannot be published like this', help: [resultDetail ? sentence(resultDetail) : 'Check the project, then publish again.', whoHelps(help)].filter(Boolean).join(' ') }),
   source_unusable: ({ resultDetail }) => ({ title: 'Squid could not get your project from the repository', help: resultDetail || 'Check the address, then publish again.' }),
+  source_needs_token: () => ({ title: 'Squid cannot read this repository', help: 'It does not exist, or it is private. Check the address, or give an access token that may read it.' }),
+  source_token_refused: ({ resultDetail }) => ({ title: 'The access token does not work for this repository', help: resultDetail || 'It may have expired, or it may not read this repository. Give another one, or check the address.' }),
   unexpected_error: () => ({ title: 'Something went wrong inside Squid', help: 'This is not a fault of your app. Publish again; if it happens again, ask a Squid administrator to look in its log.' }),
   access_lost: () => ({ title: 'Whoever started this may no longer publish it', help: 'Their role, sign-in or API key ended meanwhile. Somebody who may publish can start it again.' }),
   superseded: () => ({ title: 'Somebody published this app meanwhile', help: 'Squid never publishes over the work of somebody else. Look at the version that is there now, then publish again if you still want to.' }),
