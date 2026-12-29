@@ -7,7 +7,7 @@ import {
   rotateMyRecoveryCodes,
   type MfaStatusDto,
 } from 'pages/apis/mfa'
-import { mfaErrorMessage, normalizeTotpCode, useRateLimitCountdown } from 'components/mfa/mfaHelpers'
+import { formatRetryAfterShort, mfaErrorMessage, normalizeTotpCode, useRateLimitCountdown } from 'components/mfa/mfaHelpers'
 import { RecoveryCodesPanel } from 'components/mfa/RecoveryCodesPanel'
 import { SelfEnrollMfaModal } from 'components/mfa/SelfEnrollMfaModal'
 import { readErrorKind } from 'utils/apiErrors'
@@ -266,7 +266,7 @@ export function TwoFactorSection({ userName }: TwoFactorSectionProps) {
             onClick={() => void handleActionSubmit()}
           >
             {rateLimit.isRateLimited
-              ? `Try again in ${rateLimit.remainingSeconds}s`
+              ? `Try again in ${formatRetryAfterShort(rateLimit.remainingSeconds)}`
               : actionMode === 'rotate'
                 ? 'Regenerate codes'
                 : 'Disable 2FA'}

@@ -20,6 +20,7 @@ import {
   type MfaEnrollmentSetupDto,
 } from 'pages/apis/mfa'
 import {
+  formatRetryAfterShort,
   isChallengeResetError,
   mfaErrorMessage,
   normalizeRecoveryCode,
@@ -601,7 +602,7 @@ const SignInPage = () => {
               >
                 {submitting ? <span className="sq-btn-spinner" aria-hidden /> : null}
                 {rateLimit.isRateLimited
-                  ? `Try again in ${rateLimit.remainingSeconds}s`
+                  ? `Try again in ${formatRetryAfterShort(rateLimit.remainingSeconds)}`
                   : submitting
                     ? 'Signing in…'
                     : 'Continue'}
@@ -666,7 +667,7 @@ const SignInPage = () => {
               >
                 {submitting ? <span className="sq-btn-spinner" aria-hidden /> : null}
                 {rateLimit.isRateLimited
-                  ? `Try again in ${rateLimit.remainingSeconds}s`
+                  ? `Try again in ${formatRetryAfterShort(rateLimit.remainingSeconds)}`
                   : submitting
                     ? 'Updating…'
                     : 'Update password & continue'}
@@ -757,7 +758,7 @@ const SignInPage = () => {
               >
                 {submitting ? <span className="sq-btn-spinner" aria-hidden /> : null}
                 {rateLimit.isRateLimited
-                  ? `Try again in ${rateLimit.remainingSeconds}s`
+                  ? `Try again in ${formatRetryAfterShort(rateLimit.remainingSeconds)}`
                   : submitting
                     ? 'Verifying…'
                     : 'Verify & enable 2FA'}
@@ -850,7 +851,7 @@ const SignInPage = () => {
               >
                 {submitting ? <span className="sq-btn-spinner" aria-hidden /> : null}
                 {rateLimit.isRateLimited
-                  ? `Try again in ${rateLimit.remainingSeconds}s`
+                  ? `Try again in ${formatRetryAfterShort(rateLimit.remainingSeconds)}`
                   : submitting
                     ? 'Verifying…'
                     : 'Verify'}

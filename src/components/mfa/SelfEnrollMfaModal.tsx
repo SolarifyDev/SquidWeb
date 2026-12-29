@@ -1,14 +1,14 @@
 import { FormEvent, useEffect, useState } from 'react'
-import { Alert, Button, Modal, Spin } from 'antd'
-import { ReloadOutlined } from '@ant-design/icons'
+import { Alert, Button, Input, Modal } from 'antd'
+import { ExclamationCircleFilled, ReloadOutlined } from '@ant-design/icons'
 import {
   confirmMyMfaEnrollment,
   startMyMfaEnrollment,
   type MfaEnrollmentConfirmData,
   type MfaEnrollmentSetupDto,
 } from 'pages/apis/mfa'
-import { readErrorKind } from 'utils/apiErrors'
-import { mfaErrorMessage, useRateLimitCountdown } from './mfaHelpers'
+import { readErrorKind, readFieldErrors } from 'utils/apiErrors'
+import { formatRetryAfterShort, mfaErrorMessage, useRateLimitCountdown } from './mfaHelpers'
 import { RecoveryCodesPanel } from './RecoveryCodesPanel'
 import { TotpQrSetupPanel } from './TotpQrSetupPanel'
 
@@ -25,6 +25,7 @@ export function SelfEnrollMfaModal({
   onCompleted,
   confirmLabel = 'Done',
 }: SelfEnrollMfaModalProps) {
+  const [currentPassword, setCurrentPassword] = useState('')
   const [loadingSetup, setLoadingSetup] = useState(false)
   const [setup, setSetup] = useState<MfaEnrollmentSetupDto | null>(null)
   const [setupError, setSetupError] = useState<string | null>(null)
@@ -32,45 +33,56 @@ export function SelfEnrollMfaModal({
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [confirmed, setConfirmed] = useState<MfaEnrollmentConfirmData | null>(null)
-  const [setupReloadCount, setSetupReloadCount] = useState(0)
   const rateLimit = useRateLimitCountdown()
 
   useEffect(() => {
     if (!open) {
+      setCurrentPassword('')
+      setLoadingSetup(false)
       setSetup(null)
       setSetupError(null)
       setCode('')
       setSubmitError(null)
       setConfirmed(null)
-      return
+      rateLimit.resetCountdown()
     }
+  }, [open, rateLimit.resetCountdown])
 
-    let cancelled = false
+  const startEnrollment = async (passwordToUse: string) => {
     setLoadingSetup(true)
     setSetupError(null)
     setSubmitError(null)
     setCode('')
-
-    startMyMfaEnrollment('totp')
-      .then((data) => {
-        if (!cancelled) setSetup(data)
+    try {
+      const data = await startMyMfaEnrollment({
+        currentPassword: passwordToUse,
+        factorType: 'totp',
       })
-      .catch((error) => {
-        if (!cancelled) {
-          rateLimit.applyRateLimitFromError(error)
-          setSetupError(mfaErrorMessage(error, 'Failed to start two-factor authentication setup.'))
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingSetup(false)
-      })
-
-    return () => {
-      cancelled = true
+      setSetup(data)
+    } catch (error) {
+      rateLimit.applyRateLimitFromError(error)
+      const fieldMsg = readFieldErrors(error)[0]?.message
+      const messageText = fieldMsg || mfaErrorMessage(error, 'Failed to start two-factor authentication setup.')
+      // If refreshing QR failed due to auth/password error, return to password step cleanly.
+      setSetup(null)
+      setSetupError(messageText)
+    } finally {
+      setLoadingSetup(false)
     }
-  }, [open, setupReloadCount, rateLimit.applyRateLimitFromError])
+  }
 
-  const canConfirm = code.length === 6 && !submitting && !rateLimit.isRateLimited && setup != null
+  const canStart =
+    currentPassword.trim().length > 0 &&
+    !loadingSetup &&
+    !rateLimit.isRateLimited
+
+  const handlePasswordSubmit = async (event?: FormEvent) => {
+    event?.preventDefault()
+    if (!canStart) return
+    await startEnrollment(currentPassword)
+  }
+
+  const canConfirm = code.length === 6 && !submitting && !loadingSetup && !rateLimit.isRateLimited && setup != null
 
   const handleConfirm = async (event?: FormEvent) => {
     event?.preventDefault()
@@ -80,7 +92,8 @@ export function SelfEnrollMfaModal({
     setSubmitError(null)
     try {
       const result = await confirmMyMfaEnrollment({ code })
-      // Clear pending secret & URI from component memory immediately once enrolled.
+      // Immediately scrub plaintext password and pending TOTP secret from component memory once enrolled.
+      setCurrentPassword('')
       setSetup(null)
       setCode('')
       setConfirmed(result)
@@ -104,6 +117,7 @@ export function SelfEnrollMfaModal({
   }
 
   const isRecoveryStep = confirmed != null
+  const isPasswordStep = !isRecoveryStep && setup == null
 
   return (
     <Modal
@@ -114,18 +128,38 @@ export function SelfEnrollMfaModal({
       maskClosable={!isRecoveryStep}
       keyboard={!isRecoveryStep}
       footer={
-        isRecoveryStep || loadingSetup || setupError ? null : (
-          <div className="flex justify-end gap-2">
-            <Button onClick={onCancel} disabled={submitting}>
+        isRecoveryStep ? null : isPasswordStep ? (
+          <div key="password-footer" className="flex justify-end gap-2">
+            <Button onClick={onCancel} disabled={loadingSetup}>
               Cancel
             </Button>
             <Button
+              key="continue"
+              type="primary"
+              loading={loadingSetup}
+              disabled={!canStart}
+              onClick={() => void handlePasswordSubmit()}
+            >
+              {rateLimit.isRateLimited
+                ? `Try again in ${formatRetryAfterShort(rateLimit.remainingSeconds)}`
+                : 'Continue'}
+            </Button>
+          </div>
+        ) : (
+          <div key="verify-footer" className="flex justify-end gap-2">
+            <Button onClick={onCancel} disabled={submitting || loadingSetup}>
+              Cancel
+            </Button>
+            <Button
+              key="verify"
               type="primary"
               loading={submitting}
               disabled={!canConfirm}
               onClick={() => void handleConfirm()}
             >
-              {rateLimit.isRateLimited ? `Try again in ${rateLimit.remainingSeconds}s` : 'Verify & Enable'}
+              {rateLimit.isRateLimited
+                ? `Try again in ${formatRetryAfterShort(rateLimit.remainingSeconds)}`
+                : 'Verify & Enable'}
             </Button>
           </div>
         )
@@ -140,24 +174,47 @@ export function SelfEnrollMfaModal({
             confirmLabel={confirmLabel}
             onConfirm={handleFinishRecovery}
           />
-        ) : loadingSetup ? (
-          <div className="flex items-center justify-center py-10">
-            <Spin />
-          </div>
-        ) : setupError ? (
-          <div className="space-y-4">
-            <Alert type="error" showIcon message={setupError} />
-            <div className="flex justify-end gap-2">
-              <Button
-                icon={<ReloadOutlined />}
-                disabled={rateLimit.isRateLimited}
-                onClick={() => setSetupReloadCount((count) => count + 1)}
+        ) : isPasswordStep ? (
+          <form onSubmit={(event) => void handlePasswordSubmit(event)} className="space-y-4">
+            <Alert
+              type="info"
+              showIcon
+              message="Confirm your password to continue"
+              description="Enter your current password to verify your identity before generating a two-factor authenticator setup key."
+            />
+
+            <div>
+              <label
+                htmlFor="self-enroll-current-password"
+                className="mb-1.5 block text-sm font-medium text-[var(--sq-text-primary)]"
               >
-                {rateLimit.isRateLimited ? `Retry in ${rateLimit.remainingSeconds}s` : 'Retry'}
-              </Button>
-              <Button onClick={onCancel}>Close</Button>
+                Current password
+              </label>
+              <Input.Password
+                id="self-enroll-current-password"
+                aria-label="Current password"
+                autoComplete="current-password"
+                autoFocus
+                maxLength={1024}
+                disabled={loadingSetup}
+                value={currentPassword}
+                onChange={(event) => setCurrentPassword(event.target.value)}
+                placeholder="Enter your current password"
+              />
             </div>
-          </div>
+
+            {setupError ? (
+              <div
+                role="alert"
+                className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700"
+              >
+                <ExclamationCircleFilled className="mt-0.5 flex-shrink-0 text-rose-500" />
+                <span>{setupError}</span>
+              </div>
+            ) : null}
+
+            <button type="submit" hidden aria-hidden="true" tabIndex={-1} />
+          </form>
         ) : setup ? (
           <form onSubmit={(event) => void handleConfirm(event)} className="space-y-2">
             <TotpQrSetupPanel
@@ -166,17 +223,17 @@ export function SelfEnrollMfaModal({
               onCodeChange={setCode}
               error={submitError}
               rateLimitSeconds={rateLimit.remainingSeconds}
-              disabled={submitting}
+              disabled={submitting || loadingSetup}
               inputId="self-enroll-totp-code"
             />
             <div className="flex justify-end">
               <button
                 type="button"
-                disabled={submitting}
-                onClick={() => setSetupReloadCount((count) => count + 1)}
+                disabled={submitting || loadingSetup || rateLimit.isRateLimited}
+                onClick={() => void startEnrollment(currentPassword)}
                 className="inline-flex items-center gap-1 border-0 bg-transparent text-xs text-[var(--sq-text-tertiary)] hover:text-[var(--sq-accent-text)] cursor-pointer disabled:opacity-50"
               >
-                <ReloadOutlined />
+                <ReloadOutlined spin={loadingSetup} />
                 <span>Refresh QR code</span>
               </button>
             </div>

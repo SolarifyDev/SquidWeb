@@ -23,7 +23,7 @@ describe('TwoFactorSection', () => {
     document.body.innerHTML = ''
   })
 
-  it('enrolls 2FA with local QR and displays one-time recovery codes', async () => {
+  it('enrolls 2FA with current password check, local QR, and one-time recovery codes', async () => {
     vi.mocked(mfaApi.getMyMfaStatus)
       .mockResolvedValueOnce({
         enabled: false,
@@ -39,13 +39,15 @@ describe('TwoFactorSection', () => {
         unusedRecoveryCodeCount: 10,
         requiredByPolicy: false,
       })
-    vi.mocked(mfaApi.startMyMfaEnrollment).mockResolvedValueOnce({
-      factorType: 'totp',
-      manualEntryKey: 'USER KEY 1234',
-      otpAuthUri: 'otpauth://totp/Squid:alice?secret=USERKEY1234',
-      issuer: 'Squid',
-      accountName: 'alice',
-    })
+    vi.mocked(mfaApi.startMyMfaEnrollment)
+      .mockRejectedValueOnce(new ApiError('Current password is incorrect', 401, 401, { code: 401, msg: 'Current password is incorrect', errorKind: null }))
+      .mockResolvedValueOnce({
+        factorType: 'totp',
+        manualEntryKey: 'USER KEY 1234',
+        otpAuthUri: 'otpauth://totp/Squid:alice?secret=USERKEY1234',
+        issuer: 'Squid',
+        accountName: 'alice',
+      })
     vi.mocked(mfaApi.confirmMyMfaEnrollment).mockResolvedValueOnce({
       stage: 'authenticated',
       factorType: 'totp',
@@ -58,7 +60,18 @@ describe('TwoFactorSection', () => {
     render(<TwoFactorSection userName="alice" />)
 
     fireEvent.click(await screen.findByRole('button', { name: 'Enable two-factor authentication' }))
+
+    // Step 1: wrong current password stays on modal and shows error inline
+    fireEvent.change(await screen.findByLabelText('Current password'), { target: { value: 'wrong-pass' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    expect(await screen.findByText(/Current password is incorrect/i)).toBeInTheDocument()
+
+    // Step 1 retry with valid password proceeds to QR code
+    fireEvent.change(screen.getByLabelText('Current password'), { target: { value: 'correct-pass' } })
+    fireEvent.click(screen.getByRole('button', { name: /Continue/i }))
+
     expect(await screen.findByTestId('totp-qr-code')).toBeInTheDocument()
+    expect(mfaApi.startMyMfaEnrollment).toHaveBeenLastCalledWith({ currentPassword: 'correct-pass', factorType: 'totp' })
     expect(screen.getByTestId('totp-manual-key')).toHaveTextContent('USER KEY 1234')
 
     fireEvent.change(screen.getByLabelText('6-digit verification code'), { target: { value: '123456' } })

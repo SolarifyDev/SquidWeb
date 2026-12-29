@@ -156,7 +156,10 @@ describe('AuthenticationSettings', () => {
     expect(screen.getByRole('button', { name: 'Add from Team to Include list' })).toBeDisabled()
 
     fireEvent.click(screen.getByRole('button', { name: 'Set up 2FA now' }))
+    fireEvent.change(await screen.findByLabelText('Current password'), { target: { value: 'admin-pass' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
     expect(await screen.findByTestId('totp-qr-code')).toBeInTheDocument()
+    expect(mfaApi.startMyMfaEnrollment).toHaveBeenCalledWith({ currentPassword: 'admin-pass', factorType: 'totp' })
 
     fireEvent.change(screen.getByLabelText('6-digit verification code'), { target: { value: '123456' } })
     fireEvent.click(screen.getByRole('button', { name: 'Verify & Enable' }))

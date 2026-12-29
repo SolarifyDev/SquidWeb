@@ -14,7 +14,7 @@ import {
 import { getSpaces, type SpaceDto } from 'pages/apis/space'
 import { getTeamMembers, getTeams, type TeamDto } from 'pages/apis/team'
 import { getUsers, type UserDto } from 'pages/apis/user'
-import { mfaErrorMessage, normalizeTotpCode, useRateLimitCountdown } from 'components/mfa/mfaHelpers'
+import { formatRetryAfterShort, mfaErrorMessage, normalizeTotpCode, useRateLimitCountdown } from 'components/mfa/mfaHelpers'
 import { SelfEnrollMfaModal } from 'components/mfa/SelfEnrollMfaModal'
 import { readErrorKind, readFieldErrors } from 'utils/apiErrors'
 import {
@@ -759,7 +759,7 @@ export function AuthenticationSettings() {
             onClick={() => void handleConfirmSave()}
           >
             {rateLimit.isRateLimited
-              ? `Try again in ${rateLimit.remainingSeconds}s`
+              ? `Try again in ${formatRetryAfterShort(rateLimit.remainingSeconds)}`
               : impact.enforcesNewUsers
                 ? 'Confirm & Apply Policy'
                 : 'Confirm & Save Changes'}
@@ -773,7 +773,7 @@ export function AuthenticationSettings() {
               type="warning"
               showIcon
               message="Active password-only sessions will be signed out immediately"
-              description="Affected users currently signed in without two-factor authentication will be signed out on their next request and must enroll an authenticator to sign back in. Exempt users, service accounts, and API keys are unaffected."
+              description="Affected browser sessions without two-factor authentication will be prompted to sign in again and bind 2FA on their next request. Already-running background tasks and deployments, exempt users, service accounts, and API keys are unaffected."
             />
           ) : (
             <Alert

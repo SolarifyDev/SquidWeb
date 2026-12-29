@@ -76,6 +76,11 @@ export interface UpdateAuthenticationSettingsCommand {
   operatorVerificationCode: string
 }
 
+export interface StartMyMfaEnrollmentCommand {
+  currentPassword: string
+  factorType?: string
+}
+
 export interface ConfirmMyMfaEnrollmentCommand {
   code: string
 }
@@ -214,11 +219,17 @@ export async function getMyMfaStatus(): Promise<MfaStatusDto> {
   return apiV2.get<MfaStatusDto>('/v2/users/me/mfa', { noCache: true })
 }
 
-export async function startMyMfaEnrollment(factorType = 'totp'): Promise<MfaEnrollmentSetupDto> {
+export async function startMyMfaEnrollment(
+  command: StartMyMfaEnrollmentCommand,
+): Promise<MfaEnrollmentSetupDto> {
   ensureSignedIn()
-  return apiV2.post<MfaEnrollmentSetupDto, { factorType: string }>(
+  return apiV2.post<MfaEnrollmentSetupDto, { currentPassword: string; factorType: string }>(
     '/v2/users/me/mfa/enrollment/start',
-    { factorType },
+    {
+      currentPassword: command.currentPassword,
+      factorType: command.factorType ?? 'totp',
+    },
+    { checksPassword: true },
   )
 }
 
