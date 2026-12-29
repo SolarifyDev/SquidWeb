@@ -11,6 +11,7 @@ export interface UserDto {
   isActive?: boolean
   isDisabled?: boolean
   isService?: boolean
+  twoFactorEnabled?: boolean
   emailAddress?: string | null
 }
 
@@ -56,6 +57,7 @@ function toUserDto(raw: any): UserDto | null {
           ? !raw.isActive
           : undefined,
     isService: typeof raw?.isService === 'boolean' ? raw.isService : undefined,
+    twoFactorEnabled: typeof raw?.twoFactorEnabled === 'boolean' ? raw.twoFactorEnabled : undefined,
     emailAddress: raw?.emailAddress ?? raw?.email ?? null,
   }
 }

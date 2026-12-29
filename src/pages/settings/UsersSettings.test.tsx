@@ -18,7 +18,7 @@ vi.mock('pages/apis/apiKey', async (importOriginal) => {
 })
 
 vi.mock('pages/apis/team', () => ({ getTeams: vi.fn().mockResolvedValue({ teams: [] }), getTeamMembers: vi.fn().mockResolvedValue({ members: [] }) }))
-vi.mock('pages/apis/account', () => ({ changeMyPassword: vi.fn(), changePassword: vi.fn(), updateUserStatus: vi.fn() }))
+vi.mock('pages/apis/account', () => ({ changePassword: vi.fn(), updateUserStatus: vi.fn() }))
 vi.mock('pages/apis/mfa', async (importOriginal) => {
   const actual = await importOriginal<typeof import('pages/apis/mfa')>()
   return { ...actual, resetUserMfa: vi.fn() }
@@ -143,11 +143,13 @@ describe('UsersSettings service accounts and API keys', () => {
 })
 
 describe('UsersSettings admin 2FA reset', () => {
-  const ADMIN_SELF: users.UserDto = { id: 1, userName: 'admin', displayName: 'Admin', isService: false, isSystem: false }
-  const SYSTEM_USER: users.UserDto = { id: 2, userName: 'system', displayName: 'System', isService: false, isSystem: true }
+  const ADMIN_SELF: users.UserDto = { id: 1, userName: 'admin', displayName: 'Admin', isService: false, isSystem: false, twoFactorEnabled: true }
+  const SYSTEM_USER: users.UserDto = { id: 2, userName: 'system', displayName: 'System', isService: false, isSystem: true, twoFactorEnabled: false }
+  const ALICE_ENROLLED: users.UserDto = { ...ALICE, twoFactorEnabled: true }
+  const BOB_UNENROLLED: users.UserDto = { id: 8, userName: 'bob', displayName: 'Bob', isService: false, isSystem: false, twoFactorEnabled: false }
 
   beforeEach(() => {
-    vi.mocked(users.getUsers).mockResolvedValue({ users: [ADMIN_SELF, ALICE, BOT, SYSTEM_USER] })
+    vi.mocked(users.getUsers).mockResolvedValue({ users: [ADMIN_SELF, ALICE_ENROLLED, BOB_UNENROLLED, BOT, SYSTEM_USER] })
     vi.mocked(apiKeys.listApiKeys).mockResolvedValue({ items: [], totalCount: 0 })
   })
 
@@ -156,11 +158,29 @@ describe('UsersSettings admin 2FA reset', () => {
     document.body.innerHTML = ''
   })
 
-  it('shows Reset 2FA for interactive users with UserEdit and submits operator TOTP', async () => {
+  it('displays 2FA status badges for interactive users in the Users list and omits them for service/system accounts', async () => {
+    renderAt('/Spaces-1/settings/users', true)
+
+    const aliceRow = (await screen.findByText('Alice')).closest('li') as HTMLElement
+    expect(within(aliceRow).getByText('2FA Enabled')).toBeInTheDocument()
+
+    const bobRow = screen.getByText('Bob').closest('li') as HTMLElement
+    expect(within(bobRow).getByText('No 2FA')).toBeInTheDocument()
+
+    const botRow = screen.getByText('Deploy Bot').closest('li') as HTMLElement
+    expect(within(botRow).queryByText('2FA Enabled')).toBeNull()
+    expect(within(botRow).queryByText('No 2FA')).toBeNull()
+  })
+
+  it('shows Reset 2FA for enrolled interactive users with UserEdit, submits operator TOTP, and refreshes status', async () => {
     vi.mocked(mfaApi.resetUserMfa).mockResolvedValueOnce()
+    vi.mocked(users.getUsers)
+      .mockResolvedValueOnce({ users: [ADMIN_SELF, ALICE_ENROLLED, BOB_UNENROLLED, BOT, SYSTEM_USER] })
+      .mockResolvedValueOnce({ users: [ADMIN_SELF, { ...ALICE_ENROLLED, twoFactorEnabled: false }, BOB_UNENROLLED, BOT, SYSTEM_USER] })
 
     renderAt('/Spaces-1/settings/users/Users-7', true)
     await screen.findByRole('heading', { name: 'Alice' })
+    expect(screen.getByText('2FA Enabled')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Reset 2FA' }))
     const heading = await screen.findByText('Reset Two-Factor Authentication')
@@ -170,6 +190,8 @@ describe('UsersSettings admin 2FA reset', () => {
     fireEvent.click(dialog.getByRole('button', { name: 'Reset 2FA' }))
 
     await waitFor(() => expect(mfaApi.resetUserMfa).toHaveBeenCalledWith(7, { operatorVerificationCode: '123456' }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Reset 2FA' })).toBeNull())
+    expect(await screen.findByText('No 2FA')).toBeInTheDocument()
   })
 
   it('guides the operator to Personal Settings when reset fails with MfaNotEnrolled', async () => {
@@ -190,11 +212,17 @@ describe('UsersSettings admin 2FA reset', () => {
     expect(await dialog.findByRole('link', { name: /Manage 2FA in Personal Settings/i })).toHaveAttribute('href', '/users/me?tab=logins')
   })
 
-  it('hides Reset 2FA for self, service accounts, system users, and callers without UserEdit', async () => {
+  it('hides Reset 2FA for self, unenrolled users, service accounts, system users, and callers without UserEdit', async () => {
     const selfRender = renderAt('/Spaces-1/settings/users/Users-1', true)
     await screen.findByRole('heading', { name: 'Admin' })
     expect(screen.queryByRole('button', { name: 'Reset 2FA' })).toBeNull()
     selfRender.unmount()
+
+    const unenrolledRender = renderAt('/Spaces-1/settings/users/Users-8', true)
+    await screen.findByRole('heading', { name: 'Bob' })
+    expect(screen.getByText('No 2FA')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Reset 2FA' })).toBeNull()
+    unenrolledRender.unmount()
 
     const first = renderAt('/Spaces-1/settings/users/Users-9', true)
     await screen.findByRole('heading', { name: 'Deploy Bot' })

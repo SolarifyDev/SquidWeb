@@ -82,6 +82,21 @@ function ServiceAccountTag() {
   )
 }
 
+function TwoFactorStatusTag({ enabled }: { enabled: boolean }) {
+  return enabled ? (
+    <span
+      className="inline-flex items-center rounded-full px-2 py-0.5 text-[10.5px] font-medium leading-4"
+      style={{ background: 'var(--sq-accent-soft)', color: 'var(--sq-accent-text)' }}
+    >
+      2FA Enabled
+    </span>
+  ) : (
+    <span className="inline-flex items-center rounded-full border border-[var(--sq-border-subtle)] bg-[var(--sq-bg-subtle)] px-2 py-0.5 text-[10.5px] font-medium leading-4 text-[var(--sq-text-tertiary)]">
+      No 2FA
+    </span>
+  )
+}
+
 /** A user's own keys go through the `me` routes; anyone else's through that user's routes. */
 function apiKeySourceFor(user: UserDto, currentUserId: number | null): ApiKeyOwnerSource {
   return user.id === currentUserId ? MY_API_KEYS : { scope: 'user', userId: user.id }
@@ -162,6 +177,7 @@ export function UsersSettings({ canView, canEdit, canResetPassword, spaceId }: U
     if (!canEdit) return false
     if (currentUserId != null && targetUser.id === currentUserId) return false
     if (targetUser.isService || targetUser.isSystem) return false
+    if (targetUser.twoFactorEnabled !== true) return false
     return true
   }, [canEdit, currentUserId])
 
@@ -483,11 +499,14 @@ export function UsersSettings({ canView, canEdit, canResetPassword, spaceId }: U
     setResetMfaError(null)
     setResetMfaNeedsOwnEnrollment(false)
     try {
-      await resetUserMfa(resetMfaTarget.id, { operatorVerificationCode: resetMfaCode })
+      const targetId = resetMfaTarget.id
+      await resetUserMfa(targetId, { operatorVerificationCode: resetMfaCode })
       const name = resetMfaTarget.userName
       setResetMfaTarget(null)
       setResetMfaCode('')
+      setUsers((previous) => previous.map((u) => (u.id === targetId ? { ...u, twoFactorEnabled: false } : u)))
       message.success(`Two-factor authentication has been reset for ${name}. Their active sessions have been signed out.`)
+      void loadUsers()
     } catch (error: any) {
       const kind = readErrorKind(error)
       resetMfaRateLimit.applyRateLimitFromError(error)
@@ -677,6 +696,9 @@ export function UsersSettings({ canView, canEdit, canResetPassword, spaceId }: U
                   <div className="flex items-center gap-3">
                     <h1 className="text-2xl font-semibold text-gray-900 m-0">{selectedUser.displayName || selectedUser.userName}</h1>
                     {selectedUser.isService ? <ServiceAccountTag /> : null}
+                    {!selectedUser.isService && !selectedUser.isSystem && typeof selectedUser.twoFactorEnabled === 'boolean' ? (
+                      <TwoFactorStatusTag enabled={selectedUser.twoFactorEnabled} />
+                    ) : null}
                   </div>
                   <div className="flex items-center gap-2">
                     {isSelfSelectedUser ? (
@@ -909,6 +931,9 @@ export function UsersSettings({ canView, canEdit, canResetPassword, spaceId }: U
                         <span className={user.isDisabled ? 'text-[10.5px] font-medium rounded-full border border-rose-200 px-2 py-0.5 bg-rose-50 text-rose-700' : 'text-[10.5px] font-medium rounded-full border border-emerald-200 px-2 py-0.5 bg-emerald-50 text-emerald-700'}>
                           {user.isDisabled ? 'Disabled' : 'Active'}
                         </span>
+                        {!user.isService && !user.isSystem && typeof user.twoFactorEnabled === 'boolean' ? (
+                          <TwoFactorStatusTag enabled={user.twoFactorEnabled} />
+                        ) : null}
                       </div>
                       <div className="text-xs text-[var(--sq-text-tertiary)] mt-0.5">{user.userName}</div>
                       {user.emailAddress ? <div className="text-xs text-[var(--sq-text-tertiary)]">{user.emailAddress}</div> : null}

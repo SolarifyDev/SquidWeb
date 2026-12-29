@@ -205,6 +205,8 @@ describe('AuthenticationSettings', () => {
     const dialogTitle = await screen.findByText('Confirm Two-Factor Policy Enforcement?')
     const dialog = within(dialogTitle.closest('.ant-modal') as HTMLElement)
     expect(dialog.getByText(/Active password-only sessions will be signed out immediately/i)).toBeInTheDocument()
+    expect(dialog.getByText(/second administrator also has 2FA enabled/i)).toBeInTheDocument()
+    expect(dialog.getByText(/recovery codes and the server encryption master key are securely backed up/i)).toBeInTheDocument()
 
     fireEvent.change(dialog.getByLabelText('Your 6-digit authenticator code'), { target: { value: '654321' } })
     fireEvent.click(dialog.getByRole('button', { name: 'Confirm & Apply Policy' }))

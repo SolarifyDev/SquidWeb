@@ -6,7 +6,6 @@ import {
   handleUnauthorizedSession,
   setAuthSession,
   shouldLogoutOn401,
-  updateAuthToken,
 } from 'utils/auth'
 import { ApiError, apiV2, parseRetryAfterHeader, type ApiResponse } from 'utils/request'
 import { resolveAuthBaseUrl } from 'utils/apiBase'
@@ -29,6 +28,7 @@ export interface UserAccountDto {
   isSystem: boolean
   isDisabled?: boolean
   isService?: boolean
+  twoFactorEnabled?: boolean
   createdDate?: string
   createdAtUtc: string
 }
@@ -49,6 +49,7 @@ export interface CurrentUserDto {
   userName: string
   displayName: string
   isSystem: boolean
+  twoFactorEnabled?: boolean
   emailAddress?: string | null
   createdAtUtc?: string
 }
@@ -56,11 +57,6 @@ export interface CurrentUserDto {
 export interface ChangePasswordCommand {
   userId: number
   currentPassword?: string | null
-  newPassword: string
-}
-
-export interface ChangeMyPasswordCommand {
-  currentPassword: string
   newPassword: string
 }
 
@@ -98,15 +94,21 @@ export function normalizeUserAccount(raw: any): UserAccountDto {
     isSystem: raw?.isSystem === true,
     isDisabled: raw?.isDisabled === true,
     isService: raw?.isService === true,
+    ...(typeof raw?.twoFactorEnabled === 'boolean' ? { twoFactorEnabled: raw.twoFactorEnabled } : {}),
     createdDate: created,
     createdAtUtc: created,
   }
 }
 
 export function normalizeLoginResponse(raw: any): LoginResponseData {
+  const accessToken = typeof raw?.accessToken === 'string' && raw.accessToken ? raw.accessToken : null
+  const rawStage = typeof raw?.stage === 'string' && raw.stage.trim() ? raw.stage.trim() : null
+  // Backwards compatibility with older backends that return `accessToken` without a `stage` field.
+  const stage = (rawStage ?? (accessToken ? 'authenticated' : undefined)) as LoginStage
+
   return {
-    stage: raw?.stage as LoginStage,
-    accessToken: typeof raw?.accessToken === 'string' && raw.accessToken ? raw.accessToken : null,
+    stage,
+    accessToken,
     expiresAtUtc: typeof raw?.expiresAtUtc === 'string' && raw.expiresAtUtc ? raw.expiresAtUtc : null,
     challengeToken: typeof raw?.challengeToken === 'string' && raw.challengeToken ? raw.challengeToken : null,
     challengeExpiresAtUtc:
@@ -125,6 +127,7 @@ function normalizeCurrentUser(raw: any): CurrentUserDto {
     userName: String(raw?.userName ?? raw?.username ?? '').trim(),
     displayName: String(raw?.displayName ?? raw?.name ?? raw?.userName ?? '').trim(),
     isSystem: raw?.isSystem === true,
+    ...(typeof raw?.twoFactorEnabled === 'boolean' ? { twoFactorEnabled: raw.twoFactorEnabled } : {}),
     emailAddress: raw?.emailAddress ?? raw?.email ?? null,
     createdAtUtc: String(raw?.createdAtUtc ?? raw?.createdDate ?? '').trim() || undefined,
   }
@@ -196,24 +199,6 @@ export async function getCurrentUser(): Promise<CurrentUserDto> {
 
   const data = await apiV2.get<any>('/v2/users/me')
   return normalizeCurrentUser(data?.userAccount ?? data?.user ?? data)
-}
-
-/**
- * Self-service password change via `/v2/users/me/password`.
- * Immediately replaces the local JWT when the server issues an upgraded token for the new `sign_in_version`.
- */
-export async function changeMyPassword(command: ChangeMyPasswordCommand): Promise<ChangePasswordResponseData | null> {
-  ensureSignedIn()
-
-  const data = await apiV2.post<ChangePasswordResponseData | null, ChangeMyPasswordCommand>(
-    '/v2/users/me/password',
-    command,
-    { checksPassword: true },
-  )
-  if (data?.accessToken) {
-    updateAuthToken(data.accessToken, data.expiresAtUtc)
-  }
-  return data ?? null
 }
 
 /** Changes a password. One's own change ends every sign-in made before it, so this browser carries on with the one in the answer. */
