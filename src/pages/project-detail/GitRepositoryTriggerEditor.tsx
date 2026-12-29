@@ -696,6 +696,11 @@ export default function GitRepositoryTriggerEditor({
                                     <div className="mt-1.5 text-[11.5px] leading-4 text-[var(--sq-text-tertiary)]">
                                       Choose a Username/Password or Token deployment account for a private repository.
                                       Leave the credential empty for a public repository.
+                                      <div className="mt-1 break-words">
+                                        Private repository access is denied by default. An administrator must allow the repository’s
+                                        exact HTTPS origin (host and port) for this account in the server setting{' '}
+                                        <code>GitSource:CredentialOrigins:{selectedRepository.accountId ?? '<accountId>'}</code>.
+                                      </div>
                                     </div>
                                     {options.accountError && (
                                       <div className="mt-1 text-[11.5px] text-amber-700">

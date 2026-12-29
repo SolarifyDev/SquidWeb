@@ -99,6 +99,7 @@ export default function GitRepositoryTriggerHistory({
   const { hasPermission } = usePermissions()
   const canViewRelease = hasPermission('ReleaseView')
   const latestRun = runs[0]
+  const noRuns = !loading && !error && !latestRun
   const latestReleaseId = !canViewRelease ? null : trigger.lastReleaseId ?? runs.find((run) => (
     run.actionType === 'CreateRelease' && run.status === 'ReleaseCreated' && run.releaseId != null
   ))?.releaseId ?? null
@@ -171,19 +172,21 @@ export default function GitRepositoryTriggerHistory({
         hasBorder
       >
         <div className="max-w-[640px]" aria-hidden={!executionOpen} ref={(node) => { if (node) node.inert = !executionOpen }}>
+          {(trigger.lastCheckedAt || trigger.lastOutcome || noRuns) && (
+            <p className="m-0 text-[13.5px] leading-6 text-[var(--sq-text-secondary)]">
+              {trigger.lastCheckedAt && <>Last checked {formatTriggerLongDate(trigger.lastCheckedAt)}</>}
+              {trigger.lastOutcome && <span className="block">{trigger.lastOutcome}</span>}
+              {!trigger.lastCheckedAt && !trigger.lastOutcome && 'No recorded checks yet.'}
+              {noRuns && trigger.isAvailable && !trigger.isDisabled && trigger.nextDueAt && (
+                <span className="block">Next check {formatTriggerLongDate(trigger.nextDueAt)}</span>
+              )}
+            </p>
+          )}
           {error ? (
             <Alert type="error" showIcon message={error} action={<button type="button" className="sq-btn sq-btn-neutral" onClick={() => setReload((value) => value + 1)}>Retry</button>} />
           ) : loading ? (
             <p className="m-0 text-[13.5px] text-[var(--sq-text-tertiary)]">Loading trigger history…</p>
-          ) : !latestRun ? (
-            <p className="m-0 text-[13.5px] leading-6 text-[var(--sq-text-secondary)]">
-              {trigger.lastCheckedAt ? <>Last checked {formatTriggerLongDate(trigger.lastCheckedAt)}</> : 'No recorded checks yet.'}
-              {trigger.lastOutcome && <span className="block">{trigger.lastOutcome}</span>}
-              {trigger.isAvailable && !trigger.isDisabled && trigger.nextDueAt && (
-                <span className="block">Next check {formatTriggerLongDate(trigger.nextDueAt)}</span>
-              )}
-            </p>
-          ) : (
+          ) : latestRun && (
             <div className="flex flex-col gap-1">
               <DetailRow label="Outcome:"><OutcomeValue status={latestRun.status} /></DetailRow>
               <DetailRow label="Reason:">{latestRun.reason || '—'}</DetailRow>

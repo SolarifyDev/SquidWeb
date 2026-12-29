@@ -9,6 +9,7 @@ import { getLifecycles, type LifecycleDto } from 'pages/apis/lifecycle'
 import { getProject, getProjects, type ProjectDto } from 'pages/apis/project'
 import { changeProjectTrigger, createProjectTrigger, getProjectGitTriggerSources, getProjectTrigger, getProjectTriggerHistory, getProjectTriggers, updateProjectTrigger, type ProjectTriggerDetail } from 'pages/apis/projectTrigger'
 import GitRepositoryTriggerEditor, { gitRepositoryCreateRelease, GitRepositoryTriggerSummary } from './GitRepositoryTriggerEditor'
+import { formatTriggerLongDate } from './GitRepositoryTriggerHistory'
 import { gitRepositorySourcesFromApi, isEngineSupportedGitUrl, isGitBranch, isGitRepositoryUrl, readGitRepositorySources } from './gitRepositoryTriggerModel'
 import ProjectTriggers from './ProjectTriggers'
 
@@ -225,6 +226,29 @@ it.each([
   expect(getProjectTriggerHistory).toHaveBeenCalledTimes(1)
 })
 
+it.each(['editable', 'read-only'])('shows a failed check alongside the previous successful run on the %s detail page', async (page) => {
+  if (page === 'read-only') hasPermission.mockImplementation((permission) => permission === 'ReleaseView')
+  const lastCheckedAt = '2026-12-08T02:00:00Z'
+  vi.mocked(getProjectTrigger).mockResolvedValue({
+    ...trigger, lastCheckedAt, lastOutcome: 'Repository authentication failed.', lastReleaseId: 42,
+  })
+  vi.mocked(getProjectTriggerHistory).mockResolvedValue({
+    totalCount: 1,
+    items: [{
+      ...gitRepositoryCreateRelease,
+      id: 54, triggerId: 31, revision: 2, executionUserId: 8,
+      observedAt: '2026-12-08T01:00:00Z', completedAt: '2026-12-08T01:00:30Z',
+      status: 'ReleaseCreated', reason: null, attempts: 1,
+      environmentId: null, machineId: null, baselineDeploymentId: null,
+      releaseId: 42, deploymentId: null, taskId: null,
+    }],
+  })
+  renderTriggerDetail()
+
+  expect(await screen.findByText('Release created')).toBeInTheDocument()
+  expect(screen.getByText(`Last checked ${formatTriggerLongDate(lastCheckedAt)}`)).toHaveTextContent('Repository authentication failed.')
+})
+
 it('uses the canonical Git trigger sources API instead of scanning deployment steps', async () => {
   vi.mocked(getProjectGitTriggerSources).mockResolvedValue({
     totalCount: 1,
@@ -424,6 +448,8 @@ it('submits a branch override and a private-repository credential', async () => 
   const credential = screen.getByRole('combobox', { name: 'Credential for repo' })
   fireEvent.mouseDown(credential)
   fireEvent.click(await screen.findByText('Git Credentials', { selector: '.ant-select-item-option-content' }))
+  expect(screen.getByText(/Private repository access is denied by default/)).toBeInTheDocument()
+  expect(await screen.findByText('GitSource:CredentialOrigins:9')).toBeInTheDocument()
 
   const save = screen.getByRole('button', { name: 'Create Trigger' })
   await waitFor(() => expect(save).not.toBeDisabled())
