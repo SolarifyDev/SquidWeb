@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { AUTH_EXPIRES_AT_KEY, AUTH_TOKEN_KEY, clearAuthSession, setAuthSession } from 'utils/auth'
 import { envelope, fakeApiServer } from 'utils/fakeApiServer'
-import { changeMyPassword } from './account'
 import {
   completeMfaPasswordChallenge,
   confirmMfaChallengeEnrollment,
@@ -151,27 +150,6 @@ describe('MFA and authentication settings API client', () => {
       url: '/v2/users/me/mfa/enrollment/confirm',
       params: undefined,
       data: { code: '123456' },
-    })
-  })
-
-  it('immediately replaces the stored JWT on self password change via /v2/users/me/password', async () => {
-    server = fakeApiServer({
-      status: 200,
-      body: envelope({
-        accessToken: 'refreshed-pw-jwt',
-        expiresAtUtc: '2026-12-25T02:00:00Z',
-      }),
-    })
-
-    await changeMyPassword({ currentPassword: 'old-password', newPassword: 'new-password' })
-
-    expect(window.localStorage.getItem(AUTH_TOKEN_KEY)).toBe('refreshed-pw-jwt')
-    expect(window.localStorage.getItem(AUTH_EXPIRES_AT_KEY)).toBe('2026-12-25T02:00:00Z')
-    expect(server.sent[0]).toEqual({
-      method: 'POST',
-      url: '/v2/users/me/password',
-      params: undefined,
-      data: { currentPassword: 'old-password', newPassword: 'new-password' },
     })
   })
 

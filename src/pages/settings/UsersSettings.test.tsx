@@ -18,7 +18,7 @@ vi.mock('pages/apis/apiKey', async (importOriginal) => {
 })
 
 vi.mock('pages/apis/team', () => ({ getTeams: vi.fn().mockResolvedValue({ teams: [] }), getTeamMembers: vi.fn().mockResolvedValue({ members: [] }) }))
-vi.mock('pages/apis/account', () => ({ changeMyPassword: vi.fn(), changePassword: vi.fn(), updateUserStatus: vi.fn() }))
+vi.mock('pages/apis/account', () => ({ changePassword: vi.fn(), updateUserStatus: vi.fn() }))
 vi.mock('pages/apis/mfa', async (importOriginal) => {
   const actual = await importOriginal<typeof import('pages/apis/mfa')>()
   return { ...actual, resetUserMfa: vi.fn() }

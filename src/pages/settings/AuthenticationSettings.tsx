@@ -769,12 +769,21 @@ export function AuthenticationSettings() {
       >
         <form onSubmit={(event) => void handleConfirmSave(event)} className="space-y-4 pt-2">
           {impact.enforcesNewUsers ? (
-            <Alert
-              type="warning"
-              showIcon
-              message="Active password-only sessions will be signed out immediately"
-              description="Affected browser sessions without two-factor authentication will be prompted to sign in again and bind 2FA on their next request. Already-running background tasks and deployments, exempt users, service accounts, and API keys are unaffected."
-            />
+            <>
+              <Alert
+                type="warning"
+                showIcon
+                message="Active password-only sessions will be signed out immediately"
+                description="Affected browser sessions without two-factor authentication will be prompted to sign in again and bind 2FA on their next request. Already-running background tasks and deployments, exempt users, service accounts, and API keys are unaffected."
+              />
+              <div className="rounded-lg border border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)] px-3.5 py-2.5 text-xs text-[var(--sq-text-secondary)]">
+                <div className="mb-1 font-medium text-[var(--sq-text-primary)]">Before enforcing, confirm recovery readiness</div>
+                <ul className="m-0 list-disc space-y-1 pl-4">
+                  <li>A second administrator also has 2FA enabled — a sole administrator who loses both their authenticator and recovery codes cannot recover via the UI.</li>
+                  <li>Your recovery codes and the server encryption master key are securely backed up.</li>
+                </ul>
+              </div>
+            </>
           ) : (
             <Alert
               type="info"

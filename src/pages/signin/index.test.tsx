@@ -343,4 +343,44 @@ describe('SignInPage MFA state machine', () => {
     expect(await screen.findByTestId('totp-manual-key')).toHaveTextContent('REFRESHEDKEY1234')
     expect(screen.getByLabelText('6-digit verification code')).toHaveValue('')
   })
+
+  it('still allows submitting 2FA verification when local device clock is ahead of server challengeExpiresAtUtc', async () => {
+    // Simulate a laptop clock 6 minutes ahead of the server (challengeExpiresAtUtc appears in the past locally).
+    const sixMinutesAgo = new Date(Date.now() - 6 * 60 * 1000).toISOString()
+    vi.mocked(accountApi.login).mockResolvedValueOnce({
+      stage: 'mfa-required',
+      accessToken: null,
+      expiresAtUtc: null,
+      challengeToken: 'clock-skew-challenge',
+      challengeExpiresAtUtc: sixMinutesAgo,
+      factorType: 'totp',
+      userAccount: ALICE,
+      mustChangePassword: false,
+    })
+    vi.mocked(mfaApi.verifyMfaChallenge).mockResolvedValueOnce({
+      stage: 'authenticated',
+      accessToken: 'skew-ok-jwt',
+      expiresAtUtc: '2099-12-24T01:00:00Z',
+      challengeToken: null,
+      challengeExpiresAtUtc: null,
+      factorType: null,
+      userAccount: ALICE,
+      mustChangePassword: false,
+    })
+
+    renderSignIn()
+    submitCredentials()
+
+    const codeInput = await screen.findByLabelText('6-digit verification code')
+    expect(codeInput).toBeEnabled()
+    expect(screen.getByText(/may have expired according to your device clock/i)).toBeInTheDocument()
+
+    fireEvent.change(codeInput, { target: { value: '654321' } })
+    const verifyBtn = screen.getByRole('button', { name: 'Verify' })
+    expect(verifyBtn).toBeEnabled()
+    fireEvent.click(verifyBtn)
+
+    expect(await screen.findByTestId('projects-home')).toBeInTheDocument()
+    expect(window.localStorage.getItem(AUTH_TOKEN_KEY)).toBe('skew-ok-jwt')
+  })
 })

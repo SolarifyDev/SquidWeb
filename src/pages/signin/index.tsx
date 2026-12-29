@@ -318,8 +318,7 @@ const SignInPage = () => {
     newPassword.trim().length >= 6 &&
     confirmPassword.length > 0 &&
     !submitting &&
-    !rateLimit.isRateLimited &&
-    !challengeExpiry.isExpired
+    !rateLimit.isRateLimited
 
   const handlePasswordChangeSubmit = async (e: FormEvent) => {
     e.preventDefault()
@@ -354,8 +353,7 @@ const SignInPage = () => {
     enrollmentSetup != null &&
     enrollCode.length === 6 &&
     !submitting &&
-    !rateLimit.isRateLimited &&
-    !challengeExpiry.isExpired
+    !rateLimit.isRateLimited
 
   const handleEnrollmentConfirmSubmit = async (e: FormEvent) => {
     e.preventDefault()
@@ -418,7 +416,6 @@ const SignInPage = () => {
     challenge != null &&
     !submitting &&
     !rateLimit.isRateLimited &&
-    !challengeExpiry.isExpired &&
     (verifyMode === 'totp' ? verifyCode.length === 6 : normalizeRecoveryCode(recoveryCode).length > 0)
 
   const handleVerifySubmit = async (e: FormEvent) => {
@@ -476,7 +473,7 @@ const SignInPage = () => {
             }`}
           >
             <ClockCircleOutlined />
-            {challengeExpiry.isExpired ? 'Expired' : `Expires in ${challengeExpiry.formatted}`}
+            {challengeExpiry.isExpired ? 'May be expired' : `Expires in ${challengeExpiry.formatted}`}
           </span>
         ) : null}
       </div>
@@ -646,9 +643,9 @@ const SignInPage = () => {
               </div>
 
               {challengeExpiry.isExpired ? (
-                <div role="alert" className="flex items-start gap-2.5 rounded-[11px] border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-[13px] text-amber-900">
-                  <ExclamationCircleFilled className="mt-0.5 flex-shrink-0 text-amber-500" />
-                  <span>This verification session has expired. Return to sign in to start again.</span>
+                <div role="status" className="flex items-start gap-2.5 rounded-[11px] border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-[13px] text-amber-900">
+                  <InfoCircleFilled className="mt-0.5 flex-shrink-0 text-amber-500" />
+                  <span>This verification session may have expired according to your device clock. You can still submit, or return to sign in to start again.</span>
                 </div>
               ) : null}
 
@@ -708,13 +705,13 @@ const SignInPage = () => {
                     onCodeChange={setEnrollCode}
                     error={error}
                     rateLimitSeconds={rateLimit.remainingSeconds}
-                    disabled={submitting || challengeExpiry.isExpired}
+                    disabled={submitting}
                     inputId="signin-enroll-code"
                   />
                   <div className="flex justify-end">
                     <button
                       type="button"
-                      disabled={submitting || challengeExpiry.isExpired}
+                      disabled={submitting}
                       onClick={() => setSetupReloadCount((count) => count + 1)}
                       className="inline-flex items-center gap-1 border-0 bg-transparent text-xs text-[var(--sq-text-tertiary)] hover:text-[var(--sq-accent-text)] cursor-pointer disabled:opacity-50"
                     >
@@ -729,24 +726,22 @@ const SignInPage = () => {
                     <ExclamationCircleFilled className="mt-0.5 flex-shrink-0 text-rose-500" />
                     <span>{error}</span>
                   </div>
-                  {!challengeExpiry.isExpired ? (
-                    <button
-                      type="button"
-                      disabled={rateLimit.isRateLimited}
-                      onClick={() => setSetupReloadCount((count) => count + 1)}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--sq-border-control)] bg-[var(--sq-bg-surface)] px-3 py-1.5 text-xs font-medium text-[var(--sq-text-primary)] hover:bg-[var(--sq-bg-hover)] cursor-pointer"
-                    >
-                      <ReloadOutlined />
-                      <span>Retry loading QR code</span>
-                    </button>
-                  ) : null}
+                  <button
+                    type="button"
+                    disabled={rateLimit.isRateLimited}
+                    onClick={() => setSetupReloadCount((count) => count + 1)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--sq-border-control)] bg-[var(--sq-bg-surface)] px-3 py-1.5 text-xs font-medium text-[var(--sq-text-primary)] hover:bg-[var(--sq-bg-hover)] cursor-pointer"
+                  >
+                    <ReloadOutlined />
+                    <span>Retry loading QR code</span>
+                  </button>
                 </div>
               ) : null}
 
               {challengeExpiry.isExpired ? (
-                <div role="alert" className="flex items-start gap-2.5 rounded-[11px] border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-[13px] text-amber-900">
-                  <ExclamationCircleFilled className="mt-0.5 flex-shrink-0 text-amber-500" />
-                  <span>This setup session has expired. Return to sign in to start again.</span>
+                <div role="status" className="flex items-start gap-2.5 rounded-[11px] border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-[13px] text-amber-900">
+                  <InfoCircleFilled className="mt-0.5 flex-shrink-0 text-amber-500" />
+                  <span>This setup session may have expired according to your device clock. You can still submit your code, or return to sign in to start again.</span>
                 </div>
               ) : null}
 
@@ -800,7 +795,7 @@ const SignInPage = () => {
                     autoComplete="one-time-code"
                     maxLength={12}
                     autoFocus
-                    disabled={submitting || challengeExpiry.isExpired}
+                    disabled={submitting}
                     value={verifyCode}
                     onChange={(e) => setVerifyCode(normalizeTotpCode(e.target.value))}
                     className={`${INPUT_CLASS} font-mono text-[18px] tracking-[0.25em] text-center`}
@@ -817,7 +812,7 @@ const SignInPage = () => {
                     type="text"
                     autoComplete="off"
                     autoFocus
-                    disabled={submitting || challengeExpiry.isExpired}
+                    disabled={submitting}
                     value={recoveryCode}
                     onChange={(e) => setRecoveryCode(e.target.value)}
                     className={`${INPUT_CLASS} font-mono`}
@@ -830,9 +825,9 @@ const SignInPage = () => {
               )}
 
               {challengeExpiry.isExpired ? (
-                <div role="alert" className="flex items-start gap-2.5 rounded-[11px] border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-[13px] text-amber-900">
-                  <ExclamationCircleFilled className="mt-0.5 flex-shrink-0 text-amber-500" />
-                  <span>This verification session has expired. Return to sign in to start again.</span>
+                <div role="status" className="flex items-start gap-2.5 rounded-[11px] border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-[13px] text-amber-900">
+                  <InfoCircleFilled className="mt-0.5 flex-shrink-0 text-amber-500" />
+                  <span>This verification session may have expired according to your device clock. You can still submit, or return to sign in to start again.</span>
                 </div>
               ) : null}
 
