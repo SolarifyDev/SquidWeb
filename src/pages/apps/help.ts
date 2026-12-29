@@ -3,7 +3,7 @@ import type { PublishAppCommand, PublishHelp } from 'pages/apis/apps'
 type Help = PublishHelp | null | undefined
 
 /** The fields of a publish this page can ask for again, in the order they are asked. */
-const CHANGEABLE = ['name', 'sourceAddress', 'accessToken', 'machineId', 'containerPort', 'healthPath', 'variables'] as const
+const CHANGEABLE = ['name', 'sourceAddress', 'accessToken', 'machineId', 'parts', 'containerPort', 'healthPath', 'variables'] as const
 
 export type ChangeableField = (typeof CHANGEABLE)[number]
 
@@ -16,7 +16,7 @@ export const helpsTo = (help: Help, action: string) => Boolean(help?.actions.inc
 export function fieldsToChange(help: Help, command: PublishAppCommand | undefined): ChangeableField[] {
   if (!command || !helpsTo(help, 'change_field')) return []
 
-  return CHANGEABLE.filter((field) => help?.fields?.includes(field) && !(command.projectId && (field === 'name' || field === 'machineId')))
+  return CHANGEABLE.filter((field) => help?.fields?.includes(field) && !(command.projectId && (field === 'name' || field === 'machineId')) && (field !== 'parts' || Boolean(command.parts?.length)))
 }
 
 export const isFixedInSettings = (help: Help) => helpsTo(help, 'change_field') && Boolean(help?.fields?.some((field) => IN_SETTINGS.includes(field)))

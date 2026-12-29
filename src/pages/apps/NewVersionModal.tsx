@@ -7,6 +7,7 @@ import { fieldErrorFor, readFieldErrors } from 'utils/apiErrors'
 import { findingOf, packageProblemOf } from './appsModel'
 import { DropZone } from './DropZone'
 import { GitSource } from './GitSource'
+import { partsRefusedBy } from './parts'
 import { startPublish, type Started } from './setups'
 import { discardProject, uploadProject, type UploadedProject } from './uploadProject'
 import { usePublishQuestions, type Answers } from './usePublishQuestions'
@@ -88,7 +89,7 @@ export function NewVersionModal({ app, toApp, spaceId, steps, onStepsStale, open
     try {
       await start(project, answers, openedAt)
     } catch (error) {
-      if (closed.current === openedAt) setFailure(apiErrorMessage(error, 'The new version could not be published.'))
+      if (closed.current === openedAt) setFailure(partsRefusedBy(error) ?? apiErrorMessage(error, 'The new version could not be published.'))
     } finally {
       setPercent(null)
     }
@@ -105,7 +106,8 @@ export function NewVersionModal({ app, toApp, spaceId, steps, onStepsStale, open
     try {
       const project = await uploadProject(content, spaceId, { ...(toApp ? { appId: app.projectId } : { packageId: app.packageId }), onProgress: setPercent, signal: controller.signal })
 
-      if (controller.signal.aborted || !findingOf(project.recommendations)) {
+      // How an app of several parts is built is in the app, so its files alone do not say whether they will do. The server does.
+      if (controller.signal.aborted || (!app.parts?.length && !findingOf(project.recommendations))) {
         await discardProject(spaceId, project)
         if (!controller.signal.aborted) setFailure(packageProblemOf(project.recommendations) ?? 'Squid found nothing in it that it knows how to run, so it was not published.')
         return
@@ -114,7 +116,7 @@ export function NewVersionModal({ app, toApp, spaceId, steps, onStepsStale, open
       // With the publish from here on: a question about it can take long, and the steps can change meanwhile.
       await start(project, aboutSteps, openedAt)
     } catch (error) {
-      if (!controller.signal.aborted) setFailure(apiErrorMessage(error, 'The new version could not be published.'))
+      if (!controller.signal.aborted) setFailure(partsRefusedBy(error) ?? apiErrorMessage(error, 'The new version could not be published.'))
     } finally {
       setPercent(null)
     }

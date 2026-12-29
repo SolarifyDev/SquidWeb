@@ -5,6 +5,8 @@ import type { PackageVariable } from 'pages/apis/builtInPackages'
 export interface VariableRow {
   key: string
   name: string
+  /** The part it is for, where rows of several stand together. */
+  part?: string
   /** Typed by the person, so they may still change it. */
   isOwnName: boolean
   value: string
@@ -41,7 +43,7 @@ export function rowsOf(known: PackageVariable[] = [], stored: AppVariable[] = []
 
 /** What was given before, to be given again. */
 export function rowsAgain(given: AppVariableInput[]): VariableRow[] {
-  return given.map((variable) => ({ key: `again-${variable.name}`, name: variable.name, isOwnName: false, value: variable.value ?? '', isSensitive: variable.isSensitive !== false, generate: Boolean(variable.generate), remove: Boolean(variable.remove), required: true }))
+  return given.map((variable) => ({ key: `again-${variable.part ?? ''}/${variable.name}`, name: variable.name, ...(variable.part ? { part: variable.part } : {}), isOwnName: false, value: variable.value ?? '', isSensitive: variable.isSensitive !== false, generate: Boolean(variable.generate), remove: Boolean(variable.remove), required: true }))
 }
 
 let added = 0
@@ -54,7 +56,7 @@ export const isChanged = (row: VariableRow) => row.remove || row.generate || isT
 
 /** What the publish is told: only what changes, as a variable that is not named keeps what it has. */
 export function inputsOf(rows: VariableRow[]): AppVariableInput[] {
-  return rows.filter(isChanged).map(({ name, value, isSensitive, generate, remove }) => (remove ? { name: name.trim(), remove } : generate ? { name: name.trim(), isSensitive: true, generate } : { name: name.trim(), value, isSensitive }))
+  return rows.filter(isChanged).map(({ name, part, value, isSensitive, generate, remove }) => ({ name: name.trim(), ...(part ? { part } : {}), ...(remove ? { remove } : generate ? { isSensitive: true, generate } : { value, isSensitive }) }))
 }
 
 /** Named by the project as needed, and without a value. Whoever knows better may publish without it. */
@@ -80,7 +82,7 @@ export function rowProblem(row: VariableRow, rows: VariableRow[]) {
 
   if (row.isOwnName && !name) return row.value ? 'Give it a name.' : null
   if (row.isOwnName && (/[\s=]/.test(name) || name.startsWith('#'))) return 'A name has no spaces and no =, and does not start with #.'
-  if (row.isOwnName && rows.some((other) => other !== row && sameName(other.name.trim(), name))) return `${name} is in the list already.`
+  if (row.isOwnName && rows.some((other) => other !== row && !other.part && sameName(other.name.trim(), name))) return `${name} is in the list already.`
   if ((row.isOwnName || row.required) && !isChanged(row)) return `Give ${name} a value, or leave it out.`
   if (row.value === '' && !row.generate && isChanged(row) && !row.remove) return `Give ${name} a value, or take it away.`
 
@@ -119,9 +121,12 @@ export function holdVariables(setupId: number) {
   }
 }
 
-/** The publish as it may be kept with the page: with the names, and without any value or access token. */
+/** The publish as it may be kept with the page: with the names, and without any value or access token. Its parts are left out, as a start command may hold a secret; the run has them. */
 export function withoutValues({ accessToken: _token, accessTokenUser: _user, ...command }: PublishAppCommand): PublishAppCommand {
-  return command.variables ? { ...command, variables: command.variables.map(({ name, isSensitive, generate, remove }) => ({ name, ...(isSensitive === undefined ? {} : { isSensitive }), ...(generate ? { generate } : {}), ...(remove ? { remove } : {}) })) } : command
+  const kept = { ...command }
+  delete kept.parts
+
+  return kept.variables ? { ...kept, variables: kept.variables.map(({ name, part, isSensitive, generate, remove }) => ({ name, ...(part ? { part } : {}), ...(isSensitive === undefined ? {} : { isSensitive }), ...(generate ? { generate } : {}), ...(remove ? { remove } : {}) })) } : kept
 }
 
 /** The publish that was kept, with its values when they are still there. `lost` when they are not, so nobody sends it without them. */

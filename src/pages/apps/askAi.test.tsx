@@ -336,6 +336,20 @@ describe('the answer', () => {
     expect(startSetup.mock.lastCall![0]).toMatchObject({ version: '1.0.1', containerPort: 8080, healthPath: '/health' })
   })
 
+  it('aPort_OfAnAppOfSeveralParts_FillsThePublicOne', async () => {
+    getApp.mockResolvedValue(app(undefined, { parts: [{ name: 'web', port: 3000, public: true }, { name: 'worker' }] }))
+    await openAnswer(proposal())
+    press('Use it: Port 8080')
+    press('Look at it in Settings')
+    press('Save and publish again')
+    await waitFor(() => expect(startSetup).toHaveBeenCalled())
+
+    const sent = startSetup.mock.lastCall![0] as PublishAppCommand
+    expect(sent.containerPort).toBeUndefined()
+    expect(sent.parts).toEqual([expect.objectContaining({ name: 'web', port: 8080, public: true }), expect.objectContaining({ name: 'worker' })])
+    expect(sent.parts![1].port).toBeUndefined()
+  })
+
   it('closingWithTheCross_TakesWhatWasUsedAlong_AndNothingWhenNothingWas', async () => {
     await openAnswer(proposal())
     press('Close')

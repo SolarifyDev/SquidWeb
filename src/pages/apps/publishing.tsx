@@ -15,6 +15,7 @@ import { ChangeFields } from './ChangeFields'
 import { fieldsToChange, helpsTo } from './help'
 import { PublishProgress } from './PublishProgress'
 import { copyNoteOf, endedForPublicNames, endOfSetup, isSetupOver, nameOfSetup, notesOfSource, pathOfStarted, portRepairOf, reachedTheServer, scriptsThatEnded, startPublish, stateOfStarted, stepsThatEnded } from './setups'
+import { partsRefusedBy } from './parts'
 import { PublicNamesQuestion } from './PublicNames'
 import { ScriptsQuestion } from './ScriptsQuestion'
 import { StepRow } from './StepRow'
@@ -88,7 +89,9 @@ const PublishingPage = () => {
   const [stopping, setStopping] = useState(false)
   const [starting, setStarting] = useState(false)
   // Only the page it was started from knows all that was asked for. Elsewhere, publishing again from the start asks the same question.
-  const kept = (useLocation().state as { command?: PublishAppCommand } | null)?.command
+  const started = (useLocation().state as { command?: PublishAppCommand } | null)?.command
+  // Its parts are not kept with the page, but the run has them.
+  const kept = started && setup?.parts ? { ...started, parts: setup.parts } : started
   // The values of its variables are only in memory. Once they are gone it is asked for them again, and never sent without.
   const { command: asked, lost } = withValues(kept, setupId)
   const command = lost ? undefined : asked
@@ -151,7 +154,7 @@ const PublishingPage = () => {
       const started = await startPublish(again)
       navigate(pathOfStarted(space.slug, started), { replace: true, state: stateOfStarted(started) })
     } catch (failure) {
-      message.error(apiErrorMessage(failure, 'Publishing could not be started.'))
+      message.error(partsRefusedBy(failure) ?? apiErrorMessage(failure, 'Publishing could not be started.'))
       // They may be others by now, and then the answer was about steps that are gone.
       if (again.steps) readSteps()
     } finally {
