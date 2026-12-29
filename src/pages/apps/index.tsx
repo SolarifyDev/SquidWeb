@@ -12,6 +12,7 @@ import type { DroppedContent } from 'pages/packages/dropEntries'
 import { describeProblem, displayAddress, PUBLISH_PERMISSIONS, STATUS, timeAgo, whereItRuns } from './appsModel'
 import { DropZone } from './DropZone'
 import { GitSource } from './GitSource'
+import { LeftDatabases } from './LeftDatabases'
 import { LeftFiles } from './LeftFiles'
 import { nameOfSetup, openSetups, pathOfSetup } from './setups'
 import { usePolling } from './usePolling'
@@ -68,6 +69,7 @@ const Apps = () => {
         <DropZone onChosen={startWith} />
         <GitSource action="Continue" onChosen={(sourceAddress) => navigate(`/${space.slug}/apps/new`, { state: { sourceAddress } })} />
         <LeftFiles key={space.id} />
+        <LeftDatabases key={`databases-${space.id}`} />
       </PageContainer>
     )
   }
@@ -94,6 +96,7 @@ const Apps = () => {
     >
       {renderBody()}
       <LeftFiles key={space.id} />
+      <LeftDatabases key={`databases-${space.id}`} />
     </ListPage>
   )
 }

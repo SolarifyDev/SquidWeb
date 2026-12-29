@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Checkbox, Modal, Progress } from 'antd'
-import type { AppDetail, AppSteps } from 'pages/apis/apps'
+import { getAppVariables, type AppDetail, type AppSteps } from 'pages/apis/apps'
 import type { DroppedContent } from 'pages/packages/dropEntries'
 import { apiErrorMessage } from 'pages/packages/packageUi'
 import { fieldErrorFor, readFieldErrors } from 'utils/apiErrors'
-import { findingOf, folderError, packageProblemOf, type Finding } from './appsModel'
+import { findingOf, folderError, isAboutDatabase, packageProblemOf, POSTGRESQL, variableNameError, type Finding } from './appsModel'
+import { DatabaseField } from './DatabaseField'
 import { DropZone } from './DropZone'
 import { GitSource } from './GitSource'
 import { KeepFolderField } from './KeepFolderField'
@@ -19,6 +20,8 @@ interface NewVersionModalProps {
   spaceId: number
   /** Whether the server can keep a folder of the app. */
   canKeep: boolean
+  /** Whether the server can make a database for the app. */
+  canHaveDatabase: boolean
   /** Absent when they are not known. */
   steps?: AppSteps | null
   onStepsStale: () => void
@@ -27,14 +30,21 @@ interface NewVersionModalProps {
   onPublished: (started: Started) => void
 }
 
+/** Whether the app is given the address of a database already. What cannot be read is taken as one, so nobody is asked for nothing. */
+const hasOwnDatabase = (projectId: number) => getAppVariables(projectId).then(({ items }) => items.some(({ name }) => isAboutDatabase(name)), () => true)
+
 /** A new version keeps the app's name, server and settings, so there is nothing to review: it is uploaded and published. */
-export function NewVersionModal({ app, toApp, spaceId, canKeep, steps, onStepsStale, open, onClose, onPublished }: NewVersionModalProps) {
+export function NewVersionModal({ app, toApp, spaceId, canKeep, canHaveDatabase, steps, onStepsStale, open, onClose, onPublished }: NewVersionModalProps) {
   const [percent, setPercent] = useState<number | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
   const { ask, questionOf, clear } = usePublishQuestions()
   // The new version writes files, and nobody said yet whether they are kept.
   const [writes, setWrites] = useState<Finding['writesFiles']>()
   const [folder, setFolder] = useState('')
+  // The file that shows it needs a database, and nobody said yet where that is.
+  const [neededBy, setNeededBy] = useState<string>()
+  const [wantsDatabase, setWantsDatabase] = useState(false)
+  const [databaseVariable, setDatabaseVariable] = useState('')
   const [tried, setTried] = useState(false)
   // The steps that may be lost, by what they were when somebody said so.
   const [replaced, setReplaced] = useState<string | null>(null)
@@ -118,9 +128,15 @@ export function NewVersionModal({ app, toApp, spaceId, canKeep, steps, onStepsSt
         return
       }
 
-      if (canKeep && finding.writesFiles && typeof app.keepFolder !== 'string') {
+      const newlyWrites = canKeep && typeof app.keepFolder !== 'string' ? finding.writesFiles : undefined
+      const newlyNeeds = finding.needsDatabase && canHaveDatabase && typeof app.database !== 'string' && !(await hasOwnDatabase(app.projectId)) ? finding.needsDatabase : undefined
+
+      if (controller.signal.aborted) return void discardProject(spaceId, project)
+
+      if (newlyWrites || newlyNeeds) {
         asked.current = project
-        setWrites(finding.writesFiles)
+        setWrites(newlyWrites)
+        setNeededBy(newlyNeeds)
         return
       }
 
@@ -132,12 +148,13 @@ export function NewVersionModal({ app, toApp, spaceId, canKeep, steps, onStepsSt
     }
   }
 
-  const publishWithFolder = () => {
+  const publishWithData = () => {
     setTried(true)
-    if (folderError(folder)) return
+    if ((writes && folderError(folder)) || (wantsDatabase && variableNameError(databaseVariable))) return
 
     setWrites(undefined)
-    void publishWith({ keepFolder: folder.trim() })
+    setNeededBy(undefined)
+    void publishWith({ ...(writes ? { keepFolder: folder.trim() } : {}), ...(neededBy ? { database: wantsDatabase ? POSTGRESQL : '' } : {}), ...(neededBy && wantsDatabase && databaseVariable.trim() ? { databaseVariable: databaseVariable.trim() } : {}) })
   }
 
   // Nothing is uploaded, so there is nothing to take back either: a question about it is asked by its own page.
@@ -164,21 +181,27 @@ export function NewVersionModal({ app, toApp, spaceId, canKeep, steps, onStepsSt
     setReplaced(null)
     setWrites(undefined)
     setFolder('')
+    setNeededBy(undefined)
+    setWantsDatabase(false)
+    setDatabaseVariable('')
     setTried(false)
     onClose()
   }
 
-  const aboutFiles = writes ? (
+  const without = [writes && !folder.trim() ? 'keeping files' : '', neededBy && !wantsDatabase ? 'a database' : ''].filter(Boolean)
+  const aboutData = writes || neededBy ? (
     <>
-      <KeepFolderField id="version-keep" value={folder} writes={writes} tried={tried} disabled={percent !== null} onChange={setFolder} />
-      <button type="button" className="sq-btn sq-btn-primary mt-3" disabled={percent !== null} onClick={publishWithFolder}>{folder.trim() ? 'Publish' : 'Publish without keeping files'}</button>
+      {writes ? <KeepFolderField id="version-keep" value={folder} writes={writes} tried={tried} disabled={percent !== null} onChange={setFolder} /> : null}
+      {neededBy ? <DatabaseField id="version-database" wanted={wantsDatabase} variable={databaseVariable} neededBy={neededBy} tried={tried} disabled={percent !== null} onChange={setWantsDatabase} onVariable={setDatabaseVariable} /> : null}
+      <button type="button" className="sq-btn sq-btn-primary mt-3" disabled={percent !== null} onClick={publishWithData}>{without.length > 0 ? `Publish without ${without.join(' or ')}` : 'Publish'}</button>
     </>
   ) : null
-  const question = aboutFiles ?? questionOf(percent !== null, (answers) => void publishWith(answers))
+  const question = aboutData ?? questionOf(percent !== null, (answers) => void publishWith(answers))
 
   return (
     <Modal open={open} title={`Publish a new version of ${app.name}`} footer={null} width={620} destroyOnClose maskClosable={false} onCancel={close}>
       <p className="apps-muted mb-3 mt-0">{app.version ? `Version ${app.version} stays online until the new one works.` : 'It goes online once it works.'}</p>
+      {app.database && app.version ? <p className="apps-muted mb-3 mt-0">Both use the same database: what the new version changes in it when it starts is changed for version {app.version} too. If you are not sure, back it up first, in the settings.</p> : null}
       {question ?? (percent === null ? (
         <>
           {steps?.kept && steps.sha256 ? (

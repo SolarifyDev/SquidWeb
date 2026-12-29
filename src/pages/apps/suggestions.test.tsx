@@ -17,7 +17,7 @@ const upload = vi.fn()
 
 vi.mock('contexts/PermissionContext', () => ({ usePermissions: () => ({ loaded: true, permissions: [], hasPermission: () => true }) }))
 vi.mock('contexts/SpaceContext', () => ({ useSpace: () => ({ space: { id: 3, slug: 'Spaces-3', name: 'Default' } }) }))
-vi.mock('pages/apis/apps', () => ({ listLeftFiles: () => Promise.resolve(null), listAppServers: () => Promise.resolve([{ id: 41, name: 'web', available: true }]), publishApp: vi.fn() }))
+vi.mock('pages/apis/apps', () => ({ listLeftFiles: () => Promise.resolve(null), listLeftDatabases: () => Promise.resolve(null), listAppServers: () => Promise.resolve([{ id: 41, name: 'web', available: true }]), publishApp: vi.fn() }))
 vi.mock('pages/apis/appSetups', () => ({ startAppSetup: (...args: unknown[]) => startSetup(...args), listOpenAppSetups: () => Promise.resolve([]) }))
 vi.mock('pages/apis/builtInPackages', async (importActual) => ({
   ...(await importActual<typeof import('pages/apis/builtInPackages')>()),

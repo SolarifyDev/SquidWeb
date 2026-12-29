@@ -12,8 +12,10 @@ import { decidesOf, type AccessChange } from 'pages/project-access/accessModel'
 import { ProjectAccess } from 'pages/project-access/ProjectAccess'
 import { ShareButton } from 'pages/project-access/ShareProject'
 import { useMyProjectPermissions } from 'pages/project-access/useMyProjectPermissions'
-import { canDeployApp, canPublishStored, mayDeleteProject, onlyPublishesApps, uploadsTo } from './access'
-import { consequenceOf, describeProblem, displayAddress, folderError, originOf, portError, STATUS, timeAgo, uploadRefusalOf, whereItRuns } from './appsModel'
+import { canDeployApp, canPublishStored, mayDeleteProject, mayEditProject, onlyPublishesApps, uploadsTo } from './access'
+import { consequenceOf, describeProblem, displayAddress, folderError, originOf, portError, POSTGRESQL, STATUS, timeAgo, uploadRefusalOf, variableNameError, whereItRuns } from './appsModel'
+import { DatabaseCard } from './DatabaseCard'
+import { DatabaseField } from './DatabaseField'
 import { FailureAdviceModal } from './FailureAdviceModal'
 import { helpsTo, needsVariables } from './help'
 import { KeepFolderField } from './KeepFolderField'
@@ -24,6 +26,7 @@ import { RepositoryFact } from './RepositoryFact'
 import { openSetups, pathOfSetup, pathOfStarted, reachedTheServer, startPublish, stateOfStarted, type Started } from './setups'
 import type { SettingsFill } from './suggestions'
 import { useAppSteps } from './useAppSteps'
+import { useDatabases } from './useDatabases'
 import { useKeptFiles } from './useKeptFiles'
 import { useAppVariables } from './useAppVariables'
 import { usePolling } from './usePolling'
@@ -167,10 +170,13 @@ function VariablesRepair({ app, spaceId, variablesPage, onPublished }: { app: Ap
   )
 }
 
-function Settings({ app, spaceId, canKeep, canPublish, variablesPage, filled, onPublished }: { app: AppDetail; spaceId: number; canKeep: boolean; canPublish: boolean; variablesPage: string; filled?: SettingsFill; onPublished: (started: Started) => void }) {
+function Settings({ app, spaceId, canKeep, canHaveDatabase, canPublish, variablesPage, filled, onPublished }: { app: AppDetail; spaceId: number; canKeep: boolean; canHaveDatabase: boolean; canPublish: boolean; variablesPage: string; filled?: SettingsFill; onPublished: (started: Started) => void }) {
   const [port, setPort] = useState(filled?.port ?? (app.containerPort ? String(app.containerPort) : ''))
   const [healthPath, setHealthPath] = useState(filled?.healthPath ?? app.healthPath ?? '')
   const [keepFolder, setKeepFolder] = useState(app.keepFolder ?? '')
+  const hasDatabase = Boolean(app.database)
+  const [wantsDatabase, setWantsDatabase] = useState(hasDatabase)
+  const [databaseVariable, setDatabaseVariable] = useState(app.databaseVariable ?? '')
   const [saving, setSaving] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
   const { ask, questionOf } = usePublishQuestions()
@@ -178,6 +184,8 @@ function Settings({ app, spaceId, canKeep, canPublish, variablesPage, filled, on
   const keepsNow = app.keepFolder ?? ''
   const changesFolder = canKeep && keepFolder.trim() !== keepsNow
   const folderProblem = changesFolder ? folderError(keepFolder) : null
+  const changesDatabase = canHaveDatabase && (wantsDatabase !== hasDatabase || (wantsDatabase && databaseVariable.trim() !== '' && databaseVariable.trim() !== (app.databaseVariable ?? '')))
+  const databaseProblem = changesDatabase && wantsDatabase ? variableNameError(databaseVariable) : null
   const chosen = versionToPublish(app)
   const { answer, rows, setRows } = useAppVariables(app, chosen?.version, filled?.rows)
   const [tried, setTried] = useState(false)
@@ -185,17 +193,17 @@ function Settings({ app, spaceId, canKeep, canPublish, variablesPage, filled, on
   // Stored since, on the Variables page or with a publish that failed: publishing gives them to the app.
   const waits = answer.state === 'shown' && answer.variables.items.some((variable) => isOwnVariable(variable) && variable.inUse === false)
   const isDockerfile = app.kind === 'dockerfile'
-  const changed = (port.trim() !== '' && Number(port) !== app.containerPort) || (healthPath.trim() !== '' && healthPath.trim() !== app.healthPath) || changesFolder || variables.length > 0 || waits
+  const changed = (port.trim() !== '' && Number(port) !== app.containerPort) || (healthPath.trim() !== '' && healthPath.trim() !== app.healthPath) || changesFolder || changesDatabase || variables.length > 0 || waits
 
   const save = async (answers: Answers = {}) => {
     setTried(true)
-    if (!chosen || portProblem || folderProblem || hasProblem(rows)) return
+    if (!chosen || portProblem || folderProblem || databaseProblem || hasProblem(rows)) return
 
     setSaving(true)
     setFailure(null)
 
     try {
-      onPublished(await startPublish({ spaceId, projectId: app.projectId, packageId: app.packageId, version: chosen.version, packageSha256: chosen.packageSha256, ...(variables.length > 0 ? { variables } : {}), ...(isDockerfile && port.trim() ? { containerPort: Number(port) } : {}), ...(healthPath.trim() ? { healthPath: healthPath.trim() } : {}), ...(changesFolder ? { keepFolder: keepFolder.trim() } : {}), ...answers }))
+      onPublished(await startPublish({ spaceId, projectId: app.projectId, packageId: app.packageId, version: chosen.version, packageSha256: chosen.packageSha256, ...(variables.length > 0 ? { variables } : {}), ...(isDockerfile && port.trim() ? { containerPort: Number(port) } : {}), ...(healthPath.trim() ? { healthPath: healthPath.trim() } : {}), ...(changesFolder ? { keepFolder: keepFolder.trim() } : {}), ...(changesDatabase ? { database: wantsDatabase ? POSTGRESQL : '' } : {}), ...(changesDatabase && wantsDatabase && databaseVariable.trim() ? { databaseVariable: databaseVariable.trim() } : {}), ...answers }))
     } catch (error) {
       if (!ask(error, answers)) setFailure(apiErrorMessage(error, 'The change could not be published.'))
       setSaving(false)
@@ -231,6 +239,7 @@ function Settings({ app, spaceId, canKeep, canPublish, variablesPage, filled, on
           </div>
         </div>
         {canKeep ? <KeepFolderField id="setting-keep" value={keepFolder} before={keepsNow} tried={tried} disabled={disabled} onChange={setKeepFolder} /> : null}
+        {canHaveDatabase ? <DatabaseField id="setting-database" wanted={wantsDatabase} before={hasDatabase} variable={databaseVariable} tried={tried} disabled={disabled} onChange={setWantsDatabase} onVariable={setDatabaseVariable} /> : null}
         <AppVariablesField answer={answer} rows={rows} tried={tried} disabled={disabled} version={app.version} variablesPage={variablesPage} onChange={setRows} />
         {canPublish && chosen ? (
           <div className="flex flex-wrap items-center gap-3 border-t border-[var(--sq-border-hairline)] px-5 py-4">
@@ -280,6 +289,7 @@ const AppPage = () => {
   }, `${space.id}/${projectId}`, (shown) => (shown?.setup || shown?.app.status === 'Publishing' ? PUBLISHING_POLL_MS : IDLE_POLL_MS))
   const app = data?.app
   const { kept, reload: readKept } = useKeptFiles(app ? app.projectId : null, app?.lastTaskId, app?.status)
+  const { databases, reload: readDatabases } = useDatabases(app ? app.projectId : null, app?.lastTaskId, app?.status)
   const { steps, reload: readSteps } = useAppSteps(app?.canPublish ? app.projectId : null, app?.lastTaskId)
 
   // Once: the browser keeps it with the page, and would open the dialog again after a reload.
@@ -305,7 +315,8 @@ const AppPage = () => {
   const refresh = () => { setTab('overview'); reload() }
   const follow = (started: Started) => ('setupId' in started ? navigate(pathOfStarted(space.slug, started), { state: stateOfStarted(started) }) : refresh())
 
-  // Deployed as it was, a version from before the app kept its folder would start without the files.
+  // Deployed as it was, a version from before the app kept its folder or had its database would start without them.
+  const hasData = Boolean(app.keepFolder || app.database)
   const publishAgain = async (version: AppVersion, answers: Answers = {}) => {
     setGoingBack(true)
 
@@ -322,11 +333,11 @@ const AppPage = () => {
   const goBack = (version: AppVersion) => {
     Modal.confirm({
       title: `Go back to version ${version.version}?`,
-      content: [app.version ? `Version ${app.version} stays online until version ${version.version} works.` : '', app.keepFolder ? `The files in ${app.keepFolder} do not go back: they stay as they are now.` : ''].filter(Boolean).join(' ') || undefined,
+      content: [app.version ? `Version ${app.version} stays online until version ${version.version} works.` : '', app.keepFolder ? `The files in ${app.keepFolder} do not go back: they stay as they are now.` : '', app.database ? 'Its database does not go back either: what a newer version changed in it stays changed.' : ''].filter(Boolean).join(' ') || undefined,
       okText: 'Go back',
       centered: true,
       onOk: async () => {
-        if (app.keepFolder) return publishAgain(version)
+        if (hasData) return publishAgain(version)
 
         setGoingBack(true)
         try {
@@ -341,7 +352,7 @@ const AppPage = () => {
     })
   }
 
-  const onGoBack = (app.keepFolder ? canPublish && !setup : canDeployApp(mine, app.environmentId, access)) ? goBack : null
+  const onGoBack = (hasData ? canPublish && !setup : canDeployApp(mine, app.environmentId, access)) ? goBack : null
 
   const renderVersions = (versions: AppVersion[]) => <ListRows>{versions.map((version) => <VersionRow key={version.deploymentId} version={version} busy={isPublishing || goingBack} onGoBack={onGoBack} />)}</ListRows>
 
@@ -392,8 +403,9 @@ const AppPage = () => {
         </>
       ) : null}
       {tab === 'versions' ? <div className="sq-list-card">{renderVersions(app.versions)}</div> : null}
-      {tab === 'settings' ? <Settings key={app.lastTaskId ?? 0} app={app} spaceId={space.id} canKeep={kept !== null && app.kind !== 'static-site'} canPublish={canPublish && !setup} variablesPage={variablesPage} filled={filled?.taskId === app.lastTaskId ? filled : undefined} onPublished={follow} /> : null}
+      {tab === 'settings' ? <Settings key={app.lastTaskId ?? 0} app={app} spaceId={space.id} canKeep={kept !== null && app.kind !== 'static-site'} canHaveDatabase={databases !== null && app.kind !== 'static-site'} canPublish={canPublish && !setup} variablesPage={variablesPage} filled={filled?.taskId === app.lastTaskId ? filled : undefined} onPublished={follow} /> : null}
       {tab === 'settings' && kept && kept.length > 0 ? <KeptFilesCard title="Kept files" files={kept} serverNames={app.servers} canDelete={mayDeleteProject(mine, access)} canForget={canPublish && app.problem?.code === 'kept_files_gone'} onChanged={readKept} /> : null}
+      {tab === 'settings' && databases && databases.length > 0 ? <DatabaseCard title="Database" databases={databases} serverNames={app.servers} canBackUp={canDeployApp(mine, app.environmentId, access)} canRestore={mayEditProject(mine, access)} canDelete={mayDeleteProject(mine, access)} canForget={canPublish && ['database_files_gone', 'database_elsewhere'].includes(app.problem?.code ?? '')} onChanged={readDatabases} /> : null}
       {tab === 'access' && decides !== 'no' ? <ProjectAccess key={app.projectId} projectId={app.projectId} projectName={app.name} decides={decides} shared={shared} onChanged={() => { setShared(null); reloadMine() }} /> : null}
       {failedTask ? (
         <FailureAdviceModal
@@ -408,7 +420,7 @@ const AppPage = () => {
           }}
         />
       ) : null}
-      <NewVersionModal app={app} toApp={uploads === 'app'} spaceId={space.id} canKeep={kept !== null} steps={steps} onStepsStale={readSteps} open={publishing && Boolean(uploads)} onClose={() => setPublishing(false)} onPublished={(started) => { setPublishing(false); follow(started) }} />
+      <NewVersionModal app={app} toApp={uploads === 'app'} spaceId={space.id} canKeep={kept !== null} canHaveDatabase={databases !== null} steps={steps} onStepsStale={readSteps} open={publishing && Boolean(uploads)} onClose={() => setPublishing(false)} onPublished={(started) => { setPublishing(false); follow(started) }} />
     </PageContainer>
   )
 }
