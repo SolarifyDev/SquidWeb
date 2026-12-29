@@ -17,6 +17,8 @@ export interface PublishHelp {
 export interface AppProblem {
   code: string
   detail?: string | null
+  /** The part of the app it is about. Absent when it is about the whole app, and from a server that does not say. */
+  part?: string | null
   version?: string | null
   /** Absent for an older publish, and from a server that does not say. */
   help?: PublishHelp | null

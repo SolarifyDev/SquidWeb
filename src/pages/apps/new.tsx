@@ -77,7 +77,7 @@ function Review({ initialName, finding: found, what, onPublished, onRestart }: R
   const needsPort = parts.isUsed ? Boolean(parts.open) : finding.needsPort
   const asksPort = needsPort && !port.trim()
   const [details, setDetails] = useState(asksPort)
-  const [allRows, setAllRows] = useState(() => rowsOf(finding.variables ?? []))
+  const [allRows, setAllRows] = useState(() => rowsOf(found.variables ?? []))
   const [asked, setAsked] = useState<PublicName[]>(() => (finding.build?.publicValues ?? []).filter((value) => value.looksPrivate && !value.confirmed))
   const [confirmed, setConfirmed] = useState<string[]>([])
   const [tried, setTried] = useState(false)
@@ -108,7 +108,7 @@ function Review({ initialName, finding: found, what, onPublished, onRestart }: R
   const hasPort = (finding.kind === 'dockerfile' || finding.kind === 'git') && (!parts.isUsed || Boolean(parts.open))
   // What a part asks for is not asked for the whole app as well.
   const isElsewhere = (row: VariableRow) => parts.isUsed && isAskedByPart(row, parts.rows)
-  const rows = allRows.filter((row) => !isElsewhere(row))
+  const rows = finding.variables ? allRows.filter((row) => !isElsewhere(row)) : []
   const setRows = (next: VariableRow[]) => setAllRows([...allRows.filter(isElsewhere), ...next])
   const nameProblem = name.trim() ? null : 'Give your app a name.'
   const portProblem = hasPort ? portError(port, needsPort) : null

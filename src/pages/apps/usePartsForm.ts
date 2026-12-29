@@ -5,7 +5,7 @@ import { hasTopDockerfile } from './appsModel'
 import { hasPartProblem, partsOf, partsRefusedBy, rowsOfParts, withSetting, type PartRow } from './parts'
 
 interface PartsFormOptions {
-  /** The project has a Dockerfile from which it can be published as one program. */
+  /** The project can be published as one program too. */
   canBeOne?: boolean
   /** What the app has now. */
   saved?: Pick<AppDetail, 'parts' | 'healthPath'>

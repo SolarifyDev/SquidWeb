@@ -5,7 +5,7 @@ import { ApiError } from 'utils/request'
 import type { AppDetail, AppPart, PublishAppCommand } from 'pages/apis/apps'
 import type { AppSetup } from 'pages/apis/appSetups'
 import type { PackagePart, PackageVariable, RecipeRecommendations } from 'pages/apis/builtInPackages'
-import { findingOf } from './appsModel'
+import { describeProblem, findingOf } from './appsModel'
 import AppPage from './detail'
 import { fieldsToChange } from './help'
 import NewApp from './new'
@@ -246,6 +246,22 @@ describe('a new app of several parts', () => {
     press('Publish')
 
     expect(await sent()).toEqual({ ...SENT_NEW, parts: BOTH })
+  })
+
+  // As it was before its parts were looked at. A website has no variables, so none of the project's go with it.
+  it.each([
+    ['build', { build: { kind: 'node' } }, 'A Node app without a Dockerfile', { variables: [{ name: 'KEY', value: 'v', isSensitive: false }] }],
+    ['static-site', {}, 'A ready-made website', {}],
+  ])('withoutADockerfileAtItsTop_ItCanStillBeOneProgram_WhenSquidKnowsHow: %s', async (kind, more, title, given) => {
+    const found = project([WEB, WORKER], { values: {}, variables: [known('KEY')], kinds: [kind] })
+    Object.assign(found.selection.candidates[0], { passesVariables: kind === 'build', ...more })
+    await review(found)
+    type('KEY', 'v')
+    press('Publish as one program')
+    expect(screen.getByText(title)).toBeInTheDocument()
+    press('Publish')
+
+    expect(await sent()).toEqual({ ...SENT_NEW, ...given })
   })
 
   it('theRunDetails_AreThoseOfThePublicPart_AndGoInItAlone', async () => {
@@ -758,4 +774,12 @@ describe('a new version of an app', () => {
     expect(await screen.findByText(/found nothing in it that it knows how to run/)).toBeInTheDocument()
     expect(startSetup).not.toHaveBeenCalled()
   })
+})
+
+describe('a publish that failed for one part', () => {
+  it.each([
+    [{ code: 'exited_at_start', detail: '7', part: 'worker' }, 'The part worker stopped right after it started'],
+    [{ code: 'unknown', part: 'worker' }, 'Publishing did not finish, because of the part worker'],
+    [{ code: 'exited_at_start', detail: '7' }, 'Your app stopped right after it started'],
+  ])('namesIt: %o', (problem, title) => expect(describeProblem(problem).title).toBe(title))
 })

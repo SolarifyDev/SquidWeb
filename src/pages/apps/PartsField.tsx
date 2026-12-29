@@ -133,7 +133,7 @@ export function PartsField({ form, tried, disabled, leavesVariables = false }: P
     <div className="apps-field" role="group" aria-labelledby={id}>
       <span id={id} className="apps-field-label">Parts</span>
       <div className="min-w-0">
-        {asOne ? <p className="apps-muted m-0 mb-3 pt-1.5">It is published as one program, built from the Dockerfile at the top of your project.</p> : (
+        {asOne ? <p className="apps-muted m-0 mb-3 pt-1.5">It is published as one program.</p> : (
           <>
             {editing ? <p id={`${id}-secret`} className="apps-muted m-0 pt-1.5">Never write a secret into a start command. Give it as a variable, and name the variable in the command.</p> : null}
             <ul className="apps-variables">

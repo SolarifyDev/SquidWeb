@@ -63,8 +63,11 @@ export const PROBLEMS: Record<string, ProblemWriter> = {
   timed_out: () => ({ title: 'Publishing took too long', help: 'Publish again; if it keeps happening, the technical log shows where it waits.' }),
 }
 
+const titleOfPart = (title: string, part: string) => (title.startsWith('Your app ') ? `The part ${part} ${title.slice('Your app '.length)}` : `${title}, because of the part ${part}`)
+
 export function describeProblem(problem: AppProblem, kind?: string): ProblemText {
-  const text = PROBLEMS[problem.code]?.(problem.detail ?? null, kind) ?? { title: 'Publishing did not finish', help: 'The technical log shows what happened.' }
+  const written = PROBLEMS[problem.code]?.(problem.detail ?? null, kind) ?? { title: 'Publishing did not finish', help: 'The technical log shows what happened.' }
+  const text = problem.part ? { ...written, title: titleOfPart(written.title, problem.part) } : written
 
   return problem.help ? { ...text, fixInSettings: isFixedInSettings(problem.help) } : text
 }
@@ -254,7 +257,7 @@ export function findingOf(recommendations: RecipeRecommendations): Finding | nul
   const { facts } = recommendations
   const files = [...new Set(parts.flatMap(({ source }) => source?.file ?? []))]
 
-  return { kind: 'dockerfile', title: `An app of ${parts.length} parts`, detail: files.length === 1 ? `Read from ${files[0]}` : 'Read from the Dockerfiles in your project', port: null, needsPort: false, healthPath: facts?.values['squid.health.path'] ?? '/', variables: facts?.variables ?? [], parts, ...(one && hasTopDockerfile(recommendations) ? { asOne: one } : {}) }
+  return { kind: 'dockerfile', title: `An app of ${parts.length} parts`, detail: files.length === 1 ? `Read from ${files[0]}` : 'Read from the Dockerfiles in your project', port: null, needsPort: false, healthPath: facts?.values['squid.health.path'] ?? '/', variables: facts?.variables ?? [], parts, ...(one ? { asOne: one } : {}) }
 }
 
 /** The https address somebody typed, without a password, query or fragment; null when it is none. What it leads to only the server can tell. */
