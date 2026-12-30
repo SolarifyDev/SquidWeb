@@ -100,6 +100,14 @@ export async function createRelease(command: CreateReleaseCommand) {
   return apiV2.post<ReleaseDto>('/v2/releases', command)
 }
 
+export interface DeleteReleaseCommand {
+  releaseId: number
+}
+
+export async function deleteRelease(command: DeleteReleaseCommand): Promise<void> {
+  await apiV2.delete(`/v2/releases/${command.releaseId}`)
+}
+
 export interface UpdateReleaseVariablesCommand {
   releaseId: number
 }
