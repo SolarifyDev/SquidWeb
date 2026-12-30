@@ -4,6 +4,7 @@ import { axiosInstance } from 'utils/request'
 import {
   changeProjectTrigger,
   createProjectTrigger,
+  getProjectGitTriggerSources,
   getProjectTrigger,
   getProjectTriggerHistory,
   getProjectTriggers,
@@ -65,6 +66,17 @@ it('unwraps the trigger capabilities from the v2 items collection', async () => 
   expect(request.method).toBe('get')
 })
 
+it('reads the Git source aggregate with a trimmed keyword and a request signal', async () => {
+  const page = { items: [], totalCount: 0 }
+  respondWith(page)
+  const signal = new AbortController().signal
+
+  await expect(getProjectGitTriggerSources({ projectId: 17, keyword: '  api  ' }, { signal })).resolves.toEqual(page)
+  const [[request]] = adapter.mock.calls
+  expect(request.params).toEqual({ projectId: 17, keyword: 'api', take: 500 })
+  expect(request.signal).toBe(signal)
+})
+
 it('creates, updates and toggles triggers with the v2 methods and JSON bodies', async () => {
   const write = {
     ...scope,
@@ -88,6 +100,52 @@ it('creates, updates and toggles triggers with the v2 methods and JSON bodies', 
     ['post', `${base}/31/enable`, expectedRevision],
     ['post', `${base}/31/disable`, expectedRevision],
   ])
+})
+
+it('accepts the 201 Created envelope returned by the canonical create', async () => {
+  const change = { id: 8, revision: 1, executionUserId: 1, isDisabled: false, isDeleted: false }
+  adapter.mockImplementation(async (config) => ({
+    config,
+    data: { code: 201, msg: 'Success', data: change },
+    headers: {},
+    status: 201,
+    statusText: 'Created',
+  }))
+
+  await expect(createProjectTrigger({
+    ...scope,
+    triggerType: 'GitRepository',
+    actionType: 'CreateRelease',
+    name: 'Private repo main changes',
+    description: null,
+    isDisabled: false,
+    configuration: { schemaVersion: 1, channelId: 5, repositories: [] },
+  })).resolves.toEqual(change)
+})
+
+it('round-trips Git configuration and history without inventing repository endpoints', async () => {
+  const configuration = {
+    schemaVersion: 1,
+    channelId: 12,
+    repositories: [
+      { url: 'https://git.example.com/team/service.git', branch: 'main', accountId: 23, includePaths: ['src/**'], excludePaths: ['src/generated/**'] },
+      { url: 'https://git.example.com/team/shared.git', branch: 'release/2026.12', includePaths: [], excludePaths: [] },
+    ],
+  }
+  const write = { ...scope, name: 'Git changes', description: null, triggerType: 'GitRepository', actionType: 'CreateRelease', configuration }
+  await createProjectTrigger({ ...write, isDisabled: false })
+  await updateProjectTrigger({ ...write, ...revision })
+  expect(adapter.mock.calls.map(([config]) => JSON.parse(config.data).configuration)).toEqual([configuration, configuration])
+  const history = { items: [{ gitBranch: 'main', gitCommit: 'abc123', gitRepositoryKey: 'repository-key', releaseId: 42 }], totalCount: 1 }
+  respondWith(history)
+  await expect(getProjectTriggerHistory({ ...key, pageIndex: 1, pageSize: 20 })).resolves.toEqual(history)
+})
+
+it('rejects business errors returned with HTTP 200', async () => {
+  adapter.mockImplementation(async (config) => ({
+    config, data: { code: 409, msg: 'The trigger has changed.', fieldErrors: [] }, headers: {}, status: 200, statusText: 'OK',
+  }))
+  await expect(changeProjectTrigger('enable', revision)).rejects.toMatchObject({ code: 409, message: 'The trigger has changed.' })
 })
 
 it('accepts a 200 create envelope and a 200 update answer', async () => {

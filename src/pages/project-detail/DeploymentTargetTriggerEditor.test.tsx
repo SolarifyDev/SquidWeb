@@ -322,9 +322,12 @@ it('deletes the trigger from the details page after confirmation', async () => {
   expect(within(dialog).getByText('Run history remains available after deletion.')).toBeInTheDocument()
   fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
 
-  await waitFor(() => expect(changeProjectTrigger).toHaveBeenCalledWith('delete', {
-    projectId: 17, spaceId: 1, triggerId: 31, expectedRevision: 2,
-  }))
+  expect(await screen.findByRole('heading', { name: 'Triggers' })).toBeInTheDocument()
+  expect(await screen.findByText(/No triggers configured\./)).toBeInTheDocument()
+  expect(changeProjectTrigger).toHaveBeenCalledWith('delete', { projectId: 17, spaceId: 1, triggerId: 31, expectedRevision: 2 })
+  expect(getProjectTriggers).toHaveBeenCalledWith(
+    { projectId: 17, spaceId: 1, pageIndex: 1, pageSize: 20 }, expect.anything(),
+  )
 })
 
 it('paginates history for a deleted trigger and only links records with IDs', async () => {

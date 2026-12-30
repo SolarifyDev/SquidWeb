@@ -52,6 +52,24 @@ export interface ProjectTriggerDetail extends ProjectTriggerSummary {
   lastReleaseCreatedAt?: string | null
 }
 
+/** One repository referenced by the project's deployment process, merged across every step that uses it. */
+export interface ProjectTriggerGitSource {
+  deploymentActionSlug?: string
+  deploymentActionId?: number
+  deploymentActionIds?: number[]
+  stepId?: number
+  stepIds?: number[]
+  stepName?: string
+  stepNames?: string[]
+  actionName?: string
+  actionNames?: string[]
+  gitDependencyName?: string
+  repositoryUrl: string | null
+  defaultBranch: string | null
+  isAvailable: boolean
+  unavailableReason: string | null
+}
+
 export interface DiscoveredPackage {
   actionName: string | null
   packageReferenceName: string | null
@@ -77,6 +95,10 @@ export interface ProjectTriggerRun extends ProjectTriggerType {
   releaseId: number | null
   deploymentId: number | null
   taskId: number | null
+  gitBranch?: string | null
+  gitCommit?: string | null
+  gitRepositoryKey?: string | null
+  gitRepositoryUrl?: string | null
   discoveredPackages?: DiscoveredPackage[] | null
 }
 
@@ -136,6 +158,18 @@ export function getProjectTriggerHistory(
     { ...scope },
     config,
   )
+}
+
+/** Canonical aggregate introduced by 3.4.2: one call returns every Git repository the deployment process references. */
+export function getProjectGitTriggerSources(
+  { projectId, keyword, take = 500 }: { projectId: number; keyword?: string; take?: number },
+  config?: RequestConfig,
+) {
+  return apiV2.get<ProjectTriggerPage<ProjectTriggerGitSource>>(`/v2/projects/${projectId}/git-trigger-sources`, {
+    ...config,
+    // The canonical route binds projectId from the path; sending it in the query keeps older Engine builds working too.
+    params: { projectId, ...(keyword?.trim() ? { keyword: keyword.trim() } : {}), take },
+  })
 }
 
 // These v2 routes answer with real HTTP statuses (200 create and update), so they go through the
