@@ -148,6 +148,28 @@ it('rejects business errors returned with HTTP 200', async () => {
   await expect(changeProjectTrigger('enable', revision)).rejects.toMatchObject({ code: 409, message: 'The trigger has changed.' })
 })
 
+it('accepts a 200 create envelope and a 200 update answer', async () => {
+  const change = { id: 31, revision: 1, executionUserId: 8, isDisabled: false, isDeleted: false }
+  adapter
+    .mockImplementationOnce(async (config) => ({
+      config, data: { code: 200, msg: null, data: change }, headers: {}, status: 200, statusText: 'OK',
+    }))
+    .mockImplementationOnce(async (config) => ({
+      config, data: { code: 200, msg: null, data: change }, headers: {}, status: 200, statusText: 'OK',
+    }))
+  const write = {
+    ...scope,
+    name: 'Feed trigger',
+    description: null,
+    triggerType: 'ExternalFeed',
+    actionType: 'CreateRelease',
+    configuration: { schemaVersion: 1 },
+  }
+
+  await expect(createProjectTrigger({ ...write, isDisabled: false })).resolves.toEqual(change)
+  await expect(updateProjectTrigger({ ...write, ...revision })).resolves.toEqual(change)
+})
+
 it('deletes a trigger by sending its expected revision in the query', async () => {
   await changeProjectTrigger('delete', revision)
 

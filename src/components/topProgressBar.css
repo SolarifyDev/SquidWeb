@@ -25,20 +25,16 @@
   background: rgba(0, 113, 227, 0.065);
 }
 
-.sq-progress-beam-wrap {
+/* The beam and its tip move by transform only, which the browser animates without laying the page out or painting it again. */
+.sq-progress-beam {
   position: absolute;
   top: 0;
   left: 0;
-  height: 14px;
-  overflow: visible;
-  will-change: width;
-}
-
-.sq-progress-beam {
-  position: relative;
   height: 2px;
   width: 100%;
   overflow: hidden;
+  transform-origin: left;
+  will-change: transform;
   border-radius: 0 999px 999px 0;
   background: linear-gradient(
     90deg,
@@ -49,6 +45,12 @@
     #f0f9ff 100%
   );
   box-shadow: 0 1px 6px rgba(0, 113, 227, 0.24);
+}
+
+.sq-progress-tip {
+  position: absolute;
+  inset: 0;
+  will-change: transform;
 }
 
 .sq-progress-sheen {
@@ -82,7 +84,7 @@
 .sq-progress-bloom {
   position: absolute;
   top: 0;
-  right: -28px;
+  left: -28px;
   width: 56px;
   height: 9px;
   background: radial-gradient(
@@ -98,7 +100,7 @@
 .sq-progress-head {
   position: absolute;
   top: 0;
-  right: 0;
+  left: -22px;
   width: 22px;
   height: 2px;
   border-radius: 999px;

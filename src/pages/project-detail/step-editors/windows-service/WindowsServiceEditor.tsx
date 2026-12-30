@@ -19,9 +19,7 @@ import {
 } from "antd";
 import { LinkOutlined, MoreOutlined, ReloadOutlined } from "@ant-design/icons";
 import {
-  createDeploymentStep,
   getTargetRoles,
-  updateDeploymentStep,
   type DeploymentActionDto,
   type DeploymentActionPropertyDto,
   type DeploymentStepDto,
@@ -43,6 +41,7 @@ import type {
   StepEditorHandle,
   StepEditorProps,
 } from "../shared/StepEditorTypes";
+import { useSaveDeploymentStep } from "../shared/useSaveDeploymentStep";
 import "./WindowsServiceEditor.css";
 import { StepFormBody } from "../shared/StepFormBody";
 import { StepIcon } from "../shared/StepIcon";
@@ -772,9 +771,10 @@ export const WindowsServiceEditor = forwardRef<
   StepEditorHandle,
   StepEditorProps
 >(function WindowsServiceEditor(
-  { step, processId, projectId, spaceId, stepIndex, onSave, onStepNameChange },
+  { step, processId, projectId, spaceId, stepIndex, onSave, onStepNameChange, onPermissionDenied },
   ref
 ) {
+  const saveStep = useSaveDeploymentStep({ processId, projectId, step, onSave, onPermissionDenied });
   const action = step?.actions[0];
   const includeEnvironments = action?.environments ?? [];
   const excludeEnvironments = action?.excludedEnvironments ?? [];
@@ -1232,15 +1232,7 @@ export const WindowsServiceEditor = forwardRef<
       actions: [nextAction],
     };
 
-    try {
-      const saved = step
-        ? await updateDeploymentStep({ id: step.id, step: nextStep })
-        : await createDeploymentStep({ processId, step: nextStep });
-      message.success(step ? "Step updated" : "Step created");
-      onSave(saved);
-    } catch {
-      message.error("Failed to save step");
-    }
+    return saveStep(nextStep);
   };
 
   useImperativeHandle(ref, () => ({ save: handleSave }), [
@@ -1282,6 +1274,7 @@ export const WindowsServiceEditor = forwardRef<
     customScriptsPostDeploy,
     powerShellEdition,
     processId,
+    saveStep,
     step,
   ]);
 

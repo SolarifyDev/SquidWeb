@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useUnsavedChanges } from 'contexts/UnsavedChangesContext';
 import { useNavigate } from 'react-router-dom';
 import { CloseOutlined, SearchOutlined } from '@ant-design/icons';
 import { useSpace } from 'contexts/SpaceContext';
@@ -6,7 +7,6 @@ import { getProjects, type ProjectDto } from 'pages/apis/project';
 import { getProjectGroups } from 'pages/apis/projectGroup';
 import { addRecentProject, getRecentProjects, type RecentProject } from 'utils/recentProjects';
 import { fuzzyMatch, pageEntries, rankEntries, type MatchRange, type SearchEntry } from './search/searchModel';
-import { loadResourceEntries } from './search/searchSources';
 import { SearchRow, SectionTitle } from './search/SearchRows';
 import './search/search.css';
 
@@ -59,7 +59,7 @@ function useSearchContext(open: boolean, spaceId: number, spaceSlug: string) {
     let cancelled = false;
     setRecent(getRecentProjects(spaceSlug));
     getProjectGroups({ spaceId, pageSize: 1000 }, { silentLoading: true }).then((res) => { if (!cancelled) setGroupNames(Object.fromEntries((res.projectGroups ?? []).map((group) => [group.id, group.name]))); }).catch(() => {});
-    loadResourceEntries(spaceId, spaceSlug).then((entries) => { if (!cancelled) setResources(entries); });
+    import('./search/searchSources').then((sources) => sources.loadResourceEntries(spaceId, spaceSlug)).then((entries) => { if (!cancelled) setResources(entries); }).catch(() => {});
 
     return () => { cancelled = true; };
   }, [open, spaceId, spaceSlug]);
@@ -129,6 +129,7 @@ function rowsFor(entries: SearchEntry[], query: string): Row[] {
 
 const ProjectSearchPalette: React.FC = () => {
   const navigate = useNavigate();
+  const { confirmNavigation } = useUnsavedChanges();
   const { space } = useSpace();
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -163,11 +164,13 @@ const ProjectSearchPalette: React.FC = () => {
   useCloseOnOutsideClick(containerRef, open, close);
 
   const select = (entry: SearchEntry) => {
-    if (entry.kind === 'project') addRecentProject(space.slug, { name: entry.title, group: entry.subtitle || undefined });
     setOpen(false);
     setQuery('');
     inputRef.current?.blur();
-    navigate(entry.path);
+    confirmNavigation(() => {
+      if (entry.kind === 'project') addRecentProject(space.slug, { name: entry.title, group: entry.subtitle || undefined });
+      navigate(entry.path);
+    });
   };
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {

@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react'
-import { BranchesOutlined, ClockCircleOutlined, CloudServerOutlined } from '@ant-design/icons'
+import { BranchesOutlined, ClockCircleOutlined, CloudServerOutlined, ContainerOutlined } from '@ant-design/icons'
 import GitRepositoryTriggerEditor, { gitRepositoryCreateRelease, GitRepositoryTriggerSummary } from './GitRepositoryTriggerEditor'
 import ScheduledTriggerEditor, { ScheduledTriggerActionSummary, ScheduledTriggerSummary } from './ScheduledTriggerEditor'
 import { scheduledActions } from './scheduledTrigger'
@@ -9,6 +9,8 @@ import DeploymentTargetTriggerEditor, {
   DeploymentTargetTriggerActionSummary,
   DeploymentTargetTriggerSummary,
 } from './DeploymentTargetTriggerEditor'
+import ExternalFeedTriggerEditor, { ExternalFeedTriggerActionSummary } from './ExternalFeedTriggerEditor'
+import { externalFeedCreateRelease, externalFeedTriggerLabel } from './externalFeedTriggerModel'
 import type {
   ProjectTriggerChange,
   ProjectTriggerDetail,
@@ -27,6 +29,12 @@ export interface ProjectTriggerEditorProps {
   onSaved: (change: ProjectTriggerChange) => void
 }
 
+export interface ProjectTriggerSummaryProps {
+  configuration: Record<string, unknown>
+  trigger?: ProjectTriggerSummary
+  scope?: ProjectTriggerScope
+}
+
 interface ProjectTriggerRegistration {
   triggerType: string
   actionTypes: readonly string[]
@@ -36,7 +44,7 @@ interface ProjectTriggerRegistration {
   example: { when: string; then: string }
   Icon: typeof ClockCircleOutlined
   Editor: ComponentType<ProjectTriggerEditorProps>
-  Summary?: ComponentType<{ configuration: Record<string, unknown> }>
+  Summary?: ComponentType<ProjectTriggerSummaryProps>
   ActionSummary?: ComponentType<{ trigger: ProjectTriggerSummary }>
 }
 
@@ -65,6 +73,17 @@ export const projectTriggerTypes: ProjectTriggerRegistration[] = [
     Editor: DeploymentTargetTriggerEditor,
     Summary: DeploymentTargetTriggerSummary,
     ActionSummary: DeploymentTargetTriggerActionSummary,
+  },
+  {
+    triggerType: externalFeedCreateRelease.triggerType,
+    actionTypes: [externalFeedCreateRelease.actionType],
+    id: 'external-feed',
+    label: externalFeedTriggerLabel,
+    description: 'Create a release when a monitored container image or Helm chart has a newer matching version.',
+    example: { when: 'A monitored container image or Helm chart is pushed with a newer version.', then: 'Create a release that uses the new package version.' },
+    Icon: ContainerOutlined,
+    Editor: ExternalFeedTriggerEditor,
+    ActionSummary: ExternalFeedTriggerActionSummary,
   },
   {
     id: 'scheduled',

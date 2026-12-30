@@ -5,8 +5,9 @@ import { axiosInstance } from 'utils/request'
 import ProjectTriggers from './ProjectTriggers'
 import { scheduledActions, scheduledConfiguration, scheduledFormValues, type ScheduleFields } from './scheduledTrigger'
 
+const { canCreateRelease } = vi.hoisted(() => ({ canCreateRelease: vi.fn(() => true) }))
 vi.mock('contexts/PermissionContext', () => ({
-  usePermissions: () => ({ hasPermission: (permission: string) => permission === 'ProjectEdit', loading: false }),
+  usePermissions: () => ({ hasPermission: (permission: string) => permission === 'ReleaseCreate' ? canCreateRelease() : ['ProjectEdit', 'FeedView', 'DeploymentCreate'].includes(permission), loading: false }),
 }))
 
 const base = '/v2/project-triggers'
@@ -28,6 +29,7 @@ let revision = 2
 let configuration: object | null = trigger.configuration
 
 beforeEach(() => {
+  canCreateRelease.mockReturnValue(true)
   const resolved = Intl.DateTimeFormat().resolvedOptions()
   vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({ ...resolved, timeZone: browserZone.id })
   supportedActions = scheduledActions.map((action) => action.actionType)
@@ -118,10 +120,17 @@ it('shows the saved schedule on the details page and opens it for editing', asyn
   expect(await screen.findByRole('heading', { name: trigger.name })).toBeInTheDocument()
 })
 
+it('allows deployment-only schedules without granting release creation', async () => {
+  canCreateRelease.mockReturnValue(false)
+  supportedActions = ['DeployNewRelease', 'DeployLatestReleaseToEnvironment']
+  openPage('new/scheduled')
+  expect(await screen.findByRole('radio', { name: 'Deploy latest release to environment' })).toBeChecked()
+  expect(screen.queryByRole('radio', { name: 'Deploy new release' })).toBeNull()
+})
+
 it('creates a scheduled deployment with first-phase targets and clears an invalid target on channel change', async () => {
   openPage('new')
   expect(await screen.findByRole('radio', { name: 'Scheduled' })).toBeChecked()
-  expect(screen.getAllByRole('radio')).toHaveLength(1)
   fireEvent.click(screen.getByRole('link', { name: 'Configure trigger' }))
   const submit = await screen.findByRole('button', { name: 'Create Trigger' })
   await waitFor(() => expect(submit).toBeEnabled())

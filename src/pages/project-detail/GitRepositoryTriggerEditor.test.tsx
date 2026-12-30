@@ -7,7 +7,7 @@ import { getDeploymentAccounts, type DeploymentAccountDto } from 'pages/apis/dep
 import { getDeploymentProcess, getDeploymentStep, getDeploymentSteps, type DeploymentActionDto, type DeploymentStepDto } from 'pages/apis/deploymentProcess'
 import { getLifecycles, type LifecycleDto } from 'pages/apis/lifecycle'
 import { getProject, getProjects, type ProjectDto } from 'pages/apis/project'
-import { changeProjectTrigger, createProjectTrigger, getProjectGitTriggerSources, getProjectTrigger, getProjectTriggerHistory, getProjectTriggers, updateProjectTrigger, type ProjectTriggerDetail } from 'pages/apis/projectTrigger'
+import { changeProjectTrigger, createProjectTrigger, getProjectGitTriggerSources, getProjectTrigger, getProjectTriggerHistory, getProjectTriggers, getProjectTriggerTypes, updateProjectTrigger, type ProjectTriggerDetail } from 'pages/apis/projectTrigger'
 import GitRepositoryTriggerEditor, { gitRepositoryCreateRelease, GitRepositoryTriggerSummary } from './GitRepositoryTriggerEditor'
 import { formatTriggerLongDate } from './GitRepositoryTriggerHistory'
 import { gitRepositorySourcesFromApi, isEngineSupportedGitUrl, isGitBranch, isGitRepositoryUrl, readGitRepositorySources } from './gitRepositoryTriggerModel'
@@ -36,6 +36,7 @@ vi.mock('pages/apis/projectTrigger', () => ({
   getProjectTrigger: vi.fn(),
   getProjectTriggerHistory: vi.fn(),
   getProjectTriggers: vi.fn(),
+  getProjectTriggerTypes: vi.fn(),
   updateProjectTrigger: vi.fn(),
 }))
 
@@ -126,9 +127,9 @@ function renderEditor(existing?: ProjectTriggerDetail) {
   return { onSaved, onNotFound }
 }
 
-function renderTriggerDetail() {
+function renderTriggerDetail(path = '31') {
   return render(
-    <MemoryRouter initialEntries={['/Spaces-1/projects/web/triggers/31']}>
+    <MemoryRouter initialEntries={[`/Spaces-1/projects/web/triggers/${path}`]}>
       <Routes>
         <Route path="/:spaceId/projects/:projectName/triggers/*" element={<ProjectTriggers />} />
       </Routes>
@@ -153,7 +154,7 @@ async function addPrimarySource() {
 
 beforeEach(() => {
   vi.resetAllMocks()
-  hasPermission.mockImplementation((permission) => ['ProjectEdit', 'ReleaseCreate', 'ReleaseView'].includes(permission))
+  hasPermission.mockImplementation((permission) => ['ProjectEdit', 'ReleaseCreate', 'FeedView', 'ReleaseView'].includes(permission))
   vi.mocked(getProjectGitTriggerSources).mockRejectedValue(requestError(404, { msg: 'Route unavailable' }))
   vi.mocked(getProject).mockResolvedValue(project)
   vi.mocked(getProjects).mockResolvedValue({ count: 1, projects: [project] })
@@ -169,6 +170,20 @@ beforeEach(() => {
   vi.mocked(createProjectTrigger).mockResolvedValue(change)
   vi.mocked(updateProjectTrigger).mockResolvedValue(change)
   vi.mocked(getProjectTriggerHistory).mockResolvedValue({ totalCount: 0, items: [] })
+})
+
+it('opens the Git editor when both CreateRelease trigger types are available', async () => {
+  vi.mocked(getProjectTriggerTypes).mockResolvedValue([
+    { triggerType: 'ExternalFeed', actionType: 'CreateRelease' },
+    gitRepositoryCreateRelease,
+  ])
+  renderTriggerDetail('new')
+
+  fireEvent.click(await screen.findByRole('radio', { name: 'External feed' }))
+  expect(screen.getByRole('link', { name: /Configure trigger/ })).toHaveAttribute('href', '/Spaces-1/projects/web/triggers/new/external-feed')
+  fireEvent.click(screen.getByRole('radio', { name: 'Git repository' }))
+  fireEvent.click(screen.getByRole('link', { name: /Configure trigger/ }))
+  expect(await screen.findByRole('heading', { name: 'Create Git Repository Trigger' })).toBeInTheDocument()
 })
 
 it('uses the saved revision for a second inline save and exposes the trigger actions', async () => {
@@ -200,11 +215,26 @@ it('uses the saved revision for a second inline save and exposes the trigger act
   expect(await screen.findByText(/No triggers configured\./)).toBeInTheDocument()
 })
 
+it('keeps the Git draft when disabling is cancelled', async () => {
+  vi.mocked(getProjectTrigger).mockResolvedValue(trigger)
+  renderTriggerDetail()
+  const name = await screen.findByLabelText('Name')
+  fireEvent.change(name, { target: { value: 'Unsaved Git changes' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Actions' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Disable' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Keep editing' }))
+
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(name).toHaveValue('Unsaved Git changes')
+  expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
+  expect(changeProjectTrigger).not.toHaveBeenCalled()
+})
+
 it.each([
   { page: 'editable', canEdit: true },
   { page: 'read-only', canEdit: false },
 ])('shows the latest run and the last release by ID on the $page detail page', async ({ canEdit }) => {
-  hasPermission.mockImplementation((permission) => permission === 'ReleaseView' || (canEdit && ['ProjectEdit', 'ReleaseCreate'].includes(permission)))
+  hasPermission.mockImplementation((permission) => permission === 'ReleaseView' || (canEdit && ['ProjectEdit', 'ReleaseCreate', 'FeedView'].includes(permission)))
   vi.mocked(getProjectTrigger).mockResolvedValue({ ...trigger, lastReleaseId: 42, lastReleaseVersion: null })
   vi.mocked(getProjectTriggerHistory).mockResolvedValue({
     totalCount: 1,
@@ -766,13 +796,17 @@ it('keeps redacted and missing branch sources separate from main', () => {
   expect(readGitRepositorySources([step(9, 'Deploy', 'Script', repository.url, '#{Branch}')])[0].isSupported).toBe(false)
 })
 
-it('keeps Git details read-only for project editors without ReleaseCreate', async () => {
-  hasPermission.mockImplementation((permission) => permission === 'ProjectEdit')
-  vi.mocked(getProjectTrigger).mockResolvedValue(trigger)
+it.each(['ReleaseCreate', 'FeedView'])('keeps Git details read-only and blocks enabling without %s', async (missing) => {
+  hasPermission.mockImplementation((permission) => permission !== missing)
+  vi.mocked(getProjectTrigger).mockResolvedValue({ ...trigger, isDisabled: true })
   renderTriggerDetail()
   await screen.findByText('Last Trigger Execution')
   expect(screen.queryByLabelText('Name')).toBeNull()
   expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Actions' }))
+  const enable = await screen.findByRole('menuitem', { name: /^Enable/ })
+  expect(enable).toHaveAttribute('aria-disabled', 'true')
+  expect(enable).toHaveTextContent(`Enabling requires ${missing}.`)
 })
 
 it('reports baseline checks without a run and respects release permissions', async () => {

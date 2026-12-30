@@ -1,0 +1,24 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/api/v2/assistant-engine-settings",
+    "headers": {},
+    "body": {
+      "allowLocalEngines": false
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "data": {
+        "allowLocalEngines": false
+      },
+      "msg": "Success",
+      "code": 200,
+      "missingPermission": null,
+      "suggestedRoles": null,
+      "errorKind": null,
+      "fieldErrors": null
+    }
+  }
+}

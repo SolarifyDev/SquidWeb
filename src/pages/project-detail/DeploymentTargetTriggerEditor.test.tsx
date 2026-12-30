@@ -22,7 +22,7 @@ import ProjectTaskDetail from './ProjectTaskDetail'
 import ProjectTriggerRecord from './ProjectTriggerRecord'
 
 vi.mock('contexts/PermissionContext', () => ({
-  usePermissions: () => ({ hasPermission: (permission: string) => permission === 'ProjectEdit', loading: false }),
+  usePermissions: () => ({ hasPermission: (permission: string) => ['ProjectEdit', 'ReleaseCreate', 'FeedView', 'DeploymentCreate'].includes(permission), loading: false }),
 }))
 vi.mock('pages/apis/project', () => ({
   getProjects: vi.fn().mockResolvedValue({ projects: [{ id: 17, spaceId: 1, slug: 'web' }] }),
@@ -294,16 +294,33 @@ it('keeps the draft after a revision conflict and uses the latest untouched conf
   })))
 })
 
-it('returns to the trigger list after deleting from the details page', async () => {
-  vi.mocked(changeProjectTrigger).mockResolvedValueOnce({ ...change, isDeleted: true })
+it('toggles the trigger from the details page without a confirmation dialog', async () => {
+  vi.mocked(changeProjectTrigger).mockResolvedValueOnce({ ...change, isDisabled: true })
   renderPage('31')
 
   const configuration = await screen.findByRole('region', { name: 'Configuration' })
   expect(within(configuration).getByText('Target tags')).toBeInTheDocument()
-  fireEvent.click(screen.getByRole('button', { name: 'Actions' }))
+  fireEvent.click(screen.getByRole('button', { name: /Actions/ }))
+  expect(await screen.findByRole('menuitem', { name: 'Delete' })).toBeInTheDocument()
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Disable' }))
+
+  await waitFor(() => expect(changeProjectTrigger).toHaveBeenCalledWith('disable', {
+    projectId: 17, spaceId: 1, triggerId: 31, expectedRevision: 2,
+  }))
+  expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+it('deletes the trigger from the details page after confirmation', async () => {
+  vi.mocked(changeProjectTrigger).mockResolvedValueOnce({ ...change, isDeleted: true })
+  renderPage('31')
+
+  await screen.findByRole('region', { name: 'Configuration' })
+  fireEvent.click(screen.getByRole('button', { name: /Actions/ }))
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }))
-  const confirmation = await screen.findByRole('dialog', { name: 'Delete trigger' })
-  fireEvent.click(within(confirmation).getByRole('button', { name: 'Delete' }))
+
+  const dialog = await screen.findByRole('dialog')
+  expect(within(dialog).getByText('Run history remains available after deletion.')).toBeInTheDocument()
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
 
   expect(await screen.findByRole('heading', { name: 'Triggers' })).toBeInTheDocument()
   expect(await screen.findByText(/No triggers configured\./)).toBeInTheDocument()
@@ -345,6 +362,10 @@ it('paginates history for a deleted trigger and only links records with IDs', as
   renderPage('31')
 
   expect(await screen.findByText('Dispatch failed')).toBeInTheDocument()
+  const history = screen.getByRole('region', { name: 'Run history' })
+  for (const label of ['Last executed at', 'Completed at', 'Outcome', 'Reason']) {
+    expect(within(history).getByRole('columnheader', { name: label })).toBeVisible()
+  }
   expect(screen.getByText('Environment #9')).toBeInTheDocument()
   expect(screen.getByText('Target #52')).toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'Baseline deployment #138' })).toHaveAttribute('href', '/Spaces-1/projects/web/deployments/138')
@@ -393,5 +414,5 @@ it.each([
   )
 
   expect(await screen.findByRole('heading', { name: `${projectPath}/${destination}` })).toBeInTheDocument()
-  expect(getRelease).toHaveBeenCalledWith(21)
+  expect(getRelease).toHaveBeenCalledWith(21, expect.objectContaining({ signal: expect.any(AbortSignal) }))
 })

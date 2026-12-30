@@ -1,0 +1,42 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v2/assistant-runners",
+    "headers": {},
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "data": {
+        "items": [
+          {
+            "id": "f131b8ae-20cb-41a3-8475-0f21b7e9fd87",
+            "name": "Mars's MacBook",
+            "platform": "darwin-arm64",
+            "version": "0.1.0",
+            "online": true,
+            "lastSeenDate": "2026-12-16T10:02:02.03367+00:00",
+            "createdDate": "2026-12-16T10:02:02.004253+00:00",
+            "harnesses": [
+              {
+                "id": "antigravity",
+                "displayName": "Antigravity",
+                "version": "1.5.31",
+                "ready": true,
+                "problem": null
+              }
+            ]
+          }
+        ],
+        "totalCount": 1
+      },
+      "msg": "Success",
+      "code": 200,
+      "missingPermission": null,
+      "suggestedRoles": null,
+      "errorKind": null,
+      "fieldErrors": null
+    }
+  }
+}

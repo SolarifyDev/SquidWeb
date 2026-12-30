@@ -172,7 +172,7 @@ interface TentacleUpgradeDeps {
   machine: MachineDto | null
   refreshMachine: (id: number) => Promise<MachineDto | null>
   checkHealth: () => Promise<void>
-  events: { start: (id: number, targetVersion?: string | null) => void; stop: () => void; setTargetVersion: (version: string | null) => void }
+  events: { active: boolean; start: (id: number, targetVersion?: string | null) => void; stop: () => void; setTargetVersion: (version: string | null) => void }
   showEvents: () => void
 }
 
@@ -210,7 +210,8 @@ export function useTentacleUpgrade({ machine, refreshMachine, checkHealth, event
     refreshTimer.current = null
   }, [])
 
-  useEffect(() => { void reloadInfo(machine) }, [machine?.id, machine?.endpoint]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Read again when an upgrade ends: in the middle of one that goes back the agent answers with the new version for a while.
+  useEffect(() => { void reloadInfo(machine) }, [machine?.id, machine?.endpoint, events.active]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => clearTimer, [machine?.id, clearTimer])
 
   const verify = useCallback(async (target: MachineDto) => {

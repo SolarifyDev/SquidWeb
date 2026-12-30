@@ -31,7 +31,7 @@ export function ProjectFilters({ filter, groups, environments, onChange }: Proje
       <button type="button" className={`sq-btn ${count > 0 ? 'sq-btn-secondary' : 'sq-btn-quiet'}`}>
         <FilterOutlined />
         Filters
-        {count > 0 ? <span className="sq-projects-count" style={{ background: 'rgba(13,128,216,0.12)', color: '#0a5c9c' }}>{count}</span> : null}
+        {count > 0 ? <span className="sq-projects-count" data-active="true">{count}</span> : null}
       </button>
     </Popover>
   );

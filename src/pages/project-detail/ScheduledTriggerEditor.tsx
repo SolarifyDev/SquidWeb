@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Alert, Descriptions, Form, Input, Radio, Select, Switch, message } from 'antd'
+import { usePermissions } from 'contexts/PermissionContext'
 import { StatusChip } from 'components/listPage/ListPage'
 import {
   createProjectTrigger, getProjectTrigger, updateProjectTrigger, type ProjectTriggerDetail, type ProjectTriggerSummary,
 } from 'pages/apis/projectTrigger'
 import type { ProjectTriggerEditorProps } from './projectTriggerTypes'
-import { triggerErrorBody, triggerErrorCode, triggerErrorMessage } from './projectTriggerUi'
+import { missingTriggerActionPermissions, triggerErrorBody, triggerErrorCode, triggerErrorMessage } from './projectTriggerUi'
 import {
   describeSchedule, firstPhaseEnvironmentIds, getTimeZoneOptions, nextCronExecution, scheduledActions, scheduledConfiguration, scheduledFormValues,
   type ScheduleFields, type ScheduledFormValues,
@@ -101,6 +102,7 @@ const namedOption = ({ id, name }: { id: number; name: string }) => ({ label: na
 export default function ScheduledTriggerEditor({
   scope, trigger, availableTypes, projectLifecycleId, cancelPath, onSaved, onNotFound,
 }: ProjectTriggerEditorProps) {
+  const { hasPermission } = usePermissions()
   const [form] = Form.useForm<ScheduledFormValues>()
   const [initial] = useState(() => {
     const action = scheduledActions.find((item) => trigger
@@ -125,7 +127,7 @@ export default function ScheduledTriggerEditor({
   const destinations = (options?.environments ?? []).filter((env) => !restricted || firstPhaseIds.has(env.id))
   const ready = !!options && (!restricted || !!lifecycles)
   const validDestination = destinations.some((env) => env.id === destination)
-  const actions = scheduledActions.filter((item) => options?.types.some(
+  const actions = scheduledActions.filter((item) => !missingTriggerActionPermissions(hasPermission, item.actionType).length && options?.types.some(
     (type) => type.triggerType === 'Scheduled' && type.actionType === item.actionType,
   ))
   const available = actions.some((item) => item.actionType === action)

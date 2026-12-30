@@ -85,7 +85,7 @@ function UploadProgress({ phase, percent }: { phase: Phase; percent: number }) {
         <span>{phase === 'packing' ? 'Packing folder…' : 'Uploading…'}</span>
         <span className="tabular-nums">{percent}%</span>
       </div>
-      <Progress percent={percent} size="small" showInfo={false} strokeColor="#0d80d8" />
+      <Progress percent={percent} size="small" showInfo={false} strokeColor="var(--sq-accent)" />
     </div>
   )
 }

@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react'
+import { StatusChip } from 'components/listPage/ListPage'
 import type { GenerateTentacleInstallScriptData, TentacleDownloadItem } from 'pages/apis/machine'
 import { ScriptBlock, copyText } from './AddTargetFormParts'
 import { normalizeTentacleDownloads, normalizeTentacleInstallScripts, pickTentacleRecommendedScriptTab, readTentacleCommsProbe, registerSnippet } from './addTargetModel'
@@ -23,7 +24,7 @@ function DownloadRow({ download }: { download: TentacleDownloadItem }) {
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2 text-[13px] font-medium text-slate-800">
           {download.label || download.fileName}
-          {download.isRecommended ? <span className="sq-chip" style={{ background: 'rgba(0, 135, 77, 0.09)', color: '#006b3d' }}>Recommended</span> : null}
+          {download.isRecommended ? <StatusChip tone="success" dot={false}>Recommended</StatusChip> : null}
         </div>
         <div className="truncate font-mono text-[12px] text-slate-500">{download.fileName}</div>
       </div>

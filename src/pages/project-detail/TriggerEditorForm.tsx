@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import { InfoCircleOutlined } from '@ant-design/icons'
 import { Form, type FormInstance } from 'antd'
 import { useSaveShortcut, useUnsavedLeaveWarning } from 'components/ui/useSaveShortcut'
+import { useUnsavedChangesGuard } from 'contexts/UnsavedChangesContext'
 import { SettingsDetailPanel } from 'pages/settings/components/DetailFormTemplate'
 import { ProjectPageHeader } from './ProjectPageHeader'
 
@@ -42,6 +43,8 @@ interface TriggerEditorFormProps<T extends object> {
   /** Current dirty state when the editor tracks both form fields and programmatic edits. */
   dirty?: boolean
   headerActions?: ReactNode
+  /** Changes made outside the antd form (for example row selections) that still count as unsaved. */
+  extraDirty?: boolean
   onFinish: (values: T) => void
   sections: TriggerEditorSection[]
   children?: ReactNode
@@ -51,13 +54,13 @@ interface TriggerEditorFormProps<T extends object> {
 
 export default function TriggerEditorForm<T extends object>({
   form, initial, title, cancelPath, backLabel, editing, saving, saveDisabled, saveLabel, banner,
-  requireDirty = false, dirty: externalDirty, headerActions, onFinish, sections, children, afterSections,
+  requireDirty = false, dirty: externalDirty, extraDirty = false, headerActions, onFinish, sections, children, afterSections,
 }: TriggerEditorFormProps<T>) {
   const formId = useId()
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const [afterSectionsOpen, setAfterSectionsOpen] = useState(true)
   const [localDirty, setLocalDirty] = useState(false)
-  const dirty = externalDirty ?? localDirty
+  const dirty = (externalDirty ?? localDirty) || extraDirty
   const submitDisabled = saveDisabled || saving || (requireDirty && !dirty)
 
   const sectionOpen = (section: TriggerEditorSection) => expanded[section.title] ?? section.defaultOpen ?? true
@@ -69,6 +72,7 @@ export default function TriggerEditorForm<T extends object>({
 
   useSaveShortcut(!submitDisabled ? () => form.submit() : undefined)
   useUnsavedLeaveWarning(dirty && !saving)
+  useUnsavedChangesGuard(dirty && !saving)
 
   return (
     <div className="flex min-h-full flex-col sq-page-enter">
