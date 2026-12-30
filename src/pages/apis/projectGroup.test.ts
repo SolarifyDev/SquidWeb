@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { envelope, fakeApiServer } from 'utils/fakeApiServer'
-import { createProjectGroup, deleteProjectGroups, getProjectGroups, updateProjectGroup, type ProjectGroupDto } from './projectGroup'
+import { createProjectGroup, deleteProjectGroups, getAllProjectGroups, getProjectGroups, updateProjectGroup, type ProjectGroupDto } from './projectGroup'
 
 const GROUP = { id: 4, name: 'Default', description: '', spaceId: 1, slug: 'default' } as ProjectGroupDto
 
@@ -27,6 +27,23 @@ describe('projectGroup api (canonical routes)', () => {
     server = fakeApiServer({ status: 403, body: envelope(null, 403, 'Permission denied') })
 
     await expect(getProjectGroups()).rejects.toMatchObject({ code: 403, message: 'Permission denied' })
+  })
+
+  it('reads every group across pages and deduplicates an id a concurrent insert repeated', async () => {
+    const first = Array.from({ length: 500 }, (_, i) => ({ ...GROUP, id: i }))
+    server = fakeApiServer(
+      { status: 200, body: envelope({ items: first, totalCount: 501 }) },
+      { status: 200, body: envelope({ items: [{ ...GROUP, id: 499 }, { ...GROUP, id: 500 }], totalCount: 502 }) },
+    )
+
+    const groups = await getAllProjectGroups(1, { noCache: true })
+
+    expect(server.sent.map((request) => request.params)).toEqual([
+      { spaceId: 1, skip: 0, take: 500 },
+      { spaceId: 1, skip: 500, take: 500 },
+    ])
+    expect(groups).toHaveLength(501)
+    expect(new Set(groups.map((group) => group.id)).size).toBe(501)
   })
 
   it('creates with POST and answers the created group of a 201', async () => {

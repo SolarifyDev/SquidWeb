@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { envelope, fakeApiServer } from 'utils/fakeApiServer'
-import { createRelease, getRelease, getReleaseLifecycleProgression, getReleases, getReleaseVariableSnapshot, updateReleaseVariables, type CreateReleaseCommand } from './release'
+import { createRelease, deleteRelease, getRelease, getReleaseLifecycleProgression, getReleases, getReleaseVariableSnapshot, updateReleaseVariables, type CreateReleaseCommand } from './release'
 
 const RELEASE = { id: 9, version: '1.0.0', channelId: 2, projectId: 7, spaceId: 1, createdDate: '2026-12-01T00:00:00Z', lastModifiedDate: '2026-12-02T00:00:00Z' }
 
@@ -63,6 +63,24 @@ describe('release api (canonical routes)', () => {
     server = fakeApiServer({ status: 403, body: envelope(null, 403, 'Permission denied') })
 
     await expect(updateReleaseVariables({ releaseId: 9 })).rejects.toMatchObject({ code: 403, message: 'Permission denied' })
+  })
+
+  it('deletes through the canonical release route and resolves a success without data', async () => {
+    server = fakeApiServer({ status: 200, body: { code: 200, msg: 'Success' } })
+
+    await expect(deleteRelease({ releaseId: 12 })).resolves.toBeUndefined()
+    expect(server.sent).toEqual([{ method: 'DELETE', url: '/v2/releases/12', params: undefined, data: undefined }])
+  })
+
+  it.each([
+    [403, 'Permission denied'],
+    [404, 'Release 12 not found'],
+    [409, 'Release 12 has deployments and cannot be deleted'],
+    [500, 'Delete failed'],
+  ])('rejects a %s delete with the envelope error', async (status, message) => {
+    server = fakeApiServer({ status, body: envelope(null, status, message) })
+
+    await expect(deleteRelease({ releaseId: 12 })).rejects.toMatchObject({ code: status, status, message })
   })
 
   it('reads the variable snapshot and the progression', async () => {
