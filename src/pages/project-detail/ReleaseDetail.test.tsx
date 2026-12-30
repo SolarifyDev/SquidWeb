@@ -1,14 +1,13 @@
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, render, screen } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { afterEach, expect, it, vi } from 'vitest'
-import { deleteRelease, type ReleaseDto } from 'pages/apis/release'
+import type { ReleaseDto } from 'pages/apis/release'
 import { ProjectContext } from './ProjectContext'
 import ReleaseDetail from './ReleaseDetail'
 
 const release: ReleaseDto = { id: 12, version: '1.2.3', channelId: 2, projectId: 3, spaceId: 4, assembled: '2026-01-01' }
 
 vi.mock('contexts/PermissionContext', () => ({ usePermissions: () => ({ hasPermission: () => false }) }))
-vi.mock('pages/apis/release', () => ({ deleteRelease: vi.fn() }))
 vi.mock('./DeploymentHistory', () => ({ default: () => null }))
 vi.mock('./releaseDetailData', () => ({
   useReleasePage: () => ({ loading: false, data: { release, environments: [], progression: null } }),
@@ -19,12 +18,10 @@ vi.mock('./releaseDetailData', () => ({
 
 afterEach(cleanup)
 
-it('deletes the displayed release and replaces its detail route with the project releases list', async () => {
-  vi.mocked(deleteRelease).mockResolvedValueOnce(undefined)
+it('hides the delete action even with ReleaseDelete permission', () => {
   const mine = { projectId: 3, permissions: [{ permission: 'ReleaseDelete', allEnvironments: true, environmentIds: [] }], asMember: [] }
   const router = createMemoryRouter([
     { path: '/:spaceId/projects/:projectName/releases/:version', element: <ReleaseDetail /> },
-    { path: '/4/projects/demo/releases', element: <h1>Project releases</h1> },
   ], { initialEntries: ['/4/projects/demo/releases/1.2.3?releaseId=12'] })
   render(
     <ProjectContext.Provider value={{ project: null, projectGroup: null, mine }}>
@@ -32,12 +29,6 @@ it('deletes the displayed release and replaces its detail route with the project
     </ProjectContext.Provider>,
   )
 
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Actions for release 1.2.3' })) })
-  await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: /Delete/ })) })
-  await act(async () => { fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /Delete$/ })) })
-
-  expect(deleteRelease).toHaveBeenCalledWith({ releaseId: 12 })
-  expect(await screen.findByRole('heading', { name: 'Project releases' })).toBeInTheDocument()
-  expect(router.state.historyAction).toBe('REPLACE')
-  expect(router.state.location.search).toBe('')
+  expect(screen.getByRole('heading', { name: 'Release 1.2.3' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Actions for release 1.2.3' })).not.toBeInTheDocument()
 })
