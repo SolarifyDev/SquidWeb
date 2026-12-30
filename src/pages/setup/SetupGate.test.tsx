@@ -1,8 +1,9 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router-dom'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { installMemoryStorage } from 'components/assistant/testStorage'
 import * as setupApi from './api'
-import SetupGate from './SetupGate'
+import SetupGate, { SETUP_DONE_KEY } from './SetupGate'
 
 vi.mock('./api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./api')>()
@@ -28,15 +29,25 @@ function renderGate(path: string) {
 }
 
 describe('SetupGate', () => {
+  let restoreStorage: () => void
+
+  // Loaded on demand by the gate; the first load is too slow for a test to wait for.
+  beforeAll(async () => { await import('./SetupWizard') }, 60_000)
+
+  beforeEach(() => {
+    restoreStorage = installMemoryStorage()
+  })
+
   afterEach(() => {
     vi.resetAllMocks()
+    restoreStorage()
   })
 
   it('shows a spinner while the status call is in flight', () => {
     api.getSetupStatus.mockReturnValue(new Promise(() => {}))
     renderGate('/')
 
-    expect(document.querySelector('.ant-spin')).not.toBeNull()
+    expect(screen.getByRole('status', { name: 'Loading' })).toBeInTheDocument()
     expect(screen.queryByText('normal app')).toBeNull()
   })
 
@@ -87,6 +98,48 @@ describe('SetupGate', () => {
     renderGate('/tasks')
 
     expect(await screen.findByText('normal app')).toBeInTheDocument()
+  })
+
+  it('does not make the next load wait once the server has said that setup is done', async () => {
+    api.getSetupStatus.mockResolvedValue({ required: false })
+    const first = renderGate('/tasks')
+    await screen.findByText('normal app')
+    first.unmount()
+
+    api.getSetupStatus.mockReturnValue(new Promise(() => {}))
+    renderGate('/tasks')
+
+    expect(screen.getByText('normal app')).toBeInTheDocument()
+  })
+
+  it('still shows the wizard when a server that was set up has to be set up again', async () => {
+    window.localStorage.setItem(SETUP_DONE_KEY, '1')
+    api.getSetupStatus.mockResolvedValue({ required: true })
+    renderGate('/tasks')
+
+    expect(await screen.findByText('Set up Squid')).toBeInTheDocument()
+    expect(screen.queryByText('normal app')).toBeNull()
+    expect(window.localStorage.getItem(SETUP_DONE_KEY)).toBeNull()
+  })
+
+  it('waits for the answer on /setup itself, whatever this browser remembers', () => {
+    window.localStorage.setItem(SETUP_DONE_KEY, '1')
+    api.getSetupStatus.mockReturnValue(new Promise(() => {}))
+    renderGate('/setup?token=abc')
+
+    expect(screen.getByRole('status', { name: 'Loading' })).toBeInTheDocument()
+    expect(screen.getByTestId('location')).toHaveTextContent('/setup?token=abc')
+  })
+
+  it.each([
+    ['cannot be reached', () => api.getSetupStatus.mockRejectedValue(new Error('Network Error'))],
+    ['answers with an HTML page', () => api.getSetupStatus.mockResolvedValue('<!DOCTYPE html>' as unknown as setupApi.SetupStatus)],
+  ])('remembers nothing when the server %s', async (_, arrange) => {
+    arrange()
+    renderGate('/tasks')
+
+    await screen.findByText('normal app')
+    expect(window.localStorage.getItem(SETUP_DONE_KEY)).toBeNull()
   })
 
   it('redirects /setup to sign in when setup is not required', async () => {

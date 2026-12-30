@@ -540,6 +540,14 @@ export interface MachineUpgradeEventsData {
   events: MachineUpgradeEventItem[]
 }
 
+/** The latest upgrade as it happens: a server-sent `snapshot` with its events and log, now and each time they changed. */
+export interface MachineUpgradeLive {
+  events: MachineUpgradeEventItem[]
+  log: string
+}
+
+export const machineUpgradeProgressPath = (machineId: number) => `/v2/machines/${machineId}/upgrade-progress`
+
 export function getMachineUpgradeEvents(machineId: number) {
   return apiV2.get<MachineUpgradeEventsData>(`/v2/machines/${machineId}/upgrade-events`)
 }

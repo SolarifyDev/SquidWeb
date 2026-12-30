@@ -1,7 +1,5 @@
 import React, { useState, useEffect, forwardRef, useImperativeHandle } from 'react'
-import { message } from 'antd'
 import { MoreOutlined } from '@ant-design/icons'
-import { createDeploymentStep, updateDeploymentStep } from 'pages/apis/deploymentProcess'
 import { useContainersEditorState, serializeToStep } from '../kubernetes-containers/useContainersEditorState'
 import { StepNameSection } from '../kubernetes-containers/sections/StepNameSection'
 import { TargetTagsSection } from '../kubernetes-containers/sections/TargetTagsSection'
@@ -11,12 +9,14 @@ import type { StepEditorHandle, StepEditorProps } from '../shared/StepEditorType
 import { StepFormBody } from '../shared/StepFormBody'
 import { SectionGroup } from '../shared/SectionGroup'
 import { StepIcon } from '../shared/StepIcon'
+import { useSaveDeploymentStep } from '../shared/useSaveDeploymentStep'
 import { useStepValidation, type StepFieldIssue } from '../shared/StepValidation'
 
 const ACTION_TYPE = 'Squid.KubernetesDeploySecret'
 
 export const KubernetesSecretEditor = forwardRef<StepEditorHandle, StepEditorProps>(
-  function KubernetesSecretEditor({ step, processId, projectId, spaceId, stepIndex, onSave, onStepNameChange }, ref) {
+  function KubernetesSecretEditor({ step, processId, projectId, spaceId, stepIndex, onSave, onStepNameChange, onPermissionDenied }, ref) {
+    const saveStep = useSaveDeploymentStep({ processId, projectId, step, onSave, onPermissionDenied })
     const { state, updateField } = useContainersEditorState(step)
     const [saving, setSaving] = useState(false)
     const validation = useStepValidation()
@@ -47,26 +47,13 @@ export const KubernetesSecretEditor = forwardRef<StepEditorHandle, StepEditorPro
       setSaving(true)
       try {
         const stepDto = serializeToStep(state, processId, step ?? undefined, ACTION_TYPE)
-
-        let saved
-        if (step) {
-          saved = await updateDeploymentStep({ id: step.id, step: stepDto })
-        } else {
-          saved = await createDeploymentStep({ processId, step: stepDto })
-        }
-
-        message.success(step ? 'Step updated' : 'Step created')
-        onSave(saved)
-        return true
-      } catch {
-        message.error('Failed to save step')
-        return false
+        return await saveStep(stepDto)
       } finally {
         setSaving(false)
       }
     }
 
-    useImperativeHandle(ref, () => ({ save: handleSave }), [state, processId, step])
+    useImperativeHandle(ref, () => ({ save: handleSave }), [state, processId, saveStep, step])
 
     const displayName = state.stepName || 'Deploy Kubernetes Secret'
 

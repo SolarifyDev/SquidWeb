@@ -1,0 +1,27 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v2/assistant-conversations/95efd6ff-36b2-4da5-92bf-a724076327cb/runs/60c269dd-40b7-4adc-ac7e-bdc795871407",
+    "headers": {},
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "code": 200,
+      "msg": "Success",
+      "data": {
+        "id": "60c269dd-40b7-4adc-ac7e-bdc795871407",
+        "conversationId": "95efd6ff-36b2-4da5-92bf-a724076327cb",
+        "status": "Failed",
+        "errorKind": "RunnerOffline",
+        "errorMessage": "Your computer is not online, so the assistant could not start. Start the Squid agent on it and send the message again.",
+        "inputTokens": 0,
+        "outputTokens": 0,
+        "createdDate": "2026-12-16T10:02:44.499734+00:00",
+        "startedDate": null,
+        "finishedDate": "2026-12-16T10:02:54.884679+00:00"
+      }
+    }
+  }
+}

@@ -1,9 +1,7 @@
 import React, { forwardRef, useEffect, useImperativeHandle, useState } from 'react'
-import { Input, Radio, Select, message } from 'antd'
+import { Input, Radio, Select } from 'antd'
 import { MoreOutlined } from '@ant-design/icons'
 import {
-  createDeploymentStep,
-  updateDeploymentStep,
   type DeploymentActionDto,
   type DeploymentActionPropertyDto,
   type DeploymentStepPropertyDto,
@@ -11,6 +9,7 @@ import {
 import { CollapsibleSection } from '../shared/CollapsibleSection'
 import { StepConditionsSection, type StepEnvironmentMode } from '../shared/StepConditionsSection'
 import type { StepEditorHandle, StepEditorProps } from '../shared/StepEditorTypes'
+import { useSaveDeploymentStep } from '../shared/useSaveDeploymentStep'
 import { getTeams, type TeamDto } from 'pages/apis/team'
 import { StepFormBody } from '../shared/StepFormBody'
 import { SectionGroup } from '../shared/SectionGroup'
@@ -162,7 +161,8 @@ function summarizeBlockDeployments(blockDeployments: 'True' | 'False'): React.Re
 }
 
 export const ManualInterventionEditor = forwardRef<StepEditorHandle, StepEditorProps>(
-  function ManualInterventionEditor({ step, processId, projectId, spaceId, stepIndex, onSave, onStepNameChange }, ref) {
+  function ManualInterventionEditor({ step, processId, projectId, spaceId, stepIndex, onSave, onStepNameChange, onPermissionDenied }, ref) {
+    const saveStep = useSaveDeploymentStep({ processId, projectId, step, onSave, onPermissionDenied })
     const action = step?.actions[0]
     const includeEnvironments = action?.environments ?? []
     const excludeEnvironments = action?.excludedEnvironments ?? []
@@ -304,17 +304,7 @@ export const ManualInterventionEditor = forwardRef<StepEditorHandle, StepEditorP
         actions: [nextAction],
       }
 
-      try {
-        const saved = step
-          ? await updateDeploymentStep({ id: step.id, step: nextStep })
-          : await createDeploymentStep({ processId, step: nextStep })
-        message.success(step ? 'Step updated' : 'Step created')
-        onSave(saved)
-        return true
-      } catch {
-        message.error('Failed to save step')
-        return false
-      }
+      return saveStep(nextStep)
     }
 
     useImperativeHandle(ref, () => ({ save: handleSave }), [
@@ -332,6 +322,7 @@ export const ManualInterventionEditor = forwardRef<StepEditorHandle, StepEditorP
       isDisabled,
       step,
       processId,
+      saveStep,
     ])
 
     const displayName = stepName.trim() || 'Manual Intervention Required'

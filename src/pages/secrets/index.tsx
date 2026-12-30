@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom'
 import { CheckCircleFilled, CopyOutlined, ExclamationCircleFilled, EyeInvisibleOutlined, EyeOutlined, LockOutlined } from '@ant-design/icons'
 import { SECRET_SLOT_MAX_VALUE_LENGTH, getSecretSlot, revealSecretSlotValue, saveSecretSlotValue, type SecretSlot } from 'pages/apis/secretSlot'
 import { acceptsValue, classifyFailure, failureMessage, formatTimeLeft, isRevealSlot, msUntilExpiry, slotPhase, type SecretSlotFailure, type SecretSlotPhase } from './secretSlotModel'
+import { canMaskMultilineText } from 'utils/maskText'
 
 // The value lives only in the field's own DOM value: it is read once on submit and cleared after a save, never kept in React state, so
 // it cannot show up in devtools, a re-render, an error, the URL or storage. A revealed value (reveal slots) is the same: it is held in a ref
@@ -102,11 +103,6 @@ interface ValueFormProps {
   saving: boolean
   error: string | null
   onSubmit: (value: string) => Promise<boolean>
-}
-
-/** Whether the browser can mask a textarea (`-webkit-text-security`); Firefox, for one, cannot, and would show the value as typed. */
-export function canMaskMultilineText(): boolean {
-  return typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('-webkit-text-security', 'disc')
 }
 
 const FIELD_ATTRIBUTES = {

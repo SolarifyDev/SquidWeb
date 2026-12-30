@@ -1,5 +1,6 @@
 import React from 'react'
 import { CodeOutlined, DesktopOutlined } from '@ant-design/icons'
+import openClawIcon from 'assets/openclaw-icon.webp'
 import { StatusChip, type StatusTone } from 'components/listPage/ListPage'
 
 // Icons and health chips shared by the target list, the add picker and the target page.
@@ -15,7 +16,7 @@ export function KubernetesGlyph({ size = 18 }: { size?: number }) {
 }
 
 export function OpenClawGlyph({ size = 20, muted = false }: { size?: number; muted?: boolean }) {
-  return <img src="/openclaw-icon.png" alt="" width={size} height={size} style={{ objectFit: 'contain', filter: muted ? 'grayscale(1)' : 'none', opacity: muted ? 0.65 : 1 }} />
+  return <img src={openClawIcon} alt="" width={size} height={size} style={{ objectFit: 'contain', filter: muted ? 'grayscale(1)' : 'none', opacity: muted ? 0.65 : 1 }} />
 }
 
 function isKubernetesType(type: string): boolean {
@@ -32,7 +33,7 @@ function isSshType(type: string): boolean {
 
 // The icon for a target, from its type label ("Kubernetes API", "Listening Tentacle", "SSH Connection", …).
 export function TargetTypeIcon({ type, disabled = false }: { type: string; disabled?: boolean }) {
-  if (isKubernetesType(type)) return <span style={{ color: disabled ? '#94a3b8' : '#326ce5', display: 'inline-flex' }}><KubernetesGlyph /></span>
+  if (isKubernetesType(type)) return <span className="sq-tone inline-flex" style={{ '--sq-tone': disabled ? '#94a3b8' : '#326ce5' } as React.CSSProperties}><KubernetesGlyph /></span>
   if (isOpenClawType(type)) return <OpenClawGlyph muted={disabled} />
   if (isSshType(type)) return <CodeOutlined />
 

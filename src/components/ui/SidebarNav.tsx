@@ -1,6 +1,6 @@
 import React from 'react'
 import { Link } from 'react-router-dom'
-import { prefetchRoute } from 'routes/prefetch'
+import { prefetchRoute } from 'routes'
 
 export const SIDEBAR_LINK_BASE =
   'relative my-0.5 flex items-center gap-2.5 truncate rounded-[9px] px-3 py-1.5 text-[13px] leading-[20px] no-underline transition-all duration-150 select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-squid-blue/25'
@@ -43,8 +43,8 @@ export function SidebarGroupLabel({ children, className = '' }: { children: Reac
   )
 }
 
-export function SidebarDivider() {
-  return <div role="separator" className="mx-2 my-3 h-px bg-[var(--sq-border-hairline)]" />
+export function SidebarDivider({ className = '' }: { className?: string }) {
+  return <div role="separator" className={`mx-2 my-3 h-px bg-[var(--sq-border-hairline)] ${className}`} />
 }
 
 export function SidebarNavLink({

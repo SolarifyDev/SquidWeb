@@ -130,6 +130,27 @@ describe('package versions list', () => {
     expect(deleteVersion).not.toHaveBeenCalled()
   })
 
+  it('aVersionOnlyHiddenProjectsUse_CannotBeDeleted_AndSaysWhy', async () => {
+    listVersions.mockResolvedValue([version('1.0.0', { usedByReleaseCount: 0, usedBy: [], isUsedOutOfSight: true })])
+    renderPage()
+
+    const item = await openDelete('1.0.0')
+
+    expect(screen.getByText('In use')).toBeInTheDocument()
+    expect(item).toHaveAttribute('aria-disabled', 'true')
+    expect(item).toHaveTextContent('Used by something you cannot see, so it cannot be deleted.')
+  })
+
+  it('aVersionAlsoUsedOutOfSight_SaysSo_BesideTheReleasesItNames', async () => {
+    listVersions.mockResolvedValue([version('1.0.0', { usedByReleaseCount: 1, usedBy: [usage(1)], isUsedOutOfSight: true })])
+    renderPage()
+
+    fireEvent.click(await screen.findByRole('button', { name: '1 release' }))
+
+    expect(await screen.findByTestId('used-by-list')).toHaveTextContent('and something you cannot see')
+    expect(await openDelete('1.0.0')).toHaveTextContent('Used by Proj 1 1.0.1, and by something you cannot see. Delete the release first.')
+  })
+
   it('aVersionInUse_CannotBeDeleted_AndTheTooltipNamesTheReleases', async () => {
     listVersions.mockResolvedValue([version('1.0.0', { usedByReleaseCount: 3, usedBy: [usage(1), usage(2)] })])
     renderPage()

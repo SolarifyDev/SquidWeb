@@ -1,6 +1,6 @@
 import { Suspense, lazy, useState, useRef, useEffect } from "react";
-import routes from "../routes";
-import { prefetchDeployWorkspaceRoutes, prefetchRoute } from "../routes/prefetch";
+import routes, { prefetchRoute, type RouteConfig } from "../routes";
+import { prefetchDeployWorkspaceRoutes } from "../routes/prefetch";
 import { Link, Route, Routes, useLocation, Navigate, useNavigate, Outlet, matchPath } from "react-router-dom";
 import DeploySidebar from "./DeploySidebar";
 import { useHoverIntent, type HoverIntentHandlers } from "./useHoverIntent";
@@ -8,28 +8,24 @@ import "./deployFlyout.css";
 import TopProgressBar from "./TopProgressBar";
 import SpaceSwitcherDropdown from "./SpaceSwitcherDropdown";
 import ProjectSearchPalette from "./ProjectSearchPalette";
+import AssistantPanel from "./assistant/AssistantPanel";
+import squidLogo from "assets/squid-logo.webp";
+import { PageErrorBoundary } from "./ui/PageErrorBoundary";
 import { PageFallback } from "./ui/PageFallback";
 import { SpaceContext, SpaceInfo } from "../contexts/SpaceContext";
-import { PermissionProvider } from "../contexts/PermissionContext";
+import { PermissionProvider, usePermissions } from "../contexts/PermissionContext";
 import { useTheme, type ThemePreference } from "../contexts/ThemeContext";
 import { getSpaces, SpaceDto } from "pages/apis/space";
 import { clearAuthSession, getAuthUser, getMustChangePassword, isAuthenticated as hasAuthSession } from "utils/auth";
 import { clearAllReadCaches } from "utils/readCache";
+import { rememberHomeSide } from "utils/homeSide";
+import { canOpenApps, onlyPublishesApps } from "pages/apps/access";
 
 const SignInPage = lazy(() => import("pages/signin"));
 const ChangePasswordPage = lazy(() => import("pages/account/ChangePasswordPage"));
 const SecretSlotPage = lazy(() => import("pages/secrets"));
 const PackageUploadPage = lazy(() => import("pages/uploads"));
 const AddSpaceModal = lazy(() => import("./spaces/AddSpaceModal").then((m) => ({ default: m.AddSpaceModal })));
-
-interface RouteConfig {
-  path: string;
-  component?: React.ComponentType<any>;
-  redirect?: string;
-  name?: string;
-  meta?: any;
-  children?: RouteConfig[];
-}
 
 function renderRoutes(routes: RouteConfig[]): React.ReactNode {
   return routes.map((route) => {
@@ -59,6 +55,15 @@ const DeployIcon = ({ className }: { className?: string }) => (
       fill="currentColor"
       d="M7.5 10.2C7.5 8.43269 8.89911 7 10.625 7C12.3509 7 13.75 8.43269 13.75 10.2C13.75 11.9673 12.3509 13.4 10.625 13.4C8.89911 13.4 7.5 11.9673 7.5 10.2ZM24.6875 9.2C22.9616 9.2 21.5625 10.6327 21.5625 12.4V27.6C21.5625 31.1346 18.7643 34 15.3125 34C11.8607 34 9.0625 31.1346 9.0625 27.6V18.2C9.0625 17.3163 9.76206 16.6 10.625 16.6C11.4879 16.6 12.1875 17.3163 12.1875 18.2V27.6C12.1875 29.3673 13.5866 30.8 15.3125 30.8C17.0384 30.8 18.4375 29.3673 18.4375 27.6V12.4C18.4375 8.86538 21.2357 6 24.6875 6C28.1393 6 30.9375 8.86538 30.9375 12.4V21.8C30.9375 22.6837 30.2379 23.4 29.375 23.4C28.5121 23.4 27.8125 22.6837 27.8125 21.8V12.4C27.8125 10.6327 26.4134 9.2 24.6875 9.2ZM26.25 29.8C26.25 28.0327 27.6491 26.6 29.375 26.6C31.1009 26.6 32.5 28.0327 32.5 29.8C32.5 31.5673 31.1009 33 29.375 33C27.6491 33 26.25 31.5673 26.25 29.8Z"
     />
+  </svg>
+);
+
+const AppsIcon = ({ className }: { className?: string }) => (
+  <svg viewBox="0 0 22 22" fill="none" stroke="currentColor" strokeWidth="1.7" xmlns="http://www.w3.org/2000/svg" className={className}>
+    <rect x="3" y="3" width="6.5" height="6.5" rx="1.8" />
+    <rect x="12.5" y="3" width="6.5" height="6.5" rx="1.8" />
+    <rect x="3" y="12.5" width="6.5" height="6.5" rx="1.8" />
+    <rect x="12.5" y="12.5" width="6.5" height="6.5" rx="1.8" />
   </svg>
 );
 
@@ -168,6 +173,56 @@ function useDeployFlyout(enabled: boolean, pathname: string) {
   return { open: enabled && open, handlers: enabled ? handlers : undefined };
 }
 
+type RailSide = "apps" | "deploy" | "tasks";
+
+// The rail follows the person's permissions; the server still decides what each page may show.
+function RailEntries({ spaceSlug, deployHomePath, active, deployHover }: { spaceSlug: string; deployHomePath: string; active: RailSide | null; deployHover?: HoverIntentHandlers }) {
+  const access = usePermissions();
+  const appsOnly = onlyPublishesApps(access);
+
+  return (
+    <>
+      {canOpenApps(access) ? (
+        <NavItem to={`/${spaceSlug}/apps`} label="Apps" active={active === "apps"}>
+          <AppsIcon className="w-[22px] h-[22px]" />
+        </NavItem>
+      ) : null}
+      {appsOnly ? null : (
+        <>
+          <NavItem to={deployHomePath} label="Deploy" active={active === "deploy"} hover={deployHover}>
+            <DeployIcon className="w-[22px] h-[22px]" />
+          </NavItem>
+          <NavItem to="/tasks" label="Tasks" active={active === "tasks"}>
+            <TasksIcon className="w-[22px] h-[22px]" />
+          </NavItem>
+        </>
+      )}
+    </>
+  );
+}
+
+function SettingsEntry({ to, active }: { to: string; active: boolean }) {
+  if (onlyPublishesApps(usePermissions())) return null;
+
+  return (
+    <Link
+      to={to}
+      title="Settings"
+      aria-label="Settings"
+      onMouseEnter={() => prefetchRoute(to)}
+      onFocus={() => prefetchRoute(to)}
+      className={[
+        "flex items-center justify-center w-10 h-10 rounded-xl transition-all duration-150",
+        active
+          ? "bg-[var(--sq-bg-surface)] text-[var(--sq-accent-text)] shadow-[var(--sq-shadow-xs)] ring-1 ring-[var(--sq-border-hairline)]"
+          : "text-[var(--sq-text-tertiary)] hover:bg-[var(--sq-bg-hover)] hover:text-[var(--sq-text-primary)]",
+      ].join(" ")}
+    >
+      <ConfigIcon className="w-[21px] h-[21px]" />
+    </Link>
+  );
+}
+
 // ── App ──────────────────────────────────────────────────────────────────────
 
 function App() {
@@ -263,7 +318,7 @@ function App() {
   }, [showSpaceSwitcher, showUserMenu]);
 
   const handleSelectSpace = (space: SpaceDto) => {
-    navigate(`/Spaces-${space.id}/projects`);
+    navigate(`/Spaces-${space.id}`);
     setShowSpaceSwitcher(false);
   };
 
@@ -289,10 +344,19 @@ function App() {
   const deployHomePath = `/${spaceSlug}/projects`;
   const isSettingsActive = location.pathname.startsWith(settingsBasePath) || location.pathname.startsWith("/configuration");
   const isTasksActive = location.pathname.startsWith("/tasks");
+  const isAppsActive = Boolean(matchPath("/:spaceId/apps/*", location.pathname));
+  const isHome = /^\/(Spaces-\d+\/?)?$/i.test(location.pathname);
   const isDeployActive =
+    !isHome &&
     !isPersonalSettingsRoute &&
     !isSettingsActive &&
-    !isTasksActive;
+    !isTasksActive &&
+    !isAppsActive;
+
+  const usedSide = isAppsActive ? "apps" : isDeployActive ? "deploy" : null;
+  useEffect(() => {
+    if (isAuthenticated && routeSpaceId && usedSide) rememberHomeSide(routeSpaceId, usedSide);
+  }, [isAuthenticated, routeSpaceId, usedSide]);
 
   const isDeploySection = isDeployActive;
   const isProjectDetailPage =
@@ -334,7 +398,7 @@ function App() {
   }
 
   if (isSignInRoute) {
-    return <Navigate to={mustChangePassword ? "/users/change-password" : deployHomePath} replace />;
+    return <Navigate to={mustChangePassword ? "/users/change-password" : "/"} replace />;
   }
 
   if (isChangePasswordRoute) {
@@ -376,7 +440,7 @@ function App() {
               onClick={() => setShowSpaceSwitcher((p) => !p)}
               className="sq-space-trigger"
             >
-              <span className="sq-space-trigger-logo"><img src="/squid-logo.png" alt="" width="18" height="18" /></span>
+              <span className="sq-space-trigger-logo"><img src={squidLogo} alt="" width="18" height="18" /></span>
               <span className="sq-space-trigger-name">{currentSpace.name}</span>
               <span className="sq-space-trigger-chevron"><ChevronDownIcon className="w-3.5 h-3.5" /></span>
             </button>
@@ -390,20 +454,26 @@ function App() {
               />
             )}
             {showAddSpace ? (
-              <Suspense fallback={null}>
-                <AddSpaceModal
-                  open={showAddSpace}
-                  existingNames={spaces.map((space) => space.name)}
-                  onClose={() => setShowAddSpace(false)}
-                  onCreated={(space) => { setShowAddSpace(false); handleCreateSpaceFromSwitcher(space); }}
-                />
-              </Suspense>
+              <PageErrorBoundary part>
+                <Suspense fallback={null}>
+                  <AddSpaceModal
+                    open={showAddSpace}
+                    existingNames={spaces.map((space) => space.name)}
+                    onClose={() => setShowAddSpace(false)}
+                    onCreated={(space) => { setShowAddSpace(false); handleCreateSpaceFromSwitcher(space); }}
+                  />
+                </Suspense>
+              </PageErrorBoundary>
             ) : null}
           </div>
         </div>
 
         <div className="flex items-center min-w-0">
           <ProjectSearchPalette />
+        </div>
+
+        <div className="ml-auto flex items-center">
+          <AssistantPanel />
         </div>
       </header>
 
@@ -416,18 +486,7 @@ function App() {
           style={{ width: "64px", height: "100%" }}
         >
           <nav className="flex flex-col pt-1.5">
-            <NavItem
-              to={deployHomePath}
-              label="Deploy"
-              active={isDeployActive}
-              hover={deployFlyout.handlers}
-            >
-              <DeployIcon className="w-[22px] h-[22px]" />
-            </NavItem>
-
-            <NavItem to="/tasks" label="Tasks" active={isTasksActive}>
-              <TasksIcon className="w-[22px] h-[22px]" />
-            </NavItem>
+            <RailEntries spaceSlug={spaceSlug} deployHomePath={deployHomePath} active={isAppsActive ? "apps" : isDeployActive ? "deploy" : isTasksActive ? "tasks" : null} deployHover={deployFlyout.handlers} />
           </nav>
 
           <div className="flex-1" />
@@ -435,21 +494,7 @@ function App() {
           <div className="mx-3 mb-2 h-px bg-[var(--sq-border-hairline)]" />
 
           <div className="flex flex-col items-center pb-3 gap-1.5">
-            <Link
-              to={settingsBasePath}
-              title="Settings"
-              aria-label="Settings"
-              onMouseEnter={() => prefetchRoute(settingsBasePath)}
-              onFocus={() => prefetchRoute(settingsBasePath)}
-              className={[
-                "flex items-center justify-center w-10 h-10 rounded-xl transition-all duration-150",
-                isSettingsActive
-                  ? "bg-[var(--sq-bg-surface)] text-[var(--sq-accent-text)] shadow-[var(--sq-shadow-xs)] ring-1 ring-[var(--sq-border-hairline)]"
-                  : "text-[var(--sq-text-tertiary)] hover:bg-[var(--sq-bg-hover)] hover:text-[var(--sq-text-primary)]",
-              ].join(" ")}
-            >
-              <ConfigIcon className="w-[21px] h-[21px]" />
-            </Link>
+            <SettingsEntry to={settingsBasePath} active={isSettingsActive} />
 
             <div className="relative" ref={userMenuRef}>
               <button
@@ -606,11 +651,13 @@ function App() {
           ].join(" ")}
         >
           <div className="flex-1 min-h-0 overflow-y-auto [scrollbar-gutter:stable]">
-            <Suspense fallback={<PageFallback />}>
-              <Routes>
-                {renderRoutes(routes)}
-              </Routes>
-            </Suspense>
+            <PageErrorBoundary path={location.pathname}>
+              <Suspense fallback={<PageFallback />}>
+                <Routes>
+                  {renderRoutes(routes)}
+                </Routes>
+              </Suspense>
+            </PageErrorBoundary>
           </div>
         </div>
 

@@ -2,11 +2,10 @@ import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo
 import { AutoComplete, Button, Checkbox, Input, Radio, Select, message } from 'antd'
 import { CopyOutlined, MoreOutlined, ReloadOutlined, SettingOutlined } from '@ant-design/icons'
 import CodeMirror from '@uiw/react-codemirror'
+import { useTheme } from 'contexts/ThemeContext'
 import { yaml } from '@codemirror/lang-yaml'
 import {
-  createDeploymentStep,
   getTargetRoles,
-  updateDeploymentStep,
   type DeploymentActionDto,
   type DeploymentActionPropertyDto,
   type DeploymentStepDto,
@@ -21,6 +20,7 @@ import type { StepEditorHandle, StepEditorProps } from '../shared/StepEditorType
 import { StepFormBody } from '../shared/StepFormBody'
 import { SectionGroup } from '../shared/SectionGroup'
 import { StepIcon } from '../shared/StepIcon'
+import { useSaveDeploymentStep } from '../shared/useSaveDeploymentStep'
 import { StepField, useStepValidation, type StepFieldIssue } from '../shared/StepValidation'
 
 const ACTION_TYPE = 'Squid.KubernetesDeployRawYaml'
@@ -265,7 +265,9 @@ function summarizeStartTrigger(mode: StartTriggerMode): React.ReactNode {
 }
 
 export const KubernetesRawYamlEditor = forwardRef<StepEditorHandle, StepEditorProps>(
-  function KubernetesRawYamlEditor({ step, processId, projectId, spaceId, stepIndex, onSave, onStepNameChange }, ref) {
+  function KubernetesRawYamlEditor({ step, processId, projectId, spaceId, stepIndex, onSave, onStepNameChange, onPermissionDenied }, ref) {
+    const saveStep = useSaveDeploymentStep({ processId, projectId, step, onSave, onPermissionDenied })
+    const { resolvedTheme } = useTheme()
     const action = step?.actions[0]
     const includeEnvironments = action?.environments ?? []
     const excludeEnvironments = action?.excludedEnvironments ?? []
@@ -553,17 +555,7 @@ export const KubernetesRawYamlEditor = forwardRef<StepEditorHandle, StepEditorPr
         actions: [nextAction],
       }
 
-      try {
-        const saved = step
-          ? await updateDeploymentStep({ id: step.id, step: nextStep })
-          : await createDeploymentStep({ processId, step: nextStep })
-        message.success(step ? 'Step updated' : 'Step created')
-        onSave(saved)
-        return true
-      } catch {
-        message.error('Failed to save step')
-        return false
-      }
+      return saveStep(nextStep)
     }
 
     useImperativeHandle(ref, () => ({ save: handleSave }), [
@@ -583,6 +575,7 @@ export const KubernetesRawYamlEditor = forwardRef<StepEditorHandle, StepEditorPr
       conditions,
       step,
       processId,
+      saveStep,
     ])
 
     const displayName = stepName.trim() || DEFAULT_STEP_NAME
@@ -775,6 +768,7 @@ export const KubernetesRawYamlEditor = forwardRef<StepEditorHandle, StepEditorPr
                     </div>
                     <div className="min-h-[380px]">
                       <CodeMirror
+                        theme={resolvedTheme}
                         value={inlineYaml}
                         onChange={(value) => {
                           setInlineYaml(value)
@@ -912,8 +906,8 @@ export const KubernetesRawYamlEditor = forwardRef<StepEditorHandle, StepEditorPr
             height: 40px !important;
           }
           .yaml-value-format-select.ant-select:not(.ant-select-customize-input) .ant-select-selector {
-            background: #eef2f7 !important;
-            border: 1px solid #94a3b8 !important;
+            background: rgb(var(--c-slate-100, 241 245 249)) !important;
+            border: 1px solid rgb(var(--c-slate-300, 148 163 184)) !important;
             border-radius: 8px !important;
             height: 40px !important;
             display: flex !important;
@@ -989,8 +983,9 @@ export const KubernetesRawYamlEditor = forwardRef<StepEditorHandle, StepEditorPr
             padding: 8px 12px !important;
           }
           .yaml-inline-codemirror .cm-gutters {
-            border-right: 1px solid #cbd5e1 !important;
-            background: #f8fafc !important;
+            border-right: 1px solid var(--sq-border-hairline) !important;
+            background: var(--sq-code-gutter) !important;
+            color: var(--sq-text-quaternary) !important;
           }
           .yaml-inline-codemirror .cm-focused {
             outline: none !important;

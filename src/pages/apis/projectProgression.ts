@@ -44,7 +44,8 @@ export interface ReleaseProgression {
   release: ProgressionRelease
   channel: ProgressionChannel | null
   deployments: Record<number, ProgressionDeployment[]>  // environmentId → deployments (created desc)
-  nextDeployments: number[]                             // environmentIds the release can be deployed to
+  nextDeployments: number[]                             // environmentIds the lifecycle opens to the release's channel
+  deployableEnvironments?: number[]                     // environmentIds this release itself can be deployed to; older servers don't say
 }
 
 export interface ProjectProgression {
