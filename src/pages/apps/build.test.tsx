@@ -9,6 +9,7 @@ import AppPage from './detail'
 import NewApp from './new'
 import PublishingPage from './publishing'
 import { publicNamesRefusedBy } from './setups'
+import { withoutValues } from './variables'
 
 const startSetup = vi.fn()
 const getSetup = vi.fn()
@@ -330,5 +331,102 @@ describe('a publish that ended for its public values', () => {
 
     expect(versions).not.toHaveBeenCalled()
     expect(recommend).not.toHaveBeenCalled()
+  })
+})
+
+describe('building a version again', () => {
+  const BUILD_AGAIN = 'Build version 1.0.1 again'
+  const openSettings = async (shown: Partial<AppDetail> = {}) => {
+    getApp.mockResolvedValue({ ...app, ...shown })
+    show('/Spaces-3/apps/7')
+    fireEvent.click(await screen.findByRole('tab', { name: 'Settings' }))
+    await screen.findByLabelText('Page to check')
+  }
+
+  it('publishesTheSameVersion_AndAsksForItToBeBuilt', async () => {
+    await openSettings()
+    press(BUILD_AGAIN)
+
+    expect(await sent(1)).toEqual({ spaceId: 3, projectId: 7, packageId: 'shop', version: '1.0.1', packageSha256: 'sha-online', healthPath: '/', buildAgain: true })
+  })
+
+  it('whatIsPublishedOtherwise_IsNotBuiltAgain', async () => {
+    await openSettings()
+    fireEvent.change(screen.getByLabelText('Page to check'), { target: { value: '/health' } })
+    press('Save and publish again')
+
+    expect(await sent(1)).not.toHaveProperty('buildAgain')
+  })
+
+  it('aQuestionInBetween_DoesNotLoseIt', async () => {
+    startSetup.mockRejectedValueOnce(refusedForScripts())
+    await openSettings()
+    press(BUILD_AGAIN)
+    fireEvent.click(await screen.findByRole('button', { name: 'Publish without running it' }))
+
+    expect(await sent(2)).toMatchObject({ withoutPackageScripts: true, buildAgain: true })
+  })
+
+  const AGAIN = { spaceId: 3, projectId: 7, packageId: 'shop', version: '1.0.1', packageSha256: 'sha-online', buildAgain: true }
+
+  it('isKeptWithThePage_SoWhatNeverSucceeded_IsAskedForAgain', async () => {
+    expect(withoutValues(AGAIN)).toEqual(AGAIN)
+    getSetup.mockResolvedValue(setup({ projectId: 7, status: 'Failed', resultCode: 'refused', help: { actions: ['retry'] } }))
+    show('/Spaces-3/apps/publishing/12', { command: AGAIN })
+    fireEvent.click(await screen.findByRole('button', { name: 'Publish again' }))
+
+    expect(await sent()).toEqual(AGAIN)
+  })
+
+  const deployed = (status: string) => {
+    const problem = status === 'Failed' ? { code: 'build_failed', version: '1.0.1', help: { actions: ['retry'] } } : null
+    getSetup.mockResolvedValue(setup({ projectId: 7, status, taskId: 200, items: [{ code: 'deploy', state: status === 'Failed' ? 'Failed' : 'Done', actions: [] }] }))
+    getApp.mockResolvedValue({ ...app, problem, status: problem ? 'NeedsAttention' : 'Online', versions: [{ ...app.versions[0], state: 'Failed', isOnline: false }] })
+  }
+
+  it.each([
+    ['asked for', AGAIN, true],
+    ['not asked for', { ...AGAIN, buildAgain: undefined }, false],
+  ])('aBuildThatFailedOnTheServer_IsPublishedAgainFromTheAppsPage_AsItWas: %s', async (_, command, builds) => {
+    deployed('Failed')
+    show('/Spaces-3/apps/publishing/12', { command })
+    fireEvent.click(await screen.findByRole('button', { name: 'Publish again' }))
+
+    expect(Boolean((await sent()).buildAgain)).toBe(builds)
+  })
+
+  it('anotherPublishThatFailedSince_IsNotBuiltAgain', async () => {
+    deployed('Failed')
+    show('/Spaces-3/apps/7', { published: false, rebuilds: 199 })
+    fireEvent.click(await screen.findByRole('button', { name: 'Publish again' }))
+
+    expect(await sent()).not.toHaveProperty('buildAgain')
+  })
+
+  it.each([
+    ['an app with a Dockerfile of its own', { kind: 'dockerfile' }],
+    ['a website', { kind: 'static-site' }],
+    ['somebody who may not publish', { canPublish: false }],
+  ])('isNotOfferedFor: %s', async (_, shown) => {
+    getApp.mockResolvedValue({ ...app, ...shown })
+    show('/Spaces-3/apps/7')
+    await screen.findByText('Recent versions')
+    const settings = screen.queryByRole('tab', { name: 'Settings' })
+    if (settings) fireEvent.click(settings)
+
+    expect(screen.queryByRole('button', { name: /^Build version/ })).toBeNull()
+  })
+
+  it('whileItIsBeingPublished_ItWaits', async () => {
+    await openSettings({ status: 'Publishing' })
+    expect(screen.getByRole('button', { name: BUILD_AGAIN })).toBeDisabled()
+  })
+
+  it('aRefusal_IsSaid', async () => {
+    startSetup.mockRejectedValue(new ApiError('Only an app that Squid builds can be built again.', 400, 200))
+    await openSettings()
+    press(BUILD_AGAIN)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Only an app that Squid builds can be built again.')
   })
 })

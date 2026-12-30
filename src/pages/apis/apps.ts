@@ -180,6 +180,8 @@ export interface PublishAppCommand {
   confirmedPublicNames?: string[]
   /** Publishes also when the project holds scripts meant for the server, which Squid Apps does not run. */
   withoutPackageScripts?: boolean
+  /** Builds the same files anew, for this publish only. Refused for an app that Squid does not build. */
+  buildAgain?: boolean
   /** What becomes of the app's steps when somebody changed them: they stay, or Squid makes them again and what was changed is lost. */
   steps?: 'keep' | 'replace'
   /** With `replace`: the steps that may be lost, as {@link AppSteps.sha256}. Others by now, and nothing is replaced. */

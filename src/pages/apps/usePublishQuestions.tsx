@@ -4,8 +4,8 @@ import { PublicNamesQuestion } from './PublicNames'
 import { ScriptsQuestion } from './ScriptsQuestion'
 import { publicNamesRefusedBy, scriptsRefusedBy, type PublicName } from './setups'
 
-/** What a person said about a project when publishing it was refused until they do. */
-export type Answers = Pick<PublishAppCommand, 'withoutPackageScripts' | 'confirmedPublicNames' | 'steps' | 'stepsSha256'>
+/** What a person said about a project when publishing it was refused until they do, and what they asked of that publish alone. */
+export type Answers = Pick<PublishAppCommand, 'withoutPackageScripts' | 'confirmedPublicNames' | 'steps' | 'stepsSha256' | 'buildAgain'>
 
 interface Open {
   scripts: string | null
