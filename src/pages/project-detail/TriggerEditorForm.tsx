@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom'
 import { Link } from 'react-router-dom'
 import { Form, type FormInstance } from 'antd'
 import { useSaveShortcut, useUnsavedLeaveWarning } from 'components/ui/useSaveShortcut'
+import { useUnsavedChangesGuard } from 'contexts/UnsavedChangesContext'
 import { SettingsDetailPanel } from 'pages/settings/components/DetailFormTemplate'
 import { ProjectPageHeader } from './ProjectPageHeader'
 
@@ -14,17 +15,20 @@ interface TriggerEditorFormProps<T extends object> {
   editing: boolean
   saving: boolean
   saveDisabled: boolean
+  /** Changes made outside the antd form (for example row selections) that still count as unsaved. */
+  extraDirty?: boolean
   onFinish: (values: T) => void
   sections: { title: string; hint: string; defaultOpen?: boolean; content: ReactNode }[]
   children?: ReactNode
 }
 
 export default function TriggerEditorForm<T extends object>({
-  form, initial, title, cancelPath, editing, saving, saveDisabled, onFinish, sections, children,
+  form, initial, title, cancelPath, editing, saving, saveDisabled, extraDirty = false, onFinish, sections, children,
 }: TriggerEditorFormProps<T>) {
   const formId = useId()
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
-  const [dirty, setDirty] = useState(false)
+  const [formDirty, setFormDirty] = useState(false)
+  const dirty = formDirty || extraDirty
 
   const handleExpandChange = (open: boolean) => {
     setExpanded(Object.fromEntries(sections.map((section) => [section.title, open])))
@@ -32,6 +36,7 @@ export default function TriggerEditorForm<T extends object>({
 
   useSaveShortcut(!saveDisabled && !saving ? () => form.submit() : undefined)
   useUnsavedLeaveWarning(dirty && !saving)
+  useUnsavedChangesGuard(dirty && !saving)
 
   return (
     <div className="flex min-h-full flex-col sq-page-enter">
@@ -89,7 +94,7 @@ export default function TriggerEditorForm<T extends object>({
         form={form}
         layout="vertical"
         initialValues={initial}
-        onValuesChange={() => setDirty(true)}
+        onValuesChange={() => setFormDirty(true)}
         onFinish={onFinish}
         onFinishFailed={({ errorFields }) => {
           const firstError = errorFields[0]

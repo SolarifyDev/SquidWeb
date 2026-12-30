@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { changeProjectTrigger, getProjectTriggers, getProjectTriggerTypes, type ProjectTriggerSummary } from 'pages/apis/projectTrigger'
@@ -6,7 +6,7 @@ import ProjectDetail from './index'
 import ProjectTriggers from './ProjectTriggers'
 
 vi.mock('contexts/PermissionContext', () => ({
-  usePermissions: () => ({ hasPermission: (permission: string) => permission === 'ProjectEdit', loading: false }),
+  usePermissions: () => ({ hasPermission: (permission: string) => ['ProjectEdit', 'ReleaseCreate', 'FeedView', 'DeploymentCreate'].includes(permission), loading: false }),
 }))
 vi.mock('pages/apis/project', async (importOriginal) => ({
   ...await importOriginal<typeof import('pages/apis/project')>(),
@@ -25,6 +25,7 @@ vi.mock('./projectTriggerTypes', () => {
     id: 'example-trigger',
     triggerType: 'Example',
     actionType: 'ExampleAction',
+    actionTypes: ['ExampleAction'],
     label: 'Example trigger',
     description: 'Configure the example trigger.',
     example: { when: 'An example event occurs.', then: 'Deploy an example release.' },
@@ -93,7 +94,7 @@ it('opens project triggers from the sidebar link directly below Releases', async
   expect(link).toHaveAttribute('href', '/Spaces-1/projects/web/triggers')
 
   fireEvent.click(link)
-  expect(await screen.findByText('No triggers configured.')).toBeInTheDocument()
+  expect(await screen.findByText(/No triggers configured\./)).toBeInTheDocument()
   expect(link).toHaveAttribute('aria-current', 'page')
 })
 
@@ -136,21 +137,24 @@ it('uses the registered summary as the action and falls back to the action name'
   expect(within(deploymentTargets).getByRole('cell', { name: 'Auto-deploy' })).toBeInTheDocument()
 })
 
-it('opens confirmation from the row actions menu before changing a trigger', async () => {
-  vi.mocked(getProjectTriggers).mockResolvedValueOnce({ totalCount: 1, items: [trigger] })
+it('toggles a trigger from the row actions menu without a confirmation dialog', async () => {
+  vi.mocked(getProjectTriggers)
+    .mockResolvedValueOnce({ totalCount: 1, items: [trigger] })
+    .mockResolvedValueOnce({ totalCount: 1, items: [{ ...trigger, revision: 3, isDisabled: true, lastOutcome: 'Disabled on server' }] })
   vi.mocked(changeProjectTrigger).mockResolvedValueOnce({
     id: 31, revision: 3, executionUserId: 8, isDisabled: true, isDeleted: false,
   })
   renderPage()
 
   fireEvent.click(await screen.findByRole('button', { name: 'Actions for Web targets' }))
+  expect(screen.queryByRole('menuitem', { name: 'Delete' })).toBeNull()
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Disable' }))
-  const confirmation = await screen.findByRole('dialog', { name: 'Disable trigger' })
-  expect(changeProjectTrigger).not.toHaveBeenCalled()
-  fireEvent.click(within(confirmation).getByRole('button', { name: 'Disable' }))
 
-  expect(await screen.findByText('Disabled')).toBeInTheDocument()
-  expect(changeProjectTrigger).toHaveBeenCalledWith('disable', { projectId: 17, spaceId: 1, triggerId: 31, expectedRevision: 2 })
+  expect(screen.queryByRole('dialog')).toBeNull()
+  await waitFor(() => expect(changeProjectTrigger).toHaveBeenCalledWith('disable', {
+    projectId: 17, spaceId: 1, triggerId: 31, expectedRevision: 2,
+  }))
+  await waitFor(() => expect(getProjectTriggers).toHaveBeenCalledTimes(2))
 })
 
 it('filters by name across list pages and restores the unfiltered list when cleared', async () => {

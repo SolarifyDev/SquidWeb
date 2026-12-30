@@ -13,6 +13,7 @@ import { isAuthenticated } from 'utils/auth'
 import { createBrowserRouter, RouterProvider } from 'react-router-dom'
 import { ConfigProvider, theme as antdTheme, type ThemeConfig } from 'antd'
 import { ThemeProvider, useTheme, type ResolvedTheme } from 'contexts/ThemeContext'
+import { UnsavedChangesProvider } from 'contexts/UnsavedChangesContext'
 
 const GEIST_FONT_STACK =
   "'Geist', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif"
@@ -122,9 +123,11 @@ function ThemedRoot() {
   return (
     <ConfigProvider theme={buildSquidTheme(resolvedTheme)}>
       <PageErrorBoundary>
-        <SetupGate>
-          <App />
-        </SetupGate>
+        <UnsavedChangesProvider>
+          <SetupGate>
+            <App />
+          </SetupGate>
+        </UnsavedChangesProvider>
       </PageErrorBoundary>
     </ConfigProvider>
   )

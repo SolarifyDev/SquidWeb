@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useUnsavedChanges } from 'contexts/UnsavedChangesContext';
 import { useNavigate } from 'react-router-dom';
 import { CloseOutlined, SearchOutlined } from '@ant-design/icons';
 import { useSpace } from 'contexts/SpaceContext';
@@ -128,6 +129,7 @@ function rowsFor(entries: SearchEntry[], query: string): Row[] {
 
 const ProjectSearchPalette: React.FC = () => {
   const navigate = useNavigate();
+  const { confirmNavigation } = useUnsavedChanges();
   const { space } = useSpace();
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -162,11 +164,13 @@ const ProjectSearchPalette: React.FC = () => {
   useCloseOnOutsideClick(containerRef, open, close);
 
   const select = (entry: SearchEntry) => {
-    if (entry.kind === 'project') addRecentProject(space.slug, { name: entry.title, group: entry.subtitle || undefined });
     setOpen(false);
     setQuery('');
     inputRef.current?.blur();
-    navigate(entry.path);
+    confirmNavigation(() => {
+      if (entry.kind === 'project') addRecentProject(space.slug, { name: entry.title, group: entry.subtitle || undefined });
+      navigate(entry.path);
+    });
   };
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {

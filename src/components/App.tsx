@@ -14,6 +14,7 @@ import { PageErrorBoundary } from "./ui/PageErrorBoundary";
 import { PageFallback } from "./ui/PageFallback";
 import { SpaceContext, SpaceInfo } from "../contexts/SpaceContext";
 import { PermissionProvider, usePermissions } from "../contexts/PermissionContext";
+import { useUnsavedChanges } from "../contexts/UnsavedChangesContext";
 import { useTheme, type ThemePreference } from "../contexts/ThemeContext";
 import { getSpaces, SpaceDto } from "pages/apis/space";
 import { clearAuthSession, getAuthUser, getMustChangePassword, isAuthenticated as hasAuthSession } from "utils/auth";
@@ -228,6 +229,7 @@ function SettingsEntry({ to, active }: { to: string; active: boolean }) {
 function App() {
   const location = useLocation();
   const navigate = useNavigate();
+  const { confirmNavigation } = useUnsavedChanges();
   const { preference: themePreference, setPreference: setThemePreference } = useTheme();
   const isAuthenticated = hasAuthSession();
   const mustChangePassword = getMustChangePassword();
@@ -318,8 +320,8 @@ function App() {
   }, [showSpaceSwitcher, showUserMenu]);
 
   const handleSelectSpace = (space: SpaceDto) => {
-    navigate(`/Spaces-${space.id}`);
     setShowSpaceSwitcher(false);
+    confirmNavigation(() => navigate(`/Spaces-${space.id}`));
   };
 
   const handleCreateSpaceFromSwitcher = (space: SpaceDto) => {
