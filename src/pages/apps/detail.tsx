@@ -6,7 +6,7 @@ import PageContainer from 'components/PageContainer'
 import { DetailHeader, DetailTabs, EmptyState, ListRows, ListSkeleton, ResourceRow, StatusChip } from 'components/listPage/ListPage'
 import { usePermissions } from 'contexts/PermissionContext'
 import { useSpace } from 'contexts/SpaceContext'
-import { getApp, goBackTo, type AppDetail, type AppVersion } from 'pages/apis/apps'
+import { getApp, goBackTo, type AppDetail, type AppHttps, type AppVersion } from 'pages/apis/apps'
 import { apiErrorMessage } from 'pages/packages/packageUi'
 import { decidesOf, type AccessChange } from 'pages/project-access/accessModel'
 import { ProjectAccess } from 'pages/project-access/ProjectAccess'
@@ -47,6 +47,14 @@ function Address({ address }: { address: string }) {
       <a className="sq-btn sq-btn-primary" href={address} target="_blank" rel="noopener noreferrer"><ExportOutlined aria-hidden />Open</a>
     </div>
   )
+}
+
+/** Why the address shown is not the https one. */
+function HttpsNote({ https }: { https?: AppHttps | null }) {
+  if (!https || https.state === 'ready') return null
+  if (https.state === 'waiting') return <p className="apps-muted mb-0 mt-2 break-words" role="status">{displayAddress(https.address)} is being set up. It is shown here once it answers.</p>
+
+  return <p className="apps-muted mb-0 mt-2 break-words">{displayAddress(https.address)} does not work: {https.message}</p>
 }
 
 interface ProblemBannerProps {
@@ -355,7 +363,7 @@ const AppPage = () => {
           {app.problem && !isPublishing && needsVariables(app.problem.help) && canPublish && !setup ? <VariablesRepair key={`variables-${app.lastTaskId}`} app={app} spaceId={space.id} variablesPage={variablesPage} onPublished={follow} /> : null}
           {isPublishing ? <p className="apps-muted mb-3 mt-0">You can leave this page, publishing carries on.{app.version ? ` Version ${app.version} stays online until the new one works.` : ''}</p> : null}
           {app.lastTaskId && (isPublishing || failedNow) ? <PublishProgress key={app.lastTaskId} taskId={app.lastTaskId} onOver={reload} /> : null}
-          {app.address ? <div className="mb-4"><Address address={app.address} /></div> : null}
+          {app.address ? <div className="mb-4"><Address address={app.address} /><HttpsNote https={app.https} /></div> : null}
           <div className="grid gap-4 lg:grid-cols-2">
             <section className="sq-list-card">
               <h2 className="apps-heading border-b border-[var(--sq-border-hairline)] px-5 py-3.5">Recent versions</h2>

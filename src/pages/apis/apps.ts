@@ -29,6 +29,13 @@ export interface AppServerRef {
   name: string
 }
 
+export interface AppHttps {
+  address: string
+  state: 'waiting' | 'ready' | 'failed'
+  /** What helps, when it failed. */
+  message?: string | null
+}
+
 export interface AppDto {
   projectId: number
   name: string
@@ -39,6 +46,8 @@ export interface AppDto {
   status: AppStatus
   /** `http://host:port`; absent when the server could not tell. */
   address?: string | null
+  /** On a server that gives its apps https. `address` is this one once it is ready. */
+  https?: AppHttps | null
   /** The version online now. */
   version?: string | null
   /** Empty for an app published by role, which runs on every target of its roles. */

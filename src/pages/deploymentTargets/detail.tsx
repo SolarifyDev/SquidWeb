@@ -11,6 +11,7 @@ import { ExpandAllContext, type ExpandAllSignal } from 'pages/project-detail/ste
 import { StepValidationBanner, StepValidationContext, useStepValidation, type StepFieldIssue } from 'pages/project-detail/step-editors/shared/StepValidation'
 import { deleteMachines, updateMachine, type GenerateKubernetesAgentUpgradeScriptData, type MachineDto } from 'pages/apis/machine'
 import { getEvents } from 'pages/apis/events'
+import { getServerHttps } from 'pages/apis/serverHttps'
 import { useSpace } from 'contexts/SpaceContext'
 import MachineUpgradeLogPanel from './MachineUpgradeLogPanel'
 import SettingsTab from './SettingsTab'
@@ -18,7 +19,7 @@ import ConnectivityTab from './ConnectivityTab'
 import UpgradeEventsTab from './UpgradeEventsTab'
 import { HealthChip, TargetTypeIcon, healthTone } from './targetVisuals'
 import { UPGRADE_EVENTS_POLL_INTERVAL_MS } from './upgradeEventsModel'
-import { buildUpdatePayload, communicationStyleLabel, readEndpoint, resolveConnectivityHealthState, settingsFromMachine, type TargetSettingsForm } from './detailModel'
+import { buildUpdatePayload, communicationStyleLabel, readEndpoint, resolveConnectivityHealthState, runsApps, settingsFromMachine, type TargetSettingsForm } from './detailModel'
 import { effectiveHealth, useKubernetesAgentUpgrade, useTargetDetailData, useTargetHealth, useTentacleUpgrade } from './useTargetDetail'
 import { useUpgradeEvents } from './useUpgradeEvents'
 
@@ -52,6 +53,15 @@ function issueForTargetError(errorText: string): StepFieldIssue {
   if (lower.includes('url')) return { sectionId: 'target-url', fieldId: 'target-url', label: 'OpenClaw Details', message: errorText }
   if (lower.includes('account') || lower.includes('token') || lower.includes('auth')) return { sectionId: 'target-auth', fieldId: 'target-auth', label: 'Authentication', message: errorText }
   return { sectionId: 'target-name', fieldId: 'target-name', label: 'Target Settings', message: errorText }
+}
+
+// Unknown is not a reason to keep somebody from deleting it.
+async function hasWebServer(machine: MachineDto) {
+  if (!runsApps(readEndpoint(machine)?.CommunicationStyle)) return false
+
+  const https = await getServerHttps(machine.id).catch(() => null)
+
+  return https !== null && https.state !== 'off'
 }
 
 // The Settings tab's edits, compared with the loaded target for "dirty"; edits belong to one target id.
@@ -137,10 +147,10 @@ const DeploymentTargetDetailPage: React.FC = () => {
   const healthData = effectiveHealth(machine, health.manual, health.checkError)
   const connectivityState = resolveConnectivityHealthState(machine, healthData)
 
-  const remove = () => confirmDelete({
+  const remove = async () => confirmDelete({
     kind: 'deployment target',
     name: machine.name,
-    consequence: 'Deployments and runbooks will no longer run on it. Its settings and history are removed; this cannot be undone.',
+    consequence: <>Deployments and runbooks will no longer run on it. Its settings and history are removed; this cannot be undone.{await hasWebServer(machine) ? <strong className="mt-2 block">Squid’s web server stays on it and keeps ports 80 and 443. To free them, first choose “Give back ports 80 and 443” in its settings.</strong> : null}</>,
     onConfirm: async () => {
       try {
         const result = await deleteMachines({ ids: [machine.id] })
@@ -159,7 +169,7 @@ const DeploymentTargetDetailPage: React.FC = () => {
     { key: 'add-another', label: <Link to={`${listPath}/add`}>Add another target</Link> },
     { key: 'audit-trail', label: <a href={`#/${space.slug}/configuration/audit?regardingAny=Machines-${machine.id}`}>Audit Trail</a> },
     { type: 'divider' },
-    { key: 'delete', label: 'Delete', danger: true, onClick: remove },
+    { key: 'delete', label: 'Delete', danger: true, onClick: () => void remove() },
   ]
 
   const tabs = [

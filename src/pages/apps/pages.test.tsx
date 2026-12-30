@@ -137,6 +137,27 @@ beforeEach(() => {
   vi.mocked(followLive).mockImplementation(streamUntilLeft)
 })
 
+describe('the https address of an app', () => {
+  it.each([
+    [{ address: 'https://shop.apps.example.com', state: 'waiting' as const }, 'shop.apps.example.com is being set up. It is shown here once it answers.'],
+    [{ address: 'https://shop.apps.example.com', state: 'failed' as const, message: 'Publish it again.' }, 'shop.apps.example.com does not work: Publish it again.'],
+  ])('IsNotOffered_BeforeItWorks (%#)', async (https, said) => {
+    getApp.mockResolvedValue(detail({ https }))
+    open('/Spaces-3/apps/7')
+
+    expect(await screen.findByText(said)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Open' })).toHaveAttribute('href', 'http://10.0.0.8:20005')
+  })
+
+  it('IsTheAddress_OnceItWorks', async () => {
+    getApp.mockResolvedValue(detail({ address: 'https://shop.apps.example.com', https: { address: 'https://shop.apps.example.com', state: 'ready' } }))
+    open('/Spaces-3/apps/7')
+
+    expect(await screen.findByRole('link', { name: 'Open' })).toHaveAttribute('href', 'https://shop.apps.example.com')
+    expect(screen.queryByText(/being set up|does not work/)).not.toBeInTheDocument()
+  })
+})
+
 describe('Apps list', () => {
   it('showsEachApp_WithItsStatusAddressAndServer_OrItsProblem', async () => {
     listApps.mockResolvedValue([app(), app({ projectId: 8, name: 'Blog', status: 'NotOnline', version: null, address: null, problem: { code: 'build_failed' } })])
