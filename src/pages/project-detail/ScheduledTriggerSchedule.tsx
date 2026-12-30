@@ -33,7 +33,7 @@ export default function ScheduledTriggerSchedule({ form, timeZoneField }: { form
           {(interval === 'Hours' || interval === 'Minutes') && (
             <div className="grid gap-3 sm:grid-cols-3">
               <Form.Item label={`Every (${interval.toLowerCase()})`} name="every" rules={[{ type: 'integer', min: 1, message: 'Enter a positive whole number.' }]}>
-                <InputNumber min={1} placeholder="1" />
+                <InputNumber min={1} placeholder="1" className="w-full" />
               </Form.Item>
               <Form.Item label="Run after" name="runAfter" rules={timeRules}><Input placeholder="08:30" /></Form.Item>
               <Form.Item label="Run until" name="runUntil" dependencies={['runAfter']} rules={[

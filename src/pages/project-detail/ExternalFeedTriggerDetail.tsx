@@ -4,12 +4,13 @@ import {
   useEffect,
   useImperativeHandle,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react'
 import { useParams } from 'react-router-dom'
-import { Alert, Button, Input, Select, message } from 'antd'
-import { ExclamationCircleFilled } from '@ant-design/icons'
+import { Alert, Input, Select, message } from 'antd'
+import { InfoCircleOutlined } from '@ant-design/icons'
 import { CalmLoadingPlaceholder } from 'components/ui/SmoothLoading'
 import { useSaveShortcut, useUnsavedLeaveWarning } from 'components/ui/useSaveShortcut'
 import { SettingsDetailPanel } from 'pages/settings/components/DetailFormTemplate'
@@ -58,18 +59,20 @@ interface ExternalFeedTriggerDetailProps {
   onDirtyChange?: (dirty: boolean) => void
   onSavingChange?: (saving: boolean) => void
   onSaved?: () => void
+  onLatest?: (latest: ProjectTriggerDetail) => void
   /** The trigger or project disappeared: leave the detail page instead of editing a stale revision. */
   onNotFound?: () => void
 }
 
 const ExternalFeedTriggerDetail = forwardRef<ExternalFeedTriggerDetailHandle, ExternalFeedTriggerDetailProps>(
   function ExternalFeedTriggerDetail(
-    { trigger, scope, projectLifecycleId, canEdit, configurationWarning, onDirtyChange, onSavingChange, onSaved, onNotFound },
+    { trigger, scope, projectLifecycleId, canEdit, configurationWarning, onDirtyChange, onSavingChange, onSaved, onLatest, onNotFound },
     ref,
   ) {
     const { space } = useSpace()
     const { projectName = '' } = useParams<{ projectName: string }>()
     const [base, setBase] = useState(trigger)
+    const syncedLatestRef = useRef<ProjectTriggerDetail | null>(null)
     const initialRead = useMemo(() => readExternalFeedConfiguration(base.configuration), [base.configuration])
 
     const [openPanels, setOpenPanels] = useState<Partial<Record<PanelKey, boolean>>>({})
@@ -85,6 +88,8 @@ const ExternalFeedTriggerDetail = forwardRef<ExternalFeedTriggerDetailHandle, Ex
     const { sourceRows, unmatchedSources, selectedKeys, setSelectedKeys, sourcesChanged, prepareConfiguration } = options
 
     useEffect(() => {
+      if (syncedLatestRef.current === trigger) return
+      syncedLatestRef.current = null
       const read = readExternalFeedConfiguration(trigger.configuration)
       setName(trigger.name)
       setDescription(trigger.description ?? '')
@@ -96,6 +101,14 @@ const ExternalFeedTriggerDetail = forwardRef<ExternalFeedTriggerDetailHandle, Ex
     }, [trigger])
 
     const selectedChannel = options.channels.find((channel) => channel.id === channelId)
+    const channelOptions = useMemo(() => {
+      const byId = new Map(options.channels.map((channel) => [channel.id, channel.name]))
+      if (channelId != null && !byId.has(channelId)) {
+        const fallbackName = channelId === initialRead.channelId ? base.channelName : null
+        byId.set(channelId, fallbackName ?? `Channel #${channelId}`)
+      }
+      return Array.from(byId, ([value, label]) => ({ value, label }))
+    }, [options.channels, channelId, initialRead.channelId, base.channelName])
     const lifecycleId = selectedChannel?.lifecycleId ?? projectLifecycleId ?? null
     const { phases, failed: lifecycleFailed } = useExternalFeedLifecycle(lifecycleId)
 
@@ -103,17 +116,21 @@ const ExternalFeedTriggerDetail = forwardRef<ExternalFeedTriggerDetailHandle, Ex
     const trimmedDescription = description.trim()
     const nameChanged = trimmedName !== base.name.trim()
     const descriptionChanged = trimmedDescription !== (base.description ?? '').trim()
-    const editingDisabled = !canEdit || saving
+    const editingDisabled = !canEdit || saving || reloadRequired
     const dirty = nameChanged || descriptionChanged || sourcesChanged
 
     useEffect(() => { onDirtyChange?.(dirty) }, [dirty, onDirtyChange])
     useEffect(() => { onSavingChange?.(saving) }, [saving, onSavingChange])
-    useUnsavedChangesGuard(dirty)
+    useUnsavedChangesGuard(dirty && !saving)
     useUnsavedLeaveWarning(dirty && !saving)
 
     const reloadRevision = useCallback(async () => {
       try {
         const latest = await getProjectTrigger({ ...scope, triggerId: trigger.id })
+        syncedLatestRef.current = latest
+        setBase(latest)
+        setReloadRequired(false)
+        onLatest?.(latest)
         if (!latest.isAvailable) {
           setSaveError('This trigger is no longer available for editing.')
           return
@@ -125,8 +142,6 @@ const ExternalFeedTriggerDetail = forwardRef<ExternalFeedTriggerDetailHandle, Ex
           setChannelId(read.channelId)
           setSelectedKeys(read.sources.map(externalFeedSourceKey))
         }
-        setBase(latest)
-        setReloadRequired(false)
         setSaveError(latest.configuration == null
           ? 'The latest configuration is unavailable. Select a channel and package references before saving.'
           : `This trigger was changed elsewhere. Latest revision is ${latest.revision}. Review your changes and save again.`)
@@ -137,13 +152,22 @@ const ExternalFeedTriggerDetail = forwardRef<ExternalFeedTriggerDetailHandle, Ex
         }
         setSaveError('This trigger was changed elsewhere. Reload the latest revision to continue editing.')
       }
-    }, [scope, trigger.id, nameChanged, descriptionChanged, sourcesChanged, onNotFound])
+    }, [scope, trigger.id, nameChanged, descriptionChanged, sourcesChanged, onLatest, onNotFound])
+
+    const handleReloadRevision = useCallback(async () => {
+      if (saving) return
+      setSaving(true)
+      try {
+        await reloadRevision()
+      } finally {
+        setSaving(false)
+      }
+    }, [saving, reloadRevision])
 
     const save = useCallback(async () => {
-      if (!canEdit || saving || !dirty) return
+      if (!canEdit || saving || (!dirty && !reloadRequired)) return
       if (reloadRequired) {
-        setSaving(true)
-        try { await reloadRevision() } finally { setSaving(false) }
+        await handleReloadRevision()
         return
       }
       if (!trimmedName) {
@@ -162,7 +186,9 @@ const ExternalFeedTriggerDetail = forwardRef<ExternalFeedTriggerDetailHandle, Ex
         return
       }
       if (options.sourceOptionsUnavailable) {
-        setSaveError('Wait for channels, package references and external feeds to load before saving.')
+        setSaveError(options.loadingCandidates
+          ? 'Wait for channels, package references and external feeds to load before saving.'
+          : 'Resolve channel, package reference, or external feed loading errors before saving.')
         setOpenPanels((current) => ({ ...current, channel: true, sources: true }))
         return
       }
@@ -205,10 +231,12 @@ const ExternalFeedTriggerDetail = forwardRef<ExternalFeedTriggerDetailHandle, Ex
       saving,
       dirty,
       reloadRequired,
+      handleReloadRevision,
       reloadRevision,
       trimmedName,
       channelId,
       options.sourceOptionsUnavailable,
+      options.loadingCandidates,
       prepareConfiguration,
       base.configuration,
       base.revision,
@@ -271,20 +299,30 @@ const ExternalFeedTriggerDetail = forwardRef<ExternalFeedTriggerDetailHandle, Ex
 
     return (
       <div className="min-w-0 animate-step-enter">
-        {trigger.isDisabled && (
-          <div className="mx-6 my-4 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-[13.5px] text-amber-800">
-            <ExclamationCircleFilled className="text-amber-500" aria-hidden />
+        {base.isDisabled && (
+          <div className="flex items-center gap-2 border-b border-amber-200/90 bg-amber-50 px-6 py-2.5 text-[13px] text-amber-800">
+            <InfoCircleOutlined aria-hidden />
             <span>This trigger is currently disabled</span>
           </div>
         )}
         {configurationWarning && (
-          <div className="px-6 pb-4"><Alert type="warning" showIcon message={configurationWarning} /></div>
+          <div className="px-6 pt-4"><Alert type="warning" showIcon message={configurationWarning} /></div>
         )}
-        {saveError && <div className="px-6 pb-3"><Alert
+        {saveError && <div className="px-6 pt-4"><Alert
           type="error"
           showIcon
           message={saveError}
-          action={reloadRequired && <Button size="small" loading={saving} onClick={() => { void save() }}>Reload revision</Button>}
+          action={reloadRequired && (
+            <button
+              type="button"
+              className="sq-btn sq-btn-neutral sq-btn-sm"
+              disabled={saving}
+              aria-busy={saving}
+              onClick={() => { void handleReloadRevision() }}
+            >
+              {saving ? <><span className="sq-btn-spinner" aria-hidden />Reloading…</> : 'Reload revision'}
+            </button>
+          )}
         /></div>}
 
         <div>
@@ -330,16 +368,23 @@ const ExternalFeedTriggerDetail = forwardRef<ExternalFeedTriggerDetailHandle, Ex
                     setChannelId(value)
                     setSelectedKeys([])
                   }}
-                  options={options.channels.map((channel) => ({ value: channel.id, label: channel.name }))}
+                  options={channelOptions}
                   loading={options.loadingChannels}
                   disabled={editingDisabled}
                   placeholder="Select a channel"
-                  className="max-w-[520px]"
+                  className="w-full max-w-[520px]"
                 />
                 <p className="m-0 text-[13px] text-[var(--sq-text-tertiary)]">
                   Releases will use this channel and the pushed package must satisfy the selected channel&apos;s versioning rules.
                 </p>
-                {options.channelError && <Alert type="error" showIcon message={options.channelError} action={<Button size="small" onClick={options.reloadChannels}>Retry</Button>} />}
+                {options.channelError && (
+                  <Alert
+                    type="error"
+                    showIcon
+                    message={options.channelError}
+                    action={<button type="button" className="sq-btn sq-btn-neutral sq-btn-sm" onClick={options.reloadChannels}>Retry</button>}
+                  />
+                )}
                 <ExternalFeedLifecyclePreview lifecycleId={lifecycleId} phases={phases} failed={lifecycleFailed} />
               </div>
             ))}
@@ -354,7 +399,9 @@ const ExternalFeedTriggerDetail = forwardRef<ExternalFeedTriggerDetailHandle, Ex
                 onSelectedKeysChange={setSelectedKeys}
                 selectionDisabled={editingDisabled}
                 loading={options.loadingCandidates}
-                emptyText="No package references are stored in this configuration."
+                emptyText={channelId == null
+                  ? 'Select a channel to load package references.'
+                  : 'No container image or Helm chart package references are bound to this channel.'}
                 loadingText="Loading package references…"
                 noMatchText="No package references match your search."
                 referenceError={options.referenceError}
@@ -362,6 +409,9 @@ const ExternalFeedTriggerDetail = forwardRef<ExternalFeedTriggerDetailHandle, Ex
                 feedError={options.feedError}
                 onReloadFeeds={options.reloadFeeds}
                 unmatchedWarning={unmatchedWarning}
+                legacyNote={initialRead.legacy
+                  ? 'This trigger uses the legacy single-package configuration. Changing the channel or monitored packages converts it to a package-reference list and restarts its version baseline.'
+                  : undefined}
               />
             ))}
 

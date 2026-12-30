@@ -75,7 +75,7 @@ export default function TriggerEditorForm<T extends object>({
   useUnsavedChangesGuard(dirty && !saving)
 
   return (
-    <div className="flex min-h-full flex-col sq-page-enter">
+    <div className="flex min-h-full min-w-0 flex-col sq-page-enter">
       <ProjectPageHeader
         breadcrumb={
           <nav aria-label="Breadcrumb" className="text-[13px]">
@@ -99,7 +99,7 @@ export default function TriggerEditorForm<T extends object>({
               <div className="mr-1 inline-flex items-center rounded-lg border border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)] p-0.5">
                 <button
                   type="button"
-                  className="cursor-pointer rounded-[6px] border-0 bg-transparent px-2.5 py-1 text-[11.5px] font-medium text-[var(--sq-text-secondary)] hover:bg-[var(--sq-bg-surface)] hover:text-[var(--sq-text-primary)]"
+                  className="cursor-pointer rounded-[6px] border-0 bg-transparent px-2.5 py-1 text-[11.5px] font-medium text-[var(--sq-text-secondary)] transition-colors hover:bg-[var(--sq-bg-surface)] hover:text-[var(--sq-text-primary)]"
                   onClick={() => handleExpandChange(true)}
                 >
                   Expand all
@@ -107,7 +107,7 @@ export default function TriggerEditorForm<T extends object>({
                 <span className="h-3 w-px bg-[var(--sq-border-hairline)]" aria-hidden />
                 <button
                   type="button"
-                  className="cursor-pointer rounded-[6px] border-0 bg-transparent px-2.5 py-1 text-[11.5px] font-medium text-[var(--sq-text-secondary)] hover:bg-[var(--sq-bg-surface)] hover:text-[var(--sq-text-primary)]"
+                  className="cursor-pointer rounded-[6px] border-0 bg-transparent px-2.5 py-1 text-[11.5px] font-medium text-[var(--sq-text-secondary)] transition-colors hover:bg-[var(--sq-bg-surface)] hover:text-[var(--sq-text-primary)]"
                   onClick={() => handleExpandChange(false)}
                 >
                   Collapse all
@@ -159,7 +159,7 @@ export default function TriggerEditorForm<T extends object>({
           return (
             <Fragment key={sectionTitle}>
               {startsGroup && (
-                <div className="border-b border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)] px-6 py-2.5 text-[13px] font-semibold text-[var(--sq-text-primary)]">
+                <div className="flex min-h-[39px] items-center border-b border-[var(--sq-border-hairline)] bg-[#fbfaf8] px-6 py-2 text-[13px] font-semibold leading-5 text-[var(--sq-text-primary)]">
                   {group}
                 </div>
               )}

@@ -55,15 +55,17 @@ export function ScheduledTriggerActionSummary({ trigger }: { trigger: ProjectTri
           : 'Deploy a new release'
       const scheduledAt = configuration.schedule as Partial<ScheduleFields> | undefined
       const schedule = describeSchedule(scheduledAt ?? {})
-      const scheduleSummary = scheduledAt?.type === 'CronExpression'
-        ? nextCronExecution(scheduledAt.expression, String(configuration.timeZoneId ?? 'UTC')) ?? 'next run unavailable'
+      const nextRun = scheduledAt?.type === 'CronExpression'
+        ? nextCronExecution(scheduledAt.expression, String(configuration.timeZoneId ?? 'UTC'))
         : undefined
       setSummary({
         action,
         channel: channelName,
         source: trigger.actionType === 'DeployLatestRelease' ? environmentName(configuration.sourceEnvironmentId) : undefined,
         destination,
-        scheduleText: scheduleSummary ? `next run ${scheduleSummary}` : schedule,
+        scheduleText: scheduledAt?.type === 'CronExpression'
+          ? (nextRun ? `next run ${nextRun}` : 'next run unavailable')
+          : schedule,
       })
     }).catch(() => {})
 
@@ -83,11 +85,16 @@ export function ScheduledTriggerActionSummary({ trigger }: { trigger: ProjectTri
   )
 }
 
-export function ScheduledTriggerSummary({ configuration, title }: { configuration: Record<string, unknown>; title?: string }) {
+export function ScheduledTriggerSummary({ configuration, trigger, title }: {
+  configuration: Record<string, unknown>
+  trigger?: ProjectTriggerSummary
+  title?: string
+}) {
   const { channelId, destinationEnvironmentId, sourceEnvironmentId, shouldRedeploy, timeZoneId, schedule } = configuration
+  const channelLabel = channelId == null ? 'Any channel' : (trigger?.channelName ?? `Channel #${channelId}`)
   return (
     <Descriptions title={title} size="small" column={{ xs: 1, sm: 2 }}>
-      <Descriptions.Item label="Channel">{channelId == null ? 'Any channel' : `Channel #${channelId}`}</Descriptions.Item>
+      <Descriptions.Item label="Channel">{channelLabel}</Descriptions.Item>
       {sourceEnvironmentId != null && <Descriptions.Item label="Source environment">Environment #{String(sourceEnvironmentId)}</Descriptions.Item>}
       <Descriptions.Item label="Destination environment">Environment #{String(destinationEnvironmentId)}</Descriptions.Item>
       {shouldRedeploy != null && <Descriptions.Item label="Redeploy current release">{shouldRedeploy ? 'Yes' : 'No'}</Descriptions.Item>}
@@ -142,8 +149,10 @@ export default function ScheduledTriggerEditor({
   }, [form, trigger])
 
   useEffect(() => {
-    if (ready && destination != null && !validDestination) form.setFieldValue('destinationEnvironmentId', undefined)
-  }, [form, ready, destination, validDestination])
+    if (ready && (!restricted || !options?.channelError) && destination != null && !validDestination) {
+      form.setFieldValue('destinationEnvironmentId', undefined)
+    }
+  }, [form, ready, restricted, options?.channelError, destination, validDestination])
 
   const readLatest = async () => {
     if (!trigger) return

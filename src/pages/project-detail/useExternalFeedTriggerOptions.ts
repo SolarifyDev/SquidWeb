@@ -126,9 +126,12 @@ export function useExternalFeedTriggerOptions(
     const keys = new Set(candidates.map(externalFeedSourceKey))
     return initial.sources.filter((source) => !keys.has(externalFeedSourceKey(source)))
   }, [candidates, initial.sources])
+  const sourcesVerified = !loadingReferences && !loadingFeeds && !referenceError && !feedError
   const sourceRows = useMemo(() => buildExternalFeedSourceRows(
-    candidates, channelId === initial.channelId ? unmatchedSources : [],
-  ), [candidates, channelId, initial.channelId, unmatchedSources])
+    candidates,
+    channelId === initial.channelId ? unmatchedSources : [],
+    sourcesVerified ? 'No longer in the deployment process' : null,
+  ), [candidates, channelId, initial.channelId, unmatchedSources, sourcesVerified])
   const rowsByKey = useMemo(() => new Map(sourceRows.map((row) => [row.key, row])), [sourceRows])
   useEffect(() => {
     if (loadingReferences || loadingFeeds || referenceError || feedError) return

@@ -96,13 +96,17 @@ export default function GitRepositoryTriggerHistory({
   const [error, setError] = useState('')
   const projectPath = `/${space.slug}/projects/${encodeURIComponent(projectName)}`
   const [reload, setReload] = useState(0)
+  const [releaseReload, setReleaseReload] = useState(0)
   const { hasPermission } = usePermissions()
   const canViewRelease = hasPermission('ReleaseView')
   const latestRun = runs[0]
   const noRuns = !loading && !error && !latestRun
-  const latestReleaseId = !canViewRelease ? null : trigger.lastReleaseId ?? runs.find((run) => (
-    run.actionType === 'CreateRelease' && run.status === 'ReleaseCreated' && run.releaseId != null
-  ))?.releaseId ?? null
+  const latestReleaseId = !canViewRelease ? null
+    : trigger.lastReleaseId !== undefined
+      ? trigger.lastReleaseId
+      : runs.find((run) => (
+        run.actionType === 'CreateRelease' && run.status === 'ReleaseCreated' && run.releaseId != null
+      ))?.releaseId ?? null
   const hasDetailReleaseFields = latestReleaseId != null && trigger.lastReleaseId === latestReleaseId
   const [release, setRelease] = useState<{ id: number; version: string; created: string } | null>(null)
   const [releaseError, setReleaseError] = useState('')
@@ -157,11 +161,11 @@ export default function GitRepositoryTriggerHistory({
         if (!controller.signal.aborted) setReleaseError(triggerErrorMessage(err, 'Failed to load the created release.'))
       })
     return () => controller.abort()
-  }, [hasDetailReleaseFields, latestReleaseId, trigger?.lastReleaseVersion, trigger?.lastReleaseCreatedAt])
+  }, [hasDetailReleaseFields, latestReleaseId, trigger?.lastReleaseVersion, trigger?.lastReleaseCreatedAt, releaseReload])
 
   return (
     <>
-      <div className="border-b border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)] px-6 py-2.5 text-[13px] text-[var(--sq-text-primary)]">
+      <div className="flex min-h-[39px] items-center border-y border-[var(--sq-border-hairline)] bg-[#fbfaf8] px-6 py-2 text-[13px] font-semibold leading-5 text-[var(--sq-text-primary)]">
         History
       </div>
       <SettingsDetailPanel
@@ -183,7 +187,12 @@ export default function GitRepositoryTriggerHistory({
             </p>
           )}
           {error ? (
-            <Alert type="error" showIcon message={error} action={<button type="button" className="sq-btn sq-btn-neutral" onClick={() => setReload((value) => value + 1)}>Retry</button>} />
+            <Alert
+              type="error"
+              showIcon
+              message={error}
+              action={<button type="button" className="sq-btn sq-btn-neutral sq-btn-sm" onClick={() => setReload((value) => value + 1)}>Retry</button>}
+            />
           ) : loading ? (
             <p className="m-0 text-[13.5px] text-[var(--sq-text-tertiary)]">Loading trigger history…</p>
           ) : latestRun && (
@@ -205,23 +214,28 @@ export default function GitRepositoryTriggerHistory({
       >
         <div className="max-w-[640px]" aria-hidden={!releaseOpen} ref={(node) => { if (node) node.inert = !releaseOpen }}>
           {!canViewRelease ? (
-            <p>Viewing releases requires ReleaseView.</p>
+            <p className="m-0 text-[13.5px] leading-6 text-[var(--sq-text-secondary)]">Viewing releases requires ReleaseView.</p>
           ) : latestReleaseId == null && loading ? (
-            <p>Loading release history…</p>
+            <p className="m-0 text-[13.5px] text-[var(--sq-text-tertiary)]">Loading release history…</p>
           ) : latestReleaseId == null && error ? (
-            <p>Release history unavailable.</p>
+            <p className="m-0 text-[13.5px] text-[var(--sq-text-tertiary)]">Release history unavailable.</p>
           ) : latestReleaseId == null ? (
             <p className="m-0 text-[13.5px] leading-6 text-[var(--sq-text-secondary)]">
               No release found in recent runs.
             </p>
           ) : releaseError ? (
-            <Alert type="error" showIcon message={releaseError} />
+            <Alert
+              type="error"
+              showIcon
+              message={releaseError}
+              action={<button type="button" className="sq-btn sq-btn-neutral sq-btn-sm" onClick={() => setReleaseReload((value) => value + 1)}>Retry</button>}
+            />
           ) : !release ? (
             <p className="m-0 text-[13.5px] text-[var(--sq-text-tertiary)]">Loading the created release…</p>
           ) : (
             <Link
               to={`${projectPath}/releases/by-id/${release.id}`}
-              className="text-[13.5px] text-squid-blue hover:underline"
+              className="text-[13.5px] text-[var(--sq-accent-text)] hover:underline"
             >
               Release {release.version || `#${release.id}`} on {formatTriggerLongDate(release.created)}
             </Link>

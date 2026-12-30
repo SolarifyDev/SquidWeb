@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
-import { Form, Alert, Button, Input, Select, message } from 'antd'
-import { isNotFound } from 'utils/request'
+import { Form, Alert, Input, Select, message } from 'antd'
+import { StatusChip } from 'components/listPage/ListPage'
 import {
   createProjectTrigger,
   getProjectTrigger,
@@ -36,7 +36,6 @@ export function ExternalFeedTriggerActionSummary({ trigger }: { trigger: Project
 
   if (!trigger.isAvailable || !sources || sources.length === 0) return formatTriggerLabel(trigger.actionType)
 
-  const chipClass = 'inline-flex items-center rounded-full bg-black/[0.06] px-2 py-0.5 text-[12px] font-medium text-[var(--sq-text-secondary)]'
   const actionNames = Array.from(new Set(sources.map((source) => source.actionName)))
   const single = sources.length === 1
 
@@ -48,7 +47,7 @@ export function ExternalFeedTriggerActionSummary({ trigger }: { trigger: Project
           : `Create a release when a newer version of any of the ${sources.length} selected packages is pushed to the external feed connected to`}
       </span>
       {actionNames.map((name) => (
-        <span key={name} className={chipClass}>{name}</span>
+        <StatusChip key={name} tone="neutral" dot={false}>{name}</StatusChip>
       ))}
     </div>
   )
@@ -124,7 +123,7 @@ export default function ExternalFeedTriggerEditor({
       setRefreshRequired(false)
       setError('')
     } catch (err) {
-      if (isNotFound(err)) {
+      if (triggerErrorCode(err) === 404) {
         onNotFound()
         return
       }
@@ -188,7 +187,7 @@ export default function ExternalFeedTriggerEditor({
       if (current && isRevisionConflict(err)) {
         setConflict(text)
         await readLatest()
-      } else if (isNotFound(err)) {
+      } else if (triggerErrorCode(err) === 404) {
         onNotFound()
       } else {
         setError(text)
@@ -235,6 +234,7 @@ export default function ExternalFeedTriggerEditor({
     },
     {
       title: 'Channel',
+      group: 'Trigger Action',
       hint: 'Select the channel to use when selecting packages for the release',
       content: (
         <>
@@ -245,7 +245,7 @@ export default function ExternalFeedTriggerEditor({
           >
             <Select
               aria-label="Channel"
-              className="max-w-[520px]"
+              className="w-full max-w-[520px]"
               options={channelOptions}
               loading={options.loadingChannels}
               showSearch
@@ -266,7 +266,7 @@ export default function ExternalFeedTriggerEditor({
               type="error"
               showIcon
               message={options.channelError}
-              action={<Button size="small" onClick={options.reloadChannels}>Retry</Button>}
+              action={<button type="button" className="sq-btn sq-btn-neutral sq-btn-sm" onClick={options.reloadChannels}>Retry</button>}
             />
           )}
           {lifecyclePreview}
@@ -275,6 +275,7 @@ export default function ExternalFeedTriggerEditor({
     },
     {
       title: 'Trigger sources',
+      group: 'Trigger Action',
       hint: 'Select the packages, container images, or Helm charts that will trigger release creation.',
       content: (
         <div id="trigger-sources">
@@ -330,10 +331,18 @@ export default function ExternalFeedTriggerEditor({
             ? 'Load the latest revision to continue. Your edits are still in the form.'
             : `Latest revision is ${current?.revision}. Review your edits before saving them against this revision.`}
           action={refreshRequired && (
-            <Button loading={saving} onClick={async () => {
-              setSaving(true)
-              try { await readLatest() } finally { setSaving(false) }
-            }}>Reload revision</Button>
+            <button
+              type="button"
+              className="sq-btn sq-btn-neutral sq-btn-sm"
+              disabled={saving}
+              aria-busy={saving}
+              onClick={async () => {
+                setSaving(true)
+                try { await readLatest() } finally { setSaving(false) }
+              }}
+            >
+              {saving ? <><span className="sq-btn-spinner" aria-hidden />Reloading…</> : 'Reload revision'}
+            </button>
           )}
         />
       )}

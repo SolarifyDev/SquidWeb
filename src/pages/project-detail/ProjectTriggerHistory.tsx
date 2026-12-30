@@ -144,7 +144,7 @@ export default function ProjectTriggerHistory({ projectId, spaceId, triggerId, r
         ) : (
           <ConfigProvider theme={{ components: { Table: { headerBorderRadius: 0 } } }}>
             <Table<ProjectTriggerRun>
-              className="[&_.ant-table-cell:first-child]:!ps-6"
+              className="[&_.ant-table-cell:first-child]:!ps-6 [&_.ant-table-cell:last-child]:!pe-6 [&_.ant-table-pagination]:!px-6"
               size="small"
               rowKey="id"
               columns={columns}

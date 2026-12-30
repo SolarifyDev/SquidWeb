@@ -5,7 +5,9 @@ import {
 } from '@ant-design/icons'
 import { Alert, Descriptions, Form, Input, Modal, Select, message } from 'antd'
 import { useSpace } from 'contexts/SpaceContext'
-import { createProjectTrigger, getProjectTrigger, updateProjectTrigger, type ProjectTriggerDetail } from 'pages/apis/projectTrigger'
+import {
+  createProjectTrigger, getProjectTrigger, updateProjectTrigger, type ProjectTriggerDetail, type ProjectTriggerSummary,
+} from 'pages/apis/projectTrigger'
 import type { ProjectTriggerEditorProps } from './projectTriggerTypes'
 import GitRepositoryTriggerHistory from './GitRepositoryTriggerHistory'
 import TriggerEditorForm from './TriggerEditorForm'
@@ -35,7 +37,7 @@ const MAX_REPOSITORIES = 10
 const MAX_PATH_FILTERS = 100
 /** Octopus accepts a comma-separated list; new lines are a friendlier alternative for longer rules. */
 function parsePathFilters(value: string) {
-  return [...new Set(String(value ?? '').split(/\r?\n/).filter((pattern) => pattern.trim()))]
+  return [...new Set(String(value ?? '').split(/\r?\n/).map((pattern) => pattern.trim()).filter(Boolean))]
 }
 
 function repositorySignature(repositories: GitRepositorySource[]) {
@@ -68,12 +70,15 @@ function validatePathFilters(includePaths: string[], excludePaths: string[]) {
   return ''
 }
 
-export function GitRepositoryTriggerSummary({ configuration }: { configuration: Record<string, unknown> }) {
+export function GitRepositoryTriggerSummary({ configuration, trigger }: {
+  configuration: Record<string, unknown>
+  trigger?: ProjectTriggerSummary
+}) {
   const config = readGitRepositoryConfiguration(configuration)
   return (
-    <Descriptions title="Configuration" size="small" column={1}>
+    <Descriptions size="small" column={1}>
       <Descriptions.Item label="Channel">
-        {config.channelId == null ? 'No channel selected' : `Channel #${config.channelId}`}
+        {config.channelId == null ? 'No channel selected' : (trigger?.channelName ?? `Channel #${config.channelId}`)}
       </Descriptions.Item>
       <Descriptions.Item label="Git repositories">
         {config.repositories.length === 0
@@ -109,6 +114,7 @@ export default function GitRepositoryTriggerEditor({
   }))
   const [current, setCurrent] = useState(trigger)
   const [saving, setSaving] = useState(false)
+  const [reloading, setReloading] = useState(false)
   const [refreshRequired, setRefreshRequired] = useState(false)
   const [conflict, setConflict] = useState('')
   const [error, setError] = useState('')
@@ -222,12 +228,16 @@ export default function GitRepositoryTriggerEditor({
   useEffect(() => {
     if (trigger || channelId != null || options.loadingChannels) return
     const defaultChannel = options.channels.find((channel) => channel.isDefault)
-    if (defaultChannel) form.setFieldValue('channelId', defaultChannel.id)
+    if (defaultChannel) {
+      form.setFieldValue('channelId', defaultChannel.id)
+      setInitial((prev) => prev.channelId == null ? { ...prev, channelId: defaultChannel.id } : prev)
+    }
   }, [channelId, form, options.channels, options.loadingChannels, trigger])
 
   const readLatest = async () => {
-    if (!trigger) return
+    if (!trigger || reloading) return
     setRefreshRequired(true)
+    setReloading(true)
     try {
       const latest = await getProjectTrigger({ ...scope, triggerId: trigger.id })
       const values = form.getFieldsValue(true)
@@ -255,6 +265,8 @@ export default function GitRepositoryTriggerEditor({
     } catch (err) {
       if (triggerErrorCode(err) === 404) onNotFound()
       else setError(triggerErrorMessage(err, 'Failed to load the latest revision.'))
+    } finally {
+      setReloading(false)
     }
   }
 
@@ -391,10 +403,11 @@ export default function GitRepositoryTriggerEditor({
   }
 
   const repositoriesDirty = repositorySignature(repositories) !== repositorySignature(initial.repositories)
-  const dirty = repositoriesDirty || displayName !== initial.name.trim() || description !== initial.description || channelId !== initial.channelId
+  const channelChanged = channelId !== initial.channelId
+  const dirty = repositoriesDirty || displayName !== initial.name.trim() || description !== initial.description || channelChanged
   const saveDisabled = editingDisabled || filterRepositoryId != null || !String(name ?? '').trim() || channelId == null
     || repositories.length < 1 || repositories.some(invalidRepository)
-    || (!!options.channelError && options.channels.length === 0)
+    || ((!current || channelChanged) && !!options.channelError && options.channels.length === 0)
   const filterRepository = repositories.find((repository) => repositoryKey(repository) === filterRepositoryId)
   const filterDialogTitle = filterRepository
     && (filterRepository.includePaths.length > 0 || filterRepository.excludePaths.length > 0)
@@ -505,8 +518,8 @@ export default function GitRepositoryTriggerEditor({
                       {phases.map((phase, index) => (
                         <li key={phase.id || index} className="flex gap-2.5">
                           <span className="flex w-3 shrink-0 flex-col items-center self-stretch" aria-hidden>
-                            <span className="mt-[3px] h-3 w-3 rounded-[2px] border border-[var(--sq-border-strong)] bg-[var(--sq-bg-subtle)]" />
-                            {index < phases.length - 1 && <span className="mt-0.5 w-px flex-1 bg-[var(--sq-border-strong)] opacity-50" />}
+                            <span className="mt-[3px] h-3 w-3 rounded-[2px] border border-[var(--sq-border-control)] bg-[var(--sq-bg-subtle)]" />
+                            {index < phases.length - 1 && <span className="mt-0.5 w-px flex-1 bg-[var(--sq-border-control)] opacity-60" />}
                           </span>
                           <span className="pb-2.5 text-[13px] font-medium leading-5 text-[var(--sq-text-primary)]">
                             {phase.name}
@@ -568,16 +581,17 @@ export default function GitRepositoryTriggerEditor({
                     }}
                   />
                 </div>
-                {options.sourceError ? (
-                  <div
-                    className="rounded-lg border border-[var(--sq-border-hairline)] bg-[var(--sq-bg-surface)] px-3 py-2.5"
-                    role="alert"
-                  >
-                    <div className="text-[13px] font-medium text-[var(--sq-text-primary)]">Git repository sources unavailable</div>
-                    <div className="mt-0.5 text-[12.5px] text-[var(--sq-text-tertiary)]">{options.sourceError}</div>
-                    <button type="button" className="sq-link mt-1 text-[12.5px]" onClick={options.retrySources}>Retry</button>
-                  </div>
-                ) : options.loadingSources && availableSources.length === 0 ? (
+                {options.sourceError && (
+                  <Alert
+                    className="mb-3"
+                    type="error"
+                    showIcon
+                    message="Git repository sources unavailable"
+                    description={options.sourceError}
+                    action={<button type="button" className="sq-btn sq-btn-neutral sq-btn-sm" onClick={options.retrySources}>Retry</button>}
+                  />
+                )}
+                {options.loadingSources && availableSources.length === 0 ? (
                   <p className="m-0 text-[13px] text-[var(--sq-text-tertiary)]">Loading Git repositories…</p>
                 ) : availableSources.length === 0 ? null : (
                   <div className="overflow-x-auto rounded-lg border border-[var(--sq-border-hairline)]" role="group" aria-label="Git repository sources">
@@ -592,7 +606,9 @@ export default function GitRepositoryTriggerEditor({
                         {searchResults.length === 0 ? (
                           <tr>
                             <td colSpan={2} className="px-4 py-3 text-[13px] text-[var(--sq-text-tertiary)]">
-                              {`No repositories match “${search.trim()}”.`}
+                              {options.loadingSources
+                                ? 'Searching Git repositories…'
+                                : `No repositories match “${search.trim()}”.`}
                             </td>
                           </tr>
                         ) : searchResults.map((source) => {
@@ -681,6 +697,7 @@ export default function GitRepositoryTriggerEditor({
                                         <div className="mb-1 text-[12px] font-medium text-[var(--sq-text-secondary)]">Credential</div>
                                         <Select
                                           aria-label={`Credential for ${gitRepositorySourceLabel(source)}`}
+                                          className="w-full"
                                           disabled={editingDisabled}
                                           allowClear
                                           placeholder="None (public repository)"
@@ -705,7 +722,11 @@ export default function GitRepositoryTriggerEditor({
                                     {options.accountError && (
                                       <div className="mt-1 text-[11.5px] text-amber-700">
                                         {options.accountError}{' '}
-                                        <button type="button" className="sq-link text-[11.5px]" onClick={options.retryAccounts}>
+                                        <button
+                                          type="button"
+                                          className="cursor-pointer border-0 bg-transparent p-0 text-[11.5px] font-medium text-[var(--sq-accent-text)] hover:underline"
+                                          onClick={options.retryAccounts}
+                                        >
                                           Retry
                                         </button>
                                       </div>
@@ -720,7 +741,7 @@ export default function GitRepositoryTriggerEditor({
                                   </span>
                                 ) : source.stepNames.map((stepName) => (
                                   <div key={stepName} className="flex items-center gap-1.5 text-[13px] text-[var(--sq-text-primary)]">
-                                    <AppstoreOutlined className="text-squid-blue" aria-hidden />
+                                    <AppstoreOutlined className="text-[var(--sq-accent-text)]" aria-hidden />
                                     <span className="truncate">{stepName}</span>
                                   </div>
                                 ))}
@@ -750,7 +771,7 @@ export default function GitRepositoryTriggerEditor({
       form={form}
       initial={initial}
       title={current ? current.name : 'Create Git Repository Trigger'}
-      backLabel="Triggers"
+      backLabel={current ? 'Triggers' : 'Choose a type'}
       editing={!!trigger}
       cancelPath={cancelPath}
       saving={saving}
@@ -784,8 +805,14 @@ export default function GitRepositoryTriggerEditor({
             ? 'Load the latest revision to continue. Your edits are still in the form.'
             : `Latest revision is ${current?.revision}. Review your edits before saving them against this revision.`}
           action={refreshRequired && (
-            <button type="button" className="sq-btn sq-btn-neutral sq-btn-sm" onClick={readLatest}>
-              Reload revision
+            <button
+              type="button"
+              className="sq-btn sq-btn-neutral sq-btn-sm"
+              disabled={reloading}
+              aria-busy={reloading}
+              onClick={() => { void readLatest() }}
+            >
+              {reloading ? <><span className="sq-btn-spinner" aria-hidden />Reloading…</> : 'Reload revision'}
             </button>
           )}
         />

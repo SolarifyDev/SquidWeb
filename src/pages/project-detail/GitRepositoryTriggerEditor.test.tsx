@@ -859,16 +859,59 @@ it.each([
 })
 
 it('summarizes the selected channel, repositories and path filters', () => {
-  render(<GitRepositoryTriggerSummary configuration={{
+  const { container } = render(<GitRepositoryTriggerSummary configuration={{
     schemaVersion: 1,
     channelId: 4,
     repositories: [{ ...repository, includePaths: ['src/**'], excludePaths: ['docs/**'] }],
   }} />)
-  const summary = within(screen.getByText('Configuration').closest('.ant-descriptions') as HTMLElement)
+  const summary = within(container.querySelector('.ant-descriptions') as HTMLElement)
   expect(summary.getByText('Channel #4')).toBeInTheDocument()
   expect(summary.getByText(/https:\/\/example.com\/team\/repo.git — main/)).toBeInTheDocument()
   expect(summary.getByText('Include paths: src/**')).toBeInTheDocument()
   expect(summary.getByText('Exclude paths: docs/**')).toBeInTheDocument()
+})
+
+it('does not mark an untouched create page as dirty when the default channel loads', async () => {
+  renderEditor()
+  await waitFor(() => expect(screen.getByText('Default')).toBeInTheDocument())
+  expect(screen.queryByText('Unsaved')).not.toBeInTheDocument()
+})
+
+it('trims path filters before validating leading slashes and deduplicating', async () => {
+  renderEditor()
+  await addPrimarySource()
+  fireEvent.click(screen.getByRole('button', { name: /Add file path filters/ }))
+
+  const include = screen.getByLabelText('Include')
+  fireEvent.change(include, { target: { value: ' /src/**' } })
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Save' }))
+  expect(await screen.findByText(/must be relative to the repository root/)).toBeInTheDocument()
+
+  fireEvent.change(include, { target: { value: 'src/**\n src/** ' } })
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Save' }))
+  expect(screen.getByRole('button', { name: /Edit file path filters/ })).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: /Edit file path filters/ }))
+  expect(within(screen.getByRole('dialog')).getByLabelText('Include')).toHaveValue('src/**')
+})
+
+it('does not fetch a deleted release when trigger.lastReleaseId is explicitly null', async () => {
+  vi.mocked(getProjectTrigger).mockResolvedValue({ ...trigger, lastReleaseId: null })
+  vi.mocked(getProjectTriggerHistory).mockResolvedValue({
+    totalCount: 1,
+    items: [{
+      ...gitRepositoryCreateRelease,
+      id: 55, triggerId: 31, revision: 2, executionUserId: 8,
+      observedAt: '2026-12-08T01:00:00Z', completedAt: '2026-12-08T01:00:30Z',
+      status: 'ReleaseCreated', reason: null, attempts: 1,
+      environmentId: null, machineId: null, baselineDeploymentId: null,
+      releaseId: 99, deploymentId: null, taskId: null,
+      gitBranch: 'main', gitCommit: 'a1b2c3d4e5f6',
+    }],
+  })
+  renderTriggerDetail()
+
+  expect(await screen.findByText('No release found in recent runs.')).toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: /Release/ })).not.toBeInTheDocument()
 })
 
 it('extracts only valid Git sources from enabled deployment actions', () => {

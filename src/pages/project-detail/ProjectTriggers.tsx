@@ -248,7 +248,7 @@ function TriggerList({ scope, basePath }: TriggerPageProps) {
     ? result.items.filter((trigger) => (
       trigger.name.toLowerCase().includes(keyword)
       && (triggerType == null || trigger.triggerType === triggerType)
-      && (status == null || trigger.isDisabled === (status === 'disabled'))
+      && (status == null || (trigger.isAvailable && trigger.isDisabled === (status === 'disabled')))
     ))
     : result.items
   const total = isFiltering ? matchingItems.length : result.totalCount
@@ -269,6 +269,7 @@ function TriggerList({ scope, basePath }: TriggerPageProps) {
       const items = [...first.items]
       for (let page = 2; (page - 1) * requestPageSize < first.totalCount && !controller.signal.aborted; page += 1) {
         const next = await getProjectTriggers({ ...scope, pageIndex: page, pageSize: requestPageSize }, config)
+        if (!next.items.length) break
         items.push(...next.items)
       }
       return { items, totalCount: items.length }
@@ -321,183 +322,194 @@ function TriggerList({ scope, basePath }: TriggerPageProps) {
   }
 
   return (
-    <div className="min-w-0 px-4 py-5 sm:px-6 sq-page-enter">
-      <div className="sq-list-card">
-        <ProjectPageHeader
-          title="Triggers"
-          actions={canEdit && (
+    <div className="flex min-h-full min-w-0 flex-col sq-page-enter">
+      <ProjectPageHeader
+        title="Triggers"
+        badge={
+          !loading && !error && result.totalCount > 0 ? (
+            <span className="rounded-full bg-[var(--sq-bg-subtle)] px-2.5 py-0.5 text-[12px] font-medium tabular-nums text-[var(--sq-text-secondary)]">
+              {result.totalCount}
+            </span>
+          ) : null
+        }
+        actions={canEdit && (
+          <button type="button" className="sq-btn sq-btn-primary" onClick={() => navigate(`${basePath}/new`)}>
+            <PlusOutlined aria-hidden />
+            <span>Create Trigger</span>
+          </button>
+        )}
+      />
+
+      <div className="flex flex-wrap items-center gap-3 border-b border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)]/40 px-6 py-3">
+        <ListSearch
+          label="Filter by name"
+          value={filterText}
+          onChange={(value) => {
+            setFilterText(value)
+            setPageIndex(1)
+          }}
+        />
+        <button
+          type="button"
+          className="sq-btn sq-btn-quiet sq-btn-sm"
+          aria-expanded={showAdvancedFilters}
+          aria-controls="trigger-advanced-filters"
+          onClick={() => setShowAdvancedFilters((open) => !open)}
+        >
+          <FilterOutlined aria-hidden />
+          {showAdvancedFilters ? 'Hide advanced filters' : 'Show advanced filters'}
+          {advancedFilterCount > 0 && <span>({advancedFilterCount})</span>}
+        </button>
+        <div id="trigger-advanced-filters" className="basis-full" hidden={!showAdvancedFilters}>
+          <div className="flex flex-wrap items-center gap-2">
+            <Select
+              aria-label="Filter by trigger type"
+              className="w-48"
+              placeholder="All trigger types"
+              allowClear
+              value={triggerType}
+              options={projectTriggerTypes.map(({ triggerType: value, label }) => ({ value, label }))}
+              onChange={(value) => {
+                setTriggerType(value)
+                setPageIndex(1)
+              }}
+            />
+            <Select
+              aria-label="Filter by trigger status"
+              className="w-36"
+              placeholder="All statuses"
+              allowClear
+              value={status}
+              options={[{ value: 'enabled', label: 'Enabled' }, { value: 'disabled', label: 'Disabled' }]}
+              onChange={(value) => {
+                setStatus(value)
+                setPageIndex(1)
+              }}
+            />
+            {isFiltering && visibleItems.length > 0 && (
+              <button type="button" className="sq-btn sq-btn-quiet sq-btn-sm" onClick={clearFilters}>Clear filters</button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {error ? (
+        <div className="px-6 py-5">
+          <Alert
+            type="error"
+            showIcon
+            message={error}
+            action={
+              <button type="button" className="sq-btn sq-btn-neutral sq-btn-sm" onClick={() => setReload((value) => value + 1)}>
+                Retry
+              </button>
+            }
+          />
+        </div>
+      ) : loading ? (
+        <div className="px-6 py-5">
+          <CalmLoadingPlaceholder rows={3} minHeight={176} label="Loading triggers" variant="grid" />
+        </div>
+      ) : visibleItems.length === 0 ? (
+        <EmptyState
+          title={advancedFilterCount > 0 ? 'No triggers match these filters.' : keyword ? 'No triggers match this name.' : 'No triggers configured.'}
+          description={!isFiltering ? 'Automatically create or deploy releases on a schedule or when deployment targets, packages, or Git repositories change.' : undefined}
+          action={isFiltering ? (
+            <button type="button" className="sq-btn sq-btn-neutral" onClick={clearFilters}>
+              Clear filters
+            </button>
+          ) : canEdit ? (
             <button type="button" className="sq-btn sq-btn-primary" onClick={() => navigate(`${basePath}/new`)}>
               <PlusOutlined aria-hidden />
               <span>Create Trigger</span>
             </button>
-          )}
+          ) : undefined}
         />
-
-        <div className="sq-list-toolbar">
-          <ListSearch
-            label="Filter by name"
-            value={filterText}
-            onChange={(value) => {
-              setFilterText(value)
-              setPageIndex(1)
-            }}
-          />
-          <button
-            type="button"
-            className="sq-btn sq-btn-quiet sq-btn-sm"
-            aria-expanded={showAdvancedFilters}
-            aria-controls="trigger-advanced-filters"
-            onClick={() => setShowAdvancedFilters((open) => !open)}
-          >
-            <FilterOutlined aria-hidden />
-            {showAdvancedFilters ? 'Hide advanced filters' : 'Show advanced filters'}
-            {advancedFilterCount > 0 && <span>({advancedFilterCount})</span>}
-          </button>
-          <div id="trigger-advanced-filters" className="basis-full" hidden={!showAdvancedFilters}>
-            <div className="flex flex-wrap items-center gap-2">
-              <Select
-                aria-label="Filter by trigger type"
-                className="w-48"
-                placeholder="All trigger types"
-                allowClear
-                value={triggerType}
-                options={projectTriggerTypes.map(({ triggerType: value, label }) => ({ value, label }))}
-                onChange={(value) => {
-                  setTriggerType(value)
-                  setPageIndex(1)
-                }}
-              />
-              <Select
-                aria-label="Filter by trigger status"
-                className="w-36"
-                placeholder="All statuses"
-                allowClear
-                value={status}
-                options={[{ value: 'enabled', label: 'Enabled' }, { value: 'disabled', label: 'Disabled' }]}
-                onChange={(value) => {
-                  setStatus(value)
-                  setPageIndex(1)
-                }}
-              />
-              {isFiltering && visibleItems.length > 0 && (
-                <button type="button" className="sq-btn sq-btn-quiet sq-btn-sm" onClick={clearFilters}>Clear filters</button>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {error ? (
-          <div className="px-6 py-5">
-            <Alert
-              type="error"
-              showIcon
-              message={error}
-              action={
-                <button type="button" className="sq-btn sq-btn-neutral sq-btn-sm" onClick={() => setReload((value) => value + 1)}>
-                  Retry
-                </button>
-              }
-            />
-          </div>
-        ) : loading ? (
-          <div className="px-6 py-5">
-            <CalmLoadingPlaceholder rows={3} minHeight={176} label="Loading triggers" variant="grid" />
-          </div>
-        ) : visibleItems.length === 0 ? (
-          <EmptyState
-            title={advancedFilterCount > 0 ? 'No triggers match these filters.' : keyword ? 'No triggers match this name.' : 'No triggers configured.'}
-            action={isFiltering ? (
-              <button type="button" className="sq-btn sq-btn-neutral" onClick={clearFilters}>
-                Clear filters
-              </button>
-            ) : undefined}
-          />
-        ) : (
-          <section aria-label="Trigger list" className="sq-data-enter">
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[700px] table-fixed border-collapse">
-                <colgroup>
-                  <col className="w-[33%]" />
-                  <col className="w-[19%]" />
-                  <col className="w-[16%]" />
-                  <col />
-                  {canEdit && <col className="w-16" />}
-                </colgroup>
-                <thead className="border-b border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)]/40 text-left text-[11px] uppercase tracking-[0.06em] text-[var(--sq-text-tertiary)] [&_th]:py-2.5 [&_th]:font-semibold">
-                  <tr>
-                    <th scope="col" className="pl-6 pr-2">Name</th>
-                    <th scope="col" className="px-3">Type</th>
-                    <th scope="col" className="px-3">Channel</th>
-                    <th scope="col" className="px-3">Trigger action</th>
-                    {canEdit && <th scope="col"><span className="sr-only">Actions</span></th>}
-                  </tr>
-                </thead>
-                <tbody className="text-[13px] text-[var(--sq-text-secondary)] [&_td]:py-3 [&_td]:align-middle">
-                  {visibleItems.map((trigger) => {
-                    const registration = findProjectTriggerType(trigger)
-                    const missingPermissions = missingTriggerActionPermissions(hasPermission, trigger.actionType)
-                    const TypeIcon = registration?.Icon
-                    const ActionSummary = registration?.ActionSummary
-                    const channel = trigger.channelName || (trigger.channelId != null ? `Channel #${trigger.channelId}` : null)
-                    return (
-                      <tr key={trigger.id} className="border-b border-[var(--sq-border-hairline)] last:border-b-0 transition-colors hover:bg-[var(--sq-bg-hover)]">
-                        <td className="break-words pl-6 pr-2">
-                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                            <Link to={`${basePath}/${trigger.id}`} className="text-sm font-semibold text-[var(--sq-accent-text)] no-underline hover:underline">
-                              {trigger.name}
-                            </Link>
-                            <TriggerStatus trigger={trigger} />
-                          </div>
-                          {trigger.description && <div className="mt-1 text-[12px] text-[var(--sq-text-tertiary)]">{trigger.description}</div>}
+      ) : (
+        <section aria-label="Trigger list" className="sq-data-enter">
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[700px] table-fixed border-collapse">
+              <colgroup>
+                <col className="w-[33%]" />
+                <col className="w-[19%]" />
+                <col className="w-[16%]" />
+                <col />
+                {canEdit && <col className="w-16" />}
+              </colgroup>
+              <thead className="border-b border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)]/40 text-left text-[11px] uppercase tracking-[0.06em] text-[var(--sq-text-tertiary)] [&_th]:py-2.5 [&_th]:font-semibold">
+                <tr>
+                  <th scope="col" className="pl-6 pr-2">Name</th>
+                  <th scope="col" className="px-3">Type</th>
+                  <th scope="col" className="px-3">Channel</th>
+                  <th scope="col" className="px-3">Trigger action</th>
+                  {canEdit && <th scope="col"><span className="sr-only">Actions</span></th>}
+                </tr>
+              </thead>
+              <tbody className="text-[13px] text-[var(--sq-text-secondary)] [&_td]:py-3 [&_td]:align-middle">
+                {visibleItems.map((trigger) => {
+                  const registration = findProjectTriggerType(trigger)
+                  const missingPermissions = missingTriggerActionPermissions(hasPermission, trigger.actionType)
+                  const TypeIcon = registration?.Icon
+                  const ActionSummary = registration?.ActionSummary
+                  const channel = trigger.channelName || (trigger.channelId != null ? `Channel #${trigger.channelId}` : null)
+                  return (
+                    <tr key={trigger.id} className="border-b border-[var(--sq-border-hairline)] last:border-b-0 transition-colors hover:bg-[var(--sq-bg-hover)]">
+                      <td className="break-words pl-6 pr-2">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                          <Link to={`${basePath}/${trigger.id}`} className="text-sm font-semibold text-[var(--sq-accent-text)] no-underline hover:underline">
+                            {trigger.name}
+                          </Link>
+                          <TriggerStatus trigger={trigger} />
+                        </div>
+                        {trigger.description && <div className="mt-1 text-[12px] text-[var(--sq-text-tertiary)]">{trigger.description}</div>}
+                      </td>
+                      <td className="break-words px-3">
+                        <span className="inline-flex items-center gap-2">
+                          {TypeIcon && <TypeIcon className="shrink-0 text-[var(--sq-text-tertiary)]" aria-hidden />}
+                          {formatTriggerLabel(trigger.triggerType)}
+                        </span>
+                      </td>
+                      <td className="break-words px-3">
+                        {channel ? <StatusChip tone="neutral" dot={false}>{channel}</StatusChip> : <span aria-label="Channel not specified">—</span>}
+                      </td>
+                      <td className="break-words px-3">{ActionSummary ? <ActionSummary trigger={trigger} /> : formatTriggerLabel(trigger.actionType)}</td>
+                      {canEdit && (
+                        <td className="pr-4 text-right">
+                          <TriggerActions compact scope={scope} trigger={trigger} missingPermissions={missingPermissions} onChanged={(change) => onChanged(trigger, change)} onLatest={onLatest} />
                         </td>
-                        <td className="break-words px-3">
-                          <span className="inline-flex items-center gap-2">
-                            {TypeIcon && <TypeIcon className="shrink-0 text-[var(--sq-text-tertiary)]" aria-hidden />}
-                            {formatTriggerLabel(trigger.triggerType)}
-                          </span>
-                        </td>
-                        <td className="break-words px-3">
-                          {channel ? <StatusChip tone="neutral" dot={false}>{channel}</StatusChip> : <span aria-label="Channel not specified">—</span>}
-                        </td>
-                        <td className="break-words px-3">{ActionSummary ? <ActionSummary trigger={trigger} /> : formatTriggerLabel(trigger.actionType)}</td>
-                        {canEdit && (
-                          <td className="pr-4 text-right">
-                            <TriggerActions compact scope={scope} trigger={trigger} missingPermissions={missingPermissions} onChanged={(change) => onChanged(trigger, change)} onLatest={onLatest} />
-                          </td>
-                        )}
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-            </div>
-            {(result.totalCount > TRIGGER_PAGE_SIZE || pageSize !== TRIGGER_PAGE_SIZE) && (
-              <div className="flex flex-wrap items-center justify-end gap-3 px-6 py-3">
-                {total > pageSize && (
-                  <Pagination
-                    current={currentPage}
-                    pageSize={pageSize}
-                    total={total}
-                    size="small"
-                    showSizeChanger={false}
-                    onChange={setPageIndex}
-                  />
-                )}
-                <Select
-                  aria-label="Page size"
-                  className="w-[124px]"
-                  value={pageSize}
-                  options={[TRIGGER_PAGE_SIZE, 50, 100].map((size) => ({ value: size, label: `${size} / page` }))}
-                  onChange={(size) => {
-                    setPageSize(size)
-                    setPageIndex(1)
-                  }}
+                      )}
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+          {(result.totalCount > TRIGGER_PAGE_SIZE || pageSize !== TRIGGER_PAGE_SIZE) && (
+            <div className="flex flex-wrap items-center justify-end gap-3 border-t border-[var(--sq-border-hairline)] px-6 py-3">
+              {total > pageSize && (
+                <Pagination
+                  current={currentPage}
+                  pageSize={pageSize}
+                  total={total}
+                  size="small"
+                  showSizeChanger={false}
+                  onChange={setPageIndex}
                 />
-              </div>
-            )}
-          </section>
-        )}
-      </div>
+              )}
+              <Select
+                aria-label="Page size"
+                className="w-[124px]"
+                value={pageSize}
+                options={[TRIGGER_PAGE_SIZE, 50, 100].map((size) => ({ value: size, label: `${size} / page` }))}
+                onChange={(size) => {
+                  setPageSize(size)
+                  setPageIndex(1)
+                }}
+              />
+            </div>
+          )}
+        </section>
+      )}
     </div>
   )
 }
@@ -725,12 +737,14 @@ function TriggerDetail({ scope, basePath, projectLifecycleId, triggerId, edit }:
   const registration = trigger?.isAvailable && (hasConfiguration || isGitRepository || isExternalFeed)
     ? findProjectTriggerType(trigger)
     : undefined
+  const busy = loading || loadingPermissions
   // Enabling/editing re-validates the action on the server; show missing extra permissions instead of letting a click answer 403.
   const missingActionPermissions = trigger ? missingTriggerActionPermissions(hasPermission, trigger.actionType) : []
   const canEnable = missingActionPermissions.length === 0
-  if (edit && !isGitRepository && trigger && registration && canEdit && canEnable) {
+  if (!busy && edit && !isGitRepository && !isExternalFeed && trigger && registration && canEdit && canEnable) {
     return (
       <registration.Editor
+        key={`${trigger.id}:${trigger.revision}`}
         projectLifecycleId={projectLifecycleId}
         scope={scope}
         trigger={trigger}
@@ -739,8 +753,8 @@ function TriggerDetail({ scope, basePath, projectLifecycleId, triggerId, edit }:
           message.warning('The trigger or project is no longer available.')
           navigate(basePath, { replace: true })
         }}
-        onSaved={(change) => {
-          setTrigger((current) => current ? { ...current, ...change } : null)
+        onSaved={() => {
+          setLoading(true)
           setReload((value) => value + 1)
           navigate(detailPath)
         }}
@@ -752,7 +766,7 @@ function TriggerDetail({ scope, basePath, projectLifecycleId, triggerId, edit }:
    * Octopus has a single trigger page: opening a Git Repository trigger shows the editable
    * Name / Description / Trigger Action / History rows instead of a separate read-only summary.
    */
-  if (!loading && trigger && registration && canEdit && canEnable && isGitRepository) {
+  if (!busy && trigger && registration && canEdit && canEnable && isGitRepository) {
     return (
       <GitRepositoryTriggerEditor
         key={`${trigger.id}:${trigger.revision}`}
@@ -794,14 +808,13 @@ function TriggerDetail({ scope, basePath, projectLifecycleId, triggerId, edit }:
     )
   }
 
-  const busy = loading || (edit && loadingPermissions)
   const configurationWarning = trigger?.triggerType === 'Scheduled' && !hasConfiguration
     ? 'The trigger configuration is unavailable for editing.'
     : trigger && registration && isExternalFeed && !hasConfiguration
       ? 'This trigger has no usable configuration. Select a channel and package references to replace it.'
-      : edit ? 'This trigger cannot be edited.' : ''
+      : edit && !(isExternalFeed && registration && canEdit && canEnable) ? 'This trigger cannot be edited.' : ''
   return (
-    <article className="flex min-h-full w-full min-w-0 flex-col bg-[var(--sq-bg-surface)] sq-page-enter">
+    <article className="flex min-h-full min-w-0 flex-col sq-page-enter">
       <ProjectPageHeader
         breadcrumb={
           <nav aria-label="Breadcrumb" className="text-[13px] text-[var(--sq-text-tertiary)]">
@@ -846,6 +859,7 @@ function TriggerDetail({ scope, basePath, projectLifecycleId, triggerId, edit }:
                 </div>
                 {canEdit && registration && <button
                   type="button"
+                  title="Save (⌘S)"
                   className="sq-btn sq-btn-primary min-w-[76px]"
                   disabled={!detailDirty || detailSaving || !canEnable}
                   aria-busy={detailSaving}
@@ -886,7 +900,7 @@ function TriggerDetail({ scope, basePath, projectLifecycleId, triggerId, edit }:
         </div>
       )}
 
-      {trigger?.isAvailable && missingActionPermissions.length > 0 && (
+      {!busy && canEdit && trigger?.isAvailable && missingActionPermissions.length > 0 && (
         <div className="px-6 pt-4">
           <Alert
             type="warning"
@@ -899,7 +913,7 @@ function TriggerDetail({ scope, basePath, projectLifecycleId, triggerId, edit }:
       {busy ? (
         <div className="px-6 py-4"><CalmLoadingPlaceholder label="Loading trigger" variant="detail" /></div>
       ) : error ? (
-        <div className="px-6 pb-4">
+        <div className="px-6 py-4">
           <Alert
             type="error"
             showIcon
@@ -921,7 +935,9 @@ function TriggerDetail({ scope, basePath, projectLifecycleId, triggerId, edit }:
           configurationWarning={configurationWarning}
           onDirtyChange={setDetailDirty}
           onSavingChange={setDetailSaving}
+          onLatest={(latest) => setTrigger(latest)}
           onSaved={() => {
+            setDetailDirty(false)
             setLoading(true)
             setReload((value) => value + 1)
           }}

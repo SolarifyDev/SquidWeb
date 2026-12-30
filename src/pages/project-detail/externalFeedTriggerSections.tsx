@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { Alert, Button, Input, Table, Tag } from 'antd'
+import { Alert, Input, Table, Tag } from 'antd'
 import { ExportOutlined, NodeIndexOutlined, SearchOutlined } from '@ant-design/icons'
 import { StatusChip } from 'components/listPage/ListPage'
 import { CalmLoadingPlaceholder } from 'components/ui/SmoothLoading'
@@ -21,8 +21,8 @@ import {
  */
 export function TriggerGroupHeader({ title }: { title: string }) {
   return (
-    <div className="border-b border-[var(--sq-border-hairline)] bg-[var(--sq-bg-subtle)] px-6 py-2">
-      <h2 className="m-0 text-[13px] font-semibold text-[var(--sq-text-secondary)]">{title}</h2>
+    <div className="flex min-h-[39px] items-center border-b border-[var(--sq-border-hairline)] bg-[#fbfaf8] px-6 py-2">
+      <h2 className="m-0 text-[13px] font-semibold leading-5 text-[var(--sq-text-primary)]">{title}</h2>
     </div>
   )
 }
@@ -89,7 +89,7 @@ export function ExternalFeedLifecyclePreview({
               className="relative flex items-center gap-3 py-1 text-[12px] font-semibold uppercase tracking-wide text-[var(--sq-text-secondary)]"
             >
               {index < phases.length - 1 && (
-                <span className="absolute left-[5px] top-[16px] h-[16px] w-px bg-[var(--sq-border-strong)]" aria-hidden />
+                <span className="absolute left-[5px] top-[16px] h-[16px] w-px bg-[var(--sq-border-control)]" aria-hidden />
               )}
               <span className="h-[11px] w-[11px] shrink-0 bg-slate-400" aria-hidden />
               <span>{phase.name}</span>
@@ -172,7 +172,7 @@ export function ExternalFeedSourcesPicker({
           type="error"
           showIcon
           message={referenceError}
-          action={onReloadReferences && <Button size="small" onClick={onReloadReferences}>Retry</Button>}
+          action={onReloadReferences && <button type="button" className="sq-btn sq-btn-neutral sq-btn-sm" onClick={onReloadReferences}>Retry</button>}
         />
       )}
       {feedError && (
@@ -181,7 +181,7 @@ export function ExternalFeedSourcesPicker({
           showIcon
           message={feedError}
           description="Package references cannot be classified without feed metadata."
-          action={onReloadFeeds && <Button size="small" onClick={onReloadFeeds}>Retry</Button>}
+          action={onReloadFeeds && <button type="button" className="sq-btn sq-btn-neutral sq-btn-sm" onClick={onReloadFeeds}>Retry</button>}
         />
       )}
       <Table<ExternalFeedSourceRow>
@@ -301,7 +301,16 @@ export function CreateReleaseTriggerHistory({
   return (
     <>
       <TriggerGroupHeader title="History" />
-      {error && <Alert type="error" showIcon message={error} action={<Button size="small" onClick={retry}>Retry</Button>} />}
+      {error && (
+        <div className="px-6 pt-4">
+          <Alert
+            type="error"
+            showIcon
+            message={error}
+            action={<button type="button" className="sq-btn sq-btn-neutral sq-btn-sm" onClick={retry}>Retry</button>}
+          />
+        </div>
+      )}
 
       <SettingsDetailPanel
         title="Last Trigger Execution"
@@ -355,6 +364,7 @@ export function CreateReleaseTriggerHistory({
         subtitle={isOpen('lastRelease') ? 'See details about the most recent trigger execution that resulted in a new release.' : releaseSummary}
         isOpen={isOpen('lastRelease')}
         onToggle={() => toggle('lastRelease')}
+        hasBorder={false}
       >
         {lastReleaseId == null ? (
           <p className="m-0 text-[13.5px] text-[var(--sq-text-secondary)]">{releaseSummary}</p>

@@ -525,3 +525,12 @@ it('keeps stored package references that the deployment process no longer offers
   expect(screen.getByText('No longer in the deployment process')).toBeInTheDocument()
   expect(screen.queryByText('Unsaved')).toBeNull()
 })
+
+it('does not label stored packages as removed from the process when feeds fail to load', async () => {
+  vi.mocked(getExternalFeeds).mockRejectedValueOnce(new Error('Feed access forbidden'))
+  renderAt('31')
+
+  expect(await screen.findByText('Deploy API')).toBeInTheDocument()
+  expect(await screen.findByText('Feed access forbidden')).toBeInTheDocument()
+  expect(screen.queryByText('No longer in the deployment process')).toBeNull()
+})

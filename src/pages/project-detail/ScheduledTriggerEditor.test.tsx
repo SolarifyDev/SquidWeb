@@ -3,7 +3,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { axiosInstance } from 'utils/request'
 import ProjectTriggers from './ProjectTriggers'
-import { scheduledActions, scheduledConfiguration, scheduledFormValues, type ScheduleFields } from './scheduledTrigger'
+import { getTimeZoneOptions, nextCronExecution, scheduledActions, scheduledConfiguration, scheduledFormValues, type ScheduleFields } from './scheduledTrigger'
 
 const { canCreateRelease } = vi.hoisted(() => ({ canCreateRelease: vi.fn(() => true) }))
 vi.mock('contexts/PermissionContext', () => ({
@@ -269,4 +269,15 @@ it.each([
   expect(scheduledConfiguration(values)).toEqual({
     schemaVersion: 1, timeZoneId: zone.id, sourceEnvironmentId: 8, destinationEnvironmentId: 9, shouldRedeploy: false, schedule,
   })
+})
+
+it('handles unrecognized time zones and Quartz cron syntax without crashing or hanging', () => {
+  const options = getTimeZoneOptions(['Eastern Standard Time'])
+  expect(options).toContainEqual({ id: 'Eastern Standard Time', displayName: 'Eastern Standard Time' })
+
+  expect(nextCronExecution('30 0 9 * * MON-FRI', 'UTC')).toBeDefined()
+  expect(nextCronExecution('0 0/15 * * * ?', 'UTC')).toBeDefined()
+  expect(nextCronExecution('0 0 9 31 2 ?', 'UTC')).toBeUndefined()
+  expect(nextCronExecution('0 ,5 * * * ?', 'UTC')).toBeUndefined()
+  expect(nextCronExecution('0 5/ * * * ?', 'UTC')).toBeUndefined()
 })

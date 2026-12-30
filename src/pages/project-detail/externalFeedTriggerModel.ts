@@ -248,6 +248,7 @@ export function disabledExternalFeedSources(
 export function buildExternalFeedSourceRows(
   candidates: ExternalFeedPackageCandidate[],
   unmatchedSources: ExternalFeedSource[] = [],
+  unmatchedNote: string | null = 'No longer in the deployment process',
 ): ExternalFeedSourceRow[] {
   const rows: ExternalFeedSourceRow[] = candidates.map((candidate) => {
     const note = candidateProblem(candidate)
@@ -274,7 +275,7 @@ export function buildExternalFeedSourceRows(
       feedName: null,
       kind: null,
       selectable: true,
-      note: 'No longer in the deployment process',
+      note: unmatchedNote,
     })
   }
 

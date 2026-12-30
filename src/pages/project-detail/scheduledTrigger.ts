@@ -20,13 +20,17 @@ export function getTimeZoneOptions(additionalIds: Array<string | undefined> = []
     ...additionalIds.filter((id): id is string => !!id),
   ])
   return [...ids].sort().map((id) => {
-    const offsetName = new Intl.DateTimeFormat('en', { timeZone: id, timeZoneName: 'shortOffset' })
-      .formatToParts(new Date()).find(({ type }) => type === 'timeZoneName')?.value ?? 'GMT'
-    const offsetMatch = /^GMT([+-])(\d{1,2})(?::(\d{2}))?$/.exec(offsetName)
-    const offset = offsetMatch
-      ? `UTC${offsetMatch[1]}${offsetMatch[2].padStart(2, '0')}:${offsetMatch[3] ?? '00'}`
-      : 'UTC+00:00'
-    return { id, displayName: `(${offset}) ${id}` }
+    try {
+      const offsetName = new Intl.DateTimeFormat('en', { timeZone: id, timeZoneName: 'shortOffset' })
+        .formatToParts(new Date()).find(({ type }) => type === 'timeZoneName')?.value ?? 'GMT'
+      const offsetMatch = /^GMT([+-])(\d{1,2})(?::(\d{2}))?$/.exec(offsetName)
+      const offset = offsetMatch
+        ? `UTC${offsetMatch[1]}${offsetMatch[2].padStart(2, '0')}:${offsetMatch[3] ?? '00'}`
+        : 'UTC+00:00'
+      return { id, displayName: `(${offset}) ${id}` }
+    } catch {
+      return { id, displayName: id }
+    }
   })
 }
 
@@ -127,17 +131,23 @@ export function describeSchedule(schedule: Partial<ScheduleFields>) {
 function cronValues(field: string, min: number, max: number, names: Record<string, number> = {}) {
   const values = new Set<number>()
   for (const part of field.toUpperCase().split(',')) {
-    const [range, stepText] = part.split('/')
+    if (!part) return null
+    const slashParts = part.split('/')
+    if (slashParts.length > 2) return null
+    const [range, stepText] = slashParts
+    if (!range || (slashParts.length === 2 && !stepText)) return null
     const step = stepText ? Number(stepText) : 1
     if (!Number.isInteger(step) || step < 1) return null
     const [startText, endText] = range === '*' || range === '?' ? [String(min), String(max)]
-      : range.includes('-') ? range.split('-') : [range, range]
+      : range.includes('-') ? range.split('-')
+        : stepText != null ? [range, String(max)] : [range, range]
+    if (!startText || !endText) return null
     const start = names[startText] ?? Number(startText)
     const end = names[endText] ?? Number(endText)
     if (!Number.isInteger(start) || !Number.isInteger(end) || start < min || end > max || start > end) return null
     for (let value = start; value <= end; value += step) values.add(value)
   }
-  return values
+  return values.size > 0 ? values : null
 }
 
 export function nextCronExecution(expression: string | undefined, timeZone: string) {
@@ -165,6 +175,8 @@ export function nextCronExecution(expression: string | undefined, timeZone: stri
     return undefined
   }
 
+  const firstSecond = Math.min(...secondsSet)
+  const maxYear = yearsSet ? Math.max(...yearsSet) : null
   const date = new Date()
   date.setUTCSeconds(0, 0)
   date.setUTCMinutes(date.getUTCMinutes() + 1)
@@ -173,6 +185,7 @@ export function nextCronExecution(expression: string | undefined, timeZone: stri
   while (date.getTime() <= limit) {
     const parts = Object.fromEntries(formatter.formatToParts(date).map(({ type, value }) => [type, value]))
     const year = Number(parts.year)
+    if (maxYear != null && year > maxYear) return undefined
     const month = Number(parts.month)
     const day = Number(parts.day)
     const weekday = days[parts.weekday as keyof typeof days] ?? 0
@@ -185,8 +198,16 @@ export function nextCronExecution(expression: string | undefined, timeZone: stri
         : monthDays === '*' ? weekdayMatches
           : weekDays === '*' ? dayMatches
             : dayMatches || weekdayMatches
-    if (secondsSet.has(0) && minutesSet.has(minute) && hoursSet.has(hour) && monthsSet.has(month)
-      && calendarDayMatches && (!yearsSet || yearsSet.has(year))) {
+    if (!monthsSet.has(month) || !calendarDayMatches || (yearsSet && !yearsSet.has(year))) {
+      date.setUTCMinutes(date.getUTCMinutes() + (hour < 22 ? (22 - hour) * 60 : minute < 59 ? 59 - minute : 1))
+      continue
+    }
+    if (!hoursSet.has(hour)) {
+      date.setUTCMinutes(date.getUTCMinutes() + (minute < 29 ? 29 - minute : minute > 30 && minute < 59 ? 59 - minute : 1))
+      continue
+    }
+    if (minutesSet.has(minute)) {
+      date.setUTCSeconds(firstSecond, 0)
       return new Intl.DateTimeFormat('en-US', {
         timeZone, year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
       }).format(date)

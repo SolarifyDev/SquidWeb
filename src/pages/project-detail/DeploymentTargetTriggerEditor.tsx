@@ -40,11 +40,11 @@ const defaultEventCategories = ['MachineEnabled', 'MachineFoundHealthy', 'Machin
 const defaultConfiguration = { schemaVersion: 1, eventType: 'MachineBecameAvailable' }
 
 function readFilters(configuration?: Record<string, unknown> | null): DeploymentTargetFilters {
-  const filters = configuration as Partial<DeploymentTargetFilters> | null | undefined
+  const filters = configuration as (Partial<DeploymentTargetFilters> & { roles?: string[] }) | null | undefined
   return {
     eventCategories: filters?.eventCategories ?? [],
     environmentIds: filters?.environmentIds ?? [],
-    tags: filters?.tags ?? [],
+    tags: filters?.tags ?? filters?.roles ?? [],
     shouldRedeploy: filters?.shouldRedeploy ?? false,
   }
 }
@@ -132,7 +132,7 @@ export function DeploymentTargetTriggerActionSummary({ trigger }: { trigger: Pro
   )
 }
 
-export default function DeploymentTargetTriggerEditor({ scope, trigger, cancelPath, onSaved }: ProjectTriggerEditorProps) {
+export default function DeploymentTargetTriggerEditor({ scope, trigger, cancelPath, onSaved, onNotFound }: ProjectTriggerEditorProps) {
   const { hasPermission } = usePermissions()
   const { environments, machines, loadingEnvironments, environmentError } = useTriggerTargets(scope.spaceId, hasPermission('MachineView'))
   const [current, setCurrent] = useState(trigger)
@@ -171,6 +171,10 @@ export default function DeploymentTargetTriggerEditor({ scope, trigger, cancelPa
       setRefreshRequired(false)
       setError('')
     } catch (err) {
+      if (triggerErrorCode(err) === 404) {
+        onNotFound()
+        return
+      }
       setError(triggerErrorMessage(err, 'Failed to load the latest revision.'))
     }
   }
@@ -218,7 +222,10 @@ export default function DeploymentTargetTriggerEditor({ scope, trigger, cancelPa
       }
     } catch (err) {
       const text = triggerErrorMessage(err, 'Failed to save the trigger.')
-      if (current && triggerErrorCode(err) === 409) {
+      const code = triggerErrorCode(err)
+      if (code === 404) {
+        onNotFound()
+      } else if (current && code === 409) {
         setConflict(text)
         await readLatest()
       } else {

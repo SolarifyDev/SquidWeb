@@ -176,18 +176,22 @@ export function UnsavedChangesProvider({ children }: { children: ReactNode }) {
       <Modal
         open={pending != null}
         title="Unsaved Changes"
+        width={460}
         centered
+        destroyOnHidden
         onCancel={continueEditing}
-        footer={[
-          <button key="discard" type="button" className="sq-btn sq-btn-destructive" onClick={discard}>
-            Leave and Discard
-          </button>,
-          <button key="continue" type="button" className="sq-btn sq-btn-primary" onClick={continueEditing}>
-            Continue Editing
-          </button>,
-        ]}
+        footer={
+          <div className="flex items-center justify-end gap-2 pt-2">
+            <button type="button" className="sq-btn sq-btn-neutral" onClick={continueEditing}>
+              Continue Editing
+            </button>
+            <button type="button" className="sq-btn sq-btn-destructive" onClick={discard}>
+              Leave and Discard
+            </button>
+          </div>
+        }
       >
-        <p className="m-0 text-[14px] text-[var(--sq-text-secondary)]">
+        <p className="m-0 text-[13.5px] leading-6 text-[var(--sq-text-secondary)]">
           If you leave this page, your unsaved changes will be lost. Would you like to continue editing?
         </p>
       </Modal>

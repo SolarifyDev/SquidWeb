@@ -416,3 +416,41 @@ it.each([
   expect(await screen.findByRole('heading', { name: `${projectPath}/${destination}` })).toBeInTheDocument()
   expect(getRelease).toHaveBeenCalledWith(21, expect.objectContaining({ signal: expect.any(AbortSignal) }))
 })
+
+it('preserves legacy roles as tags when reading a Deployment Target trigger', async () => {
+  vi.mocked(getProjectTrigger).mockResolvedValue({
+    id: 31,
+    projectId: 17,
+    spaceId: 1,
+    name: 'Legacy roles trigger',
+    description: null,
+    triggerType: 'DeploymentTarget',
+    actionType: 'AutoDeploy',
+    isAvailable: true,
+    isDisabled: false,
+    revision: 2,
+    executionUserId: 8,
+    lastCheckedAt: null,
+    lastOutcome: null,
+    nextDueAt: null,
+    createdDate: '2026-11-27T08:00:00Z',
+    createdBy: 8,
+    lastModifiedDate: '2026-11-27T08:00:00Z',
+    lastModifiedBy: 8,
+    configuration: {
+      schemaVersion: 1,
+      eventCategories: ['MachineEnabled'],
+      roles: ['web', 'api'],
+    },
+  })
+
+  render(
+    <MemoryRouter initialEntries={['/Spaces-1/projects/web/triggers/31']}>
+      <Routes>
+        <Route path="/:spaceId/projects/:projectName/triggers/*" element={<ProjectTriggers />} />
+      </Routes>
+    </MemoryRouter>,
+  )
+
+  expect(await screen.findByText('web, api')).toBeInTheDocument()
+})
