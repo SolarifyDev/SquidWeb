@@ -1,13 +1,16 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { Button, Dropdown, Input, Modal, Radio, Spin, Switch, Tag, message } from 'antd'
-import { MoreOutlined } from '@ant-design/icons'
+import { Alert, Button, Dropdown, Input, Modal, Radio, Spin, Switch, message } from 'antd'
+import { ExclamationCircleFilled, MoreOutlined } from '@ant-design/icons'
 import type { MenuProps } from 'antd'
 import { changePassword, updateUserStatus } from 'pages/apis/account'
+import { resetUserMfa } from 'pages/apis/mfa'
 import { getTeamMembers, getTeams, type TeamDto, type TeamMemberDto } from 'pages/apis/team'
 import { createUser, getUsers, type UserDto } from 'pages/apis/user'
 import { MY_API_KEYS, type ApiKeyOwnerSource } from 'pages/apis/apiKey'
 import { ApiKeyList } from 'components/apiKeys/ApiKeyList'
+import { formatRetryAfterShort, mfaErrorMessage, normalizeTotpCode, useRateLimitCountdown } from 'components/mfa/mfaHelpers'
+import { readErrorKind } from 'utils/apiErrors'
 import { clearMustChangePasswordRequirement, getAuthUser } from 'utils/auth'
 import PageContainer from 'components/PageContainer'
 import { SettingsDetailPanel as DetailPanel } from './components/DetailFormTemplate'
@@ -79,6 +82,21 @@ function ServiceAccountTag() {
   )
 }
 
+function TwoFactorStatusTag({ enabled }: { enabled: boolean }) {
+  return enabled ? (
+    <span
+      className="inline-flex items-center rounded-full px-2 py-0.5 text-[10.5px] font-medium leading-4"
+      style={{ background: 'var(--sq-accent-soft)', color: 'var(--sq-accent-text)' }}
+    >
+      2FA Enabled
+    </span>
+  ) : (
+    <span className="inline-flex items-center rounded-full border border-[var(--sq-border-subtle)] bg-[var(--sq-bg-subtle)] px-2 py-0.5 text-[10.5px] font-medium leading-4 text-[var(--sq-text-tertiary)]">
+      No 2FA
+    </span>
+  )
+}
+
 /** A user's own keys go through the `me` routes; anyone else's through that user's routes. */
 function apiKeySourceFor(user: UserDto, currentUserId: number | null): ApiKeyOwnerSource {
   return user.id === currentUserId ? MY_API_KEYS : { scope: 'user', userId: user.id }
@@ -128,6 +146,12 @@ export function UsersSettings({ canView, canEdit, canResetPassword, spaceId }: U
   const [loadingUserTeams, setLoadingUserTeams] = useState(false)
   const [userTeams, setUserTeams] = useState<TeamDto[]>([])
   const [expandedCards, setExpandedCards] = useState<Record<UserCardKey, boolean>>(DEFAULT_EXPANDED_CARDS)
+  const [resetMfaTarget, setResetMfaTarget] = useState<UserDto | null>(null)
+  const [resetMfaCode, setResetMfaCode] = useState('')
+  const [resettingMfa, setResettingMfa] = useState(false)
+  const [resetMfaError, setResetMfaError] = useState<string | null>(null)
+  const [resetMfaNeedsOwnEnrollment, setResetMfaNeedsOwnEnrollment] = useState(false)
+  const resetMfaRateLimit = useRateLimitCountdown()
 
   const userSlug = useMemo(() => extractUserSlug(location.pathname, spaceId), [location.pathname, spaceId])
   const selectedUserId = useMemo(() => parseUserIdFromSlug(userSlug), [userSlug])
@@ -147,6 +171,16 @@ export function UsersSettings({ canView, canEdit, canResetPassword, spaceId }: U
     if (targetUser.isSystem) return false
     return true
   }, [canResetPassword, currentUserId])
+
+  const canShowResetMfa = useCallback((targetUser: UserDto | null) => {
+    if (!targetUser) return false
+    if (!canEdit) return false
+    if (currentUserId != null && targetUser.id === currentUserId) return false
+    if (targetUser.isService || targetUser.isSystem) return false
+    // Hide when the server explicitly reports 2FA is not enabled; stay compatible if an older backend omits the field.
+    if (targetUser.twoFactorEnabled === false) return false
+    return true
+  }, [canEdit, currentUserId])
 
   const filteredUsers = useMemo(() => {
     const q = keyword.trim().toLowerCase()
@@ -437,7 +471,126 @@ export function UsersSettings({ canView, canEdit, canResetPassword, spaceId }: U
     message.info(`${String(key)} is not implemented yet.`)
   }
 
+  const openResetMfaDialog = (targetUser: UserDto) => {
+    setResetMfaTarget(targetUser)
+    setResetMfaCode('')
+    setResetMfaError(null)
+    setResetMfaNeedsOwnEnrollment(false)
+  }
+
+  const closeResetMfaDialog = () => {
+    if (resettingMfa) return
+    setResetMfaTarget(null)
+    setResetMfaCode('')
+    setResetMfaError(null)
+    setResetMfaNeedsOwnEnrollment(false)
+  }
+
+  const canSubmitResetMfa =
+    resetMfaTarget !== null &&
+    resetMfaCode.length === 6 &&
+    !resettingMfa &&
+    !resetMfaRateLimit.isRateLimited
+
+  const handleResetMfaSubmit = async (event?: FormEvent) => {
+    event?.preventDefault()
+    if (!resetMfaTarget || !canSubmitResetMfa) return
+
+    setResettingMfa(true)
+    setResetMfaError(null)
+    setResetMfaNeedsOwnEnrollment(false)
+    try {
+      const targetId = resetMfaTarget.id
+      await resetUserMfa(targetId, { operatorVerificationCode: resetMfaCode })
+      const name = resetMfaTarget.userName
+      setResetMfaTarget(null)
+      setResetMfaCode('')
+      setUsers((previous) => previous.map((u) => (u.id === targetId ? { ...u, twoFactorEnabled: false } : u)))
+      message.success(`Two-factor authentication has been reset for ${name}. Their active sessions have been signed out.`)
+      void loadUsers()
+    } catch (error: any) {
+      const kind = readErrorKind(error)
+      resetMfaRateLimit.applyRateLimitFromError(error)
+      if (kind === 'MfaNotEnrolled' || kind === 'MfaSelfResetNotAllowed') {
+        setResetMfaNeedsOwnEnrollment(true)
+      }
+      setResetMfaError(mfaErrorMessage(error, 'Failed to reset two-factor authentication.'))
+    } finally {
+      setResettingMfa(false)
+    }
+  }
+
   const allExpanded = Object.values(expandedCards).every(Boolean)
+  const resetMfaModal = (
+    <Modal
+      open={resetMfaTarget !== null}
+      title="Reset Two-Factor Authentication"
+      onCancel={closeResetMfaDialog}
+      footer={[
+        <Button key="cancel" onClick={closeResetMfaDialog} disabled={resettingMfa}>
+          Cancel
+        </Button>,
+        <Button
+          key="confirm"
+          type="primary"
+          danger
+          loading={resettingMfa}
+          disabled={!canSubmitResetMfa}
+          onClick={() => void handleResetMfaSubmit()}
+        >
+          {resetMfaRateLimit.isRateLimited
+            ? `Try again in ${formatRetryAfterShort(resetMfaRateLimit.remainingSeconds)}`
+            : 'Reset 2FA'}
+        </Button>,
+      ]}
+      destroyOnHidden
+    >
+      {resetMfaTarget ? (
+        <form onSubmit={(event) => void handleResetMfaSubmit(event)} className="space-y-4 pt-2">
+          <Alert
+            type="warning"
+            showIcon
+            message={`Reset 2FA for ${resetMfaTarget.userName}?`}
+            description="This clears their authenticator and all recovery codes and immediately terminates all of their active sessions. They will need to bind a new authenticator on next sign-in if 2FA is required."
+          />
+
+          <div>
+            <label htmlFor="reset-mfa-operator-code" className="mb-1.5 block text-sm font-medium text-[var(--sq-text-primary)]">
+              Your 6-digit authenticator code
+            </label>
+            <input
+              id="reset-mfa-operator-code"
+              type="text"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={12}
+              autoFocus
+              disabled={resettingMfa}
+              value={resetMfaCode}
+              onChange={(event) => setResetMfaCode(normalizeTotpCode(event.target.value))}
+              placeholder="000000"
+              className="w-full h-11 rounded-[10px] border border-[var(--sq-border-control)] bg-[var(--sq-bg-surface)] px-3.5 font-mono text-[18px] tracking-[0.25em] text-center text-[var(--sq-text-primary)] placeholder:text-[var(--sq-text-quaternary)] outline-none transition-colors hover:border-[var(--sq-border-control-hover)] focus:border-[var(--sq-accent)] focus:ring-[3px] focus:ring-[var(--sq-accent-ring)]"
+            />
+          </div>
+
+          {resetMfaError ? (
+            <div role="alert" className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+              <ExclamationCircleFilled className="mt-0.5 flex-shrink-0 text-rose-500" />
+              <div className="space-y-1">
+                <div>{resetMfaError}</div>
+                {resetMfaNeedsOwnEnrollment ? (
+                  <Link to="/users/me?tab=logins" className="inline-block font-medium text-[var(--sq-accent-text)] hover:underline">
+                    Manage 2FA in Personal Settings
+                  </Link>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
+          <button type="submit" hidden aria-hidden="true" tabIndex={-1} />
+        </form>
+      ) : null}
+    </Modal>
+  )
   const passwordModal = (
     <Modal
       open={passwordDialogOpen}
@@ -525,6 +678,7 @@ export function UsersSettings({ canView, canEdit, canResetPassword, spaceId }: U
 
     const isSelfSelectedUser = currentUserId != null && selectedUser.id === currentUserId
     const showResetButton = canShowResetPassword(selectedUser)
+    const showResetMfaButton = canShowResetMfa(selectedUser)
 
     return (
       <>
@@ -543,6 +697,9 @@ export function UsersSettings({ canView, canEdit, canResetPassword, spaceId }: U
                   <div className="flex items-center gap-3">
                     <h1 className="text-2xl font-semibold text-gray-900 m-0">{selectedUser.displayName || selectedUser.userName}</h1>
                     {selectedUser.isService ? <ServiceAccountTag /> : null}
+                    {!selectedUser.isService && !selectedUser.isSystem && typeof selectedUser.twoFactorEnabled === 'boolean' ? (
+                      <TwoFactorStatusTag enabled={selectedUser.twoFactorEnabled} />
+                    ) : null}
                   </div>
                   <div className="flex items-center gap-2">
                     {isSelfSelectedUser ? (
@@ -553,6 +710,11 @@ export function UsersSettings({ canView, canEdit, canResetPassword, spaceId }: U
                     {showResetButton ? (
                       <Button onClick={() => openResetPasswordDialog(selectedUser)} title="Reset user password">
                         Reset password
+                      </Button>
+                    ) : null}
+                    {showResetMfaButton ? (
+                      <Button danger onClick={() => openResetMfaDialog(selectedUser)} title="Reset two-factor authentication">
+                        Reset 2FA
                       </Button>
                     ) : null}
                     <Button
@@ -718,6 +880,7 @@ export function UsersSettings({ canView, canEdit, canResetPassword, spaceId }: U
         </PageContainer>
 
         {passwordModal}
+        {resetMfaModal}
 
       </>
     )
@@ -769,6 +932,9 @@ export function UsersSettings({ canView, canEdit, canResetPassword, spaceId }: U
                         <span className={user.isDisabled ? 'text-[10.5px] font-medium rounded-full border border-rose-200 px-2 py-0.5 bg-rose-50 text-rose-700' : 'text-[10.5px] font-medium rounded-full border border-emerald-200 px-2 py-0.5 bg-emerald-50 text-emerald-700'}>
                           {user.isDisabled ? 'Disabled' : 'Active'}
                         </span>
+                        {!user.isService && !user.isSystem && typeof user.twoFactorEnabled === 'boolean' ? (
+                          <TwoFactorStatusTag enabled={user.twoFactorEnabled} />
+                        ) : null}
                       </div>
                       <div className="text-xs text-[var(--sq-text-tertiary)] mt-0.5">{user.userName}</div>
                       {user.emailAddress ? <div className="text-xs text-[var(--sq-text-tertiary)]">{user.emailAddress}</div> : null}

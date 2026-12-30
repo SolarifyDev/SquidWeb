@@ -16,7 +16,14 @@ import { SpaceContext, SpaceInfo } from "../contexts/SpaceContext";
 import { PermissionProvider, usePermissions } from "../contexts/PermissionContext";
 import { useTheme, type ThemePreference } from "../contexts/ThemeContext";
 import { getSpaces, SpaceDto } from "pages/apis/space";
-import { clearAuthSession, getAuthUser, getMustChangePassword, isAuthenticated as hasAuthSession } from "utils/auth";
+import {
+  clearAuthSession,
+  clearPendingSignInReason,
+  getAuthUser,
+  getMustChangePassword,
+  isAuthenticated as hasAuthSession,
+  peekPendingSignInReason,
+} from "utils/auth";
 import { clearAllReadCaches } from "utils/readCache";
 import { rememberHomeSide } from "utils/homeSide";
 import { canOpenApps, onlyPublishesApps } from "pages/apps/access";
@@ -334,6 +341,7 @@ function App() {
 
   const handleLogout = () => {
     clearAllReadCaches();
+    clearPendingSignInReason();
     clearAuthSession();
     setShowUserMenu(false);
     setShowThemeSubmenu(false);
@@ -381,7 +389,9 @@ function App() {
   }
 
   if (!isAuthenticated) {
-    const to = `/users/sign-in?redirect=${encodeURIComponent(currentPath)}`;
+    const pendingReason = peekPendingSignInReason();
+    const reasonParam = pendingReason ? `&reason=${encodeURIComponent(pendingReason)}` : "";
+    const to = `/users/sign-in?redirect=${encodeURIComponent(currentPath)}${reasonParam}`;
 
     return (
       <Suspense fallback={null}>

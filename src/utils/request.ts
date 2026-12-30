@@ -16,7 +16,13 @@ import {
   setInFlightGet,
   setLookupCache,
 } from './readCache'
-import { getAuthToken, handleUnauthorizedSession, isAuthenticated } from 'utils/auth'
+import {
+  extractUnauthorizedInfo,
+  getAuthToken,
+  handleUnauthorizedSession,
+  isAuthenticated,
+  shouldLogoutOn401,
+} from 'utils/auth'
 import { resolveApiBaseUrl } from 'utils/apiBase'
 
 const API_BASE_URL = resolveApiBaseUrl()
@@ -137,6 +143,8 @@ function isSystemScopedApiPath(path: string) {
   if (path === '/package-stores' || path.startsWith('/package-stores/')) return true
   if (path.startsWith('/permissions')) return true
   if (path.startsWith('/auth')) return true
+  if (path === '/mfa-challenges' || path.startsWith('/mfa-challenges/')) return true
+  if (path === '/authentication-settings' || path.startsWith('/authentication-settings/')) return true
   if (/^\/tasks(?:\/)?$/.test(path)) return true
   if (/^\/tasks\/\d+\/interruptions(?:\/)?$/i.test(path)) return false
   if (path.startsWith('/tasks/')) return true
@@ -189,7 +197,8 @@ export function buildAuthHeaders(): Record<string, string> {
 // 请求拦截：自动注入 token
 instance.interceptors.request.use(
   (config) => {
-    const token = isAuthenticated() ? getAuthToken() : null
+    const skipAuth = Boolean((config as RequestConfig).skipAuth)
+    const token = !skipAuth && isAuthenticated() ? getAuthToken() : null
 
     if (token) {
       if (!config.headers) {
@@ -251,8 +260,18 @@ instance.interceptors.response.use(
   (error: AxiosError) => {
     if ((error.config as any)?.[COUNTED_FLAG]) notifyRequestSettled()
     dropReadsAfterWrite(error.config)
-    if (error.response?.status === 401 && !isWrongPassword(error)) {
-      handleUnauthorizedSession((error.config?.headers as any)?.Authorization)
+    const skipAuth = Boolean((error.config as RequestConfig | undefined)?.skipAuth)
+    if (error.response?.status === 401 && !skipAuth) {
+      const { errorKind, reason } = extractUnauthorizedInfo(error.response.data, error.response.headers)
+      if (reason || (!isWrongPassword(error) && shouldLogoutOn401(errorKind))) {
+        const headers = error.config?.headers as (Record<string, unknown> & { get?: (name: string) => unknown }) | undefined
+        const rawRefused = typeof headers?.get === 'function'
+          ? headers.get('Authorization') ?? headers.Authorization
+          : headers?.Authorization
+        const refused = typeof rawRefused === 'string' && rawRefused ? rawRefused : undefined
+        if (reason) handleUnauthorizedSession(refused, reason)
+        else handleUnauthorizedSession(refused)
+      }
     }
     return Promise.reject(error)
   },
@@ -269,14 +288,44 @@ export class ApiError extends Error {
   code: number
   status?: number
   raw?: unknown
+  retryAfterSeconds?: number
 
-  constructor(message: string, code: number, status?: number, raw?: unknown) {
+  constructor(message: string, code: number, status?: number, raw?: unknown, retryAfterSeconds?: number) {
     super(message)
     this.name = 'ApiError'
     this.code = code
     this.status = status
     this.raw = raw
+    this.retryAfterSeconds = retryAfterSeconds
   }
+}
+
+export function parseRetryAfterHeader(headers: unknown): number | undefined {
+  if (!headers || typeof headers !== 'object') return undefined
+  let raw: unknown
+  const headerObj = headers as Record<string, unknown> & { get?: (name: string) => unknown }
+  if (typeof headerObj.get === 'function') {
+    raw = headerObj.get('retry-after') ?? headerObj.get('Retry-After')
+  }
+  if (raw == null) {
+    for (const [key, value] of Object.entries(headerObj)) {
+      if (key.toLowerCase() === 'retry-after') {
+        raw = value
+        break
+      }
+    }
+  }
+  if (raw == null) return undefined
+  const text = String(raw).trim()
+  if (!text) return undefined
+  const numeric = Number(text)
+  if (Number.isFinite(numeric) && numeric > 0) return Math.ceil(numeric)
+  const parsedDate = Date.parse(text)
+  if (Number.isFinite(parsedDate)) {
+    const deltaSeconds = Math.ceil((parsedDate - Date.now()) / 1000)
+    return deltaSeconds > 0 ? deltaSeconds : undefined
+  }
+  return undefined
 }
 
 const SUCCESS_CODES = new Set([0, 200, 202])
@@ -289,6 +338,8 @@ export interface RequestConfig<T = any> extends AxiosRequestConfig<T> {
   skipSpaceIdInjection?: boolean
   // Bypass the short-lived navigation lookup cache & in-flight deduplication.
   noCache?: boolean
+  // Omit the Authorization header and suppress automatic 401 session logout (for anonymous auth/challenge routes).
+  skipAuth?: boolean
   // The route also answers 401 for a wrong password. That answer goes to the caller and leaves the person signed in.
   checksPassword?: boolean
 }
@@ -299,7 +350,7 @@ function handleBusinessResponse<T>(
 ): T {
   const body = res.data
   if (!SUCCESS_CODES.has(body.code)) {
-    throw new ApiError(body.msg || 'Request failed', body.code, res.status, body)
+    throw new ApiError(body.msg || 'Request failed', body.code, res.status, body, parseRetryAfterHeader(res.headers))
   }
   return body.data
 }
@@ -378,7 +429,13 @@ function envelopeErrorOf(error: unknown): ApiError | null {
 
   if (!isEnvelope(body)) return null
 
-  return new ApiError(body.msg || error.message || 'Request failed', Number(body.code ?? status), status, body)
+  return new ApiError(
+    body.msg || error.message || 'Request failed',
+    Number(body.code ?? status),
+    status,
+    body,
+    parseRetryAfterHeader(error.response?.headers),
+  )
 }
 
 // A canonical create answers 201 with the created resource in the envelope; async submissions (e.g. Runbook runs) answer 202.
@@ -391,7 +448,13 @@ function handleCanonicalResponse<T>(res: AxiosResponse<ApiResponse<T>>): T {
   if (res.status === 204 || body == null || body === '') return undefined as T
 
   if (!isEnvelope(body) || !CANONICAL_SUCCESS_CODES.has(body.code))
-    throw new ApiError((body as ApiResponse<T>)?.msg || 'Request failed', Number((body as ApiResponse<T>)?.code ?? res.status), res.status, body)
+    throw new ApiError(
+      (body as ApiResponse<T>)?.msg || 'Request failed',
+      Number((body as ApiResponse<T>)?.code ?? res.status),
+      res.status,
+      body,
+      parseRetryAfterHeader(res.headers),
+    )
 
   return body.data as T
 }

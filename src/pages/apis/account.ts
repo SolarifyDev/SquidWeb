@@ -1,7 +1,20 @@
 import axios, { AxiosError, type Method } from 'axios'
-import { getAuthToken, getAuthUser, handleUnauthorizedSession, setAuthSession } from 'utils/auth'
-import { ApiError, apiV2, type ApiResponse } from 'utils/request'
+import {
+  extractUnauthorizedInfo,
+  getAuthToken,
+  getAuthUser,
+  handleUnauthorizedSession,
+  setAuthSession,
+  shouldLogoutOn401,
+} from 'utils/auth'
+import { ApiError, apiV2, parseRetryAfterHeader, type ApiResponse } from 'utils/request'
 import { resolveAuthBaseUrl } from 'utils/apiBase'
+
+export type LoginStage =
+  | 'authenticated'
+  | 'password-change-required'
+  | 'enrollment-required'
+  | 'mfa-required'
 
 export interface LoginRequestDto {
   userName: string
@@ -13,12 +26,20 @@ export interface UserAccountDto {
   userName: string
   displayName: string
   isSystem: boolean
+  isDisabled?: boolean
+  isService?: boolean
+  twoFactorEnabled?: boolean
+  createdDate?: string
   createdAtUtc: string
 }
 
 export interface LoginResponseData {
-  accessToken: string
-  expiresAtUtc: string
+  stage: LoginStage
+  accessToken: string | null
+  expiresAtUtc: string | null
+  challengeToken: string | null
+  challengeExpiresAtUtc: string | null
+  factorType: string | null
   userAccount: UserAccountDto
   mustChangePassword: boolean
 }
@@ -28,6 +49,7 @@ export interface CurrentUserDto {
   userName: string
   displayName: string
   isSystem: boolean
+  twoFactorEnabled?: boolean
   emailAddress?: string | null
   createdAtUtc?: string
 }
@@ -40,8 +62,8 @@ export interface ChangePasswordCommand {
 
 /** Only the answer to one's own change carries it, and only from a server that ends the sign-ins made before the change. */
 export interface ChangePasswordResponseData {
-  accessToken: string | null
-  expiresAtUtc: string
+  accessToken?: string | null
+  expiresAtUtc?: string | null
 }
 
 export interface UpdateUserStatusCommand {
@@ -63,13 +85,41 @@ function buildAuthHeaders(includeJson = true) {
   return headers
 }
 
-function normalizeUserAccount(raw: any): UserAccountDto {
+export function normalizeUserAccount(raw: any): UserAccountDto {
+  const created = String(raw?.createdAtUtc ?? raw?.createdDate ?? '').trim()
   return {
     id: Number(raw?.id ?? 0),
     userName: String(raw?.userName ?? raw?.username ?? '').trim(),
     displayName: String(raw?.displayName ?? raw?.name ?? raw?.userName ?? '').trim(),
     isSystem: raw?.isSystem === true,
-    createdAtUtc: String(raw?.createdAtUtc ?? raw?.createdDate ?? '').trim(),
+    isDisabled: raw?.isDisabled === true,
+    isService: raw?.isService === true,
+    ...(typeof (raw?.twoFactorEnabled ?? raw?.TwoFactorEnabled) === 'boolean'
+      ? { twoFactorEnabled: Boolean(raw?.twoFactorEnabled ?? raw?.TwoFactorEnabled) }
+      : {}),
+    createdDate: created,
+    createdAtUtc: created,
+  }
+}
+
+export function normalizeLoginResponse(raw: any): LoginResponseData {
+  const accessToken = typeof raw?.accessToken === 'string' && raw.accessToken ? raw.accessToken : null
+  const rawStage = typeof raw?.stage === 'string' && raw.stage.trim() ? raw.stage.trim() : null
+  // Backwards compatibility with older backends that return `accessToken` without a `stage` field.
+  const stage = (rawStage ?? (accessToken ? 'authenticated' : undefined)) as LoginStage
+
+  return {
+    stage,
+    accessToken,
+    expiresAtUtc: typeof raw?.expiresAtUtc === 'string' && raw.expiresAtUtc ? raw.expiresAtUtc : null,
+    challengeToken: typeof raw?.challengeToken === 'string' && raw.challengeToken ? raw.challengeToken : null,
+    challengeExpiresAtUtc:
+      typeof raw?.challengeExpiresAtUtc === 'string' && raw.challengeExpiresAtUtc
+        ? raw.challengeExpiresAtUtc
+        : null,
+    factorType: typeof raw?.factorType === 'string' && raw.factorType.trim() ? raw.factorType.trim() : null,
+    mustChangePassword: raw?.mustChangePassword === true,
+    userAccount: normalizeUserAccount(raw?.userAccount),
   }
 }
 
@@ -79,6 +129,9 @@ function normalizeCurrentUser(raw: any): CurrentUserDto {
     userName: String(raw?.userName ?? raw?.username ?? '').trim(),
     displayName: String(raw?.displayName ?? raw?.name ?? raw?.userName ?? '').trim(),
     isSystem: raw?.isSystem === true,
+    ...(typeof (raw?.twoFactorEnabled ?? raw?.TwoFactorEnabled) === 'boolean'
+      ? { twoFactorEnabled: Boolean(raw?.twoFactorEnabled ?? raw?.TwoFactorEnabled) }
+      : {}),
     emailAddress: raw?.emailAddress ?? raw?.email ?? null,
     createdAtUtc: String(raw?.createdAtUtc ?? raw?.createdDate ?? '').trim() || undefined,
   }
@@ -100,13 +153,26 @@ async function requestAuth<T = any, D = any>(
     })
 
     if (res.data.code !== AUTH_SUCCESS_CODE) {
-      throw new ApiError(res.data.msg || 'Request failed', res.data.code, res.status, res.data)
+      throw new ApiError(
+        res.data.msg || 'Request failed',
+        res.data.code,
+        res.status,
+        res.data,
+        parseRetryAfterHeader(res.headers),
+      )
     }
 
     return res.data.data
   } catch (error) {
     const err = error as AxiosError<any>
-    if (err.response?.status === 401) handleUnauthorizedSession()
+    if (authRequired && err.response?.status === 401) {
+      const { errorKind, reason } = extractUnauthorizedInfo(err.response.data, err.response.headers)
+      if (shouldLogoutOn401(errorKind)) {
+        const refused = (err.config?.headers as any)?.Authorization
+        if (reason) handleUnauthorizedSession(refused, reason)
+        else handleUnauthorizedSession(refused)
+      }
+    }
     if (err.response?.data) {
       const body = err.response.data
       throw new ApiError(
@@ -114,6 +180,7 @@ async function requestAuth<T = any, D = any>(
         Number(body.code ?? err.response.status ?? 500),
         err.response.status,
         body,
+        parseRetryAfterHeader(err.response.headers),
       )
     }
     throw error
@@ -122,11 +189,7 @@ async function requestAuth<T = any, D = any>(
 
 export async function login(request: LoginRequestDto): Promise<LoginResponseData> {
   const data = await requestAuth<LoginResponseData, LoginRequestDto>('POST', '/auth/login', request, false)
-  return {
-    ...data,
-    mustChangePassword: data?.mustChangePassword === true,
-    userAccount: normalizeUserAccount(data?.userAccount),
-  }
+  return normalizeLoginResponse(data)
 }
 
 // Signing in stays on the legacy auth root (it has no canonical route); the signed-in calls below use their canonical /v2/users routes.
@@ -147,7 +210,11 @@ export async function changePassword(command: ChangePasswordCommand): Promise<vo
   ensureSignedIn()
 
   const user = getAuthUser()
-  const signIn = await apiV2.post<ChangePasswordResponseData | undefined, ChangePasswordCommand>(`/v2/users/${command.userId}/password`, command, { checksPassword: true })
+  const signIn = await apiV2.post<ChangePasswordResponseData | undefined, ChangePasswordCommand>(
+    `/v2/users/${command.userId}/password`,
+    command,
+    { checksPassword: true },
+  )
 
   if (signIn?.accessToken) setAuthSession(signIn.accessToken, user, { expiresAtUtc: signIn.expiresAtUtc })
 }

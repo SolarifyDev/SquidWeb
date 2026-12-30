@@ -14,6 +14,7 @@ const SECTION_LOADERS = {
   'user-roles': () => import('./UserRolesSettings').then((m) => ({ default: m.UserRolesSettings })),
   'api-keys': () => import('./ApiKeysSettings').then((m) => ({ default: m.ApiKeysSettings })),
   'package-storage': () => import('./PackageStorageSettings').then((m) => ({ default: m.PackageStorageSettings })),
+  authentication: () => import('./AuthenticationSettings').then((m) => ({ default: m.AuthenticationSettings })),
   'ai-agent': () => import('./AssistantSettings').then((m) => ({ default: m.AssistantSettings })),
 }
 
@@ -23,6 +24,7 @@ const UsersSettings = lazy(SECTION_LOADERS.users)
 const UserRolesSettings = lazy(SECTION_LOADERS['user-roles'])
 const ApiKeysSettings = lazy(SECTION_LOADERS['api-keys'])
 const PackageStorageSettings = lazy(SECTION_LOADERS['package-storage'])
+const AuthenticationSettings = lazy(SECTION_LOADERS.authentication)
 const AssistantSettings = lazy(SECTION_LOADERS['ai-agent'])
 
 type SettingsSection = {
@@ -39,6 +41,7 @@ const SETTINGS_SECTIONS: SettingsSection[] = [
   { key: 'user-roles', label: 'User Roles', description: 'Manage role definitions and granted permissions.', requiredPermission: 'UserRoleView' },
   { key: 'api-keys', label: 'API Keys', description: 'Review and revoke the API keys of every user.', requiredPermission: 'UserView' },
   { key: 'package-storage', label: 'Built-in feed storage', description: 'Choose where the built-in feed stores pushed packages.', requiredPermission: 'AdministerSystem' },
+  { key: 'authentication', label: 'Authentication', description: 'Configure instance-wide two-factor authentication policy.', requiredPermission: 'AdministerSystem' },
   { key: 'ai-agent', label: 'AI Agent', description: "Configure the model behind the in-product assistant.", requiredPermission: 'AdministerSystem' },
 ]
 
@@ -157,6 +160,8 @@ export default function SettingsPage() {
             <ApiKeysSettings spaceId={spaceId} canEdit={hasPermission('UserEdit')} />
           ) : activeSection?.key === 'package-storage' ? (
             <PackageStorageSettings />
+          ) : activeSection?.key === 'authentication' ? (
+            <AuthenticationSettings />
           ) : activeSection?.key === 'ai-agent' ? (
             <AssistantSettings />
           ) : (

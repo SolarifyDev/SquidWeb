@@ -1,5 +1,6 @@
 import { axiosInstance, post } from 'utils/request'
 import { getAuthToken, handleUnauthorizedSession } from 'utils/auth'
+import { extractUnauthorizedInfo } from 'utils/apiErrors'
 
 export interface OpenClawChatMessageDto {
   role: 'system' | 'user' | 'assistant'
@@ -142,7 +143,11 @@ export async function streamOpenClawDirectChat(
   })
 
   if (response.status === 401) {
-    handleUnauthorizedSession(token ? `Bearer ${token}` : undefined)
+    const refused = token ? `Bearer ${token}` : undefined
+    const body = typeof response.json === 'function' ? await response.json().catch(() => null) : null
+    const { reason } = extractUnauthorizedInfo(body, response.headers)
+    if (reason) handleUnauthorizedSession(refused, reason)
+    else handleUnauthorizedSession(refused)
     return
   }
 

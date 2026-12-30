@@ -10,10 +10,10 @@ import { SettingsDetailPanel as DetailPanel } from 'pages/settings/components/De
 import { SidebarGroupLabel, SidebarNavButton, SidebarShell } from 'components/ui/SidebarNav'
 import { clearMustChangePasswordRequirement, getAuthUser } from 'utils/auth'
 import { MyComputerSection } from './myComputer/MyComputerSection'
+import { TwoFactorSection } from './TwoFactorSection'
 
 type AccountSectionKey = 'profile' | 'logins' | 'api-keys' | 'my-computer' | 'recent-activity'
 type ProfileCardKey = 'displayName' | 'emailAddress'
-type LoginCardKey = 'ldap'
 
 interface PasswordFormState {
   currentPassword: string
@@ -40,10 +40,6 @@ const INITIAL_PROFILE_CARDS: Record<ProfileCardKey, boolean> = {
   emailAddress: false,
 }
 
-const INITIAL_LOGIN_CARDS: Record<LoginCardKey, boolean> = {
-  ldap: false,
-}
-
 function readSection(search: string): AccountSectionKey {
   const params = new URLSearchParams(search)
   const value = params.get('tab')
@@ -64,7 +60,6 @@ export default function PersonalSettingsPage() {
   const [passwordDialogOpen, setPasswordDialogOpen] = useState(false)
   const [savingPassword, setSavingPassword] = useState(false)
   const [profileCards, setProfileCards] = useState<Record<ProfileCardKey, boolean>>(INITIAL_PROFILE_CARDS)
-  const [loginCards, setLoginCards] = useState<Record<LoginCardKey, boolean>>(INITIAL_LOGIN_CARDS)
 
   const profileName = useMemo(
     () => currentUser?.displayName || authUser?.displayName || authUser?.userName || 'My Profile',
@@ -74,7 +69,6 @@ export default function PersonalSettingsPage() {
   const userName = currentUser?.userName || authUser?.userName || '-'
   const avatarInitial = profileName.trim().charAt(0).toUpperCase() || 'U'
   const allProfileCardsExpanded = Object.values(profileCards).every(Boolean)
-  const allLoginCardsExpanded = Object.values(loginCards).every(Boolean)
 
   const loadData = async () => {
     try {
@@ -108,17 +102,6 @@ export default function PersonalSettingsPage() {
     setProfileCards({
       displayName: nextValue,
       emailAddress: nextValue,
-    })
-  }
-
-  const toggleLoginCard = (card: LoginCardKey) => {
-    setLoginCards((previous) => ({ ...previous, [card]: !previous[card] }))
-  }
-
-  const toggleAllLoginCards = () => {
-    const nextValue = !allLoginCardsExpanded
-    setLoginCards({
-      ldap: nextValue,
     })
   }
 
@@ -253,41 +236,7 @@ export default function PersonalSettingsPage() {
     </>
   )
 
-  const renderLoginsSection = () => (
-    <>
-      <div className="mb-4 flex justify-end">
-        <button
-          type="button"
-          onClick={toggleAllLoginCards}
-          className="border-0 bg-transparent px-0 text-xs font-semibold tracking-[0.12em] text-squid-blue cursor-pointer"
-        >
-          {allLoginCardsExpanded ? 'COLLAPSE ALL' : 'EXPAND ALL'}
-        </button>
-      </div>
-
-      <div className="space-y-4">
-        <div className="rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
-          <DetailPanel
-            title="LDAP"
-            subtitle="No logins are associated"
-            subtitlePlaceholder
-            isOpen={loginCards.ldap}
-            onToggle={() => toggleLoginCard('ldap')}
-            hasBorder={false}
-          >
-            <div className="space-y-3 max-w-[560px]">
-              <div className="text-sm text-slate-600">
-                No LDAP logins are currently associated with this account.
-              </div>
-              <div className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-500">
-                Username: {userName}
-              </div>
-            </div>
-          </DetailPanel>
-        </div>
-      </div>
-    </>
-  )
+  const renderLoginsSection = () => <TwoFactorSection userName={userName} />
 
   const renderApiKeysSection = () => (
     <div className="rounded-[14px] border border-[var(--sq-border-hairline)] bg-[var(--sq-bg-surface)] shadow-card overflow-hidden">

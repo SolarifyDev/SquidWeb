@@ -1,5 +1,38 @@
 import { isAxiosError } from 'axios'
 import { ApiError } from 'utils/request'
+import {
+  extractUnauthorizedInfo,
+  shouldLogoutOn401,
+  signInReasonForErrorKind,
+  signInReasonForWwwAuthenticate,
+  type SignInReason,
+} from 'utils/auth'
+
+export {
+  extractUnauthorizedInfo,
+  shouldLogoutOn401,
+  signInReasonForErrorKind,
+  signInReasonForWwwAuthenticate,
+}
+export type { SignInReason }
+
+export type TwoFactorErrorKind =
+  | 'TwoFactorRequired'
+  | 'SessionRevoked'
+  | 'MfaChallengeInvalid'
+  | 'MfaChallengeExpired'
+  | 'MfaChallengeLocked'
+  | 'MfaVerificationFailed'
+  | 'MfaRateLimited'
+  | 'MfaMasterKeyRequired'
+  | 'MfaNotEnrolled'
+  | 'MfaAlreadyEnrolled'
+  | 'MfaDisableForbiddenByPolicy'
+  | 'MfaUnsupportedFactor'
+  | 'MfaNotSupportedForAccount'
+  | 'MfaSelfResetNotAllowed'
+  | 'AuthenticationSettingsConcurrentChange'
+  | 'InteractiveSessionRequired'
 
 /** One field-level validation failure from the response envelope's `fieldErrors`. */
 export interface ApiFieldError {
@@ -11,6 +44,22 @@ function envelopeOf(error: unknown): Record<string, unknown> | null {
   const raw = error instanceof ApiError ? error.raw : isAxiosError(error) ? error.response?.data : null
 
   return raw && typeof raw === 'object' ? raw as Record<string, unknown> : null
+}
+
+/** The machine-readable `errorKind` carried by canonical responses, when present. */
+export function readErrorKind(error: unknown): string | null {
+  const envelope = envelopeOf(error)
+  const raw = envelope?.errorKind ?? envelope?.ErrorKind
+
+  return typeof raw === 'string' && raw.trim() ? raw.trim() : null
+}
+
+/** The `Retry-After` delay in whole seconds attached to a 429 rate-limit error, when present. */
+export function readRetryAfterSeconds(error: unknown): number | null {
+  if (!(error instanceof ApiError)) return null
+  const value = error.retryAfterSeconds
+
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.ceil(value) : null
 }
 
 /** The validation failures a request was rejected with; empty when the error carries none. */

@@ -1,6 +1,7 @@
 import { buildAuthHeaders } from 'utils/request'
 import { resolveApiBaseUrl } from 'utils/apiBase'
 import { handleUnauthorizedSession } from 'utils/auth'
+import { extractUnauthorizedInfo } from 'utils/apiErrors'
 import { assistantEventsPath } from 'pages/apis/assistantConversation'
 import { parseRunEvent, RUN_EVENT, type RunEvent } from './runEvents'
 import { readSseStream } from 'utils/sse'
@@ -80,7 +81,10 @@ export async function followRun(request: FollowRequest): Promise<FollowOutcome> 
     const response = await fetchImpl(url, { headers: { ...headers, Accept: 'text/event-stream' }, signal })
 
     if (response.status === 401) {
-      handleUnauthorizedSession(headers.Authorization)
+      const body = typeof response.json === 'function' ? await response.json().catch(() => null) : null
+      const { reason } = extractUnauthorizedInfo(body, response.headers)
+      if (reason) handleUnauthorizedSession(headers.Authorization, reason)
+      else handleUnauthorizedSession(headers.Authorization)
       return { kind: 'failed', status: 401 }
     }
     if (isPermanent(response.status)) return { kind: 'failed', status: response.status }

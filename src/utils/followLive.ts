@@ -1,5 +1,5 @@
 import { resolveApiBaseUrl } from './apiBase'
-import { handleUnauthorizedSession } from './auth'
+import { extractUnauthorizedInfo, handleUnauthorizedSession } from './auth'
 import { buildAuthHeaders } from './request'
 import { readSseStream, type SseMessage } from './sse'
 
@@ -85,7 +85,12 @@ export async function followLive(request: FollowLiveRequest): Promise<LiveOutcom
       const headers = buildAuthHeaders()
       const response = await fetch(`${resolveApiBaseUrl()}${request.path}?after=${after}`, { headers: { ...headers, Accept: 'text/event-stream' }, signal: connection.signal })
 
-      if (response.status === 401) handleUnauthorizedSession(headers.Authorization)
+      if (response.status === 401) {
+        const body = typeof response.json === 'function' ? await response.json().catch(() => null) : null
+        const { reason } = extractUnauthorizedInfo(body, response.headers)
+        if (reason) handleUnauthorizedSession(headers.Authorization, reason)
+        else handleUnauthorizedSession(headers.Authorization)
+      }
       if (response.status >= 400 && response.status < 500) return 'unavailable'
       // An older server that does not know the route may answer with the page itself.
       if (response.ok && !response.headers.get('content-type')?.startsWith('text/event-stream')) return 'unavailable'

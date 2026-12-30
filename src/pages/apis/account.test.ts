@@ -3,7 +3,7 @@ import { ApiError } from 'utils/request'
 import { envelope, fakeApiServer } from 'utils/fakeApiServer'
 import { fakeLocalStorage } from 'utils/fakeLocalStorage'
 import { AUTH_TOKEN_KEY, getAuthExpiresAt, getAuthToken, getAuthUser, getMustChangePassword, setAuthSession } from 'utils/auth'
-import { changePassword, getCurrentUser, updateUserStatus } from './account'
+import { changePassword, getCurrentUser, normalizeLoginResponse, updateUserStatus } from './account'
 
 vi.mock('utils/auth', async (importOriginal) => {
   const actual = await importOriginal<typeof import('utils/auth')>()
@@ -116,5 +116,34 @@ describe('the session after a password change', () => {
 
     expect(storedToken()).toBeNull()
     expect(assign).toHaveBeenCalledWith(expect.stringMatching(/^\/users\/sign-in\?redirect=/))
+  })
+})
+
+describe('normalizeLoginResponse', () => {
+  it('treats legacy backend responses with accessToken and no stage as authenticated', () => {
+    const normalized = normalizeLoginResponse({
+      accessToken: 'legacy-jwt',
+      expiresAtUtc: '2099-01-01T00:00:00Z',
+      userAccount: { id: 1, userName: 'admin', displayName: 'Admin', isSystem: false, createdDate: '2026-01-01' },
+      mustChangePassword: false,
+    })
+
+    expect(normalized.stage).toBe('authenticated')
+    expect(normalized.accessToken).toBe('legacy-jwt')
+    expect(normalized.userAccount.userName).toBe('admin')
+  })
+
+  it('preserves explicit challenge stages returned by 2FA-enabled backends', () => {
+    const normalized = normalizeLoginResponse({
+      stage: 'mfa-required',
+      challengeToken: 'c-1',
+      challengeExpiresAtUtc: '2099-01-01T00:05:00Z',
+      factorType: 'totp',
+      userAccount: { id: 2, userName: 'alice', displayName: 'Alice', isSystem: false, createdAtUtc: '2026-01-01' },
+    })
+
+    expect(normalized.stage).toBe('mfa-required')
+    expect(normalized.accessToken).toBeNull()
+    expect(normalized.challengeToken).toBe('c-1')
   })
 })
