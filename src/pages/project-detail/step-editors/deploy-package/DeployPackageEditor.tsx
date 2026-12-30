@@ -1,11 +1,11 @@
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useState } from 'react'
-import { Checkbox, Input, Modal, message } from 'antd'
+import { Checkbox, Input, Modal } from 'antd'
 import { MoreOutlined } from '@ant-design/icons'
-import { createDeploymentStep, updateDeploymentStep } from 'pages/apis/deploymentProcess'
 import { getExternalFeeds, type ExternalFeedDto } from 'pages/apis/externalFeed'
 import { CollapsibleSection } from '../shared/CollapsibleSection'
 import { StepConditionsSection } from '../shared/StepConditionsSection'
 import type { StepEditorHandle, StepEditorProps } from '../shared/StepEditorTypes'
+import { useSaveDeploymentStep } from '../shared/useSaveDeploymentStep'
 import {
   ACTION_TYPE,
   DEFAULT_STEP_NAME,
@@ -37,9 +37,10 @@ import { Val } from '../shared/Summary'
 
 
 export const DeployPackageEditor = forwardRef<StepEditorHandle, StepEditorProps>(function DeployPackageEditor(
-  { step, processId, projectId, spaceId, stepIndex, onSave, onStepNameChange },
+  { step, processId, projectId, spaceId, stepIndex, onSave, onStepNameChange, onPermissionDenied },
   ref,
 ) {
+  const saveStep = useSaveDeploymentStep({ processId, projectId, step, onSave, onPermissionDenied })
   const initial = useMemo(() => normalizeDeployPackageForm(step), [step])
   const [stepName, setStepName] = useState(initial.stepName)
   const [feedId, setFeedId] = useState<number | null>(initial.feedId)
@@ -223,17 +224,7 @@ export const DeployPackageEditor = forwardRef<StepEditorHandle, StepEditorProps>
       existingStep: step,
     })
 
-    try {
-      const saved = step
-        ? await updateDeploymentStep({ id: step.id, step: nextStep })
-        : await createDeploymentStep({ processId, step: nextStep })
-      message.success(step ? 'Step updated' : 'Step created')
-      onSave(saved)
-      return true
-    } catch {
-      message.error('Failed to save step')
-      return false
-    }
+    return saveStep(nextStep)
   }, [
     stepName,
     feedId,
@@ -266,8 +257,8 @@ export const DeployPackageEditor = forwardRef<StepEditorHandle, StepEditorProps>
     rollbackOnFailure,
     enabledFeatures,
     processId,
+    saveStep,
     step,
-    onSave,
   ])
 
   useImperativeHandle(ref, () => ({ save: handleSave }), [handleSave])

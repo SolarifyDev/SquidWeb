@@ -5,23 +5,8 @@ const IS_TEST = import.meta.env.MODE === 'test'
 const LOOKUP_TTL_MS = 20_000
 const MAX_VIEW_CACHE_ENTRIES = 80
 
-const CACHEABLE_LOOKUP_PATHS = new Set([
-  '/projects/list',
-  '/project-groups/list',
-  '/environments/list',
-  '/lifecycles/list',
-  '/channels/list',
-  '/spaces',
-  '/spaces/list',
-  '/permissions/me',
-  '/v2/projects',
-  '/v2/project-groups',
-  '/v2/environments',
-  '/v2/lifecycles',
-  '/v2/channels',
-  '/v2/spaces',
-  '/v2/permissions/me',
-])
+/** Lists that many pages read, as `normalizeApiPath` names them: without `/api` and without the version. */
+const CACHEABLE_LOOKUP_PATHS = new Set(['/projects', '/project-groups', '/environments', '/lifecycles', '/channels', '/spaces', '/users/me/permissions'])
 
 interface TimedEntry<T> {
   value: T
@@ -80,8 +65,8 @@ export function setInFlightGet<T>(key: string, promise: Promise<T>): void {
   inFlightGets.set(key, promise)
 }
 
-export function clearInFlightGet(key: string): void {
-  inFlightGets.delete(key)
+export function clearInFlightGet(key: string, promise: Promise<unknown>): void {
+  if (inFlightGets.get(key) === promise) inFlightGets.delete(key)
 }
 
 /**
@@ -118,13 +103,7 @@ export function invalidateViewCache(prefix?: string): void {
   }
 }
 
-/** Called automatically after any write mutation (POST/PUT/DELETE) so subsequent reads stay fresh. */
-export function invalidateMutationCaches(): void {
-  lookupCache.clear()
-  viewCache.clear()
-}
-
-/** Called on logout / session reset. */
+/** After any write and on sign-out: the next reads must reach the server, and must not join a read that started before. */
 export function clearAllReadCaches(): void {
   lookupCache.clear()
   inFlightGets.clear()

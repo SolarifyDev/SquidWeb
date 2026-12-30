@@ -142,7 +142,7 @@ export async function streamOpenClawDirectChat(
   })
 
   if (response.status === 401) {
-    handleUnauthorizedSession()
+    handleUnauthorizedSession(token ? `Bearer ${token}` : undefined)
     return
   }
 

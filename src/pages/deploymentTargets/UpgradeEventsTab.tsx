@@ -1,7 +1,7 @@
 import React from 'react'
 import type { MachineUpgradeEventItem } from 'pages/apis/machine'
 import { StatusChip } from 'components/listPage/ListPage'
-import { UPGRADE_EVENTS_TERMINAL_KINDS, UPGRADE_STAGES, computeStageStates, formatUpgradeEventTime, getUpgradeEventVisual, getUpgradeVerdict, phaseLabel, type StageState } from './upgradeEventsModel'
+import { UPGRADE_EVENTS_TERMINAL_KINDS, UPGRADE_STAGES, computeStageStates, formatUpgradeEventTime, getUpgradeEventVisual, getUpgradeVerdict, isFinishedRun, phaseLabel, type StageState } from './upgradeEventsModel'
 
 function UpgradeStepper({ states }: { states: StageState[] }) {
   return (
@@ -43,10 +43,12 @@ export interface UpgradeEventsTabProps {
   pollIntervalMs: number
   lastPolledAt: string | null
   pollCount: number
+  /** What is shown is pushed by the server, not asked for every few seconds. */
+  live: boolean
 }
 
 // The last agent upgrade: verdict banner, stage stepper and the event timeline (live while an upgrade streams).
-export default function UpgradeEventsTab({ machineName, events, loading, active, stalled, error, legacyFallback, targetVersion, pollIntervalMs, lastPolledAt, pollCount }: UpgradeEventsTabProps) {
+export default function UpgradeEventsTab({ machineName, events, loading, active, stalled, error, legacyFallback, targetVersion, pollIntervalMs, lastPolledAt, pollCount, live }: UpgradeEventsTabProps) {
   const lastKind = events[events.length - 1]?.kind ?? ''
   const terminal = lastKind ? UPGRADE_EVENTS_TERMINAL_KINDS.has(lastKind) : false
   const verdict = getUpgradeVerdict(events, active, targetVersion)
@@ -54,8 +56,7 @@ export default function UpgradeEventsTab({ machineName, events, loading, active,
   // returns it until the agent reports the new one). Detect that — verdict is
   // "in progress" yet the events already contain a completed terminal — and hide
   // the stale timeline so it doesn't contradict the banner.
-  const staleTimeline =
-    active && verdict?.icon === '⟳' && events.some((e) => UPGRADE_EVENTS_TERMINAL_KINDS.has(e.kind))
+  const staleTimeline = active && verdict?.icon === '⟳' && isFinishedRun(events)
   const stageStates = computeStageStates(events, active, verdict)
   const hasScopeExec = events.some((e) => e.kind === 'scope-exec')
   const hasPhaseB = events.some((e) => String(e.phase).toUpperCase() === 'B')
@@ -70,7 +71,7 @@ export default function UpgradeEventsTab({ machineName, events, loading, active,
         <h2 className="m-0 text-[15px] font-semibold text-slate-900">Agent upgrades</h2>
         <div className="flex items-center gap-2 flex-wrap justify-end">
           {active ? <StatusChip tone="info">Streaming</StatusChip> : null}
-          {(active || pollCount > 0) ? <StatusChip tone="neutral" dot={false}>Refresh every {pollSeconds}s · Last poll {lastPolledText} · #{pollCount}</StatusChip> : null}
+          {!live && (active || pollCount > 0) ? <StatusChip tone="neutral" dot={false}>Refresh every {pollSeconds}s · Last poll {lastPolledText} · #{pollCount}</StatusChip> : null}
         </div>
       </div>
 

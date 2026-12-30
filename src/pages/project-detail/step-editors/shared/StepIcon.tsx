@@ -1,4 +1,5 @@
 import React from 'react'
+import openClawIcon from 'assets/openclaw-icon.webp'
 
 // Step logos drawn in-app: a platform mark on a white tile, with an optional corner badge for the resource kind.
 
@@ -98,7 +99,7 @@ function HealthMark() {
 }
 
 function OpenClawMark() {
-  return <img src="/openclaw-icon.png" alt="" className="h-full w-full object-contain" />
+  return <img src={openClawIcon} alt="" className="h-full w-full object-contain" />
 }
 
 function GenericMark() {

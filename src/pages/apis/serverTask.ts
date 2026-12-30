@@ -58,6 +58,8 @@ export interface ServerTaskDetailsDto {
   activityLogs: ServerTaskActivityNodeDto[]
   physicalLogSize: number
   progress: ServerTaskProgressDto
+  /** The number of the last log line; a live stream goes on after it. Missing while the task has no line, and from older servers. */
+  lastSequenceNumber?: number
 }
 
 export enum InterruptionType {
@@ -175,16 +177,19 @@ export function getServerTaskList(params: GetServerTaskListParams): Promise<GetS
 }
 
 /** A task that does not exist resolves as null, as the legacy route answered (typed as before). */
-export function getServerTask(taskId: number) {
-  return apiV2.getOrNull<ServerTaskSummaryDto>(`/v2/tasks/${taskId}`) as Promise<ServerTaskSummaryDto>
+export function getServerTask(taskId: number, config?: RequestConfig) {
+  return apiV2.getOrNull<ServerTaskSummaryDto>(`/v2/tasks/${taskId}`, config) as Promise<ServerTaskSummaryDto | null>
 }
 
 export function getServerTaskDetails(taskId: number, params?: GetServerTaskDetailsParams, config?: RequestConfig) {
   return apiV2.get<ServerTaskDetailsDto>(`/v2/tasks/${taskId}/details`, { params, ...config })
 }
 
-export function getServerTaskLogs(taskId: number, params?: GetServerTaskLogsParams) {
-  return apiV2.get<ServerTaskLogPageDto>(`/v2/tasks/${taskId}/logs`, { params })
+/** Its progress as server-sent events; see `followLive`. */
+export const serverTaskEventsPath = (taskId: number) => `/v2/tasks/${taskId}/events`
+
+export function getServerTaskLogs(taskId: number, params?: GetServerTaskLogsParams, config?: RequestConfig) {
+  return apiV2.get<ServerTaskLogPageDto>(`/v2/tasks/${taskId}/logs`, { params, ...config })
 }
 
 export function getServerTaskNodeLogs(taskId: number, nodeId: number, params?: GetServerTaskLogsParams) {

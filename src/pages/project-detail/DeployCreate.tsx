@@ -4,15 +4,16 @@ import { Select, Radio, message, Checkbox } from 'antd'
 import { CloseCircleFilled, ExclamationCircleFilled, SearchOutlined } from '@ant-design/icons'
 import { useDelayedLoading } from 'components/ui/SmoothLoading'
 import { resolveActiveProject, useProjectContext } from './ProjectContext'
-import { getReleases, type ReleaseDto } from 'pages/apis/release'
-import { getChannels, type ChannelDto } from 'pages/apis/channel'
+import type { ReleaseDto } from 'pages/apis/release'
 import { getEnvironments, type EnvironmentDto } from 'pages/apis/environment'
 import { getProjectProgression, type ProjectProgression } from 'pages/apis/projectProgression'
 import { getMachines, type MachineDto } from 'pages/apis/machine'
 import { getDeploymentSteps, type DeploymentStepDto } from 'pages/apis/deploymentProcess'
 import { createDeployment, previewDeployment, type DeploymentPreviewResult } from 'pages/apis/deployment'
-import { CollapsibleSection, ExpandAllContext, SectionDepthContext, type ExpandAllSignal } from './step-editors/shared/CollapsibleSection'
+import { CollapsibleSection, ExpandAllContext, type ExpandAllSignal } from './step-editors/shared/CollapsibleSection'
+import { ExecutionOptionsCard, ExecutionOptionsHeader } from './deployCreateLayout'
 import { Empty } from './step-editors/shared/Summary'
+import { findReleasesOfVersion } from './releaseLookup'
 import { DeployButton, useDeployShortcut, useDeploySubmit, type DeployOutcome } from './deployCreateDeployButton'
 import { EnvironmentChip, OptionSummaryText, PreviewTable, type PreviewRowModel } from './deployCreatePreview'
 import {
@@ -64,18 +65,6 @@ const ROUNDED_INPUT = 'mt-1.5 w-full rounded-[10px] border border-black/[0.12] b
 
 // ── Data loading ─────────────────────────────────────────────────────────────
 
-async function findRelease(projectId: number, channels: ChannelDto[], version: string): Promise<ReleaseDto | null> {
-  const res = await getReleases({ projectId, pageSize: 200 }).catch(() => null)
-  const match = res?.releases.find((r) => r.version === version)
-  if (match) return match
-
-  if (channels.length === 0) return null
-
-  const responses = await Promise.all(channels.map((ch) => getReleases({ projectId, channelId: ch.id, pageSize: 200 }).catch(() => null)))
-
-  return responses.flatMap((r) => r?.releases ?? []).find((rel) => rel.version === version) ?? null
-}
-
 function labelFilter(input: string, option?: { label?: React.ReactNode }): boolean {
   return String(option?.label ?? '').toLowerCase().includes(input.toLowerCase())
 }
@@ -98,45 +87,18 @@ function Breadcrumb({ basePath, release }: { basePath: string; release: ReleaseD
 
 function DeployHeader({ basePath, release, disabledReason, deploying, onDeploy, onExpandAll }: { basePath: string; release: ReleaseDto; disabledReason: string | null; deploying: boolean; onDeploy: () => void; onExpandAll: (open: boolean) => void }) {
   return (
-    <header className="sticky top-0 z-10 rounded-[14px] border border-black/[0.08] bg-white/95 px-6 pb-3.5 pt-5 shadow-card backdrop-blur-md">
-      <Breadcrumb basePath={basePath} release={release} />
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-3">
-          <h1 className="m-0 text-[22px] font-semibold tracking-[-0.02em] text-[#18181b]">
-            Deploy release <span className="tabular-nums">{release.version}</span>
-          </h1>
-          {!deploying && disabledReason == null ? (
-            <span className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-emerald-200/80 bg-emerald-50 px-2.5 py-0.5 text-[11.5px] font-medium text-emerald-700">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-              Ready
-            </span>
-          ) : null}
-        </div>
-        <div className="flex items-center gap-3">
-          {disabledReason && !deploying && <span key={disabledReason} className="sq-swap text-[13px] text-[#71717a]">{disabledReason}</span>}
-          <DeployButton deploying={deploying} disabledReason={disabledReason} onDeploy={onDeploy} />
-        </div>
-      </div>
-      <div className="mt-3 flex justify-end">
-        <div className="inline-flex items-center rounded-lg border border-black/[0.08] bg-[#fafaf9] p-0.5">
-          <button
-            type="button"
-            className="rounded-[6px] border-0 bg-transparent px-2.5 py-1 text-[11.5px] font-medium text-[#52525b] transition-colors hover:bg-white hover:text-[#18181b] cursor-pointer"
-            onClick={() => onExpandAll(true)}
-          >
-            Expand all
-          </button>
-          <span className="h-3 w-px bg-black/[0.08]" aria-hidden />
-          <button
-            type="button"
-            className="rounded-[6px] border-0 bg-transparent px-2.5 py-1 text-[11.5px] font-medium text-[#52525b] transition-colors hover:bg-white hover:text-[#18181b] cursor-pointer"
-            onClick={() => onExpandAll(false)}
-          >
-            Collapse all
-          </button>
-        </div>
-      </div>
-    </header>
+    <ExecutionOptionsHeader
+      breadcrumb={<Breadcrumb basePath={basePath} release={release} />}
+      title={<>Deploy release <span className="tabular-nums">{release.version}</span></>}
+      actions={<>
+        {disabledReason && !deploying && <span key={disabledReason} className="sq-swap text-[13px] text-slate-500">{disabledReason}</span>}
+        <DeployButton deploying={deploying} disabledReason={disabledReason} onDeploy={onDeploy} />
+      </>}
+      controls={<div className="mt-2 flex justify-end gap-2">
+        <button type="button" className="sq-btn sq-btn-quiet sq-btn-sm" onClick={() => onExpandAll(true)}>Expand all</button>
+        <button type="button" className="sq-btn sq-btn-quiet sq-btn-sm" onClick={() => onExpandAll(false)}>Collapse all</button>
+      </div>}
+    />
   )
 }
 
@@ -189,14 +151,6 @@ function PageSkeleton() {
 }
 
 // ── Option sections ──────────────────────────────────────────────────────────
-
-function OptionsCard({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="animate-step-enter divide-y divide-black/[0.06] rounded-[14px] border border-black/[0.08] bg-white shadow-card overflow-hidden" style={{ animationDelay: '40ms' }}>
-      <SectionDepthContext.Provider value={1}>{children}</SectionDepthContext.Provider>
-    </div>
-  )
-}
 
 function EnvironmentsSummary({ names }: { names: string[] }) {
   if (names.length === 0) return <Empty>No environments selected</Empty>
@@ -392,17 +346,16 @@ const DeployCreate: React.FC = () => {
         const foundProject = await resolveActiveProject(projectName, contextProject)
         if (!foundProject) return
 
-        const [chanRes, progRes, envRes, machineRes, stepRes] = await Promise.all([
-          getChannels({ projectId: foundProject.id, pageSize: 1000 }).catch(() => null),
+        const decodedVersion = decodeURIComponent(version)
+        const [releases, progRes, envRes, machineRes, stepRes] = await Promise.all([
+          findReleasesOfVersion(foundProject.id, decodedVersion),
           getProjectProgression(foundProject.id).catch(() => null),
           getEnvironments({ pageSize: 1000 }).catch(() => null),
           getMachines({ pageSize: 2000, spaceId: foundProject.spaceId }).catch(() => null),
           getDeploymentSteps({ processId: foundProject.deploymentProcessId, pageIndex: 1, pageSize: 2000 }).catch(() => null),
         ])
 
-        const channels = chanRes?.channels.filter((c) => c.projectId === foundProject.id) ?? []
-        const decodedVersion = decodeURIComponent(version)
-        setRelease(await findRelease(foundProject.id, channels, decodedVersion))
+        setRelease(releases[0] ?? null)
         setProgression(progRes ?? null)
         setEnvironments(envRes?.environments ?? [])
         setMachines(machineRes?.machines ?? [])
@@ -620,12 +573,12 @@ const DeployCreate: React.FC = () => {
           {deployError && <DeployErrorCard error={deployError} />}
           {previewProblems.length > 0 && <PreviewProblemsCard problems={previewProblems} loading={validationLoading} />}
 
-          <OptionsCard>
+          <ExecutionOptionsCard>
             <EnvironmentsSection selectedEnvIds={selectedEnvIds} options={envOptions} selectedNames={previewEnvIds.map(environmentName)} defaultOpen={preselectedEnvIds.length === 0} onChange={setSelectedEnvIds} />
             <WhenSection mode={scheduleMode} queueTime={queueTimeInput} queueTimeExpiry={queueTimeExpiryInput} onModeChange={setScheduleMode} onQueueTimeChange={setQueueTimeInput} onQueueTimeExpiryChange={setQueueTimeExpiryInput} />
             <ExcludedStepsSection candidates={stepCandidates} excludedStepIds={excludedStepIds} onExcludedChange={setExcludedStepIds} />
             <FailureModeSection mode={failureMode} onChange={setFailureMode} />
-          </OptionsCard>
+          </ExecutionOptionsCard>
 
           {selectedEnvIds.length > 0 && (
             <PreviewCard count={selectedEnvIds.length}>

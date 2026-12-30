@@ -3,8 +3,10 @@ import { Dropdown, message } from 'antd';
 import { MoreOutlined, UndoOutlined } from '@ant-design/icons';
 import { useSaveShortcut, useUnsavedLeaveWarning } from 'components/ui/useSaveShortcut';
 import { GetVariableSet, UpdateVariableSet, VariableDto, VariableSetDto } from 'pages/apis/variableSet';
+import { prefetchWhenQuiet } from 'routes/prefetch';
 import { peekViewCache, writeViewCache } from 'utils/readCache';
 import { VariablesTable } from './VariablesTable';
+import { loadVariableEditorModal } from './VariableValueCell';
 import { useVariablesEditing } from './useVariablesEditing';
 import { ScopeDimension, normalizeVariablesForUpdate } from './variableModel';
 
@@ -154,6 +156,7 @@ export function VariablesWorkspace({
     }
   }, [variableSet, saving, editing, applyLoaded, cacheKey]);
 
+  useEffect(() => prefetchWhenQuiet([loadVariableEditorModal]), []);
   useSaveShortcut(editing.isDirty && !saving ? save : undefined);
   useUnsavedLeaveWarning(editing.isDirty);
 

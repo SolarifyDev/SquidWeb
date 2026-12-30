@@ -143,51 +143,11 @@ const Releases: React.FC = () => {
           ...(selectedChannelId !== 'all' ? { channelId: selectedChannelId } : {}),
         }
 
-        let response = await getReleases(query)
+        const response = await getReleases(query)
         let fetched = (response.releases ?? []).filter((r) => r.projectId === project.id)
 
         if (selectedChannelId !== 'all') {
           fetched = fetched.filter((r) => r.channelId === selectedChannelId)
-        }
-
-        // Compatibility fallback for backends that require explicit channelId filtering.
-        if (selectedChannelId === 'all' && fetched.length === 0 && channels.length > 0) {
-          const responses = await Promise.all(
-            channels.map((channel) =>
-              getReleases({
-                pageIndex,
-                pageSize,
-                projectId: project.id,
-                channelId: channel.id,
-              }).catch(() => null),
-            ),
-          )
-
-          const merged: ReleaseDto[] = []
-          const uniqueIds = new Set<number>()
-          const deployedIds = new Set<number>()
-          let mergedCount = 0
-
-          for (const item of responses) {
-            if (!item) continue
-            mergedCount += item.count ?? 0
-            for (const id of item.currentDeployedReleaseIds ?? []) {
-              deployedIds.add(id)
-            }
-            for (const release of item.releases ?? []) {
-              if (release.projectId !== project.id) continue
-              if (uniqueIds.has(release.id)) continue
-              uniqueIds.add(release.id)
-              merged.push(release)
-            }
-          }
-
-          response = {
-            count: mergedCount || merged.length,
-            releases: merged,
-            currentDeployedReleaseIds: Array.from(deployedIds),
-          }
-          fetched = merged
         }
 
         if (cancelled) return
@@ -211,16 +171,6 @@ const Releases: React.FC = () => {
             (a, b) => new Date(b.assembled).getTime() - new Date(a.assembled).getTime(),
           )
         })
-
-        if (isFirstPage && selectedChannelId === 'all' && cacheKey) {
-          writeViewCache<ReleasesSnapshot>(cacheKey, {
-            project,
-            channels,
-            releases: fetched,
-            currentDeployedReleaseIds: response.currentDeployedReleaseIds ?? [],
-            totalCount: nextTotal,
-          })
-        }
       } catch {
         if (!cancelled && isFirstPage && !hasWarmList) {
           setReleases([])
@@ -241,7 +191,14 @@ const Releases: React.FC = () => {
     return () => {
       cancelled = true
     }
-  }, [project?.id, selectedChannelId, pageSize, pageIndex, channels, cacheKey])
+  }, [project?.id, selectedChannelId, pageSize, pageIndex])
+
+  // What the next visit shows at once.
+  useEffect(() => {
+    if (loading || !project || !cacheKey || pageIndex !== 1 || selectedChannelId !== 'all') return
+
+    writeViewCache<ReleasesSnapshot>(cacheKey, { project, channels, releases, currentDeployedReleaseIds, totalCount })
+  }, [loading, project, cacheKey, pageIndex, selectedChannelId, channels, releases, currentDeployedReleaseIds, totalCount])
 
   const channelNameById = useMemo(
     () => new Map(channels.map((channel) => [channel.id, channel.name])),

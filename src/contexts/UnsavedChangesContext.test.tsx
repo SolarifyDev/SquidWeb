@@ -3,7 +3,7 @@ import { BrowserRouter, Link, MemoryRouter, Route, Routes } from 'react-router-d
 import { SidebarNavLink } from 'components/ui/SidebarNav'
 import { UnsavedChangesProvider, useUnsavedChangesGuard } from './UnsavedChangesContext'
 
-vi.mock('routes/prefetch', () => ({ prefetchRoute: vi.fn() }))
+vi.mock('routes', () => ({ prefetchRoute: vi.fn() }))
 
 function Guard({ dirty }: { dirty: boolean }) {
   useUnsavedChangesGuard(dirty)

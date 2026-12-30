@@ -43,11 +43,11 @@ function AddTargetButton({ spaceSlug }: { spaceSlug: string }) {
 const DeploymentTargets: React.FC = () => {
   const { space } = useSpace()
   const { loading, targets, environmentNames, tagNames } = useDeploymentTargets(space.id)
-  const upgradeInfoById = useTentacleUpgradeInfo(targets, space.id)
   const [filters, setFilters] = useState<TargetFilters>(EMPTY_FILTERS)
 
   const filtered = useMemo(() => sortForDisplay(targets.filter((target) => matchesFilters(target, filters))), [targets, filters])
   const list = useClientList(filtered, matchesSearch)
+  const upgradeInfoById = useTentacleUpgradeInfo(list.visible, space.id)
   const groups = useMemo(() => groupByHealth(list.visible), [list.visible])
   const clearAll = () => {
     list.setQuery('')

@@ -87,11 +87,7 @@ function BusySpinner({ busy }: { busy: boolean }) {
 function SnapshotActions({ snapshot }: { snapshot: VariableSnapshotState }) {
   return (
     <div className="mt-3 flex flex-wrap items-center gap-2">
-      {snapshot.ready ? (
-        <button type="button" className="sq-btn sq-btn-quiet sq-btn-sm" aria-expanded={snapshot.visible} onClick={snapshot.toggleVisible}>{snapshot.visible ? 'Hide Snapshot' : 'Show Snapshot'}</button>
-      ) : (
-        <span className="text-xs text-slate-400">Loading snapshot…</span>
-      )}
+      <button type="button" className="sq-btn sq-btn-quiet sq-btn-sm" aria-expanded={snapshot.visible} onClick={snapshot.toggleVisible}>{snapshot.visible ? 'Hide Snapshot' : 'Show Snapshot'}</button>
       <button type="button" className="sq-btn sq-btn-secondary sq-btn-sm" disabled={snapshot.updating} aria-busy={snapshot.updating} onClick={snapshot.updateVariables}>
         <BusySpinner busy={snapshot.updating} />
         {snapshot.updating ? 'Updating…' : 'Update Variables'}

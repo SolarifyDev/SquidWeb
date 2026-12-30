@@ -136,9 +136,9 @@ const ProjectTasks: React.FC = () => {
   const { projectName } = useParams<{ projectName: string }>()
 
   const [project, setProject] = useState<ProjectDto | null>(null)
-  const [environmentNameById, setEnvironmentNameById] = useState<Map<number, string>>(new Map())
+  const [environmentNameById, setEnvironmentNameById] = useState<Map<number, string> | null>(null)
   const [loading, setLoading] = useState(false)
-  const [rows, setRows] = useState<ProjectTaskRow[]>([])
+  const [tasks, setTasks] = useState<ServerTaskListItemDto[]>([])
   const [totalCount, setTotalCount] = useState(0)
   const { project: contextProject } = useProjectContext()
   const [activeTab, setActiveTab] = useState<TabKey>('all')
@@ -152,7 +152,7 @@ const ProjectTasks: React.FC = () => {
   useEffect(() => {
     if (!projectName) {
       setProject(null)
-      setRows([])
+      setTasks([])
       setTotalCount(0)
       setEnvironmentNameById(new Map())
       return
@@ -167,12 +167,13 @@ const ProjectTasks: React.FC = () => {
         if (cancelled) return
 
         setProject(foundProject)
-        setRows([])
+        setTasks([])
         setTotalCount(0)
         setPage(1)
 
         if (!foundProject) {
           setEnvironmentNameById(new Map())
+          setLoading(false)
           return
         }
 
@@ -183,8 +184,10 @@ const ProjectTasks: React.FC = () => {
           (environmentsRes.environments ?? []).map((environment) => [environment.id, environment.name]),
         )
         setEnvironmentNameById(nextEnvironmentNameById)
-      } finally {
-        if (!cancelled) setLoading(false)
+      } catch {
+        if (cancelled) return
+        setEnvironmentNameById(new Map())
+        setLoading(false)
       }
     })()
 
@@ -209,18 +212,13 @@ const ProjectTasks: React.FC = () => {
         })
         if (cancelled) return
 
-        const mappedRows = (response.items ?? [])
-          .map((item) => ({
-            ...item,
-            environmentName: environmentNameById.get(item.environmentId) ?? `Environment ${item.environmentId}`,
-          }))
-          .sort((left, right) => Date.parse(right.queueTime) - Date.parse(left.queueTime))
+        const nextTasks = (response.items ?? []).slice().sort((left, right) => Date.parse(right.queueTime) - Date.parse(left.queueTime))
 
-        setRows(mappedRows)
-        setTotalCount(Number.isFinite(response.totalCount) ? response.totalCount : mappedRows.length)
+        setTasks(nextTasks)
+        setTotalCount(Number.isFinite(response.totalCount) ? response.totalCount : nextTasks.length)
       } catch {
         if (!cancelled) {
-          setRows([])
+          setTasks([])
           setTotalCount(0)
         }
       } finally {
@@ -231,13 +229,18 @@ const ProjectTasks: React.FC = () => {
     return () => {
       cancelled = true
     }
-  }, [project, selectedState, page, environmentNameById])
+  }, [project, selectedState, page])
+
+  const rows = useMemo<ProjectTaskRow[]>(
+    () => (environmentNameById ? tasks.map((task) => ({ ...task, environmentName: environmentNameById.get(task.environmentId) ?? `Environment ${task.environmentId}` })) : []),
+    [tasks, environmentNameById],
+  )
 
   const environmentOptions = useMemo(
     () => [{
       label: 'All environments',
       value: 'all' as const,
-    }, ...Array.from(environmentNameById.entries())
+    }, ...Array.from(environmentNameById ?? [])
       .sort((left, right) => left[1].localeCompare(right[1]))
       .map(([id, name]) => ({ label: name, value: id }))],
     [environmentNameById],
@@ -366,7 +369,7 @@ const ProjectTasks: React.FC = () => {
           ) : null}
         </div>
 
-        {loading && rows.length === 0 ? (
+        {(loading || !environmentNameById) && rows.length === 0 ? (
           <CalmLoadingPlaceholder rows={3} minHeight={180} label="Loading tasks" variant="grid" />
         ) : (
           <div className="sq-data-enter flex flex-col">

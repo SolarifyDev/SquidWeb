@@ -2,8 +2,10 @@ import React, { useEffect, useMemo, useState } from 'react'
 import { Checkbox, Input, Radio, Select, Spin } from 'antd'
 import { getChannels, type ChannelDto } from 'pages/apis/channel'
 import { getEnvironments, type EnvironmentDto } from 'pages/apis/environment'
+import { getAllRunbookEnvironments } from 'pages/apis/runbook'
 import { CollapsibleSection } from './CollapsibleSection'
 import { Default, Val } from './Summary'
+import { useProcessCapabilities, useRunbookProcessContext } from './RunbookProcessContext'
 
 export type StepEnvironmentMode = 'all' | 'include' | 'exclude'
 
@@ -31,6 +33,8 @@ interface StepConditionsSectionProps {
   hideChannels?: boolean
   hidePackageRequirement?: boolean
   hideDisabled?: boolean
+  successOnly?: boolean
+  readOnly?: boolean
 }
 
 const RUN_CONDITION_OPTIONS = [
@@ -90,8 +94,10 @@ function namesOf(ids: number[], items: { id: number; name: string }[]): string[]
   return ids.map((id) => items.find((item) => item.id === id)?.name ?? `#${id}`)
 }
 
-function summarizeEnvironments(mode: StepEnvironmentMode, ids: number[], environments: EnvironmentDto[]): React.ReactNode {
-  if (mode === 'all' || ids.length === 0) return <>This step will run for all applicable Lifecycle environments<Default /></>
+function summarizeEnvironments(mode: StepEnvironmentMode, ids: number[], environments: EnvironmentDto[], defaultSummary: string): React.ReactNode {
+  if (mode === 'all' || ids.length === 0) {
+    return <>This step will run for {defaultSummary}<Default /></>
+  }
   const verb = mode === 'include' ? 'only run in' : 'skip'
   return <>This step will {verb} {joinNames(namesOf(ids, environments))}</>
 }
@@ -136,35 +142,42 @@ export function StepConditionsSection({
   hideChannels = false,
   hidePackageRequirement = false,
   hideDisabled = false,
+  successOnly = false,
+  readOnly = false,
 }: StepConditionsSectionProps) {
+  const runbookContext = useRunbookProcessContext()
+  const capabilities = useProcessCapabilities()
+  const supportsChannels = !hideChannels && capabilities.supportsChannels
+  const runbookSpaceId = runbookContext?.spaceId
+  const needsEnvironments = !readOnly || value.environmentIds.length > 0
   const [loading, setLoading] = useState(false)
   const [environments, setEnvironments] = useState<EnvironmentDto[]>([])
   const [channels, setChannels] = useState<ChannelDto[]>([])
 
   useEffect(() => {
-    let cancelled = false
+    const controller = new AbortController()
     setLoading(true)
     ;(async () => {
       try {
-        const [envRes, channelRes] = await Promise.all([
-          getEnvironments({ pageSize: 1000 }).catch(() => null),
-          !hideChannels && typeof projectId === 'number'
+        const [envs, channelRes] = await Promise.all([
+          !needsEnvironments ? Promise.resolve([])
+            : runbookSpaceId != null ? getAllRunbookEnvironments(runbookSpaceId, controller.signal).catch(() => [])
+              : getEnvironments({ pageSize: 1000 }).then(({ environments }) => environments).catch(() => []),
+          supportsChannels && typeof projectId === 'number'
             ? getChannels({ projectId, pageSize: 1000 }).catch(() => null)
             : Promise.resolve(null),
         ])
-        if (cancelled) return
+        if (controller.signal.aborted) return
 
-        setEnvironments([...(envRes?.environments ?? [])].sort((a, b) => a.sortOrder - b.sortOrder))
+        setEnvironments([...(envs ?? [])].sort((a, b) => a.sortOrder - b.sortOrder))
         setChannels(dedupeChannels(channelRes?.channels ?? []).sort((a, b) => a.name.localeCompare(b.name)))
       } finally {
-        if (!cancelled) setLoading(false)
+        if (!controller.signal.aborted) setLoading(false)
       }
     })()
 
-    return () => {
-      cancelled = true
-    }
-  }, [hideChannels, projectId])
+    return () => controller.abort()
+  }, [needsEnvironments, projectId, runbookSpaceId, supportsChannels])
 
   const environmentOptions = useMemo(
     () => environments.map((env) => ({ label: env.name, value: env.id })),
@@ -182,8 +195,8 @@ export function StepConditionsSection({
     <>
       <CollapsibleSection
         title='Environments'
-        subtitle='Choose which environments this step applies to.'
-        summary={summarizeEnvironments(value.environmentMode, value.environmentIds, environments)}
+        subtitle={capabilities.terminology.environmentSubtitle}
+        summary={summarizeEnvironments(value.environmentMode, value.environmentIds, environments, capabilities.terminology.environmentDefaultSummary)}
         defaultOpen={false}
       >
         {loading ? (
@@ -262,7 +275,7 @@ export function StepConditionsSection({
 
       {afterEnvironments}
 
-      {!hideChannels ? (
+      {supportsChannels ? (
         <CollapsibleSection
           title='Channels'
           subtitle='Choose which channels this step applies to.'
@@ -311,7 +324,7 @@ export function StepConditionsSection({
           className='flex flex-col gap-2'
         >
           {RUN_CONDITION_OPTIONS.map((option) => (
-            <Radio key={option.value} value={option.value}>
+            <Radio key={option.value} value={option.value} disabled={readOnly || (successOnly && option.value !== 'Success' && value.runCondition !== option.value)}>
               <span className='text-sm'>{option.label}</span>
             </Radio>
           ))}
@@ -350,24 +363,26 @@ export function StepConditionsSection({
 
       <CollapsibleSection
         title='Required'
-        subtitle='Required steps cannot be skipped when deploying a release.'
+        subtitle={capabilities.terminology.requiredSubtitle}
         summary={summarizeRequired(requiredLocked || value.required)}
         defaultOpen={false}
       >
         {requiredLockedReason ? <p className='text-xs text-slate-500 m-0'>{requiredLockedReason}</p> : null}
         <Checkbox
           checked={requiredLocked ? true : value.required}
-          disabled={requiredLocked}
+          disabled={readOnly || requiredLocked}
           onChange={(event) => onChange({ ...value, required: event.target.checked })}
         >
-          <span className='text-sm'>Prevent this step from being skipped when deploying</span>
+          <span className='text-sm'>
+            {capabilities.terminology.requiredCheckboxLabel}
+          </span>
         </Checkbox>
       </CollapsibleSection>
 
       {!hideDisabled ? (
         <CollapsibleSection
           title='Disabled'
-          subtitle='Disabled steps are skipped during deployment.'
+          subtitle={capabilities.terminology.disabledSubtitle}
           summary={summarizeDisabled(value.disabled)}
           defaultOpen={false}
         >
