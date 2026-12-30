@@ -32,6 +32,7 @@ interface StepConditionsSectionProps {
   hideRootSection?: boolean
   hideChannels?: boolean
   hidePackageRequirement?: boolean
+  requiresAcquiredPackage?: boolean
   hideDisabled?: boolean
   successOnly?: boolean
   readOnly?: boolean
@@ -141,6 +142,7 @@ export function StepConditionsSection({
   hideRootSection = false,
   hideChannels = false,
   hidePackageRequirement = false,
+  requiresAcquiredPackage = false,
   hideDisabled = false,
   successOnly = false,
   readOnly = false,
@@ -347,13 +349,15 @@ export function StepConditionsSection({
       {!hidePackageRequirement ? (
         <CollapsibleSection
           title='Package Requirement'
-          subtitle='Configure package acquisition behavior for this step.'
+          subtitle={requiresAcquiredPackage ? 'Package scripts run after the package is acquired.' : 'Configure package acquisition behavior for this step.'}
           summary={summarizePackageRequirement(value.packageRequirement)}
           defaultOpen={false}
         >
           <Select
             value={normalizeRequirement(value.packageRequirement)}
-            options={PACKAGE_REQUIREMENT_OPTIONS}
+            options={requiresAcquiredPackage
+              ? PACKAGE_REQUIREMENT_OPTIONS.map((option) => ({ ...option, disabled: option.value === 'BeforePackageAcquisition' }))
+              : PACKAGE_REQUIREMENT_OPTIONS}
             onChange={(next) => onChange({ ...value, packageRequirement: String(next) })}
             size='small'
             className='w-full'
