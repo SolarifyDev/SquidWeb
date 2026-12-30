@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Alert, Descriptions, Form, Input, Radio, Select, Switch, message } from 'antd'
-import { usePermissions } from 'contexts/PermissionContext'
 import { StatusChip } from 'components/listPage/ListPage'
 import {
   createProjectTrigger, getProjectTrigger, updateProjectTrigger, type ProjectTriggerDetail, type ProjectTriggerSummary,
@@ -8,11 +7,12 @@ import {
 import type { ProjectTriggerEditorProps } from './projectTriggerTypes'
 import { missingTriggerActionPermissions, triggerErrorBody, triggerErrorCode, triggerErrorMessage } from './projectTriggerUi'
 import {
-  describeSchedule, firstPhaseEnvironmentIds, getTimeZoneOptions, nextCronExecution, scheduledActions, scheduledConfiguration, scheduledFormValues,
+  describeSchedule, firstPhaseEnvironmentIds, formatScheduledNextDue, getTimeZoneOptions, scheduledActions, scheduledConfiguration, scheduledFormValues,
   type ScheduleFields, type ScheduledFormValues,
 } from './scheduledTrigger'
 import ScheduledTriggerSchedule from './ScheduledTriggerSchedule'
 import TriggerEditorForm from './TriggerEditorForm'
+import { useProjectTriggerPermissions } from './useProjectTriggerPermissions'
 import { useScheduledTriggerOptions } from './useScheduledTriggerOptions'
 import { loadTriggerChannelNames, loadTriggerEnvironmentNames } from './useTriggerTargets'
 
@@ -32,7 +32,7 @@ export function ScheduledTriggerActionSummary({ trigger }: { trigger: ProjectTri
 
     getProjectTrigger({ projectId: trigger.projectId, spaceId: trigger.spaceId, triggerId: trigger.id }, {
       signal: controller.signal, silentLoading: true,
-    }).then(async ({ configuration }) => {
+    }).then(async ({ configuration, nextDueAt }) => {
       if (!configuration || controller.signal.aborted) return
       const [environmentNames, channelNames] = await Promise.all([
         loadTriggerEnvironmentNames(trigger.spaceId).catch(() => new Map<number, string>()),
@@ -56,7 +56,7 @@ export function ScheduledTriggerActionSummary({ trigger }: { trigger: ProjectTri
       const scheduledAt = configuration.schedule as Partial<ScheduleFields> | undefined
       const schedule = describeSchedule(scheduledAt ?? {})
       const nextRun = scheduledAt?.type === 'CronExpression'
-        ? nextCronExecution(scheduledAt.expression, String(configuration.timeZoneId ?? 'UTC'))
+        ? formatScheduledNextDue(nextDueAt ?? trigger.nextDueAt, String(configuration.timeZoneId ?? 'UTC'))
         : undefined
       setSummary({
         action,
@@ -64,13 +64,13 @@ export function ScheduledTriggerActionSummary({ trigger }: { trigger: ProjectTri
         source: trigger.actionType === 'DeployLatestRelease' ? environmentName(configuration.sourceEnvironmentId) : undefined,
         destination,
         scheduleText: scheduledAt?.type === 'CronExpression'
-          ? (nextRun ? `next run ${nextRun}` : 'next run unavailable')
+          ? (nextRun ? `next run ${nextRun}` : schedule || 'next run unavailable')
           : schedule,
       })
     }).catch(() => {})
 
     return () => controller.abort()
-  }, [trigger.id, trigger.projectId, trigger.spaceId, trigger.revision, trigger.isAvailable, trigger.actionType])
+  }, [trigger.id, trigger.projectId, trigger.spaceId, trigger.revision, trigger.isAvailable, trigger.actionType, trigger.nextDueAt])
 
   if (!summary) return <span>{scheduledActions.find((item) => item.actionType === trigger.actionType)?.label ?? trigger.actionType}</span>
   return (
@@ -109,7 +109,7 @@ const namedOption = ({ id, name }: { id: number; name: string }) => ({ label: na
 export default function ScheduledTriggerEditor({
   scope, trigger, availableTypes, projectLifecycleId, cancelPath, onSaved, onNotFound,
 }: ProjectTriggerEditorProps) {
-  const { hasPermission } = usePermissions()
+  const { hasPermission } = useProjectTriggerPermissions(scope.projectId)
   const [form] = Form.useForm<ScheduledFormValues>()
   const [initial] = useState(() => {
     const action = scheduledActions.find((item) => trigger
@@ -134,7 +134,7 @@ export default function ScheduledTriggerEditor({
   const destinations = (options?.environments ?? []).filter((env) => !restricted || firstPhaseIds.has(env.id))
   const ready = !!options && (!restricted || !!lifecycles)
   const validDestination = destinations.some((env) => env.id === destination)
-  const actions = scheduledActions.filter((item) => !missingTriggerActionPermissions(hasPermission, item.actionType).length && options?.types.some(
+  const actions = scheduledActions.filter((item) => !missingTriggerActionPermissions(hasPermission, item.actionType, 'Scheduled').length && options?.types.some(
     (type) => type.triggerType === 'Scheduled' && type.actionType === item.actionType,
   ))
   const available = actions.some((item) => item.actionType === action)

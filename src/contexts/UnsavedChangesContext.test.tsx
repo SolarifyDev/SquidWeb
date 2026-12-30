@@ -152,3 +152,27 @@ it.each([{ delta: -1, action: 'back' }, { delta: 1, action: 'forward' }])(
     }
   },
 )
+
+it('does not push a history entry or prompt when clicking the current sidebar link', () => {
+  const pushState = vi.spyOn(window.history, 'pushState')
+  try {
+    render(
+      <MemoryRouter initialEntries={['/current']}>
+        <UnsavedChangesProvider>
+          <Guard dirty />
+          <SidebarNavLink to="/current" active>Current page</SidebarNavLink>
+          <Routes>
+            <Route path="/current" element={<div>Current page</div>} />
+          </Routes>
+        </UnsavedChangesProvider>
+      </MemoryRouter>,
+    )
+
+    fireEvent.click(screen.getByRole('link', { name: 'Current page' }))
+
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(pushState).not.toHaveBeenCalled()
+  } finally {
+    pushState.mockRestore()
+  }
+})

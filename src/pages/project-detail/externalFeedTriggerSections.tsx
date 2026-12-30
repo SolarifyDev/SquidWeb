@@ -9,6 +9,7 @@ import { getLifecycles } from 'pages/apis/lifecycle'
 import type { ProjectTriggerDetail, ProjectTriggerRun } from 'pages/apis/projectTrigger'
 import { SettingsDetailPanel } from 'pages/settings/components/DetailFormTemplate'
 import { formatTriggerDate, triggerRunStates } from './projectTriggerUi'
+import { useProjectTriggerPermissions } from './useProjectTriggerPermissions'
 import {
   externalFeedKindLabel,
   filterExternalFeedSourceRows,
@@ -271,6 +272,8 @@ export function CreateReleaseTriggerHistory({
   onTogglePanel,
 }: CreateReleaseTriggerHistoryProps) {
   const [expanded, setExpanded] = useState<Partial<Record<HistoryPanelKey, boolean>>>({})
+  const { hasPermission } = useProjectTriggerPermissions(trigger.projectId)
+  const canViewRelease = hasPermission('ReleaseView')
   const orderedRuns = useMemo(
     () => runs.slice().sort((left, right) => right.observedAt.localeCompare(left.observedAt)),
     [runs],
@@ -285,9 +288,11 @@ export function CreateReleaseTriggerHistory({
   const executionSummary = historyStatus ?? (latestRun
     ? `${latestOutcome} · ${formatTriggerDate(latestRun.observedAt)}`
     : checkSummary)
-  const releaseSummary = lastReleaseId != null
-    ? `Release ${lastReleaseVersion ?? `#${lastReleaseId}`} on ${formatTriggerDate(lastReleaseAt)}`
-    : historyStatus ?? "This trigger hasn't created a release yet."
+  const releaseSummary = !canViewRelease
+    ? 'Viewing releases requires ReleaseView.'
+    : lastReleaseId != null
+      ? `Release ${lastReleaseVersion ?? `#${lastReleaseId}`} on ${formatTriggerDate(lastReleaseAt)}`
+      : historyStatus ?? "This trigger hasn't created a release yet."
 
   const isOpen = (key: HistoryPanelKey) => (openPanel ? openPanel(key) : !!expanded[key])
   const toggle = (key: HistoryPanelKey) => {
@@ -366,7 +371,7 @@ export function CreateReleaseTriggerHistory({
         onToggle={() => toggle('lastRelease')}
         hasBorder={false}
       >
-        {lastReleaseId == null ? (
+        {!canViewRelease || lastReleaseId == null ? (
           <p className="m-0 text-[13.5px] text-[var(--sq-text-secondary)]">{releaseSummary}</p>
         ) : (
           <p className="m-0 text-[13.5px] text-[var(--sq-text-secondary)]">

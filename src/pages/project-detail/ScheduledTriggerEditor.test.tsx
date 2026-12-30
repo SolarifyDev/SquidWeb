@@ -3,7 +3,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { axiosInstance } from 'utils/request'
 import ProjectTriggers from './ProjectTriggers'
-import { getTimeZoneOptions, nextCronExecution, scheduledActions, scheduledConfiguration, scheduledFormValues, type ScheduleFields } from './scheduledTrigger'
+import { firstPhaseEnvironmentIds, formatScheduledNextDue, getTimeZoneOptions, scheduledActions, scheduledConfiguration, scheduledFormValues, type ScheduleFields } from './scheduledTrigger'
 
 const { canCreateRelease } = vi.hoisted(() => ({ canCreateRelease: vi.fn(() => true) }))
 vi.mock('contexts/PermissionContext', () => ({
@@ -271,13 +271,18 @@ it.each([
   })
 })
 
-it('handles unrecognized time zones and Quartz cron syntax without crashing or hanging', () => {
+it('handles unrecognized time zones, formats backend nextDueAt, and includes phases after optional first phases', () => {
   const options = getTimeZoneOptions(['Eastern Standard Time'])
   expect(options).toContainEqual({ id: 'Eastern Standard Time', displayName: 'Eastern Standard Time' })
 
-  expect(nextCronExecution('30 0 9 * * MON-FRI', 'UTC')).toBeDefined()
-  expect(nextCronExecution('0 0/15 * * * ?', 'UTC')).toBeDefined()
-  expect(nextCronExecution('0 0 9 31 2 ?', 'UTC')).toBeUndefined()
-  expect(nextCronExecution('0 ,5 * * * ?', 'UTC')).toBeUndefined()
-  expect(nextCronExecution('0 5/ * * * ?', 'UTC')).toBeUndefined()
+  expect(formatScheduledNextDue('2026-12-31T09:00:00Z', 'UTC')).toContain('Dec 31, 2026')
+  expect(formatScheduledNextDue('2026-12-31T09:00:00Z', 'Eastern Standard Time')).toBeDefined()
+  expect(formatScheduledNextDue(null, 'UTC')).toBeUndefined()
+
+  const eligible = firstPhaseEnvironmentIds([
+    { id: 1, lifecycleId: 12, name: 'Dev', sortOrder: 0, automaticDeploymentTargetIds: [8], optionalDeploymentTargetIds: [], minimumEnvironmentsBeforePromotion: 0, isOptionalPhase: true, isPriorityPhase: false },
+    { id: 2, lifecycleId: 12, name: 'Test', sortOrder: 1, automaticDeploymentTargetIds: [], optionalDeploymentTargetIds: [9], minimumEnvironmentsBeforePromotion: 1, isOptionalPhase: false, isPriorityPhase: false },
+    { id: 3, lifecycleId: 12, name: 'Prod', sortOrder: 2, automaticDeploymentTargetIds: [10], optionalDeploymentTargetIds: [], minimumEnvironmentsBeforePromotion: 1, isOptionalPhase: false, isPriorityPhase: false },
+  ])
+  expect([...eligible]).toEqual([8, 9])
 })

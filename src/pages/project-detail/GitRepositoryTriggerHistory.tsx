@@ -8,13 +8,13 @@ import {
   CodeOutlined,
   MinusCircleFilled,
 } from '@ant-design/icons'
-import { usePermissions } from 'contexts/PermissionContext'
 import { useSpace } from 'contexts/SpaceContext'
 import { getRelease } from 'pages/apis/release'
 import { getProjectTriggerHistory, type ProjectTriggerDetail, type ProjectTriggerRun, type ProjectTriggerScope } from 'pages/apis/projectTrigger'
 import { SettingsDetailPanel } from 'pages/settings/components/DetailFormTemplate'
 import type { TriggerSectionExpansion } from './TriggerEditorForm'
 import { triggerErrorMessage, TRIGGER_PAGE_SIZE } from './projectTriggerUi'
+import { useProjectTriggerPermissions } from './useProjectTriggerPermissions'
 
 const runOutcomes: Record<string, { label: string; icon: 'success' | 'danger' | 'neutral' }> = {
   Pending: { label: 'Pending', icon: 'neutral' },
@@ -97,7 +97,7 @@ export default function GitRepositoryTriggerHistory({
   const projectPath = `/${space.slug}/projects/${encodeURIComponent(projectName)}`
   const [reload, setReload] = useState(0)
   const [releaseReload, setReleaseReload] = useState(0)
-  const { hasPermission } = usePermissions()
+  const { hasPermission } = useProjectTriggerPermissions(projectId)
   const canViewRelease = hasPermission('ReleaseView')
   const latestRun = runs[0]
   const noRuns = !loading && !error && !latestRun

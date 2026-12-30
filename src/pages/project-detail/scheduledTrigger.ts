@@ -109,8 +109,14 @@ export function scheduledConfiguration(values: ScheduledFormValues) {
 }
 
 export function firstPhaseEnvironmentIds(phases: LifecyclePhaseDto[]) {
-  const [first] = [...phases].sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id)
-  return new Set([...(first?.automaticDeploymentTargetIds ?? []), ...(first?.optionalDeploymentTargetIds ?? [])])
+  const ordered = [...phases].sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id)
+  const ids = new Set<number>()
+  for (const phase of ordered) {
+    for (const id of phase.automaticDeploymentTargetIds ?? []) ids.add(id)
+    for (const id of phase.optionalDeploymentTargetIds ?? []) ids.add(id)
+    if (!phase.isOptionalPhase) break
+  }
+  return ids
 }
 
 export function describeSchedule(schedule: Partial<ScheduleFields>) {
@@ -128,91 +134,15 @@ export function describeSchedule(schedule: Partial<ScheduleFields>) {
   }
 }
 
-function cronValues(field: string, min: number, max: number, names: Record<string, number> = {}) {
-  const values = new Set<number>()
-  for (const part of field.toUpperCase().split(',')) {
-    if (!part) return null
-    const slashParts = part.split('/')
-    if (slashParts.length > 2) return null
-    const [range, stepText] = slashParts
-    if (!range || (slashParts.length === 2 && !stepText)) return null
-    const step = stepText ? Number(stepText) : 1
-    if (!Number.isInteger(step) || step < 1) return null
-    const [startText, endText] = range === '*' || range === '?' ? [String(min), String(max)]
-      : range.includes('-') ? range.split('-')
-        : stepText != null ? [range, String(max)] : [range, range]
-    if (!startText || !endText) return null
-    const start = names[startText] ?? Number(startText)
-    const end = names[endText] ?? Number(endText)
-    if (!Number.isInteger(start) || !Number.isInteger(end) || start < min || end > max || start > end) return null
-    for (let value = start; value <= end; value += step) values.add(value)
-  }
-  return values.size > 0 ? values : null
-}
-
-export function nextCronExecution(expression: string | undefined, timeZone: string) {
-  const fields = expression?.trim().split(/\s+/) ?? []
-  if (fields.length !== 6 && fields.length !== 7) return undefined
-  const [seconds, minutes, hours, monthDays, months, weekDays, years] = fields
-  const secondsSet = cronValues(seconds, 0, 59)
-  const minutesSet = cronValues(minutes, 0, 59)
-  const hoursSet = cronValues(hours, 0, 23)
-  const monthDaysSet = cronValues(monthDays, 1, 31)
-  const monthNames = { JAN: 1, FEB: 2, MAR: 3, APR: 4, MAY: 5, JUN: 6, JUL: 7, AUG: 8, SEP: 9, OCT: 10, NOV: 11, DEC: 12 }
-  const monthsSet = cronValues(months, 1, 12, monthNames)
-  const weekDayNames = { SUN: 1, MON: 2, TUE: 3, WED: 4, THU: 5, FRI: 6, SAT: 7 }
-  const weekDaysSet = cronValues(weekDays, 1, 7, weekDayNames)
-  const yearsSet = years ? cronValues(years, 1970, 2199) : null
-  if (!secondsSet || !minutesSet || !hoursSet || !monthDaysSet || !monthsSet || !weekDaysSet || (years && !yearsSet)) return undefined
-
-  let formatter: Intl.DateTimeFormat
+export function formatScheduledNextDue(nextDueAt: string | null | undefined, timeZone: string) {
+  if (!nextDueAt) return undefined
+  const date = new Date(nextDueAt)
+  if (Number.isNaN(date.getTime())) return undefined
   try {
-    formatter = new Intl.DateTimeFormat('en-US', {
-      timeZone, year: 'numeric', month: 'numeric', day: 'numeric', weekday: 'short',
-      hour: 'numeric', minute: 'numeric', hourCycle: 'h23',
-    })
+    return new Intl.DateTimeFormat('en-US', {
+      timeZone, year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+    }).format(date)
   } catch {
-    return undefined
+    return date.toLocaleString()
   }
-
-  const firstSecond = Math.min(...secondsSet)
-  const maxYear = yearsSet ? Math.max(...yearsSet) : null
-  const date = new Date()
-  date.setUTCSeconds(0, 0)
-  date.setUTCMinutes(date.getUTCMinutes() + 1)
-  const limit = date.getTime() + 366 * 24 * 60 * 60 * 1000
-  const days = { Sun: 1, Mon: 2, Tue: 3, Wed: 4, Thu: 5, Fri: 6, Sat: 7 }
-  while (date.getTime() <= limit) {
-    const parts = Object.fromEntries(formatter.formatToParts(date).map(({ type, value }) => [type, value]))
-    const year = Number(parts.year)
-    if (maxYear != null && year > maxYear) return undefined
-    const month = Number(parts.month)
-    const day = Number(parts.day)
-    const weekday = days[parts.weekday as keyof typeof days] ?? 0
-    const hour = Number(parts.hour)
-    const minute = Number(parts.minute)
-    const dayMatches = monthDaysSet.has(day)
-    const weekdayMatches = weekDaysSet.has(weekday)
-    const calendarDayMatches = monthDays === '?' ? weekdayMatches
-      : weekDays === '?' ? dayMatches
-        : monthDays === '*' ? weekdayMatches
-          : weekDays === '*' ? dayMatches
-            : dayMatches || weekdayMatches
-    if (!monthsSet.has(month) || !calendarDayMatches || (yearsSet && !yearsSet.has(year))) {
-      date.setUTCMinutes(date.getUTCMinutes() + (hour < 22 ? (22 - hour) * 60 : minute < 59 ? 59 - minute : 1))
-      continue
-    }
-    if (!hoursSet.has(hour)) {
-      date.setUTCMinutes(date.getUTCMinutes() + (minute < 29 ? 29 - minute : minute > 30 && minute < 59 ? 59 - minute : 1))
-      continue
-    }
-    if (minutesSet.has(minute)) {
-      date.setUTCSeconds(firstSecond, 0)
-      return new Intl.DateTimeFormat('en-US', {
-        timeZone, year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
-      }).format(date)
-    }
-    date.setUTCMinutes(date.getUTCMinutes() + 1)
-  }
-  return undefined
 }

@@ -4,6 +4,13 @@ import { missingTriggerActionPermissions, triggerActionPermissions } from './pro
 describe('trigger action permissions', () => {
   it('requires ReleaseCreate and FeedView to create a release from an external feed', () => {
     expect(triggerActionPermissions('CreateRelease')).toEqual(['ReleaseCreate', 'FeedView'])
+    expect(triggerActionPermissions('CreateRelease', 'ExternalFeed')).toEqual(['ReleaseCreate', 'FeedView'])
+  })
+
+  it('requires only ReleaseCreate for Git repository triggers', () => {
+    expect(triggerActionPermissions('CreateRelease', 'GitRepository')).toEqual(['ReleaseCreate'])
+    const canCreateReleaseOnly = (permission: string) => permission === 'ReleaseCreate'
+    expect(missingTriggerActionPermissions(canCreateReleaseOnly, 'CreateRelease', 'GitRepository')).toEqual([])
   })
 
   it('requires DeploymentCreate for deployment actions', () => {

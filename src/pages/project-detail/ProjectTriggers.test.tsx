@@ -3,6 +3,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { changeProjectTrigger, getProjectTriggers, getProjectTriggerTypes, type ProjectTriggerSummary } from 'pages/apis/projectTrigger'
 import ProjectDetail from './index'
+import { ProjectContext } from './ProjectContext'
 import ProjectTriggers from './ProjectTriggers'
 
 vi.mock('contexts/PermissionContext', () => ({
@@ -235,4 +236,26 @@ it('combines advanced filters and loads matches beyond the first API page', asyn
 
   fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
   expect(await screen.findByRole('link', { name: 'Web targets' })).toBeInTheDocument()
+})
+
+it('uses project-scoped mine permissions for Create Trigger instead of only global permissions', async () => {
+  render(
+    <MemoryRouter initialEntries={['/Spaces-1/projects/web/triggers']}>
+      <ProjectContext.Provider
+        value={{
+          project: { id: 17, spaceId: 1, slug: 'web', name: 'Web' } as never,
+          projectGroup: null,
+          mine: { projectId: 17, permissions: [{ permission: 'ProjectView', allEnvironments: true, environmentIds: [] }], asMember: [] },
+          reloadMine: vi.fn(),
+        }}
+      >
+        <Routes>
+          <Route path="/:spaceId/projects/:projectName/triggers/*" element={<ProjectTriggers />} />
+        </Routes>
+      </ProjectContext.Provider>
+    </MemoryRouter>,
+  )
+
+  expect(await screen.findByText(/No triggers configured\./)).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Create Trigger' })).toBeNull()
 })

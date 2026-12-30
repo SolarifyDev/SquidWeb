@@ -46,12 +46,13 @@ export function formatTriggerDate(value: string | null | undefined) {
 
 /**
  * Extra permissions the backend checks when a trigger action is created, updated or enabled, on top of ProjectEdit.
- * CreateRelease also reads the bound feed, so it needs FeedView; deployment actions need DeploymentCreate.
+ * ExternalFeed CreateRelease reads bound feeds, so it needs FeedView; GitRepository CreateRelease only needs
+ * ReleaseCreate on the frontend (packages are optional); deployment actions need DeploymentCreate.
  */
-export function triggerActionPermissions(actionType: string): string[] {
+export function triggerActionPermissions(actionType: string, triggerType?: string): string[] {
   switch (actionType) {
     case 'CreateRelease':
-      return ['ReleaseCreate', 'FeedView']
+      return triggerType === 'GitRepository' ? ['ReleaseCreate'] : ['ReleaseCreate', 'FeedView']
     case 'AutoDeploy':
     case 'DeployLatestRelease':
     case 'DeployLatestReleaseToEnvironment':
@@ -66,6 +67,7 @@ export function triggerActionPermissions(actionType: string): string[] {
 export function missingTriggerActionPermissions(
   hasPermission: (permission: string) => boolean,
   actionType: string,
+  triggerType?: string,
 ): string[] {
-  return triggerActionPermissions(actionType).filter((permission) => !hasPermission(permission))
+  return triggerActionPermissions(actionType, triggerType).filter((permission) => !hasPermission(permission))
 }

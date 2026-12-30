@@ -1,5 +1,5 @@
 import React from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useResolvedPath } from 'react-router-dom'
 import { prefetchRoute } from 'routes'
 import { useUnsavedChanges } from 'contexts/UnsavedChangesContext'
 
@@ -61,6 +61,8 @@ export function SidebarNavLink({
 }) {
   const warm = () => prefetchRoute(to)
   const navigate = useNavigate()
+  const location = useLocation()
+  const target = useResolvedPath(to)
   const { confirmNavigation } = useUnsavedChanges()
 
   const handleClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
@@ -68,6 +70,13 @@ export function SidebarNavLink({
       return
     }
     event.preventDefault()
+    if (
+      target.pathname === location.pathname
+      && target.search === location.search
+      && target.hash === location.hash
+    ) {
+      return
+    }
     confirmNavigation(() => navigate(to))
   }
 

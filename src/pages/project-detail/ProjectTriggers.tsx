@@ -4,7 +4,6 @@ import { ArrowRightOutlined, DownOutlined, FilterOutlined, MoreOutlined, PlusOut
 import { Alert, Descriptions, Dropdown, Modal, Pagination, Select, message, type MenuProps } from 'antd'
 import { EmptyState, ListSearch, StatusChip } from 'components/listPage/ListPage'
 import { CalmLoadingPlaceholder } from 'components/ui/SmoothLoading'
-import { usePermissions } from 'contexts/PermissionContext'
 import { useSpace } from 'contexts/SpaceContext'
 import {
   changeProjectTrigger,
@@ -29,6 +28,7 @@ import ExternalFeedTriggerDetail, { type ExternalFeedTriggerDetailHandle } from 
 import { externalFeedCreateRelease } from './externalFeedTriggerModel'
 import { findProjectTriggerType, projectTriggerTypeLabel, projectTriggerTypes } from './projectTriggerTypes'
 import { formatTriggerDate, formatTriggerLabel, missingTriggerActionPermissions, triggerErrorCode, triggerErrorMessage, TRIGGER_PAGE_SIZE } from './projectTriggerUi'
+import { useProjectTriggerPermissions } from './useProjectTriggerPermissions'
 import './triggerTypePicker.css'
 
 interface TriggerPageProps {
@@ -227,7 +227,7 @@ function TriggerActions({
 
 function TriggerList({ scope, basePath }: TriggerPageProps) {
   const navigate = useNavigate()
-  const { hasPermission } = usePermissions()
+  const { hasPermission } = useProjectTriggerPermissions(scope.projectId)
   const canEdit = hasPermission('ProjectEdit')
   const [filterText, setFilterText] = useState('')
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false)
@@ -418,11 +418,6 @@ function TriggerList({ scope, basePath }: TriggerPageProps) {
             <button type="button" className="sq-btn sq-btn-neutral" onClick={clearFilters}>
               Clear filters
             </button>
-          ) : canEdit ? (
-            <button type="button" className="sq-btn sq-btn-primary" onClick={() => navigate(`${basePath}/new`)}>
-              <PlusOutlined aria-hidden />
-              <span>Create Trigger</span>
-            </button>
           ) : undefined}
         />
       ) : (
@@ -448,7 +443,7 @@ function TriggerList({ scope, basePath }: TriggerPageProps) {
               <tbody className="text-[13px] text-[var(--sq-text-secondary)] [&_td]:py-3 [&_td]:align-middle">
                 {visibleItems.map((trigger) => {
                   const registration = findProjectTriggerType(trigger)
-                  const missingPermissions = missingTriggerActionPermissions(hasPermission, trigger.actionType)
+                  const missingPermissions = missingTriggerActionPermissions(hasPermission, trigger.actionType, trigger.triggerType)
                   const TypeIcon = registration?.Icon
                   const ActionSummary = registration?.ActionSummary
                   const channel = trigger.channelName || (trigger.channelId != null ? `Channel #${trigger.channelId}` : null)
@@ -517,7 +512,7 @@ function TriggerList({ scope, basePath }: TriggerPageProps) {
 function NewTrigger({ scope, basePath, projectLifecycleId }: TriggerPageProps) {
   const { typeId } = useParams()
   const navigate = useNavigate()
-  const { hasPermission, loading: loadingPermissions } = usePermissions()
+  const { hasPermission, loading: loadingPermissions } = useProjectTriggerPermissions(scope.projectId)
   const canEdit = hasPermission('ProjectEdit')
   const [types, setTypes] = useState<ProjectTriggerType[] | null>(null)
   const [previewId, setPreviewId] = useState(typeId)
@@ -555,12 +550,12 @@ function NewTrigger({ scope, basePath, projectLifecycleId }: TriggerPageProps) {
   const preview = choices.find((choice) => choice.id === previewId) ?? choices.find((choice) => choice.supported) ?? choices[0]
   const selected = choices.find((choice) => choice.id === typeId)
   const permittedTypes = useMemo(() => types?.filter((type) =>
-    missingTriggerActionPermissions(hasPermission, type.actionType).length === 0,
+    missingTriggerActionPermissions(hasPermission, type.actionType, type.triggerType).length === 0,
   ), [types, hasPermission])
   // A single permitted action is enough to open a multi-action editor.
   const selectedMissing = selected ? (types ?? [])
     .filter((type) => findProjectTriggerType(type) === selected.registration)
-    .map((type) => missingTriggerActionPermissions(hasPermission, type.actionType))
+    .map((type) => missingTriggerActionPermissions(hasPermission, type.actionType, type.triggerType))
     .sort((a, b) => a.length - b.length)[0] ?? [] : []
   if (selected?.supported && canEdit && !loadingPermissions && selectedMissing.length === 0) {
     return (
@@ -694,7 +689,7 @@ function TriggerDetailRoute({ scope, basePath, projectLifecycleId, edit = false 
 
 function TriggerDetail({ scope, basePath, projectLifecycleId, triggerId, edit }: TriggerPageProps & { triggerId: number; edit: boolean }) {
   const navigate = useNavigate()
-  const { hasPermission, loading: loadingPermissions } = usePermissions()
+  const { hasPermission, loading: loadingPermissions } = useProjectTriggerPermissions(scope.projectId)
   const canEdit = hasPermission('ProjectEdit')
   const [trigger, setTrigger] = useState<ProjectTriggerDetail | null>(null)
   const [loading, setLoading] = useState(true)
@@ -739,7 +734,7 @@ function TriggerDetail({ scope, basePath, projectLifecycleId, triggerId, edit }:
     : undefined
   const busy = loading || loadingPermissions
   // Enabling/editing re-validates the action on the server; show missing extra permissions instead of letting a click answer 403.
-  const missingActionPermissions = trigger ? missingTriggerActionPermissions(hasPermission, trigger.actionType) : []
+  const missingActionPermissions = trigger ? missingTriggerActionPermissions(hasPermission, trigger.actionType, trigger.triggerType) : []
   const canEnable = missingActionPermissions.length === 0
   if (!busy && edit && !isGitRepository && !isExternalFeed && trigger && registration && canEdit && canEnable) {
     return (

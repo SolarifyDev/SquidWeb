@@ -119,7 +119,7 @@ function renderAt(path: string) {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  hasPermission.mockImplementation((permission) => ['ProjectEdit', 'ReleaseCreate', 'FeedView', 'DeploymentCreate'].includes(permission))
+  hasPermission.mockImplementation((permission) => ['ProjectEdit', 'ReleaseCreate', 'ReleaseView', 'FeedView', 'DeploymentCreate'].includes(permission))
   vi.mocked(getProjectTriggerTypes).mockResolvedValue([{ triggerType: 'ExternalFeed', actionType: 'CreateRelease' }])
   vi.mocked(getProjectTriggers).mockResolvedValue({ totalCount: 1, items: [summary] })
   vi.mocked(getProjectTrigger).mockResolvedValue(detail)
@@ -533,4 +533,13 @@ it('does not label stored packages as removed from the process when feeds fail t
   expect(await screen.findByText('Deploy API')).toBeInTheDocument()
   expect(await screen.findByText('Feed access forbidden')).toBeInTheDocument()
   expect(screen.queryByText('No longer in the deployment process')).toBeNull()
+})
+
+it('states ReleaseView is required instead of claiming no release was created', async () => {
+  hasPermission.mockImplementation((permission) => ['ProjectEdit', 'ReleaseCreate', 'FeedView'].includes(permission))
+  vi.mocked(getProjectTrigger).mockResolvedValue({ ...detail, lastReleaseId: null })
+  renderAt('31')
+
+  await waitFor(() => expect(screen.getAllByText('Viewing releases requires ReleaseView.').length).toBeGreaterThan(0))
+  expect(screen.queryByText(/hasn't created a release/)).toBeNull()
 })

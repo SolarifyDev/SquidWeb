@@ -796,8 +796,8 @@ it('keeps redacted and missing branch sources separate from main', () => {
   expect(readGitRepositorySources([step(9, 'Deploy', 'Script', repository.url, '#{Branch}')])[0].isSupported).toBe(false)
 })
 
-it.each(['ReleaseCreate', 'FeedView'])('keeps Git details read-only and blocks enabling without %s', async (missing) => {
-  hasPermission.mockImplementation((permission) => permission !== missing)
+it('keeps Git details read-only and blocks enabling without ReleaseCreate', async () => {
+  hasPermission.mockImplementation((permission) => permission !== 'ReleaseCreate')
   vi.mocked(getProjectTrigger).mockResolvedValue({ ...trigger, isDisabled: true })
   renderTriggerDetail()
   await screen.findByText('Last Trigger Execution')
@@ -806,7 +806,17 @@ it.each(['ReleaseCreate', 'FeedView'])('keeps Git details read-only and blocks e
   fireEvent.click(screen.getByRole('button', { name: 'Actions' }))
   const enable = await screen.findByRole('menuitem', { name: /^Enable/ })
   expect(enable).toHaveAttribute('aria-disabled', 'true')
-  expect(enable).toHaveTextContent(`Enabling requires ${missing}.`)
+  expect(enable).toHaveTextContent('Enabling requires ReleaseCreate.')
+})
+
+it('allows editing and enabling Git triggers without FeedView', async () => {
+  hasPermission.mockImplementation((permission) => permission !== 'FeedView')
+  vi.mocked(getProjectTrigger).mockResolvedValue({ ...trigger, isDisabled: true })
+  renderTriggerDetail()
+  expect(await screen.findByLabelText('Name')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Actions' }))
+  const enable = await screen.findByRole('menuitem', { name: /^Enable/ })
+  expect(enable).not.toHaveAttribute('aria-disabled', 'true')
 })
 
 it('reports baseline checks without a run and respects release permissions', async () => {
