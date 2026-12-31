@@ -8,6 +8,9 @@ export interface ReleaseDto {
   projectId: number
   projectVariableSetSnapshotId?: number
   projectDeploymentProcessSnapshotId?: number
+  deploymentCount?: number
+  deploymentEnvironments?: string[]
+  hasHiddenEnvironments?: boolean
   spaceId: number
   assembled: string
   lastModified?: string
@@ -47,6 +50,9 @@ interface GetReleaseByIdResponseDto {
   projectId: number
   projectVariableSetSnapshotId?: number
   projectDeploymentProcessSnapshotId?: number
+  deploymentCount?: number
+  deploymentEnvironments?: string[]
+  hasHiddenEnvironments?: boolean
   spaceId: number
   assembled?: string
   createdDate?: string
@@ -101,11 +107,14 @@ export async function createRelease(command: CreateReleaseCommand) {
 }
 
 export interface DeleteReleaseCommand {
+  expectedDeploymentCount?: number
   releaseId: number
 }
 
 export async function deleteRelease(command: DeleteReleaseCommand): Promise<void> {
-  await apiV2.delete(`/v2/releases/${command.releaseId}`)
+  const count = command.expectedDeploymentCount
+  const confirmation = count ? `?deleteDeployments=true&expectedDeploymentCount=${count}` : ''
+  await apiV2.delete(`/v2/releases/${command.releaseId}${confirmation}`)
 }
 
 export interface UpdateReleaseVariablesCommand {
