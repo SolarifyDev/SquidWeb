@@ -8,7 +8,7 @@ import ReleaseDetail from './ReleaseDetail'
 const release: ReleaseDto = { id: 12, version: '1.2.3', channelId: 2, projectId: 3, spaceId: 4, assembled: '2026-01-01' }
 
 vi.mock('contexts/PermissionContext', () => ({ usePermissions: () => ({ hasPermission: () => false }) }))
-vi.mock('pages/apis/release', () => ({ deleteRelease: vi.fn(), getRelease: vi.fn(async () => release) }))
+vi.mock('pages/apis/release', () => ({ deleteRelease: vi.fn(), getRelease: vi.fn(async () => ({ ...release, deploymentCount: 0, canDelete: true, hasHiddenEnvironments: false })) }))
 vi.mock('./DeploymentHistory', () => ({ default: () => null }))
 vi.mock('./releaseDetailData', () => ({
   useReleasePage: () => ({ loading: false, data: { release, environments: [], progression: null } }),
