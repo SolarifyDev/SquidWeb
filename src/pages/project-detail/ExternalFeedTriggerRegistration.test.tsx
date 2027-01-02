@@ -543,3 +543,40 @@ it('states ReleaseView is required instead of claiming no release was created', 
   await waitFor(() => expect(screen.getAllByText('Viewing releases requires ReleaseView.').length).toBeGreaterThan(0))
   expect(screen.queryByText(/hasn't created a release/)).toBeNull()
 })
+
+it('echoes, preserves, and clears useDefaultReleaseVersioning on the External Feed detail page', async () => {
+  vi.mocked(getProjectTrigger).mockResolvedValue({
+    ...detail,
+    configuration: {
+      schemaVersion: 1,
+      channelId: 7,
+      sources: [{ actionName: 'Deploy API', packageReferenceName: 'api' }],
+      useDefaultReleaseVersioning: true,
+    },
+  })
+  renderAt('31')
+
+  const checkbox = await screen.findByRole('checkbox', { name: 'Use default Squid release versioning' })
+  expect(checkbox).toBeChecked()
+
+  fireEvent.click(within(screen.getByRole('row', { name: /Deploy Chart/ })).getByRole('checkbox'))
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+  await waitFor(() => expect(updateProjectTrigger).toHaveBeenCalledWith(expect.objectContaining({
+    configuration: {
+      schemaVersion: 1,
+      channelId: 7,
+      sources: [
+        { actionName: 'Deploy API', packageReferenceName: 'api' },
+        { actionName: 'Deploy Chart', packageReferenceName: 'platform-chart' },
+      ],
+      useDefaultReleaseVersioning: true,
+    },
+  })))
+
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'Use default Squid release versioning' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(updateProjectTrigger).toHaveBeenCalledTimes(2))
+  const secondConfig = vi.mocked(updateProjectTrigger).mock.calls[1][0].configuration
+  expect('useDefaultReleaseVersioning' in secondConfig).toBe(false)
+})

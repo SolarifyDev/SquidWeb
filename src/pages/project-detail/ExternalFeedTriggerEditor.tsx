@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Form, Alert, Input, Select, message } from 'antd'
+import { Form, Alert, Checkbox, Input, Select, message } from 'antd'
 import { StatusChip } from 'components/listPage/ListPage'
 import {
   createProjectTrigger,
@@ -25,6 +25,7 @@ interface TriggerFormValues {
   name: string
   description: string
   channelId?: number
+  useDefaultReleaseVersioning: boolean
 }
 
 function isRevisionConflict(error: unknown) {
@@ -67,6 +68,7 @@ export default function ExternalFeedTriggerEditor({
     name: trigger?.name ?? '',
     description: trigger?.description ?? '',
     channelId: initialRead.channelId ?? undefined,
+    useDefaultReleaseVersioning: initialRead.useDefaultReleaseVersioning,
   }))
   const [sourceError, setSourceError] = useState('')
   const [saving, setSaving] = useState(false)
@@ -118,6 +120,11 @@ export default function ExternalFeedTriggerEditor({
         setRepairSelectionRequired(read.channelId == null)
         form.setFieldValue('channelId', read.channelId ?? undefined)
         setSelectedKeys(read.sources.map(externalFeedSourceKey))
+        if (Boolean(form.getFieldValue('useDefaultReleaseVersioning')) === initialRead.useDefaultReleaseVersioning || latest.configuration == null) {
+          form.setFieldValue('useDefaultReleaseVersioning', read.useDefaultReleaseVersioning)
+        }
+      } else if (Boolean(form.getFieldValue('useDefaultReleaseVersioning')) === initialRead.useDefaultReleaseVersioning) {
+        form.setFieldValue('useDefaultReleaseVersioning', readExternalFeedConfiguration(latest.configuration).useDefaultReleaseVersioning)
       }
       setCurrent(latest)
       setRefreshRequired(false)
@@ -143,7 +150,7 @@ export default function ExternalFeedTriggerEditor({
       setSourceError('Wait for the package references and external feeds to load before saving.')
       return
     }
-    const { configuration, problem } = prepareConfiguration(values.channelId, current?.configuration)
+    const { configuration, problem } = prepareConfiguration(values.channelId, current?.configuration, values.useDefaultReleaseVersioning === true)
     if (!configuration) {
       setSourceError(problem)
       document.getElementById('trigger-sources')?.scrollIntoView({ block: 'center' })
@@ -270,6 +277,14 @@ export default function ExternalFeedTriggerEditor({
             />
           )}
           {lifecyclePreview}
+          <Form.Item
+            name="useDefaultReleaseVersioning"
+            valuePropName="checked"
+            className="!mb-0 !mt-3"
+            extra="Override custom or unrecognized release versioning strategies (such as projects imported from Octopus) with Squid's default numeric versioning."
+          >
+            <Checkbox>Use default Squid release versioning</Checkbox>
+          </Form.Item>
         </>
       ),
     },

@@ -26,6 +26,7 @@ const trigger = {
 let supportedActions = scheduledActions.map((action) => action.actionType)
 let channelListCode = 200
 let revision = 2
+let triggerActionType = trigger.actionType
 let configuration: object | null = trigger.configuration
 
 beforeEach(() => {
@@ -36,6 +37,7 @@ beforeEach(() => {
   channelListCode = 200
   writes.mockReset().mockReturnValue(200)
   revision = 2
+  triggerActionType = trigger.actionType
   configuration = trigger.configuration
   axiosInstance.defaults.adapter = async (config) => {
     let data: unknown
@@ -70,7 +72,7 @@ beforeEach(() => {
         break
       case base + '/31':
         if (config.method === 'get') {
-          data = { ...trigger, revision, configuration }
+          data = { ...trigger, actionType: triggerActionType, revision, configuration }
           break
         }
         // Updates and creates return the same revision envelope.
@@ -285,4 +287,82 @@ it('handles unrecognized time zones, formats backend nextDueAt, and includes pha
     { id: 3, lifecycleId: 12, name: 'Prod', sortOrder: 2, automaticDeploymentTargetIds: [10], optionalDeploymentTargetIds: [], minimumEnvironmentsBeforePromotion: 1, isOptionalPhase: false, isPriorityPhase: false },
   ])
   expect([...eligible]).toEqual([8, 9])
+})
+
+it('preserves useDefaultReleaseVersioning only for DeployNewRelease and strips it when switching actions', () => {
+  const base = {
+    ...scheduledFormValues('DeployNewRelease'),
+    daysOfWeek: ['Monday'],
+    timeZoneId: zone.id,
+    channelId: 4,
+    destinationEnvironmentId: 9,
+  }
+  const withoutFlag = scheduledConfiguration(base)
+  expect('useDefaultReleaseVersioning' in withoutFlag).toBe(false)
+
+  const withFlag = scheduledConfiguration({ ...base, useDefaultReleaseVersioning: true })
+  expect(withFlag).toMatchObject({ useDefaultReleaseVersioning: true })
+
+  const deployLatest = scheduledConfiguration({
+    ...base,
+    actionType: 'DeployLatestRelease',
+    sourceEnvironmentId: 8,
+    useDefaultReleaseVersioning: true,
+  })
+  expect('useDefaultReleaseVersioning' in deployLatest).toBe(false)
+
+  const deployLatestToEnv = scheduledConfiguration({
+    ...base,
+    actionType: 'DeployLatestReleaseToEnvironment',
+    useDefaultReleaseVersioning: true,
+  })
+  expect('useDefaultReleaseVersioning' in deployLatestToEnv).toBe(false)
+})
+
+it('echoes and preserves useDefaultReleaseVersioning when editing a DeployNewRelease trigger', async () => {
+  triggerActionType = 'DeployNewRelease'
+  configuration = {
+    schemaVersion: 1,
+    timeZoneId: zone.id,
+    channelId: 4,
+    destinationEnvironmentId: 9,
+    useDefaultReleaseVersioning: true,
+    schedule: { type: 'Daily', interval: 'Once', daysOfWeek: ['Monday'], startTime: '09:00' },
+  }
+  openPage('31/edit')
+  const submit = await screen.findByRole('button', { name: 'Save changes' })
+  await waitFor(() => expect(submit).toBeEnabled())
+
+  const toggle = screen.getByRole('switch', { name: 'Use default Squid release versioning' })
+  expect(toggle).toBeChecked()
+
+  fireEvent.change(screen.getByLabelText('Start time'), { target: { value: '10:00' } })
+  fireEvent.click(submit)
+  await waitFor(() => expect(writes).toHaveBeenCalledWith(expect.objectContaining({
+    actionType: 'DeployNewRelease',
+    configuration: expect.objectContaining({ useDefaultReleaseVersioning: true }),
+  })))
+})
+
+it('removes useDefaultReleaseVersioning when switching away from DeployNewRelease', async () => {
+  triggerActionType = 'DeployNewRelease'
+  configuration = {
+    schemaVersion: 1,
+    timeZoneId: zone.id,
+    channelId: 4,
+    destinationEnvironmentId: 9,
+    useDefaultReleaseVersioning: true,
+    schedule: { type: 'Daily', interval: 'Once', daysOfWeek: ['Monday'], startTime: '09:00' },
+  }
+  openPage('31/edit')
+  const submit = await screen.findByRole('button', { name: 'Save changes' })
+  await waitFor(() => expect(submit).toBeEnabled())
+  fireEvent.click(screen.getByRole('radio', { name: 'Deploy latest release to environment' }))
+  expect(screen.queryByRole('switch', { name: 'Use default Squid release versioning' })).toBeNull()
+  await select('Destination environment', 'Test')
+  fireEvent.click(submit)
+  await waitFor(() => expect(writes).toHaveBeenCalledTimes(1))
+  const payload = writes.mock.calls[0][0] as { actionType: string; configuration: Record<string, unknown> }
+  expect(payload.actionType).toBe('DeployLatestReleaseToEnvironment')
+  expect('useDefaultReleaseVersioning' in payload.configuration).toBe(false)
 })

@@ -147,7 +147,11 @@ export function useExternalFeedTriggerOptions(
   const loadingCandidates = loadingChannels || loadingFeeds || loadingReferences
   const sourceOptionsUnavailable = loadingCandidates || !!feedError || !!referenceError || !!channelError
 
-  function prepareConfiguration(id: number, stored?: Record<string, unknown> | null) {
+  function prepareConfiguration(
+    id: number,
+    stored?: Record<string, unknown> | null,
+    useDefaultReleaseVersioning = initial.useDefaultReleaseVersioning,
+  ) {
     const rows = selectedKeys.map((key) => rowsByKey.get(key))
     const sources = rows.flatMap((row) => row ? [{ actionName: row.actionName, packageReferenceName: row.packageReferenceName }] : [])
     const disabled = disabledExternalFeedSources(sources, candidates)
@@ -156,9 +160,17 @@ export function useExternalFeedTriggerOptions(
         ?? (disabled.length ? `These steps are disabled: ${disabled.map(externalFeedSourceLabel).join(', ')}. Remove them before saving.` : null)
         ?? rows.find((row) => row && !row.selectable)?.note
     if (problem) return { problem }
-    const configuration = stored && initial.channelId === id && sameExternalFeedSources(sources, initial.sources)
-      ? stored : buildExternalFeedConfiguration(id, sources)
-    return { configuration }
+    const sameSelection = Boolean(stored && initial.channelId === id && sameExternalFeedSources(sources, initial.sources))
+    if (sameSelection && useDefaultReleaseVersioning === initial.useDefaultReleaseVersioning) {
+      return { configuration: stored! }
+    }
+    if (sameSelection && initial.legacy) {
+      const next: Record<string, unknown> = { ...stored }
+      if (useDefaultReleaseVersioning) next.useDefaultReleaseVersioning = true
+      else delete next.useDefaultReleaseVersioning
+      return { configuration: next }
+    }
+    return { configuration: buildExternalFeedConfiguration(id, sources, useDefaultReleaseVersioning) }
   }
 
   return {

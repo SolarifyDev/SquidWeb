@@ -924,6 +924,64 @@ it('does not fetch a deleted release when trigger.lastReleaseId is explicitly nu
   expect(screen.queryByRole('link', { name: /Release/ })).not.toBeInTheDocument()
 })
 
+it('submits useDefaultReleaseVersioning when checked on Git Repository trigger create', async () => {
+  renderEditor()
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Imported git trigger' } })
+  await selectDefaultChannel()
+  await addPrimarySource()
+  const createCheckbox = screen.getByRole('checkbox', { name: 'Use default Squid release versioning' })
+  expect(createCheckbox).not.toBeChecked()
+  fireEvent.click(createCheckbox)
+  fireEvent.click(screen.getByRole('button', { name: 'Create Trigger' }))
+
+  await waitFor(() => expect(createProjectTrigger).toHaveBeenCalledWith(expect.objectContaining({
+    configuration: {
+      schemaVersion: 1,
+      channelId: 4,
+      repositories: [{ ...repository, includePaths: [], excludePaths: [] }],
+      useDefaultReleaseVersioning: true,
+    },
+  })))
+})
+
+it('echoes and preserves useDefaultReleaseVersioning when editing a Git Repository trigger', async () => {
+  const existing = {
+    ...trigger,
+    configuration: {
+      schemaVersion: 1,
+      channelId: 4,
+      repositories: [{ ...repository, includePaths: ['src/**'] }],
+      useDefaultReleaseVersioning: true,
+    },
+  }
+  renderEditor(existing)
+  expect(screen.getByRole('checkbox', { name: 'Use default Squid release versioning' })).toBeChecked()
+
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Renamed imported trigger' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(updateProjectTrigger).toHaveBeenCalledWith(expect.objectContaining({
+    name: 'Renamed imported trigger',
+    configuration: expect.objectContaining({ useDefaultReleaseVersioning: true }),
+  })))
+})
+
+it('removes useDefaultReleaseVersioning when unchecked on a Git Repository trigger', async () => {
+  const existing = {
+    ...trigger,
+    configuration: {
+      schemaVersion: 1,
+      channelId: 4,
+      repositories: [{ ...repository, includePaths: ['src/**'] }],
+      useDefaultReleaseVersioning: true,
+    },
+  }
+  renderEditor(existing)
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Use default Squid release versioning' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(updateProjectTrigger).toHaveBeenCalledTimes(1))
+  expect('useDefaultReleaseVersioning' in vi.mocked(updateProjectTrigger).mock.calls[0][0].configuration).toBe(false)
+})
+
 it('extracts only valid Git sources from enabled deployment actions', () => {
   const disabled = { ...secondaryStep, isDisabled: true }
   const sources = readGitRepositorySources([primaryStep, disabled])

@@ -59,6 +59,7 @@ it('reads the multi-source configuration and the legacy single-source shape', ()
   })).toEqual({
     channelId: 7,
     legacy: false,
+    useDefaultReleaseVersioning: false,
     sources: [
       { actionName: 'Deploy API', packageReferenceName: 'api' },
       { actionName: 'Deploy Chart', packageReferenceName: '' },
@@ -70,13 +71,20 @@ it('reads the multi-source configuration and the legacy single-source shape', ()
     channelId: 7,
     actionName: 'Deploy API',
     packageReferenceName: 'api',
+    useDefaultReleaseVersioning: true,
   })).toEqual({
     channelId: 7,
     legacy: true,
+    useDefaultReleaseVersioning: true,
     sources: [{ actionName: 'Deploy API', packageReferenceName: 'api' }],
   })
 
-  expect(readExternalFeedConfiguration(null)).toEqual({ channelId: null, sources: [], legacy: false })
+  expect(readExternalFeedConfiguration(null)).toEqual({
+    channelId: null,
+    sources: [],
+    useDefaultReleaseVersioning: false,
+    legacy: false,
+  })
 })
 
 it('validates required sources, name lengths and case-insensitive duplicates', () => {
@@ -144,6 +152,14 @@ it('builds the wire configuration with the package references sorted as selected
       { actionName: ' Deploy API ', packageReferenceName: 'api' },
       { actionName: 'Deploy Chart', packageReferenceName: '' },
     ],
+  })
+  expect('useDefaultReleaseVersioning' in configuration).toBe(false)
+
+  expect(buildExternalFeedConfiguration(7, [{ actionName: 'Deploy API', packageReferenceName: 'api' }], true)).toEqual({
+    schemaVersion: 1,
+    channelId: 7,
+    sources: [{ actionName: 'Deploy API', packageReferenceName: 'api' }],
+    useDefaultReleaseVersioning: true,
   })
 })
 

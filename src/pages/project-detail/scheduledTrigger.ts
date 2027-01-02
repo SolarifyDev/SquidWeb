@@ -59,10 +59,11 @@ export interface ScheduledFormValues extends ScheduleFields {
   sourceEnvironmentId?: number
   destinationEnvironmentId?: number
   shouldRedeploy: boolean
+  useDefaultReleaseVersioning: boolean
 }
 
 type StoredConfiguration = Partial<Pick<ScheduledFormValues,
-  'channelId' | 'sourceEnvironmentId' | 'destinationEnvironmentId' | 'shouldRedeploy' | 'timeZoneId'
+  'channelId' | 'sourceEnvironmentId' | 'destinationEnvironmentId' | 'shouldRedeploy' | 'useDefaultReleaseVersioning' | 'timeZoneId'
 >> & { schedule?: Partial<ScheduleFields> }
 
 export function scheduledFormValues(actionType: ScheduledAction, trigger?: ProjectTriggerDetail): ScheduledFormValues {
@@ -75,6 +76,7 @@ export function scheduledFormValues(actionType: ScheduledAction, trigger?: Proje
     actionType, name: trigger?.name ?? '', description: trigger?.description, isDisabled: trigger?.isDisabled ?? false,
     channelId: config.channelId ?? undefined, sourceEnvironmentId: config.sourceEnvironmentId ?? undefined,
     destinationEnvironmentId: config.destinationEnvironmentId, shouldRedeploy: config.shouldRedeploy ?? false,
+    useDefaultReleaseVersioning: actionType === 'DeployNewRelease' && config.useDefaultReleaseVersioning === true,
     timeZoneId: config.timeZoneId ?? '',
   }
 }
@@ -105,6 +107,7 @@ export function scheduledConfiguration(values: ScheduledFormValues) {
     ...(values.channelId != null ? { channelId: values.channelId } : {}),
     ...(actionType === 'DeployLatestRelease' ? { sourceEnvironmentId: values.sourceEnvironmentId } : {}),
     ...(actionType !== 'DeployNewRelease' ? { shouldRedeploy: values.shouldRedeploy } : {}),
+    ...(actionType === 'DeployNewRelease' && values.useDefaultReleaseVersioning ? { useDefaultReleaseVersioning: true } : {}),
   }
 }
 

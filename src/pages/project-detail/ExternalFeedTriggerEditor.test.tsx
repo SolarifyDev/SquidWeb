@@ -486,3 +486,24 @@ it('preserves concurrent source changes when the draft only changes the name', a
     configuration,
   })))
 })
+
+it('submits useDefaultReleaseVersioning when checked on create and omits it by default', async () => {
+  renderEditor()
+  fireEvent.change(screen.getByPlaceholderText('Release trigger name'), { target: { value: 'Imported trigger' } })
+  await chooseChannel('Production')
+  await toggleSource(/Deploy API/)
+  const checkbox = screen.getByRole('checkbox', { name: 'Use default Squid release versioning' })
+  expect(checkbox).not.toBeChecked()
+  fireEvent.click(checkbox)
+  expect(checkbox).toBeChecked()
+  fireEvent.click(screen.getByRole('button', { name: /^(Save changes|Create Trigger)$/ }))
+
+  await waitFor(() => expect(createProjectTrigger).toHaveBeenCalledWith(expect.objectContaining({
+    configuration: {
+      schemaVersion: 1,
+      channelId: 7,
+      sources: [{ actionName: 'Deploy API', packageReferenceName: 'api' }],
+      useDefaultReleaseVersioning: true,
+    },
+  })))
+})

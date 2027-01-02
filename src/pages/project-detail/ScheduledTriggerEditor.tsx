@@ -90,7 +90,7 @@ export function ScheduledTriggerSummary({ configuration, trigger, title }: {
   trigger?: ProjectTriggerSummary
   title?: string
 }) {
-  const { channelId, destinationEnvironmentId, sourceEnvironmentId, shouldRedeploy, timeZoneId, schedule } = configuration
+  const { channelId, destinationEnvironmentId, sourceEnvironmentId, shouldRedeploy, useDefaultReleaseVersioning, timeZoneId, schedule } = configuration
   const channelLabel = channelId == null ? 'Any channel' : (trigger?.channelName ?? `Channel #${channelId}`)
   return (
     <Descriptions title={title} size="small" column={{ xs: 1, sm: 2 }}>
@@ -98,6 +98,7 @@ export function ScheduledTriggerSummary({ configuration, trigger, title }: {
       {sourceEnvironmentId != null && <Descriptions.Item label="Source environment">Environment #{String(sourceEnvironmentId)}</Descriptions.Item>}
       <Descriptions.Item label="Destination environment">Environment #{String(destinationEnvironmentId)}</Descriptions.Item>
       {shouldRedeploy != null && <Descriptions.Item label="Redeploy current release">{shouldRedeploy ? 'Yes' : 'No'}</Descriptions.Item>}
+      {useDefaultReleaseVersioning === true && <Descriptions.Item label="Release versioning">Default Squid versioning</Descriptions.Item>}
       <Descriptions.Item label="Time zone">{String(timeZoneId)}</Descriptions.Item>
       <Descriptions.Item label="Schedule">{describeSchedule((schedule ?? {}) as Partial<ScheduleFields>)}</Descriptions.Item>
     </Descriptions>
@@ -279,11 +280,21 @@ export default function ScheduledTriggerEditor({
         </>
       ),
     },
-    ...(!trigger || action !== 'DeployNewRelease' ? [{
+    {
       title: 'Deployment options',
-      hint: 'Set how this trigger handles deployments.',
+      hint: 'Set how this trigger handles releases and deployments.',
       content: (
         <>
+          {action === 'DeployNewRelease' && (
+            <Form.Item
+              label="Use default Squid release versioning"
+              name="useDefaultReleaseVersioning"
+              valuePropName="checked"
+              extra="Override custom or unrecognized release versioning strategies (such as projects imported from Octopus) with Squid's default numeric versioning."
+            >
+              <Switch aria-label="Use default Squid release versioning" />
+            </Form.Item>
+          )}
           {action !== 'DeployNewRelease' && (
             <Form.Item label="Redeploy the current release" name="shouldRedeploy" valuePropName="checked"
               extra="Allow deployment when the destination already has the selected release."><Switch aria-label="Redeploy the current release" /></Form.Item>
@@ -293,7 +304,7 @@ export default function ScheduledTriggerEditor({
           )}
         </>
       ),
-    }] : []),
+    },
     {
       title: 'Trigger schedule',
       hint: 'Choose when to run the trigger and which time zone to use.',

@@ -19,12 +19,14 @@ export interface ExternalFeedConfiguration {
   schemaVersion: 1
   channelId: number
   sources: ExternalFeedSource[]
+  useDefaultReleaseVersioning?: boolean
   [key: string]: unknown
 }
 
 export interface ExternalFeedConfigurationRead {
   channelId: number | null
   sources: ExternalFeedSource[]
+  useDefaultReleaseVersioning: boolean
   /** The stored configuration still uses the pre-multi-source actionName / packageReferenceName fields. */
   legacy: boolean
 }
@@ -79,6 +81,7 @@ export function readExternalFeedConfiguration(
   configuration: Record<string, unknown> | null | undefined,
 ): ExternalFeedConfigurationRead {
   const channelId = positiveInteger(configuration?.channelId)
+  const useDefaultReleaseVersioning = configuration?.useDefaultReleaseVersioning === true
   const rawSources = configuration?.sources
 
   if (Array.isArray(rawSources)) {
@@ -92,7 +95,7 @@ export function readExternalFeedConfiguration(
         packageReferenceName: typeof record.packageReferenceName === 'string' ? record.packageReferenceName : '',
       })
     }
-    return { channelId, sources, legacy: false }
+    return { channelId, sources, useDefaultReleaseVersioning, legacy: false }
   }
 
   const actionName = configuration?.actionName
@@ -104,11 +107,12 @@ export function readExternalFeedConfiguration(
         actionName,
         packageReferenceName: typeof packageReferenceName === 'string' ? packageReferenceName : '',
       }],
+      useDefaultReleaseVersioning,
       legacy: true,
     }
   }
 
-  return { channelId, sources: [], legacy: false }
+  return { channelId, sources: [], useDefaultReleaseVersioning, legacy: false }
 }
 
 export function validateExternalFeedSources(sources: ExternalFeedSource[]): string | null {
@@ -137,11 +141,13 @@ export function validateExternalFeedSources(sources: ExternalFeedSource[]): stri
 export function buildExternalFeedConfiguration(
   channelId: number,
   sources: ExternalFeedSource[],
+  useDefaultReleaseVersioning = false,
 ): ExternalFeedConfiguration {
   return {
     schemaVersion: 1,
     channelId,
     sources: sources.map(({ actionName, packageReferenceName }) => ({ actionName, packageReferenceName })),
+    ...(useDefaultReleaseVersioning ? { useDefaultReleaseVersioning: true } : {}),
   }
 }
 

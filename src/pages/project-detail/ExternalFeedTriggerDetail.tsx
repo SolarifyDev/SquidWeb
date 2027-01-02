@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from 'react'
 import { useParams } from 'react-router-dom'
-import { Alert, Input, Select, message } from 'antd'
+import { Alert, Checkbox, Input, Select, message } from 'antd'
 import { InfoCircleOutlined } from '@ant-design/icons'
 import { CalmLoadingPlaceholder } from 'components/ui/SmoothLoading'
 import { useSaveShortcut, useUnsavedLeaveWarning } from 'components/ui/useSaveShortcut'
@@ -79,6 +79,7 @@ const ExternalFeedTriggerDetail = forwardRef<ExternalFeedTriggerDetailHandle, Ex
     const [name, setName] = useState(trigger.name)
     const [description, setDescription] = useState(trigger.description ?? '')
     const [channelId, setChannelId] = useState<number | null>(initialRead.channelId)
+    const [useDefaultReleaseVersioning, setUseDefaultReleaseVersioning] = useState(initialRead.useDefaultReleaseVersioning)
     const [saving, setSaving] = useState(false)
     const [saveError, setSaveError] = useState('')
     const [reloadRequired, setReloadRequired] = useState(false)
@@ -95,6 +96,7 @@ const ExternalFeedTriggerDetail = forwardRef<ExternalFeedTriggerDetailHandle, Ex
       setDescription(trigger.description ?? '')
       setChannelId(read.channelId)
       setSelectedKeys(read.sources.map(externalFeedSourceKey))
+      setUseDefaultReleaseVersioning(read.useDefaultReleaseVersioning)
       setBase(trigger)
       setReloadRequired(false)
       setSaveError('')
@@ -116,8 +118,9 @@ const ExternalFeedTriggerDetail = forwardRef<ExternalFeedTriggerDetailHandle, Ex
     const trimmedDescription = description.trim()
     const nameChanged = trimmedName !== base.name.trim()
     const descriptionChanged = trimmedDescription !== (base.description ?? '').trim()
+    const versioningChanged = useDefaultReleaseVersioning !== initialRead.useDefaultReleaseVersioning
     const editingDisabled = !canEdit || saving || reloadRequired
-    const dirty = nameChanged || descriptionChanged || sourcesChanged
+    const dirty = nameChanged || descriptionChanged || sourcesChanged || versioningChanged
 
     useEffect(() => { onDirtyChange?.(dirty) }, [dirty, onDirtyChange])
     useEffect(() => { onSavingChange?.(saving) }, [saving, onSavingChange])
@@ -137,10 +140,13 @@ const ExternalFeedTriggerDetail = forwardRef<ExternalFeedTriggerDetailHandle, Ex
         }
         if (!nameChanged) setName(latest.name)
         if (!descriptionChanged) setDescription(latest.description ?? '')
+        const read = readExternalFeedConfiguration(latest.configuration)
         if (!sourcesChanged || latest.configuration == null) {
-          const read = readExternalFeedConfiguration(latest.configuration)
           setChannelId(read.channelId)
           setSelectedKeys(read.sources.map(externalFeedSourceKey))
+        }
+        if (!versioningChanged || latest.configuration == null) {
+          setUseDefaultReleaseVersioning(read.useDefaultReleaseVersioning)
         }
         setSaveError(latest.configuration == null
           ? 'The latest configuration is unavailable. Select a channel and package references before saving.'
@@ -152,7 +158,7 @@ const ExternalFeedTriggerDetail = forwardRef<ExternalFeedTriggerDetailHandle, Ex
         }
         setSaveError('This trigger was changed elsewhere. Reload the latest revision to continue editing.')
       }
-    }, [scope, trigger.id, nameChanged, descriptionChanged, sourcesChanged, onLatest, onNotFound])
+    }, [scope, trigger.id, nameChanged, descriptionChanged, sourcesChanged, versioningChanged, onLatest, onNotFound])
 
     const handleReloadRevision = useCallback(async () => {
       if (saving) return
@@ -193,7 +199,7 @@ const ExternalFeedTriggerDetail = forwardRef<ExternalFeedTriggerDetailHandle, Ex
         return
       }
 
-      const { configuration, problem } = prepareConfiguration(channelId, base.configuration)
+      const { configuration, problem } = prepareConfiguration(channelId, base.configuration, useDefaultReleaseVersioning)
       if (!configuration) {
         setSaveError(problem)
         setOpenPanels((current) => ({ ...current, sources: true }))
@@ -238,6 +244,7 @@ const ExternalFeedTriggerDetail = forwardRef<ExternalFeedTriggerDetailHandle, Ex
       options.sourceOptionsUnavailable,
       options.loadingCandidates,
       prepareConfiguration,
+      useDefaultReleaseVersioning,
       base.configuration,
       base.revision,
       scope,
@@ -386,6 +393,18 @@ const ExternalFeedTriggerDetail = forwardRef<ExternalFeedTriggerDetailHandle, Ex
                   />
                 )}
                 <ExternalFeedLifecyclePreview lifecycleId={lifecycleId} phases={phases} failed={lifecycleFailed} />
+                <div className="pt-1">
+                  <Checkbox
+                    checked={useDefaultReleaseVersioning}
+                    disabled={editingDisabled}
+                    onChange={(event) => setUseDefaultReleaseVersioning(event.target.checked)}
+                  >
+                    Use default Squid release versioning
+                  </Checkbox>
+                  <p className="m-0 mt-1 pl-6 text-[12px] leading-5 text-[var(--sq-text-tertiary)]">
+                    Override custom or unrecognized release versioning strategies (such as projects imported from Octopus) with Squid&apos;s default numeric versioning.
+                  </p>
+                </div>
               </div>
             ))}
 

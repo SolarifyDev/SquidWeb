@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import {
   AppstoreOutlined, BranchesOutlined, CodeOutlined, ExportOutlined, FilterOutlined, GithubOutlined, SearchOutlined,
 } from '@ant-design/icons'
-import { Alert, Descriptions, Form, Input, Modal, Select, message } from 'antd'
+import { Alert, Checkbox, Descriptions, Form, Input, Modal, Select, message } from 'antd'
 import { useSpace } from 'contexts/SpaceContext'
 import {
   createProjectTrigger, getProjectTrigger, updateProjectTrigger, type ProjectTriggerDetail, type ProjectTriggerSummary,
@@ -80,6 +80,9 @@ export function GitRepositoryTriggerSummary({ configuration, trigger }: {
       <Descriptions.Item label="Channel">
         {config.channelId == null ? 'No channel selected' : (trigger?.channelName ?? `Channel #${config.channelId}`)}
       </Descriptions.Item>
+      {config.useDefaultReleaseVersioning && (
+        <Descriptions.Item label="Release versioning">Default Squid versioning</Descriptions.Item>
+      )}
       <Descriptions.Item label="Git repositories">
         {config.repositories.length === 0
           ? 'No Git repositories selected.'
@@ -129,6 +132,7 @@ export default function GitRepositoryTriggerEditor({
   const description = Form.useWatch('description', form) ?? initial.description
   const channelId = Form.useWatch('channelId', form) ?? initial.channelId
   const repositories = Form.useWatch('repositories', form) ?? initial.repositories
+  const useDefaultReleaseVersioning = Form.useWatch('useDefaultReleaseVersioning', form) ?? initial.useDefaultReleaseVersioning ?? false
 
   const canUpdate = !current || (current.isAvailable
     && current.triggerType === gitRepositoryCreateRelease.triggerType
@@ -257,6 +261,9 @@ export default function GitRepositoryTriggerEditor({
         description: values.description === initial.description ? baseline.description : values.description,
         channelId: values.channelId === initial.channelId ? baseline.channelId : values.channelId,
         repositories: draft === original ? baseline.repositories : values.repositories,
+        useDefaultReleaseVersioning: Boolean(values.useDefaultReleaseVersioning) === Boolean(initial.useDefaultReleaseVersioning)
+          ? baseline.useDefaultReleaseVersioning
+          : values.useDefaultReleaseVersioning,
       })
       setInitial(baseline)
       setCurrent(latest)
@@ -363,6 +370,12 @@ export default function GitRepositoryTriggerEditor({
         if (!current.configuration || repositorySignature(values.repositories) !== repositorySignature(initial.repositories)) {
           configuration.repositories = payloadRepositories
         }
+        const nextVersioning = values.useDefaultReleaseVersioning === true
+        const initialVersioning = initial.useDefaultReleaseVersioning === true
+        if (!current.configuration || nextVersioning !== initialVersioning) {
+          if (nextVersioning) configuration.useDefaultReleaseVersioning = true
+          else delete configuration.useDefaultReleaseVersioning
+        }
         const change = await updateProjectTrigger({
           ...command,
           triggerId: current.id,
@@ -381,6 +394,7 @@ export default function GitRepositoryTriggerEditor({
             schemaVersion: 1,
             channelId: values.channelId,
             repositories: payloadRepositories,
+            ...(values.useDefaultReleaseVersioning ? { useDefaultReleaseVersioning: true } : {}),
           },
         })
         message.success('Trigger created.')
@@ -404,7 +418,8 @@ export default function GitRepositoryTriggerEditor({
 
   const repositoriesDirty = repositorySignature(repositories) !== repositorySignature(initial.repositories)
   const channelChanged = channelId !== initial.channelId
-  const dirty = repositoriesDirty || displayName !== initial.name.trim() || description !== initial.description || channelChanged
+  const versioningChanged = Boolean(useDefaultReleaseVersioning) !== Boolean(initial.useDefaultReleaseVersioning)
+  const dirty = repositoriesDirty || displayName !== initial.name.trim() || description !== initial.description || channelChanged || versioningChanged
   const saveDisabled = editingDisabled || filterRepositoryId != null || !String(name ?? '').trim() || channelId == null
     || repositories.length < 1 || repositories.some(invalidRepository)
     || ((!current || channelChanged) && !!options.channelError && options.channels.length === 0)
@@ -545,6 +560,14 @@ export default function GitRepositoryTriggerEditor({
               )}
             </div>
           )}
+          <Form.Item
+            name="useDefaultReleaseVersioning"
+            valuePropName="checked"
+            className="!mb-0 !mt-3"
+            extra="Override custom or unrecognized release versioning strategies (such as projects imported from Octopus) with Squid's default numeric versioning."
+          >
+            <Checkbox disabled={editingDisabled}>Use default Squid release versioning</Checkbox>
+          </Form.Item>
         </>
       ),
     },

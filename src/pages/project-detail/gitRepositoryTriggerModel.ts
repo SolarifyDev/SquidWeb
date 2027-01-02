@@ -250,6 +250,7 @@ export interface GitRepositoryConfiguration {
   schemaVersion: 1
   channelId: number
   repositories: GitRepositorySource[]
+  useDefaultReleaseVersioning?: boolean
 }
 
 const GIT_URL_SCHEMES = ['https:', 'http:', 'ssh:', 'git:']
@@ -328,5 +329,6 @@ export function readGitRepositoryConfiguration(configuration?: Record<string, un
       includePaths: [...(repository.includePaths ?? [])],
       excludePaths: [...(repository.excludePaths ?? [])],
     })) ?? [],
+    useDefaultReleaseVersioning: config?.useDefaultReleaseVersioning === true,
   }
 }
