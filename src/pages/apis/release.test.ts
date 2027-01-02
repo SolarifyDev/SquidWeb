@@ -65,6 +65,19 @@ describe('release api (canonical routes)', () => {
     await expect(updateReleaseVariables({ releaseId: 9 })).rejects.toMatchObject({ code: 403, message: 'Permission denied' })
   })
 
+  it('round trips an explicitly requested deployment summary into the canonical confirmation', async () => {
+    server = fakeApiServer(
+      { status: 200, body: envelope({ ...RELEASE, deploymentCount: 2, deploymentVersion: 'v42', canDelete: true }) },
+      { status: 200, body: envelope(null) },
+    )
+    const detail = await getRelease(9, { includeDeploymentSummary: true })
+    await deleteRelease({ releaseId: detail.id, deleteDeployments: true, expectedDeploymentCount: detail.deploymentCount!, expectedDeploymentVersion: detail.deploymentVersion! })
+    expect(server.sent).toEqual([
+      { method: 'GET', url: '/v2/releases/9', params: { includeDeploymentSummary: true }, data: undefined },
+      { method: 'DELETE', url: '/v2/releases/9', params: { deleteDeployments: true, expectedDeploymentCount: 2, expectedDeploymentVersion: 'v42' }, data: undefined },
+    ])
+  })
+
   it('deletes through the canonical release route and resolves a success without data', async () => {
     server = fakeApiServer({ status: 200, body: { code: 200, msg: 'Success' } })
 

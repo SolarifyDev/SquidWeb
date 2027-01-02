@@ -40,7 +40,17 @@ export interface GetReleasesResponseData {
   currentDeployedReleaseIds: number[]
 }
 
-interface GetReleaseByIdResponseDto {
+export interface ReleaseDeleteImpact {
+  deploymentCount?: number
+  deploymentVersion?: string
+  deploymentEnvironments?: string[]
+  hasHiddenEnvironments?: boolean
+  canDelete?: boolean
+  deletionBlockedReason?: string
+  isImportedRelease?: boolean
+}
+
+interface GetReleaseByIdResponseDto extends ReleaseDeleteImpact {
   id: number
   version: string
   channelId: number
@@ -87,8 +97,10 @@ export async function getReleases(params?: GetReleasesRequest): Promise<GetRelea
   return { count: page.totalCount, releases: page.items, currentDeployedReleaseIds: page.items.filter((release) => release.isCurrentlyDeployed).map((release) => release.id) }
 }
 
-export async function getRelease(releaseId: number) {
-  const response = await apiV2.get<GetReleaseByIdResponseDto>(`/v2/releases/${releaseId}`)
+export async function getRelease(releaseId: number, options?: { includeDeploymentSummary: boolean }) {
+  const response = await apiV2.get<GetReleaseByIdResponseDto>(`/v2/releases/${releaseId}`, options?.includeDeploymentSummary
+    ? { params: { includeDeploymentSummary: true }, noCache: true }
+    : undefined)
   return {
     ...response,
     assembled: response.assembled ?? response.createdDate ?? '',
@@ -100,12 +112,17 @@ export async function createRelease(command: CreateReleaseCommand) {
   return apiV2.post<ReleaseDto>('/v2/releases', command)
 }
 
-export interface DeleteReleaseCommand {
-  releaseId: number
-}
+export type DeleteReleaseCommand =
+  | { releaseId: number; deleteDeployments?: false }
+  | { releaseId: number; deleteDeployments: true; expectedDeploymentCount: number; expectedDeploymentVersion: string }
 
 export async function deleteRelease(command: DeleteReleaseCommand): Promise<void> {
-  await apiV2.delete(`/v2/releases/${command.releaseId}`)
+  const params = command.deleteDeployments ? {
+    deleteDeployments: true,
+    expectedDeploymentCount: command.expectedDeploymentCount,
+    expectedDeploymentVersion: command.expectedDeploymentVersion,
+  } : undefined
+  await apiV2.delete(`/v2/releases/${command.releaseId}`, { params })
 }
 
 export interface UpdateReleaseVariablesCommand {
