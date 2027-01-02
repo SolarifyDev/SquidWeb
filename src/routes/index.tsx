@@ -62,6 +62,9 @@ const RunbookRunDetailPage = lazyPage(pageLoaders.RunbookRunDetailPage)
 const RunbookRunsPage = lazyPage(pageLoaders.RunbookRunsPage)
 const RunbookSettingsPage = lazyPage(pageLoaders.RunbookSettingsPage)
 const ProjectTasks = lazyPage(pageLoaders.ProjectTasks)
+const ProjectTriggers = lazyPage(pageLoaders.ProjectTriggers)
+const ProjectTaskDetail = lazyPage(pageLoaders.ProjectTaskDetail)
+const ProjectTriggerRecord = lazyPage(pageLoaders.ProjectTriggerRecord)
 const Channels = lazyPage(pageLoaders.Channels)
 const ChannelDetail = lazyPage(pageLoaders.ChannelDetail)
 const Releases = lazyPage(pageLoaders.Releases)
@@ -321,6 +324,11 @@ const routes: RouteConfig[] = [
                 name: "DeploymentSettings",
               },
               {
+                path: "deployments/:deploymentId",
+                component: ProjectTriggerRecord,
+                name: "DeploymentDetailById",
+              },
+              {
                 path: "releases",
                 component: Releases,
                 name: "Releases",
@@ -350,6 +358,11 @@ const routes: RouteConfig[] = [
                 path: "releases/:version",
                 component: ReleaseDetail,
                 name: "ReleaseDetail",
+              },
+              {
+                path: "releases/by-id/:releaseId",
+                component: ProjectTriggerRecord,
+                name: "ReleaseDetailById",
               },
               {
                 path: "settings",
@@ -390,6 +403,16 @@ const routes: RouteConfig[] = [
                 path: "tasks",
                 component: ProjectTasks,
                 name: "ProjectTasks",
+              },
+              {
+                path: "tasks/:taskId",
+                component: ProjectTaskDetail,
+                name: "ProjectTaskDetail",
+              },
+              {
+                path: "triggers/*",
+                component: ProjectTriggers,
+                name: "ProjectTriggers",
               },
               {
                 path: "operations",

@@ -33,6 +33,7 @@ export interface ChannelDto {
 }
 
 export interface GetChannelsRequest {
+  pageIndex?: number
   projectId: number
   pageSize?: number
   keyword?: string
@@ -57,7 +58,7 @@ export async function getChannels(params: GetChannelsRequest, config?: RequestCo
     ...(params.keyword ? { keyword: params.keyword } : {}),
   }
 
-  const page = await getPage<ChannelDto>('/v2/channels', pageWindow(1, params.pageSize ?? DEFAULT_CHANNEL_PAGE_SIZE), filters, config)
+  const page = await getPage<ChannelDto>('/v2/channels', pageWindow(params.pageIndex ?? 1, params.pageSize ?? DEFAULT_CHANNEL_PAGE_SIZE), filters, config)
 
   return { count: page.totalCount, channels: page.items }
 }

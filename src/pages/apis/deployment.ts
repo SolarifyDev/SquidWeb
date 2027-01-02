@@ -114,8 +114,8 @@ export function createDeployment(command: CreateDeploymentCommand, config?: Requ
   return apiV2.post<CreateDeploymentResponseData, CreateDeploymentCommand>('/v2/deployments', command, config)
 }
 
-export function getDeployment(id: number, params?: GetDeploymentRequest) {
-  return apiV2.get<GetDeploymentResponseData>(`/v2/deployments/${id}`, { params })
+export function getDeployment(id: number, params?: GetDeploymentRequest, config?: RequestConfig) {
+  return apiV2.get<GetDeploymentResponseData>(`/v2/deployments/${id}`, { ...config, params })
 }
 
 /** The payload as the canonical preview's query string: arrays as repeated keys, form values as `formValues[name]=value`. */

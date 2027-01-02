@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider, useLocation } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { UnsavedChangesProvider, useUnsavedChangesGuard } from 'contexts/UnsavedChangesContext'
 import { PUBLISH_PERMISSIONS } from 'pages/apps/appsModel'
 import App from './App'
 
@@ -119,6 +120,27 @@ describe('home', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Space switcher' }))
     fireEvent.click(await screen.findByText('Second'))
 
+    await arrivesAt('/Spaces-2/apps')
+  })
+
+  it('waits for unsaved changes to be discarded before opening the next space’s home', async () => {
+    function DirtyPage() {
+      useUnsavedChangesGuard(true)
+      return <App />
+    }
+
+    getProjects.mockResolvedValue({ count: 0, projects: [] })
+    const router = createMemoryRouter([{
+      path: '*',
+      element: <UnsavedChangesProvider><DirtyPage /><Where /></UnsavedChangesProvider>,
+    }], { initialEntries: ['/Spaces-1/projects'] })
+    render(<RouterProvider router={router} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Space switcher' }))
+    fireEvent.click(await screen.findByText('Second'))
+    const discard = await screen.findByRole('button', { name: 'Leave and Discard' })
+    expect(screen.getByLabelText('address').textContent).toBe('/Spaces-1/projects')
+    fireEvent.click(discard)
     await arrivesAt('/Spaces-2/apps')
   })
 
